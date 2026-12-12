@@ -3,28 +3,58 @@ package com.haise.jiyu.sync
 import com.haise.jiyu.auth.AuthRepository
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
+import com.haise.jiyu.data.db.entity.effectiveLibraryStateChangedAt
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.settings.SettingsRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import io.github.jan.supabase.SupabaseClient
+import io.github.jan.supabase.exceptions.NotFoundRestException
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.query.Order
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Last-write-wins sloučení: kdo měnil naposled (skutečný čas změny, ne push-volání -
- * viz komentář u [ChapterSyncDto.updatedAt] výše), ten vyhrává. `null` = lokální stav
- * je novější nebo stejně starý, nic se nemění. Vytaženo jako čistá funkce mimo
- * [SyncRepository.pullFromCloud], aby šla otestovat bez Postgrest/síťové vrstvy.
+ * Last-write-wins porovnání klíčů (čas změny, writer id) - lexikograficky. Writer id je
+ * deterministická "losovací mince" pro případ, že dvě zařízení zapíšou ve stejné milisekundě:
+ * bez ní by obě strany viděly shodný čas a každá by si nechala svůj stav (trvalá divergence).
+ * Prázdný writer = nepřiřazený (staré řádky) - prohrává proti jakémukoli skutečnému id.
  */
-internal fun ChapterEntity.mergeWithRemote(remote: ChapterSyncDto): ChapterEntity? =
-    if (remote.updatedAt > this.lastReadAt) {
-        copy(read = remote.read, lastPageRead = remote.lastPageRead, lastReadAt = remote.updatedAt)
+internal fun lwwRemoteWins(remoteTime: Long, remoteWriter: String, localTime: Long, localWriter: String): Boolean =
+    remoteTime > localTime || (remoteTime == localTime && remoteWriter > localWriter)
+
+/**
+ * Last-write-wins sloučení: kdo měnil progres naposled, ten vyhrává. Porovnává se
+ * `progressUpdatedAt` (čas SÉMANTICKÉ změny stavu čtení - JIYU-02), NE `lastReadAt`:
+ * "označit nepřečteno" `lastReadAt` nuluje/nenechává, ale pořád je to plnohodnotná změna,
+ * která nesmí v LWW prohrát jen kvůli nulovému času čtení. `null` = lokální stav je novější
+ * nebo stejný, nic se nemění. Čistá funkce kvůli testům bez Postgrest/síťové vrstvy.
+ *
+ * `localWriterId` = stabilní id TOHOTO zařízení - lokální řádky mají `progressWriterId=''`
+ * ("vlastní změna") a teprve tady se resolvují na skutečné id pro tie-break.
+ */
+internal fun ChapterEntity.mergeWithRemote(remote: ChapterSyncRow, localWriterId: String): ChapterEntity? {
+    val localWriter = progressWriterId.ifEmpty { localWriterId }
+    return if (lwwRemoteWins(remote.updatedAt, remote.writerId, progressUpdatedAt, localWriter)) {
+        copy(
+            read = remote.read,
+            lastPageRead = remote.lastPageRead,
+            // lastReadAt = čas posledního ČTENÍ - při aplikaci "nepřečteno" ho nepřepisujeme
+            // časem té změny (nešlo o čtení), jen u skutečného postupu.
+            lastReadAt = if (remote.read) remote.updatedAt else lastReadAt,
+            progressUpdatedAt = remote.updatedAt,
+            progressWriterId = remote.writerId,
+        )
     } else null
+}
 
 /**
  * Velikost stránky při stahování z cloudu. Supabase (PostgREST) vrací na jeden dotaz nejvýš 1000 řádků, takže dotaz
@@ -34,6 +64,13 @@ internal const val SYNC_PAGE_SIZE = 1000
 
 /** Kolik řádků se posílá v jednom `upsert` - velké dávky by byly pomalé a mohly by narazit na limit požadavku. */
 internal const val SYNC_PUSH_CHUNK = 500
+
+/** Kolik chapter řádků nese jedno RPC volání `sync_push` - větší než legacy upsert chunk
+ * (RPC overhead je na volání, ne na řádek), ale pořád rozumě velký request (~600 KB json).
+ * První plný push velké knihovny jinak složí desítky MB do jednoho dotazu, který by
+ * neprošel. Atomicita mezi dávkami není potřeba: každý řádek je CAS nezávisle a při
+ * chybě se `syncLastChapterPushAt` neposune, takže příští push chybějící zbylek dožene. */
+internal const val SYNC_RPC_CHAPTER_CHUNK = 2000
 
 /**
  * Stáhne všechny řádky po stránkách. [fetch] dostane rozsah `from..to` (včetně) a vrátí řádky té stránky; končí se, až
@@ -51,17 +88,19 @@ internal suspend fun <T> fetchAllPages(pageSize: Int = SYNC_PAGE_SIZE, fetch: su
 }
 
 /**
- * Které kapitoly poslat do cloudu: ty, které se na tomhle zařízení změnily od posledního úspěšného odeslání
- * ([lastPushAt]). Malá rezerva kryje nepřesnost hodin; nadbytečné odeslání je neškodné (upsert stejné hodnoty).
- * `lastPushAt == 0` = první odeslání, posílá se všechno.
+ * Které kapitoly poslat do cloudu: ty, jejichž SÉMANTICKÁ změna progresu ([ChapterEntity.progressUpdatedAt])
+ * je od posledního úspěšného odeslání ([lastPushAt]). Malá rezerva kryje nepřesnost hodin; nadbytečné
+ * odeslání je neškodné (upsert stejné hodnoty). `lastPushAt == 0` = první odeslání, posílá se všechno.
+ * Dřív se filtrovalo podle `lastReadAt` - jenže "označit nepřečteno" ho nuluje, takže se unread
+ * změny do cloudu vůbec nedostaly a pull je mohl přepsat zpět (JIYU-02).
  */
 internal fun chaptersToPush(chapters: List<ChapterEntity>, lastPushAt: Long): List<ChapterEntity> =
-    if (lastPushAt <= 0L) chapters else chapters.filter { it.lastReadAt >= lastPushAt - PUSH_CLOCK_SLACK_MS }
+    if (lastPushAt <= 0L) chapters else chapters.filter { it.progressUpdatedAt >= lastPushAt - PUSH_CLOCK_SLACK_MS }
 
 private const val PUSH_CLOCK_SLACK_MS = 60_000L
 
 /** Odebrání z knihovny na JINÉM zařízení - viz komentář u volajícího místa v [SyncRepository.pullFromCloud]. */
-internal fun MangaSyncDto?.removedFromLibraryRemotely(): Boolean = this?.inLibrary == false
+internal fun MangaSyncRow?.removedFromLibraryRemotely(): Boolean = this?.inLibrary == false
 
 /** Výsledek [decideOwnership]. */
 internal enum class OwnershipDecision { PROCEED, ADOPT, CONFLICT }
@@ -85,45 +124,94 @@ internal fun decideOwnership(ownerId: String?, currentUserId: String, libraryEmp
 
 /**
  * Má se titul, který je lokálně v knihovně, kvůli vzdálenému "náhrobku" lokálně odebrat? Jen když
- * odebrání na cloudu je NOVĚJŠÍ než lokální přidání (`addedAt`) a titul není mezi lokálně čekajícími
- * na odeslání (tam by šlo o starý stav, který dnešní push stejně přepíše).
+ * vzdálené odebrání LWW-vyhrává nad lokálním stavem knihovny - porovnává se čas změny stavu
+ * (`effectiveLibraryStateChangedAt` = poslední přidání/odebrání, fallback `addedAt`) s writer
+ * tie-breakem, ne holé `addedAt` (re-add po odebrání má stejné addedAt jako původní přidání,
+ * takže holé porovnání by legitimní re-add nechránilo). Titul mezi lokálně čekajícími na odeslání
+ * se nemaže - tam jde o starý stav, který dnešní push stejně přepíše.
  */
-internal fun shouldRemoveLocally(local: MangaEntity, remote: MangaSyncDto?, pendingRemovedIds: Set<String>): Boolean =
-    remote != null && remote.removedFromLibraryRemotely() && local.id !in pendingRemovedIds && remote.updatedAt >= local.addedAt
+internal fun shouldRemoveLocally(local: MangaEntity, remote: MangaSyncRow?, pendingRemovedIds: Set<String>, localWriterId: String): Boolean =
+    remote != null && remote.removedFromLibraryRemotely() && local.id !in pendingRemovedIds &&
+        lwwRemoteWins(remote.updatedAt, remote.writerId, local.effectiveLibraryStateChangedAt(), local.libraryStateWriterId.ifEmpty { localWriterId })
+
+/**
+ * Má se vzdálený titul `in_library=true` lokálně obnovit, když tu zároveň čeká lokální
+ * "náhrobek" odebrání? LWW nad časy: vzdálený re-add NOVĚJŠÍ než lokální odebrání vyhrává
+ * (jinak by se legitimní re-add z jiného zařízení nikdy nepropsal). Starý formát čekajících
+ * položek bez času (`pendingRemovalAt <= 0`) obnovu nepovoluje - nevíme, kdy k odebrání došlo,
+ * a push odebrání rozšíří (konzervativní stejně jako dřív).
+ */
+internal fun shouldRestoreRemote(remote: MangaSyncRow, pendingRemovalAt: Long?, localWriterId: String): Boolean = when {
+    pendingRemovalAt == null -> true
+    pendingRemovalAt <= 0L -> false
+    else -> lwwRemoteWins(remote.updatedAt, remote.writerId, pendingRemovalAt, localWriterId)
+}
+
+/** Interní řádek manga pushe - data pro atomický RPC i legacy upsert cestu. */
+internal data class MangaPushRow(
+    val id: String,
+    val sourceId: String,
+    val url: String,
+    val title: String,
+    val coverUrl: String?,
+    val inLibrary: Boolean,
+    val updatedAt: Long,
+    val writerId: String,
+)
 
 /**
  * Řádky pro `manga_sync`: tituly v knihovně s `in_library=true` a lokálně odebrané tituly (jejichž
  * odebrání cloud ještě nezná) s `in_library=false` - "náhrobky". Bez nich cloud neví o odebrání a pull
  * odebraný titul při dalším syncu vrátí (audit nalez JIYU-SEC-1). Vytaženo jako čistá funkce kvůli testům.
+ *
+ * Tituly v knihovně nesou čas SKUTEČNÉ změny stavu (`effectiveLibraryStateChangedAt`), ne čas
+ * pushe - jinak by každý push infloval updatedAt a LWW by vyhrávalo zařízení, které zrovna
+ * pushovalo, ne to, kde se stav doopravdy změnil naposled (JIYU-05).
  */
-internal fun buildMangaSyncDtos(
-    userId: String,
+internal fun buildMangaPushRows(
     libraryManga: List<MangaEntity>,
     removedManga: List<MangaEntity>,
     now: Long,
     removedAtById: Map<String, Long> = emptyMap(),
-): List<MangaSyncDto> {
+    localWriterId: String = "",
+): List<MangaPushRow> {
     val libraryIds = libraryManga.map { it.id }.toSet()
-    val library = libraryManga.map { it.toSyncDto(userId, inLibrary = true, now = now) }
+    val library = libraryManga.map {
+        MangaPushRow(
+            id = it.id,
+            sourceId = it.sourceId,
+            url = it.url,
+            title = it.title,
+            coverUrl = it.coverUrl,
+            inLibrary = true,
+            updatedAt = it.effectiveLibraryStateChangedAt(),
+            writerId = it.libraryStateWriterId.ifEmpty { localWriterId },
+        )
+    }
     // Nahrobky nesou cas ODEBRANI (removedAtById), ne cas pushe - jinak by nahrobek
     // odeslany pozde prepsal i legitimni NOVEJSI re-add na jinem zarizeni (LWW na
     // updatedAt, audit). Polozky stareho formatu (ts=0/neznamy) padnou na `now` jako driv.
     val tombstones = removedManga.filter { it.id !in libraryIds }
-        .map { it.toSyncDto(userId, inLibrary = false, now = removedAtById[it.id]?.takeIf { ts -> ts > 0 } ?: now) }
+        .map {
+            MangaPushRow(
+                id = it.id,
+                sourceId = it.sourceId,
+                url = it.url,
+                title = it.title,
+                coverUrl = it.coverUrl,
+                inLibrary = false,
+                updatedAt = removedAtById[it.id]?.takeIf { ts -> ts > 0 } ?: now,
+                writerId = localWriterId,
+            )
+        }
     return library + tombstones
 }
 
-private fun MangaEntity.toSyncDto(userId: String, inLibrary: Boolean, now: Long) = MangaSyncDto(
-    id = id,
-    userId = userId,
-    sourceId = sourceId,
-    url = url,
-    title = title,
-    coverUrl = coverUrl,
-    inLibrary = inLibrary,
-    updatedAt = now,
-)
-
+/**
+ * Legacy upsert DTO pro `manga_sync` - záměrně BEZ writer_id: legacy cesta existuje pro server,
+ * kde ještě není nasazená synchronizační migrace (sloupec neexistuje a upsert by spadl na 400).
+ * Atomická cesta posílá writer_id v JSON payloadu RPC volání.
+ */
 @Serializable
 data class MangaSyncDto(
     val id: String,
@@ -136,6 +224,7 @@ data class MangaSyncDto(
     @SerialName("updated_at") val updatedAt: Long,
 )
 
+/** Legacy upsert DTO pro `chapter_sync` - viz [MangaSyncDto] proč bez writer_id. */
 @Serializable
 data class ChapterSyncDto(
     val id: String,
@@ -146,7 +235,34 @@ data class ChapterSyncDto(
     @SerialName("updated_at") val updatedAt: Long,
 )
 
-/** Lehký řádek pro LWW fetch před pushem - jen id + čas, ne celý ChapterSyncDto. */
+/** Řádek čtený z cloudu při pullu - writer/revision sloupce mají default, protože na serveru
+ * před nasazením sync migrace neexistují (a staré řádky je nemají nikdy). */
+@Serializable
+internal data class MangaSyncRow(
+    val id: String,
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("source_id") val sourceId: String,
+    val url: String,
+    val title: String,
+    @SerialName("cover_url") val coverUrl: String? = null,
+    @SerialName("in_library") val inLibrary: Boolean,
+    @SerialName("updated_at") val updatedAt: Long,
+    @SerialName("writer_id") val writerId: String = "",
+)
+
+/** Řádek čtený z cloudu při pullu - viz [MangaSyncRow]. */
+@Serializable
+internal data class ChapterSyncRow(
+    val id: String,
+    @SerialName("user_id") val userId: String = "",
+    @SerialName("manga_id") val mangaId: String = "",
+    val read: Boolean,
+    @SerialName("last_page_read") val lastPageRead: Int,
+    @SerialName("updated_at") val updatedAt: Long,
+    @SerialName("writer_id") val writerId: String = "",
+)
+
+/** Lehký řádek pro LWW fetch před legacy pushem - jen id + čas, ne celý ChapterSyncDto. */
 @Serializable
 internal data class ChapterSyncTimestamp(
     val id: String,
@@ -171,6 +287,11 @@ class SyncRepository @Inject constructor(
      * Mutex serializuje vsechny cesty (sync, claim, discard). */
     private val syncMutex = kotlinx.coroutines.sync.Mutex()
 
+    /** Je na serveru nasazená atomická `sync_push` RPC? null = ještě nevím (první push zkusí),
+     * false = není (404) a push jedou legacy cestou, true = je. Cache na život procesu -
+     * mezi dvěma syncy v jednom běhu appky se nasazení migrace reálně nezmění. */
+    private var atomicPushAvailable: Boolean? = null
+
     suspend fun sync(): SyncOutcome = syncMutex.withLock {
         val userId = authRepository.currentUserId() ?: return@withLock SyncOutcome.SYNCED
         val decision = decideOwnership(
@@ -183,8 +304,9 @@ class SyncRepository @Inject constructor(
             settings.setLocalDataOwnerId(userId)
             settings.setSyncLastChapterPushAt(0L)
         }
-        pullFromCloud()
-        pushToCloud()
+        val writerId = settings.getOrCreateSyncWriterId()
+        pullFromCloud(writerId)
+        pushToCloud(writerId)
         SyncOutcome.SYNCED
     }
 
@@ -224,13 +346,16 @@ class SyncRepository @Inject constructor(
             settings.clearPendingRemovedMangaIds(settings.pendingRemovedMangaIds.first())
             settings.setLocalDataOwnerId(userId)
             settings.setSyncLastChapterPushAt(0L)
-            pullFromCloud()
-            pushToCloud()
+            val writerId = settings.getOrCreateSyncWriterId()
+            pullFromCloud(writerId)
+            pushToCloud(writerId)
         }
         return SyncOutcome.SYNCED
     }
 
-    suspend fun pushToCloud() {
+    suspend fun pushToCloud() = pushToCloud(settings.getOrCreateSyncWriterId())
+
+    private suspend fun pushToCloud(writerId: String) {
         val userId = authRepository.currentUserId() ?: return
         val now = System.currentTimeMillis()
 
@@ -241,36 +366,152 @@ class SyncRepository @Inject constructor(
         val pending = settings.pendingRemovedMangaIds.first()
         val removedAtById = settings.pendingRemovedMangaTimestamps.first()
         val removedManga = (pending - libraryIds).mapNotNull { mangaRepository.getManga(it) }
-        val mangaDtos = buildMangaSyncDtos(userId, libraryManga, removedManga, now, removedAtById)
-        if (mangaDtos.isNotEmpty()) {
-            supabase.from("manga_sync").upsert(mangaDtos)
-        }
-        if (pending.isNotEmpty()) settings.clearPendingRemovedMangaIds(pending)
+        val mangaRows = buildMangaPushRows(libraryManga, removedManga, now, removedAtById, writerId)
 
         val lastPushAt = settings.syncLastChapterPushAt.first()
         val chapters = chaptersToPush(mangaRepository.getAllLibraryChapters(), lastPushAt)
-        val chapterDtos = chapters.map { c ->
-            ChapterSyncDto(
+        // Skutečný čas POSLEDNÍ SÉMANTICKÉ ZMĚNY progresu (progressUpdatedAt - JIYU-02), NE čas
+        // tohohle push volání. Kdyby se sem posílalo `now`, periodický push by na serveru "posunul
+        // čas" i u kapitol, které se od posledního pushe vůbec nezměnily - a pull (LWW porovnání)
+        // by pak mohl novější reálný postup na DRUHÉM zařízení tiše přepsat starší hodnotou jen
+        // proto, že tohle zařízení zrovna udělalo prázdný push. Writer je id zařízení, které změnu
+        // zapsalo - u řádků přejatých mergem z cloudu zůstává původní writer, takže se echo zpátky
+        // na server CAS vyhodnotí jako shodný klíč a nic neznění.
+        val chapterRows = chapters.map { c ->
+            ChapterPushRow(
                 id = c.id,
-                userId = userId,
                 mangaId = c.mangaId,
                 read = c.read,
                 lastPageRead = c.lastPageRead,
-                // Skutečný čas POSLEDNÍ ZMĚNY čtení na tomhle zařízení (ChapterEntity.lastReadAt,
-                // aktualizuje ho každé otočení stránky - viz ChapterDao.updateProgress/
-                // updateScrollOffset), NE čas tohohle push volání. Kdyby se sem posílalo `now`,
-                // periodický push by na serveru "posunul čas" i u kapitol, které se od
-                // posledního pushe vůbec nezměnily - a pullFromCloud níž (poměr updatedAt vs.
-                // lastReadAt) by pak mohl novější reálný postup na DRUHÉM zařízení tiše
-                // přepsat starší hodnotou jen proto, že tohle zařízení zrovna udělalo prázdný push.
-                updatedAt = c.lastReadAt,
+                updatedAt = c.progressUpdatedAt,
+                writerId = c.progressWriterId.ifEmpty { writerId },
+            )
+        }
+
+        if (!tryAtomicPush(userId, mangaRows, chapterRows)) {
+            legacyPush(userId, mangaRows, chapterRows, now)
+        }
+
+        if (pending.isNotEmpty()) settings.clearPendingRemovedMangaIds(pending)
+        // Až po úspěšném odeslání všech dávek - při chybě se příště pošle znovu od původního času.
+        settings.setSyncLastChapterPushAt(now)
+    }
+
+    /** Řádek chapter pushe - společný zdroj pro RPC payload i legacy upsert. */
+    internal data class ChapterPushRow(
+        val id: String,
+        val mangaId: String,
+        val read: Boolean,
+        val lastPageRead: Int,
+        val updatedAt: Long,
+        val writerId: String,
+    )
+
+    /**
+     * Atomický push přes RPC `sync_push` (JIYU-05): celá dávka (manga + kapitoly) se aplikuje
+     * v JEDNÉ serverové transakci a každý řádek jako compare-and-set na klíči (updated_at,
+     * writer_id) - mezi přečtením a zápisem tak nemůže vzniknout mezera, ve které jiné zařízení
+     * přepíše novější data staršími. Vrací true při úspěchu; false když funkce na serveru ještě
+     * není nasazená (PostgREST 404 = PGRST202) - tehdy se použije legacy cesta. Jiné chyby
+     * (síť, RLS, 5xx) se nechají propagovat - sync selže nahlas a zkusí se znovu později,
+     * přesně jako dřív; tichý fallback by je jen maskoval.
+     */
+    private suspend fun tryAtomicPush(userId: String, mangaRows: List<MangaPushRow>, chapterRows: List<ChapterPushRow>): Boolean {
+        if (atomicPushAvailable == false) return false
+        if (mangaRows.isEmpty() && chapterRows.isEmpty()) return true
+        return try {
+            // Manga davky mensi (radky jsou delsi - title/cover/url), kapitoly vetsi.
+            // Kombinovane davky manga+kapitoly nejsou potreba: zadny invariant mezi nimi
+            // neexistuje a chybejici zbytek dozene pristi push (lastPushAt se posouva az
+            // po celkovem uspechu).
+            mangaRows.chunked(SYNC_PUSH_CHUNK).forEach { mangaChunk ->
+                rpcSyncPush(userId, mangaChunk, emptyList())
+            }
+            chapterRows.chunked(SYNC_RPC_CHAPTER_CHUNK).forEach { chapterChunk ->
+                rpcSyncPush(userId, emptyList(), chapterChunk)
+            }
+            atomicPushAvailable = true
+            true
+        } catch (e: NotFoundRestException) {
+            atomicPushAvailable = false
+            false
+        }
+    }
+
+    private suspend fun rpcSyncPush(userId: String, mangaRows: List<MangaPushRow>, chapterRows: List<ChapterPushRow>) {
+        supabase.postgrest.rpc(
+            "sync_push",
+            buildJsonObject {
+                put("manga_rows", buildJsonArray {
+                    mangaRows.forEach { r ->
+                        add(buildJsonObject {
+                            put("id", r.id)
+                            put("user_id", userId)
+                            put("source_id", r.sourceId)
+                            put("url", r.url)
+                            put("title", r.title)
+                            r.coverUrl?.let { put("cover_url", it) }
+                            put("in_library", r.inLibrary)
+                            put("updated_at", r.updatedAt)
+                            put("writer_id", r.writerId)
+                        })
+                    }
+                })
+                put("chapter_rows", buildJsonArray {
+                    chapterRows.forEach { r ->
+                        add(buildJsonObject {
+                            put("id", r.id)
+                            put("user_id", userId)
+                            put("manga_id", r.mangaId)
+                            put("read", r.read)
+                            put("last_page_read", r.lastPageRead)
+                            put("updated_at", r.updatedAt)
+                            put("writer_id", r.writerId)
+                        })
+                    }
+                })
+            },
+        )
+    }
+
+    /**
+     * Legacy neatomický push pro server bez sync migrace - bajtově stejné chování jako před
+     * JIYU-05 (plain upsert mang, u kapitol read-compare-upsert LWW ochrana). Zůstává jako
+     * fallback, dokud si uživatel nenasadí serverovou migraci; atomická cesta je preferovaná.
+     */
+    private suspend fun legacyPush(userId: String, mangaRows: List<MangaPushRow>, chapterRows: List<ChapterPushRow>, now: Long) {
+        val mangaDtos = mangaRows.map {
+            MangaSyncDto(
+                id = it.id,
+                userId = userId,
+                sourceId = it.sourceId,
+                url = it.url,
+                title = it.title,
+                coverUrl = it.coverUrl,
+                inLibrary = it.inLibrary,
+                updatedAt = it.updatedAt,
+            )
+        }
+        if (mangaDtos.isNotEmpty()) {
+            supabase.from("manga_sync").upsert(mangaDtos)
+        }
+
+        val chapterDtos = chapterRows.map {
+            ChapterSyncDto(
+                id = it.id,
+                userId = userId,
+                mangaId = it.mangaId,
+                read = it.read,
+                lastPageRead = it.lastPageRead,
+                updatedAt = it.updatedAt,
             )
         }
         // LWW ochrana pred slepym upsertem: remote radek NOVEJSI nez lokalni se nesmi
         // prepsat starsi hodnotou. Offline zarizeni po reconnectu by jinak sve zastarale
         // radky nasadilo nad cerstvejsi data z druheho zarizeni - a to uz je pak NIKDY
-        // nepushne zpet (chaptersToPush filtr lastReadAt >= lastPushAt), takze regrese
-        // by se jen sivila dal (audit #8).
+        // nepushne zpet (chaptersToPush filtr progressUpdatedAt >= lastPushAt), takze regrese
+        // by se jen sivila dal (audit #8). Neni atomicka (mezera mezi select a upsert) -
+        // proto je preferovana RPC cesta; tady jde jen o to nerozbit server bez migrace.
         if (chapterDtos.isNotEmpty()) {
             val remoteUpdatedAt = buildMap {
                 chapterDtos.map { it.id }.chunked(SYNC_PUSH_CHUNK).forEach { ids ->
@@ -287,18 +528,18 @@ class SyncRepository @Inject constructor(
                 .chunked(SYNC_PUSH_CHUNK)
                 .forEach { chunk -> supabase.from("chapter_sync").upsert(chunk) }
         }
-        // Až po úspěšném odeslání všech dávek - při chybě se příště pošle znovu od původního času.
-        settings.setSyncLastChapterPushAt(now)
     }
 
-    suspend fun pullFromCloud() {
+    suspend fun pullFromCloud() = pullFromCloud(settings.getOrCreateSyncWriterId())
+
+    private suspend fun pullFromCloud(writerId: String) {
         val userId = authRepository.currentUserId() ?: return
 
         // Obnov mangu ze zálohy — bez toho na novém zařízení nikdy nezmizí prázdná knihovna
         val remoteManga = fetchAllPages { from, to ->
             supabase.from("manga_sync")
                 .select { filter { eq("user_id", userId) }; order("id", Order.ASCENDING); range(from, to) }
-                .decodeList<MangaSyncDto>()
+                .decodeList<MangaSyncRow>()
         }
 
         val libraryManga = mangaRepository.getAllLibraryManga()
@@ -307,28 +548,32 @@ class SyncRepository @Inject constructor(
         // Odebrání z knihovny na JINÉM zařízení se dřív nikdy nepropagovalo zpátky - pull
         // uměl jen vkládat nové tituly, ne rušit staré. sync() volá tohle PŘED pushem, takže
         // "náhrobek" (in_library=false) z jiného zařízení tu ještě není přepsaný stavem tohohle
-        // zařízení; odebere se jen pokud je novější než lokální přidání (viz shouldRemoveLocally).
+        // zařízení; odebere se jen pokud LWW-vyhrává nad lokálním stavem (viz shouldRemoveLocally).
         val pendingRemoved = settings.pendingRemovedMangaIds.first()
+        val pendingRemovedAt = settings.pendingRemovedMangaTimestamps.first()
         val remoteMangaById = remoteManga.associateBy { it.id }
         libraryManga.forEach { local ->
-            if (shouldRemoveLocally(local, remoteMangaById[local.id], pendingRemoved)) {
-                mangaRepository.removeFromLibrary(local.id)
+            if (shouldRemoveLocally(local, remoteMangaById[local.id], pendingRemoved, writerId)) {
+                val remote = remoteMangaById.getValue(local.id)
+                mangaRepository.removeFromLibrary(local.id, stateChangedAt = remote.updatedAt, writerId = remote.writerId)
             }
         }
 
         // Vzdálený titul v knihovně, který lokálně v knihovně není: pokud tu řádek existuje (dřív
         // prohlížený nebo odebraný), jen se přepne inLibrary a zachová se všechna lokální metadata
         // (dřív full-row @Upsert stripnutou entitou přepsal popis, žánry, malId, hodnocení...);
-        // úplně nový řádek se vloží. Titul, který uživatel právě lokálně odebral a cloud o tom ještě
-        // neví, se nevrací.
+        // úplně nový řádek se vloží. Titul, jehož lokální odebrání je NOVĚJŠÍ než vzdálený stav,
+        // se nevrací - push odebrání rozšíří (viz shouldRestoreRemote).
         // Davkovy dotaz misto per-row getManga - pri prvnim pulu na novem zarizeni jinak
         // kazdy vzdaleny titul stahl jeden SELECT (N+1, audit).
-        val restoreCandidates = remoteManga.filter { it.inLibrary && it.id !in localIds && it.id !in pendingRemoved }
+        val restoreCandidates = remoteManga.filter {
+            it.inLibrary && it.id !in localIds && shouldRestoreRemote(it, pendingRemovedAt[it.id], writerId)
+        }
         val existingById = mangaRepository.getMangasByIds(restoreCandidates.map { it.id }).associateBy { it.id }
         restoreCandidates
             .forEach { dto ->
                 if (existingById[dto.id] != null) {
-                    mangaRepository.addExistingToLibrary(dto.id)
+                    mangaRepository.addExistingToLibrary(dto.id, stateChangedAt = dto.updatedAt, writerId = dto.writerId)
                 } else {
                     mangaRepository.upsertAllManga(
                         listOf(
@@ -341,7 +586,12 @@ class SyncRepository @Inject constructor(
                                 description = null,
                                 status = null,
                                 inLibrary = true,
-                                addedAt = System.currentTimeMillis(),
+                                // Čas přidání nevíme - nejlepší aproximace je čas vzdálené změny
+                                // stavu (rozhodně ne "teď" - to by inflovalo LWW klíč a titul by
+                                // pak odolával i legitimně NOVĚJŠÍMU vzdálenému odebrání).
+                                addedAt = dto.updatedAt,
+                                libraryStateChangedAt = dto.updatedAt,
+                                libraryStateWriterId = dto.writerId,
                             ),
                         ),
                     )
@@ -351,22 +601,19 @@ class SyncRepository @Inject constructor(
         val remoteChapters = fetchAllPages { from, to ->
             supabase.from("chapter_sync")
                 .select { filter { eq("user_id", userId) }; order("id", Order.ASCENDING); range(from, to) }
-                .decodeList<ChapterSyncDto>()
+                .decodeList<ChapterSyncRow>()
         }
 
         val localChapters = mangaRepository.getAllLibraryChapters()
         val localMap = localChapters.associateBy { it.id }
 
-        // Dřív se přejímal remote stav, jen když remote.read a lokálně to ještě přečtené
-        // nebylo - jenže jednou přečtenou kapitolu (read=true) pak nešlo NIKDY dál
-        // synchronizovat: postup v jejím dalším čtení na jednom zařízení se ke druhému
-        // už nikdy nedostal, ať čas uplynul jakkoli. Teď se porovnává skutečný čas
-        // poslední změny na obou stranách (remote.updatedAt viz pushToCloud výš vs. lokální
-        // ChapterEntity.lastReadAt) - kdo měnil později, ten vyhrává, i uvnitř už přečtené
-        // kapitoly (další stránka, případně i zpětné "označit nepřečteno").
+        // LWW merge podle progressUpdatedAt s writer tie-breakem - viz mergeWithRemote výše.
+        // Díky tomu se synchronizuje i zpětné "označit nepřečteno" (dřív unread prohrál kvůli
+        // nulovému lastReadAt) i shodné milisekundové zápisy z dvou zařízení (dřív si každé
+        // nechalo svůj stav a kapitola divergovala navždy - JIYU-02).
         val toUpdate = remoteChapters.mapNotNull { remote ->
             val local = localMap[remote.id] ?: return@mapNotNull null
-            local.mergeWithRemote(remote)
+            local.mergeWithRemote(remote, writerId)
         }
         if (toUpdate.isNotEmpty()) {
             mangaRepository.upsertAllChapters(toUpdate)

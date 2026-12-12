@@ -48,12 +48,14 @@ class BackupRoundTripTest {
         mangaUpdatesId = 123456789012L, readingTimeMs = 5000L, addedAt = 111L, lastReadAt = 222L,
         comickHid = "hid-abc", resolvedMangaId = "resolved::/m/1", statusUpdatedAt = 9999L,
         contentTypeVerified = true, detailFetchedAt = 888L, lastChapterRefreshAt = 777L,
+        libraryStateChangedAt = 555L, libraryStateWriterId = "device-aaa",
     )
     private val chapter = ChapterEntity(
         id = "src::/ch/1", mangaId = manga.id, sourceId = "src", url = "/ch/1", name = "Ch 1 – „test“",
         chapterNumber = 1.5f, dateUpload = 999L, read = true, lastPageRead = 4, lastReadAt = 333L,
         lastScrollOffset = 77, downloadStatus = DownloadStatus.DOWNLOADED, localPath = "/dl/1", pageCount = 12,
         verifiedPageCount = 12, isFallbackSource = false,
+        progressUpdatedAt = 444L, progressWriterId = "device-bbb",
     )
 
     @Before

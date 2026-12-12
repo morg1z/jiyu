@@ -37,8 +37,11 @@ interface MangaDao {
     @Query("SELECT * FROM manga WHERE id IN (:ids)")
     suspend fun getByIds(ids: List<String>): List<MangaEntity>
 
-    @Query("UPDATE manga SET inLibrary = :inLibrary WHERE id = :id")
-    suspend fun setInLibrary(id: String, inLibrary: Boolean)
+    // stateChangedAt/writerId: razitko zmeny stavu pro sync LWW (JIYU-02/05). Lokalni akce
+    // nechavaji vychozi "ted a z tohoto zarizeni"; sync pull predava cas/writer vzdalene zmeny
+    // explicitne, aby se pri pristim pushi cas neinfloval a LWW zustal korektni.
+    @Query("UPDATE manga SET inLibrary = :inLibrary, libraryStateChangedAt = :stateChangedAt, libraryStateWriterId = :writerId WHERE id = :id")
+    suspend fun setInLibrary(id: String, inLibrary: Boolean, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "")
 
     @Query("SELECT * FROM manga WHERE id = :id")
     fun observeById(id: String): Flow<MangaEntity?>

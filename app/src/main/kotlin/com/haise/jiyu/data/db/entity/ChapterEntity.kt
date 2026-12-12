@@ -32,6 +32,17 @@ data class ChapterEntity(
     val lastPageRead: Int = 0,
     /** Kdy byla naposledy zapsána pozice čtení (lastPageRead/lastScrollOffset) - viz [com.haise.jiyu.ui.reader.ReaderViewModel] pro 10denní expiraci přesné pozice. */
     val lastReadAt: Long = 0L,
+    /** Čas poslední SÉMANTICKÉ změny stavu čtení (read/lastPageRead) - na rozdíl od [lastReadAt]
+     * se nemění pouhým posunem scrollu a hlavně se zapisuje i při "označit nepřečteno"/resetu
+     * (kde lastReadAt=0). Slouží pro last-write-wins synchronizaci: unread označené právě teď
+     * je NOVĚJŠÍ změna, ne starý stav, který by podle lastReadAt=0 vypadal jako nejstarší.
+     * Backfill v MIGRATION_49_50 = lastReadAt (lepší odhad neexistuje). */
+    val progressUpdatedAt: Long = 0L,
+    /** Writer poslední sémantické změny progressu pro deterministický tie-break synchronizace
+     * při shodném [progressUpdatedAt] (viz SyncRepository). Prázdný řetězec = změna pochází
+     * z TÓHOTO zařízení (není potřeba ukládat vlastní UUID do každého řádku); neprázdná hodnota
+     * je writer id přijaté ze vzdáleného řádku při merge. */
+    val progressWriterId: String = "",
     /** Přesná pozice scrollu ve webtoon (svislém) čtecím režimu, v pixelech od horního okraje stránky [lastPageRead]. */
     val lastScrollOffset: Int = 0,
     val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
