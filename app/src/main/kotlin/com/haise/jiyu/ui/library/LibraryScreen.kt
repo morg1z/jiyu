@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -208,8 +209,16 @@ fun LibraryScreen(
                     }
                 }
             }
-        } else if (continueReading.isEmpty() && recentlyAdded.isEmpty() && completed.isEmpty()) {
-            // ── Prázdný stav ─────────────────────────────────────────────────
+        } else if (continueReading == null || recentlyAdded == null || completed == null || libraryCount == null) {
+            // ── Nacitani (JIYU-101) ─────────────────────────────────────────
+            // Room jeste neemitoval - bez teto vetve by se v tomto okne vykreslil
+            // falesny prazdny stav "Tva knihovna ceka" i uzivateli s plnou knihovnou.
+            header()
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = GlowViolet)
+            }
+        } else if (libraryCount == 0) {
+            // ── Prázdný stav - az po potvrzeni, ze knihovna je opravdu prazdna ──
             header()
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 40.dp)) {
@@ -244,7 +253,10 @@ fun LibraryScreen(
             // ── Karusely ─────────────────────────────────────────────────────
             Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 header()
-                val heroItem = continueReading.firstOrNull()
+                val continueReadingItems = continueReading.orEmpty()
+                val recentlyAddedItems = recentlyAdded.orEmpty()
+                val completedItems = completed.orEmpty()
+                val heroItem = continueReadingItems.firstOrNull()
                 if (heroItem != null) {
                     HeroContinueReadingCard(
                         item = heroItem,
@@ -266,13 +278,13 @@ fun LibraryScreen(
                     modifier = Modifier.padding(top = 14.dp),
                 )
 
-                if (continueReading.isNotEmpty()) {
+                if (continueReadingItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_continue_reading),
                         onShowAll = { onOpenSection(LibrarySection.CONTINUE_READING) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(continueReading, key = { it.manga.id }) { item ->
+                            items(continueReadingItems, key = { it.manga.id }) { item ->
                                 ContinueReadingCard(
                                     item = item,
                                     progressPercent = progressPercentFor(item, chapterCounts),
@@ -287,13 +299,13 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (recentlyAdded.isNotEmpty()) {
+                if (recentlyAddedItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_recently_added),
                         onShowAll = { onOpenSection(LibrarySection.RECENTLY_ADDED) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(recentlyAdded, key = { it.id }) { manga ->
+                            items(recentlyAddedItems, key = { it.id }) { manga ->
                                 SimpleMangaCard(
                                     manga = manga,
                                     onClick = { onOpenManga(manga.id) },
@@ -303,13 +315,13 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (completed.isNotEmpty()) {
+                if (completedItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_completed),
                         onShowAll = { onOpenSection(LibrarySection.COMPLETED) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(completed, key = { it.id }) { manga ->
+                            items(completedItems, key = { it.id }) { manga ->
                                 SimpleMangaCard(
                                     manga = manga,
                                     onClick = { onOpenManga(manga.id) },
@@ -488,8 +500,8 @@ private fun HeroContinueReadingCard(
  */
 @Composable
 private fun LibraryStatsRow(
-    libraryCount: Int,
-    favoriteCount: Int,
+    libraryCount: Int?,
+    favoriteCount: Int?,
     todayReadingMinutes: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -501,14 +513,14 @@ private fun LibraryStatsRow(
         StatBox(
             icon = TablerIcons.Book,
             tint = Violet,
-            value = "$libraryCount",
+            value = libraryCount?.toString() ?: "–",
             label = stringResource(R.string.library_stats_books),
             modifier = Modifier.weight(1f),
         )
         StatBox(
             icon = TablerIcons.Heart,
             tint = Pink,
-            value = "$favoriteCount",
+            value = favoriteCount?.toString() ?: "–",
             label = stringResource(R.string.library_stats_favorites),
             modifier = Modifier.weight(1f),
         )
