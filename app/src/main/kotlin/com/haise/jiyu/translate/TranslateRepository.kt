@@ -812,18 +812,80 @@ class TranslateRepository @Inject constructor(
     }
 
     /**
-     * Napařuje uložené ruční opravy textu ([applyManualEdits]) a pozice
-     * ([applyManualPositionOffsets]) - vždy jen opravy pro [targetLanguage], aby česká
+     * Napařuje uložené ruční opravy textu i pozice jedním geometry/ordinal-aware
+     * průchodem ([applyManualEditsAware]) - vždy jen opravy pro [targetLanguage], aby česká
      * oprava neležela na anglickém přepočtu (audit TR-5).
      */
     private suspend fun List<TranslatedBlock>.withManualEdits(chapterId: String, pageIndex: Int, targetLanguage: String): List<TranslatedBlock> {
         val edits = manualDao.forPage(chapterId, pageIndex, targetLanguage)
         if (edits.isEmpty()) return this
-        val textEdited = applyManualEdits(this, edits.associate { normalizeOriginal(it.originalText) to it.text })
-        val offsets = edits
-            .filter { it.offsetXDp != null || it.offsetYDp != null }
-            .associate { normalizeOriginal(it.originalText) to ((it.offsetXDp ?: 0f) to (it.offsetYDp ?: 0f)) }
-        return applyManualPositionOffsets(textEdited, offsets)
+        // JIYU-06: geometry/ordinal-aware parovani - edit jedne z duplicitnich replik
+        // uz neprepise vsechny ostatni; legacy zaznamy bez pozice se paruji jen pri
+        // unikatnim textu (migrace nesmi nejednoznacnou opravu priradit naslepo).
+        return applyManualEditsAware(this, edits.map {
+            ManualEditMatch(
+                originalText = it.originalText,
+                text = it.text,
+                centerX = it.centerX,
+                centerY = it.centerY,
+                occurrenceOrdinal = it.occurrenceOrdinal,
+                offsetXDp = it.offsetXDp,
+                offsetYDp = it.offsetYDp,
+            )
+        })
+    }
+
+    /**
+     * Lookup-first pro [saveManualEdit] (JIYU-06): najde existujici zaznam tehoz
+     * uzivatelskeho zameru, aby re-edit/zeleznice opravy nevytvarely osirele radky.
+     * Pozicni save nejdriv zkusi nejblizsi pozicni radek v okruhu (OCR drift pri
+     * re-editu jinak vyrobi novy radek vedle stareho), potom - je-li jen JEDEN radek
+     * s timto textem - prevezme ho at je legacy nebo ne (jediny radek = nejednoznacnost
+     * neexistuje; duplicitni dormantni legacy radek prepurposed na pozicni je cistsi
+     * nez hromadeni mrtvych zaznamu). Ordinalni save (novely) paruje stejny ordinal,
+     * legacy-save bez identity jen unikatni radek.
+     */
+    private suspend fun findMatchingManualEdit(
+        chapterId: String,
+        pageIndex: Int,
+        targetLanguage: String,
+        originalText: String,
+        centerX: Float?,
+        centerY: Float?,
+        occurrenceOrdinal: Int?,
+    ): com.haise.jiyu.data.db.entity.ManualTranslationEntity? {
+        val sameText = manualDao.forPage(chapterId, pageIndex, targetLanguage)
+            .filter { normalizeOriginal(it.originalText) == normalizeOriginal(originalText) }
+        if (sameText.isEmpty()) return null
+        if (centerX != null && centerY != null) {
+            var best: com.haise.jiyu.data.db.entity.ManualTranslationEntity? = null
+            var bestDist = Float.MAX_VALUE
+            for (row in sameText) {
+                val rx = row.centerX ?: continue
+                val ry = row.centerY ?: continue
+                val dx = rx - centerX
+                val dy = ry - centerY
+                val dist = dx * dx + dy * dy
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = row
+                }
+            }
+            if (best != null && bestDist <= MANUAL_EDIT_MATCH_THRESHOLD * MANUAL_EDIT_MATCH_THRESHOLD) return best
+        }
+        if (occurrenceOrdinal != null) {
+            sameText.firstOrNull { it.occurrenceOrdinal == occurrenceOrdinal }?.let { return it }
+        }
+        // Hijack jedineho radku jen kdyz nema vlastni identitu (legacy). Pozicni radek
+        // mimo okruh je s jistotou JINA bublina - unest ho znamena prepsat opravu cizi
+        // bubliny (ztrata dat), zatimco novy radek pri ojedinelen massive-drift re-editu
+        // je jen neviditelny dormantni osirelec. Ordinalni analogie stejna.
+        val hijackable = sameText.singleOrNull()?.takeIf {
+            if (centerX != null) it.centerX == null
+            else if (occurrenceOrdinal != null) it.occurrenceOrdinal == null
+            else true
+        }
+        return hijackable
     }
 
     /**
@@ -839,8 +901,23 @@ class TranslateRepository @Inject constructor(
      *   naparuje jen na přepočet do téhož jazyka (audit TR-5), jinak by český edit
      *   překryl i anglický/německý překlad stejné bubliny.
      */
-    suspend fun saveManualEdit(chapterId: String, pageIndex: Int, originalText: String, text: String, targetLanguage: String, offsetXDp: Float? = null, offsetYDp: Float? = null) {
-        val id = manualEditId(chapterId, pageIndex, targetLanguage, originalText)
+    suspend fun saveManualEdit(
+        chapterId: String,
+        pageIndex: Int,
+        originalText: String,
+        text: String,
+        targetLanguage: String,
+        offsetXDp: Float? = null,
+        offsetYDp: Float? = null,
+        centerX: Float? = null,
+        centerY: Float? = null,
+        occurrenceOrdinal: Int? = null,
+    ) {
+        // Lookup-first (JIYU-06): re-edit/mazani musi trefit existujici zaznam tehoz
+        // zameru i pri OCR driftu, ne slepe pocitat fresh id (to by vedle sebe
+        // hromadilo osirele radky a smazani by netrefilo nic).
+        val matched = findMatchingManualEdit(chapterId, pageIndex, targetLanguage, originalText, centerX, centerY, occurrenceOrdinal)
+        val id = matched?.id ?: manualEditIdAware(chapterId, pageIndex, targetLanguage, originalText, centerX, centerY, occurrenceOrdinal)
         if (text.isBlank()) {
             manualDao.delete(id)
             return
@@ -857,6 +934,9 @@ class TranslateRepository @Inject constructor(
                 updatedAt = System.currentTimeMillis(),
                 offsetXDp = offsetXDp ?: existing?.offsetXDp,
                 offsetYDp = offsetYDp ?: existing?.offsetYDp,
+                centerX = centerX ?: existing?.centerX,
+                centerY = centerY ?: existing?.centerY,
+                occurrenceOrdinal = occurrenceOrdinal ?: existing?.occurrenceOrdinal,
             )
         )
     }
@@ -2517,17 +2597,23 @@ class TranslateRepository @Inject constructor(
      * Naparuje ulozene rucni opravy odstavcu (viz [saveNovelParagraphEdit]) na cerstve
      * prelozenou/cachovanou kapitolu - stejny princip jako [withManualEdits] u manga bublin,
      * jen misto seznamu bloku pracuje s [originalText] rozdelenym na odstavce (viz
-     * [applyManualEditsToNovelParagraphs]).
+     * [applyManualEditsToNovelParagraphsAware]).
      */
     private suspend fun String.withNovelManualEdits(chapterId: String, targetLanguage: String, originalText: String): String {
         val edits = manualDao.forPage(chapterId, NOVEL_MANUAL_EDIT_PAGE_INDEX, targetLanguage)
         if (edits.isEmpty()) return this
         val originalParagraphs = originalText.split("\n").filter { it.isNotBlank() }
         val translatedParagraphs = this.split("\n")
-        val edited = applyManualEditsToNovelParagraphs(
+        val edited = applyManualEditsToNovelParagraphsAware(
             translatedParagraphs = translatedParagraphs,
             originalParagraphs = originalParagraphs,
-            edits = edits.associate { normalizeOriginal(it.originalText) to it.text },
+            edits = edits.map {
+                ManualEditMatch(
+                    originalText = it.originalText,
+                    text = it.text,
+                    occurrenceOrdinal = it.occurrenceOrdinal,
+                )
+            },
         )
         return edited.joinToString("\n")
     }
@@ -2537,8 +2623,8 @@ class TranslateRepository @Inject constructor(
      * Znovupouziva stejnou [ManualTranslationEntity]/[saveManualEdit] jako manga bubliny, jen s
      * fixnim [NOVEL_MANUAL_EDIT_PAGE_INDEX] (novel kapitola nema "stranky").
      */
-    suspend fun saveNovelParagraphEdit(chapterId: String, originalParagraphText: String, text: String, targetLanguage: String) {
-        saveManualEdit(chapterId, NOVEL_MANUAL_EDIT_PAGE_INDEX, originalParagraphText, text, targetLanguage)
+    suspend fun saveNovelParagraphEdit(chapterId: String, originalParagraphText: String, text: String, targetLanguage: String, occurrenceOrdinal: Int? = null) {
+        saveManualEdit(chapterId, NOVEL_MANUAL_EDIT_PAGE_INDEX, originalParagraphText, text, targetLanguage, occurrenceOrdinal = occurrenceOrdinal)
     }
 
     /** Klíč cache přeložených novel - viz [novelCacheKey]. */

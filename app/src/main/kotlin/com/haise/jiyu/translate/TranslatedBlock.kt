@@ -70,7 +70,7 @@ data class TranslatedBlock(
     /**
      * Ruční posun vykresleného boxu bubliny v Dp - viz
      * [com.haise.jiyu.data.db.entity.ManualTranslationEntity.offsetXDp]/`offsetYDp` (odkud se
-     * napaří přes [applyManualPositionOffsets]) a [com.haise.jiyu.ui.reader.TranslationOverlay],
+     * napaří přes [applyManualEditsAware]) a [com.haise.jiyu.ui.reader.TranslationOverlay],
      * které o tuhle hodnotu posune vykreslený box PROTI vypočtené pozici. 0f (výchozí) = beze
      * změny - drtivá většina bublin nikdy ruční posun nedostane.
      */

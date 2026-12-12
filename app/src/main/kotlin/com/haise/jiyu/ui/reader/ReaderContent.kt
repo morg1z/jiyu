@@ -149,7 +149,7 @@ fun ReaderContent(
     // chapterId v callbacku - v nekonecnem webtoon scrollu muze bublina patrit
     // odscrollanemu segmentu jine kapitoly, nez je aktualni (audit RD-4/RD-10).
     onToggleBubbleFlip: (chapterId: String, pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _, _ -> },
-    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _, _ -> },
+    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _, _ -> },
     /** Per-chapter stránky s NEÚSPĚŠNÝM překladem - retry chip (viz
      *  ReaderViewModel.translateFailedPages). Paged proud se projektuje flattenem
      *  jako translatedPages; webtoon si chapterId řeší per segment. */
@@ -357,7 +357,7 @@ fun ReaderContent(
                 curlStyle = curlStyle,
                 flippedBubbles = pagedFlipped,
                 onToggleBubbleFlip = { pi, bi -> val (cid, li) = pagedLocateChapter(pi); onToggleBubbleFlip(cid, li, bi) },
-                onEditBubble = { pi, ot, ct, x, y -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y) },
+                onEditBubble = { pi, ot, ct, x, y, cx, cy -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y, cx, cy) },
                 translateFailedPages = pagedFailed,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
@@ -395,7 +395,7 @@ fun ReaderContent(
                 volumeKeysNav = volumeKeysNav,
                 flippedBubbles = pagedFlipped,
                 onToggleBubbleFlip = { pi, bi -> val (cid, li) = pagedLocateChapter(pi); onToggleBubbleFlip(cid, li, bi) },
-                onEditBubble = { pi, ot, ct, x, y -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y) },
+                onEditBubble = { pi, ot, ct, x, y, cx, cy -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y, cx, cy) },
                 translateFailedPages = pagedFailed,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
