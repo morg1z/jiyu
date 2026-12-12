@@ -117,7 +117,8 @@ object CommunitySources {
         t("ext:asialotuss", "AsiaLotuss", "https://asialotuss.com", "es"),
         t("ext:bymichiby", "Bymichiby", "https://bymichiby.com", "es", adult = true),
         t("ext:dojing", "Dojing", "https://dojing.net", "id", adult = true, date = "MMM d, yyyy"),
-        t("ext:elftoon", "Elftoon", "https://elftoon.com", "en"),
+        // ElfToon presunut do vlastni tridy ElfToonSource (CSR web s internim JSON API,
+        // Themesia template nefunguje) - id "ext:elftoon" zustava kvuli knihovne.
         t("ext:gaiatoon", "GaiaToon", "https://gaiatoon.com", "tr"),
         t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar"),
         t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id"),
