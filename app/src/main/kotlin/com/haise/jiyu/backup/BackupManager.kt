@@ -214,6 +214,8 @@ class BackupManager @Inject constructor(
                 f("contentTypeVerified", m.contentTypeVerified)
                 f("detailFetchedAt",     m.detailFetchedAt)
                 f("lastChapterRefreshAt", m.lastChapterRefreshAt)
+                f("libraryStateChangedAt", m.libraryStateChangedAt)
+                f("libraryStateWriterId", m.libraryStateWriterId)
                 name("categoryIds").beginArray()
                 (d.categoryIdsByManga[m.id] ?: emptyList()).forEach { value(it) }
                 endArray()
@@ -242,6 +244,8 @@ class BackupManager @Inject constructor(
                 f("verifiedPageCount", c.verifiedPageCount ?: -1)
                 f("isFallbackSource", c.isFallbackSource)
                 f("fallbackChapterId", c.fallbackChapterId ?: "")
+                f("progressUpdatedAt", c.progressUpdatedAt)
+                f("progressWriterId", c.progressWriterId)
             }
 
             w.array("notes", d.notes) { n ->
@@ -432,21 +436,24 @@ internal fun mergeCategoriesByName(
 }
 
 /**
- * Když má lokální kapitola novější `lastReadAt` než ta ze zálohy, ponechá se lokální stav čtení
- * (`read`, `lastPageRead`, `lastReadAt`, `lastScrollOffset`) - záloha se obnovuje typicky starší
- * než to, co uživatel mezitím přečetl.
+ * Když má lokální kapitola novější změnu progresu (`progressUpdatedAt` - JIYU-02) než ta ze zálohy,
+ * ponechá se lokální stav čtení - záloha se obnovuje typicky starší než to, co uživatel mezitím
+ * přečetl. Dřív se porovnávalo `lastReadAt` - jenže "označit nepřečteno" ho nuluje, takže čerstvé
+ * lokální UNREAD prohrálo proti starší záloze se stale-read stavem a obnova ho tiše vrátila zpět.
  */
 internal fun keepNewerLocalProgress(
     backupChapters: List<ChapterEntity>,
     localById: Map<String, ChapterEntity>,
 ): List<ChapterEntity> = backupChapters.map { b ->
     val local = localById[b.id]
-    if (local != null && local.lastReadAt > b.lastReadAt) {
+    if (local != null && local.progressUpdatedAt > b.progressUpdatedAt) {
         b.copy(
             read = local.read,
             lastPageRead = local.lastPageRead,
             lastReadAt = local.lastReadAt,
             lastScrollOffset = local.lastScrollOffset,
+            progressUpdatedAt = local.progressUpdatedAt,
+            progressWriterId = local.progressWriterId,
         )
     } else {
         b
@@ -575,6 +582,11 @@ internal fun parseBackupJson(json: String): ParsedBackup {
                 contentTypeVerified     = m.optBoolean("contentTypeVerified", false),
                 detailFetchedAt         = m.optLong("detailFetchedAt", 0L),
                 lastChapterRefreshAt    = m.optLong("lastChapterRefreshAt", 0L),
+                // Zalohy pred v50 tato pole nemaji - 0/"" je bezpecny default:
+                // effectiveLibraryStateChangedAt() padne zpet na addedAt, stejne
+                // jako backfill v MIGRATION_49_50.
+                libraryStateChangedAt   = m.optLong("libraryStateChangedAt", 0L),
+                libraryStateWriterId    = m.optString("libraryStateWriterId", ""),
             )
         val ids = m.optJSONArray("categoryIds") ?: JSONArray()
         entity to (0 until ids.length()).map { j -> entity.id to ids.getString(j) }
@@ -610,6 +622,10 @@ internal fun parseBackupJson(json: String): ParsedBackup {
             verifiedPageCount = c.optInt("verifiedPageCount", -1).takeIf { it >= 0 },
             isFallbackSource = c.optBoolean("isFallbackSource", false),
             fallbackChapterId = c.optString("fallbackChapterId").ifBlank { null },
+            // Zaloha pred v50: semanticke razitko zmeny progresu neznamena - backfill
+            // z lastReadAt (stejna konvence jako MIGRATION_49_50), writer neznamy.
+            progressUpdatedAt = c.optLong("progressUpdatedAt", c.optLong("lastReadAt", 0L)),
+            progressWriterId  = c.optString("progressWriterId", ""),
         )
     }
 

@@ -1,5 +1,6 @@
--- Jiyū Cloud Schema - AKTUÁLNÍ STAV živého projektu (Supabase "jiyu"), stav k 2026-09-24 po migracích
--- 20260920134343_harden_rls_indexes_grants a 20260924120000_fk_cascade_uuid_types (FK mají ON DELETE
+-- Jiyū Cloud Schema - AKTUÁLNÍ STAV živého projektu (Supabase "jiyu"), stav k 2026-12-12 po migraci
+-- 20261212170000_sync_atomic_lww (writer_id/revision sloupce + atomická RPC sync_push). Předchozí stav:
+-- migrace 20260920134343_harden_rls_indexes_grants a 20260924120000_fk_cascade_uuid_types (FK mají ON DELETE
 -- CASCADE, user_id je všude UUID).
 --
 -- Tenhle soubor je souhrn stavu, ne postup: nové změny se dělají jako migrace ve složce supabase/migrations
@@ -20,6 +21,8 @@ CREATE TABLE IF NOT EXISTS public.manga_sync (
   cover_url   TEXT,
   in_library  BOOLEAN NOT NULL DEFAULT FALSE,
   updated_at  BIGINT  NOT NULL,
+  writer_id   TEXT    NOT NULL DEFAULT '',
+  revision    BIGINT  NOT NULL DEFAULT 0,
   PRIMARY KEY (id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_manga_sync_user_updated ON public.manga_sync (user_id, updated_at);
@@ -36,6 +39,8 @@ CREATE TABLE IF NOT EXISTS public.chapter_sync (
   read            BOOLEAN NOT NULL DEFAULT FALSE,
   last_page_read  INTEGER NOT NULL DEFAULT 0,
   updated_at      BIGINT  NOT NULL,
+  writer_id       TEXT    NOT NULL DEFAULT '',
+  revision        BIGINT  NOT NULL DEFAULT 0,
   PRIMARY KEY (id, user_id)
 );
 CREATE INDEX IF NOT EXISTS idx_chapter_sync_user_updated ON public.chapter_sync (user_id, updated_at);
@@ -43,6 +48,15 @@ ALTER TABLE public.chapter_sync ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users manage own chapter_sync" ON public.chapter_sync
   FOR ALL TO authenticated
   USING ((select auth.uid()) = user_id) WITH CHECK ((select auth.uid()) = user_id);
+
+-- ── sync_push RPC (JIYU-05, migrace 20261212170000) ─────────────────────────
+-- Atomický push: celá dávka (manga_rows + chapter_rows jsonb) se aplikuje v jedné transakci,
+-- každý řádek jako compare-and-set na LWW klíči (updated_at, writer_id) - přepis jen
+-- lexikograficky novějším klíčem, shodný klíč = no-op. writer_id je stabilní id zařízení,
+-- které změnu zapsalo (tie-break při shodné milisekundě); revision = počítadlo aplikovaných
+-- zápisů. user_id se vynucuje z auth.uid(), ne z payloadu. Klient bez nasazené migrace
+-- používá legacy plain upsert cestu (neatomickou, bez tie-breaku).
+-- EXECUTE má jen role authenticated (revoked from public).
 
 -- ── user_settings_sync (zatím nepoužito) ─────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.user_settings_sync (

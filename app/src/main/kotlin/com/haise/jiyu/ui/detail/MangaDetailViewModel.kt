@@ -1061,7 +1061,14 @@ class MangaDetailViewModel @Inject constructor(
 
     fun markChapterRead(chapterId: String, read: Boolean) {
         viewModelScope.launch {
-            repository.updateReadProgress(chapterId, read = read, lastPageRead = 0)
+            // Rucni "precteno" razitkuje cas zmeny stejne jako davkove markChaptersRead -
+            // lastReadAt=0 by vymazal cas posledniho cteni (ztrata udaje o aktivite) a proti
+            // davkovemu chovani bylo nekonzistentni. U "neprecteno" zustava 0 (semantika
+            // resetu pozice - viz ChapterDao.updateProgress).
+            repository.updateReadProgress(
+                chapterId, read = read, lastPageRead = 0,
+                lastReadAt = if (read) System.currentTimeMillis() else 0L,
+            )
         }
     }
 

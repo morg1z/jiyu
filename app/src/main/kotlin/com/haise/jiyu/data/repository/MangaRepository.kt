@@ -228,13 +228,17 @@ class MangaRepository @Inject constructor(
     suspend fun registerPreview(manga: SManga): String =
         upsertMangaMetadata(manga, forceInLibrary = false)
 
-    /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny. */
-    suspend fun addExistingToLibrary(mangaId: String) {
+    /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny.
+     *  `stateChangedAt`/`writerId` předává jen sync pull s hodnotami vzdálené změny -
+     *  lokální přidání nechává výchozí "teď a z tohoto zařízení". */
+    suspend fun addExistingToLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
         val existing = mangaDao.getById(mangaId) ?: return
         mangaDao.upsert(
             existing.copy(
                 inLibrary = true,
                 addedAt = if (existing.addedAt == 0L) System.currentTimeMillis() else existing.addedAt,
+                libraryStateChangedAt = stateChangedAt,
+                libraryStateWriterId = writerId,
             )
         )
     }
@@ -263,6 +267,10 @@ class MangaRepository @Inject constructor(
                     // přepsat ani zdrojový per-title parse, oracle je autoritativnější.
                     contentType = if (existing.contentTypeVerified || manga.contentType.isBlank() || (manga.contentType == "MANGA" && existing.contentType != "MANGA")) existing.contentType else manga.contentType,
                     addedAt = if (forceInLibrary && existing.addedAt == 0L) System.currentTimeMillis() else existing.addedAt,
+                    // Prechod do knihovny je zmena stavu - razitkuje se pro sync LWW.
+                    // Uz v knihovne / dal mimo knihovnu = beze zmeny.
+                    libraryStateChangedAt = if (!existing.inLibrary && forceInLibrary) System.currentTimeMillis() else existing.libraryStateChangedAt,
+                    libraryStateWriterId = if (!existing.inLibrary && forceInLibrary) "" else existing.libraryStateWriterId,
                 )
             )
         } else {
@@ -282,6 +290,7 @@ class MangaRepository @Inject constructor(
                     year = manga.year,
                     contentType = manga.contentType,
                     addedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
+                    libraryStateChangedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
                 )
             )
         }
@@ -357,14 +366,14 @@ class MangaRepository @Inject constructor(
     // db.withTransaction - 3 nezavisle zapisy bez ni mohly pri pádu appky uprostred nechat
     // nekonzistentni stav (napr. inLibrary=false, ale stary read progress nesmazany -
     // nahlaseno v auditu).
-    suspend fun removeFromLibrary(mangaId: String) {
+    suspend fun removeFromLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
         val downloadedPaths = db.withTransaction {
             val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
             val deletableDownloads = downloadedChapters.filter {
                 !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
             }
-            mangaDao.setInLibrary(mangaId, false)
+            mangaDao.setInLibrary(mangaId, false, stateChangedAt, writerId)
             mangaDao.resetReadProgress(mangaId)
             chapterDao.resetProgressForManga(mangaId)
             // Bez tohohle zůstaly kapitoly "stažené" s localPath na smazané soubory.
