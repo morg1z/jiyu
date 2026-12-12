@@ -306,11 +306,12 @@ interface ChapterDao {
     //    knihovny) zaplavila Novinky celym archivem, jako by slo o 8 novych vydani
     //    (nahlaseno uzivatelem). Porovnanim s `addedAt` (kdy uzivatel mangu pridal) zustanou
     //    ve feedu jen kapitoly objevene AZ POTOM - tedy skutecne nove.
-    // 2) `c.id = (SELECT ... ORDER BY discoveredAt ASC LIMIT 1)` - u agregovanych zdroju
+    // 2) dedup na jednoho reprezentanta cisla kapitoly - u agregovanych zdroju
     //    (ComicK) muze stejne cislo kapitoly vydat vic prekladatelskych skupin zvlast, kazda
     //    jako samostatny radek - bez tehle podminky by kazda skupina znamenala vlastni
-    //    polozku ve feedu (uzivatel hlasil 3 upozorneni na stejnou kapitolu). Vybere se jen
-    //    NEJDRIV objevena skupina jako zastupce cisla kapitoly.
+    //    polozku ve feedu (uzivatel hlasil 3 upozorneni na stejnou kapitolu). Reprezentant
+    //    se vybira jazykove aware (EN > neznamy > ne-EN, viz window ORDER BY), ne slepe
+    //    nejdriv objeveny - jinak feed ukazoval cizojazycne titulky (JIYU-111).
     // 3) `c.discoveredAt > MIN(discoveredAt)` - prvni objevena davka je vzdy zakladni
     //    naplneni titulu (kapitoly vlozene jednim refresem sdili stejny timestamp), tudiz
     //    nikdy "novinka". Bez tehle podminky by ve feedu visely stare kapitoly z manga,
@@ -337,7 +338,23 @@ interface ChapterDao {
             SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt,
                    ROW_NUMBER() OVER (
                        PARTITION BY c.mangaId, c.chapterNumber
-                       ORDER BY c.discoveredAt ASC, c.id ASC
+                       ORDER BY
+                           -- JIYU-111: jazykove aware poradi reprezentanta. Feed driv bral
+                           -- slepe nejdriv objeveny radek, zatimco worker/detail preferuji
+                           -- EN - uzivatel tak videl ve feedu indonesky nazev kapitoly,
+                           -- kterou by strict EN gate vubec neotevrel. Poradi zrcadli
+                           -- languageOpenRank v ChapterLanguage.kt: explicitni EN (0),
+                           -- neznamy jazyk null/blank (1 - prochazi strict gate, zdroj
+                           -- jazyk nerozlisuje), teprve pak explicitni ne-EN (2). Uvnitr
+                           -- stejne ranku rozhoduje nejdriv objeveny radek jako drive.
+                           CASE
+                               WHEN LOWER(CASE WHEN INSTR(c.language, '-') > 0
+                                               THEN SUBSTR(c.language, 1, INSTR(c.language, '-') - 1)
+                                               ELSE IFNULL(c.language, '') END) = 'en' THEN 0
+                               WHEN c.language IS NULL OR TRIM(c.language) = '' THEN 1
+                               ELSE 2
+                           END ASC,
+                           c.discoveredAt ASC, c.id ASC
                    ) AS chapterRowNumber,
                    MIN(c.discoveredAt) OVER (PARTITION BY c.mangaId) AS minDiscoveredAt
             FROM chapter c

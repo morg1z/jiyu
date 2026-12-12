@@ -32,9 +32,9 @@ class ChapterDaoUpdatesFeedTest {
         description = null, status = null, inLibrary = inLibrary, addedAt = addedAt,
     )
 
-    private fun chapter(id: String, mangaId: String, number: Float, discoveredAt: Long) = ChapterEntity(
+    private fun chapter(id: String, mangaId: String, number: Float, discoveredAt: Long, language: String? = null) = ChapterEntity(
         id = id, mangaId = mangaId, sourceId = "src", url = "/$id", name = "Ch $number",
-        chapterNumber = number, dateUpload = 0L, discoveredAt = discoveredAt,
+        chapterNumber = number, dateUpload = 0L, discoveredAt = discoveredAt, language = language,
     )
 
     @Before
@@ -122,5 +122,68 @@ class ChapterDaoUpdatesFeedTest {
 
         assertEquals(listOf("c2"), feed.map { it.chapterId })
         assertEquals(2_000L, feed.single().let { dao.getById(it.chapterId)!!.discoveredAt })
+    }
+
+    // ── JIYU-111: jazykove aware dedup reprezentant ──────────────────────────
+
+    @Test
+    fun `english variant represents the chapter even when discovered after a foreign one`() = runTest {
+        db.mangaDao().upsert(manga("m1", addedAt = 1_000L))
+        dao.insertNewOnly(listOf(chapter("c1", "m1", 1f, discoveredAt = 1_005L)))
+        // Indoneska verze objevena DRIV, anglicka pozdeji - reprezentant musi byt EN,
+        // jinak feed ukazuje cizojazycny nazev a tapnuti otevre kapitolu, kterou by
+        // strict EN gate v agregatu vubec neotevrel.
+        dao.insertNewOnly(listOf(
+            chapter("c7-id", "m1", 7f, discoveredAt = 2_000L, language = "id"),
+            chapter("c7-en", "m1", 7f, discoveredAt = 2_100L, language = "en"),
+        ))
+
+        val feed = dao.observeUpdates().first()
+
+        assertEquals(listOf("c7-en"), feed.map { it.chapterId })
+    }
+
+    @Test
+    fun `null language outranks an explicitly foreign variant`() = runTest {
+        db.mangaDao().upsert(manga("m1", addedAt = 1_000L))
+        dao.insertNewOnly(listOf(chapter("c1", "m1", 1f, discoveredAt = 1_005L)))
+        dao.insertNewOnly(listOf(
+            chapter("c7-pt", "m1", 7f, discoveredAt = 2_000L, language = "pt-br"),
+            chapter("c7-unknown", "m1", 7f, discoveredAt = 2_100L, language = null),
+        ))
+
+        val feed = dao.observeUpdates().first()
+
+        assertEquals(listOf("c7-unknown"), feed.map { it.chapterId })
+    }
+
+    @Test
+    fun `explicit english outranks null language`() = runTest {
+        db.mangaDao().upsert(manga("m1", addedAt = 1_000L))
+        dao.insertNewOnly(listOf(chapter("c1", "m1", 1f, discoveredAt = 1_005L)))
+        dao.insertNewOnly(listOf(
+            chapter("c7-unknown", "m1", 7f, discoveredAt = 2_000L, language = null),
+            chapter("c7-en", "m1", 7f, discoveredAt = 2_100L, language = "en-us"),
+        ))
+
+        val feed = dao.observeUpdates().first()
+
+        assertEquals(listOf("c7-en"), feed.map { it.chapterId })
+    }
+
+    @Test
+    fun `foreign-only chapter keeps its earliest discovered representative`() = runTest {
+        db.mangaDao().upsert(manga("m1", addedAt = 1_000L))
+        dao.insertNewOnly(listOf(chapter("c1", "m1", 1f, discoveredAt = 1_005L)))
+        // Zadna EN/null varianta - kompletnost cislovani (stejne jako preferEnglishChapters
+        // v detailu): reprezentant zustava nejdriv objeveny radek.
+        dao.insertNewOnly(listOf(
+            chapter("c7-id", "m1", 7f, discoveredAt = 2_000L, language = "id"),
+            chapter("c7-vi", "m1", 7f, discoveredAt = 2_100L, language = "vi"),
+        ))
+
+        val feed = dao.observeUpdates().first()
+
+        assertEquals(listOf("c7-id"), feed.map { it.chapterId })
     }
 }
