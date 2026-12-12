@@ -130,25 +130,37 @@ class LibraryViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── Dashboard karusely (hlavní Knihovna) ────────────────────────────────────
-    val continueReading: StateFlow<List<com.haise.jiyu.data.db.ContinueReadingItem>> = repository.observeContinueReading()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // JIYU-101: nullable loading pattern - null znamena "jeste nenacetlo se", ne
+    // "prazdne". Bez toho vsechny tri toky startuji jako emptyList a uzivatel s
+    // plnou knihovnou vidi po startu falesny prazdny stav "Tva knihovna ceka",
+    // dokud Room neemituje (u 1 115 titulu je to viditelne okno). Prazdny stav
+    // se smi vykreslit az po potvrzeni, ze knihovna je opravdu prazdna.
+    val continueReading: StateFlow<List<com.haise.jiyu.data.db.ContinueReadingItem>?> = repository.observeContinueReading()
+        .map { it as List<com.haise.jiyu.data.db.ContinueReadingItem>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val recentlyAdded: StateFlow<List<MangaEntity>> = repository.observeRecentlyAdded()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val recentlyAdded: StateFlow<List<MangaEntity>?> = repository.observeRecentlyAdded()
+        .map { it as List<MangaEntity>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val completed: StateFlow<List<MangaEntity>> = repository.observeCompleted()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val completed: StateFlow<List<MangaEntity>?> = repository.observeCompleted()
+        .map { it as List<MangaEntity>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val downloadedPerManga: StateFlow<Map<String, Int>> = repository.observeDownloadedCountPerManga()
         .map { list -> list.associate { it.mangaId to it.count } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // ── Statistiky pro dashboard hlavičku ────────────────────────────────────
-    val libraryCount: StateFlow<Int> = repository.observeLibraryCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    // JIYU-101: nullable - count 0 je platna hodnota (prazdna knihovna), kterou
+    // ale nesmime ukazat pred prvni emisi jako falesne "0 titulu".
+    val libraryCount: StateFlow<Int?> = repository.observeLibraryCount()
+        .map { it as Int? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val favoriteCount: StateFlow<Int> = repository.observeFavoriteCount()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val favoriteCount: StateFlow<Int?> = repository.observeFavoriteCount()
+        .map { it as Int? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val todayReadingMinutes: StateFlow<Int> = settings.todayReadingTimeMs
         .map { ms -> (ms / 60_000L).toInt() }

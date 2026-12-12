@@ -84,13 +84,15 @@ fun LibrarySectionScreen(
 
     // Kapitola/cas se lisi podle sekce - continueReading nese navic posledni kapitolu,
     // ostatni sekce jen holy MangaEntity.
+    // orEmpty() - nulovy loading stav se zde chova jako prazdny seznam; sekcni
+    // obrazovka nema falesny empty-state problem (JIYU-101 resi jen hlavni dashboard).
     val chapterInfoByMangaId: Map<String, com.haise.jiyu.data.db.ContinueReadingItem> =
-        if (section == LibrarySection.CONTINUE_READING) continueReading.associateBy { it.manga.id } else emptyMap()
+        if (section == LibrarySection.CONTINUE_READING) continueReading.orEmpty().associateBy { it.manga.id } else emptyMap()
 
     val items: List<MangaEntity> = when (section) {
-        LibrarySection.CONTINUE_READING -> continueReading.map { it.manga }
-        LibrarySection.RECENTLY_ADDED -> recentlyAdded
-        LibrarySection.COMPLETED -> completed
+        LibrarySection.CONTINUE_READING -> continueReading.orEmpty().map { it.manga }
+        LibrarySection.RECENTLY_ADDED -> recentlyAdded.orEmpty()
+        LibrarySection.COMPLETED -> completed.orEmpty()
     }
 
     // U rozečtených titulů vede klepnutí rovnou do poslední kapitoly, stejně jako v karuselu
