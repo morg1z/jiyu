@@ -432,6 +432,7 @@ class SourceManager @Inject constructor(
         ),
         MadaraSource("mangazin", "Mangazin", "https://mangazin.org", client, contentTypeOverride = "MANHUA", selectors = MadaraSelectors(commentStyle = MadaraCommentStyle.WPDISCUZ),
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            isBroken = true, brokenReason = "Domena mangazin.org je mrtva (NXDOMAIN, audit 2026-12)",
         ),
         // Cocomic - yaoi/BL web s dominantne explicitnim katalogem (audit 2026-11).
         MadaraSource("cocomic",       "Cocomic",            "https://cocomic.co",           client, contentTypeOverride = "MANHWA", isAdultOverride = true,
@@ -510,7 +511,7 @@ class SourceManager @Inject constructor(
         mangaDotNetSource,
         kaliScanSource,
         mangaCloudSource,
-        MangaThemesiaSource("galaxymanga", "Galaxy Manga", "https://galaxymanga.io", client, contentTypeOverride = "MANHWA"),
+        MangaThemesiaSource("galaxymanga", "Galaxy Manga", "https://galaxymanga.io", client, contentTypeOverride = "MANHWA", isBroken = true, brokenReason = "Domena galaxymanga.io je mrtva (NXDOMAIN); .org zije, ale je za JS vyzvou Joken (audit 2026-12)"),
         kuraMangaSource,
         // ── Novely (nový vlastní scraping) ───────────────────────────────────
         // LightNovelWorld odstraneno 2026-08-24 - web se oficialne zavrel a presunul

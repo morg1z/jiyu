@@ -52,6 +52,8 @@ class ZeistMangaSource(
     private val userAgent: String = SourceHttp.USER_AGENT_DESKTOP,
     /** Blog vubec nepouziva Blogger labely - filtr by v UI ukazal prazdny seznam. */
     private val supportsTags: Boolean = true,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     override val contentType: String get() = contentTypeOverride

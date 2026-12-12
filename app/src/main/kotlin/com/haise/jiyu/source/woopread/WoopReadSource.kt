@@ -73,7 +73,10 @@ class WoopReadSource @Inject constructor(private val client: OkHttpClient) : Man
             .mapNotNull { a ->
                 val href = a.attr("href").ifBlank { return@mapNotNull null }
                 val img = a.selectFirst("img") ?: return@mapNotNull null
-                val title = img.attr("alt").removePrefix("Cover image for ").trim().ifBlank { return@mapNotNull null }
+                // Web presel z alt="Cover image for X" na prazdny alt + titul jako
+                // text v <h3> (Next.js redesign, audit 2026-12) - h3 ma prednost.
+                val title = a.selectFirst("h3")?.text()?.trim()?.ifBlank { null }
+                    ?: img.attr("alt").removePrefix("Cover image for ").trim().ifBlank { return@mapNotNull null }
                 SManga(sourceId = id, url = "$base$href", title = title, coverUrl = coverFromSrcSet(img), contentType = "NOVEL")
             }
 
