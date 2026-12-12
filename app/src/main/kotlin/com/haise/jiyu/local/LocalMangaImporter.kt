@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.room.withTransaction
+import com.haise.jiyu.util.sortedNatural
 import com.haise.jiyu.data.db.AppDatabase
 import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.MangaDao
@@ -87,7 +88,10 @@ class LocalMangaImporter @Inject constructor(
             )
             if (extracted.isEmpty()) error("Archiv neobsahuje žádné obrázky")
             validateExtractedImages(extracted)
-            val imageNames = extracted.map { it.name }.sorted()
+            // JIYU-10: natural sort - importy si drzi puvodni nazvy z archivu a lexikalni
+            // razeni davalo 1, 10, 2 misto 1, 2, 10. Deterministicky tie-break je soucasti
+            // comparatoru, takze poradi stranek je pro stejny archiv vzdy stejne.
+            val imageNames = extracted.map { it.name }.sortedNatural()
 
             // Staging i final lezi v jednom rodici; rename je na beznem Android/linuxovem
             // souborovem systemu atomicke publikovani uz kompletne zvalidovaneho adresare.
