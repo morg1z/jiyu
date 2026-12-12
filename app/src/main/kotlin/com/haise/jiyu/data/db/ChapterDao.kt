@@ -10,8 +10,13 @@ import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import kotlinx.coroutines.flow.Flow
 
-data class MangaUnreadCount(val mangaId: String, val count: Int)
 data class MangaTotalCount(val mangaId: String, val count: Int)
+
+/** Atomicky par poctu pro titul - total i unread vzniknou z JEDNOHO scanu tabulky
+ *  chapter, takže na rozdíl od dřívějších dvou nezávislých dotazů (každý s vlastní
+ *  invalidací/debounce) nemůže UI nikdy vidět total čerstvější než unread - transient
+ *  "total - 0 = plně přečteno" (JIYU-21). */
+data class MangaChapterCount(val mangaId: String, val total: Int, val unread: Int)
 data class MangaDownloadedCount(val mangaId: String, val count: Int)
 
 /** Parcialni update jen sloupce `language` - backfill pro existujici radky, ktere
@@ -216,7 +221,7 @@ interface ChapterDao {
     fun observeReadCount(): Flow<Int>
 
     /** Jednorázové deduplikované počty pro obrazovku Statistik - stejná logika slučování
-     * skupinových duplicit jako [observeTotalCounts]/[observeUnreadCounts] (agregátorské zdroje
+     * skupinových duplicit jako [observeChapterCounts] (agregátorské zdroje
      * typu ComicK mají řádek na skupinu, ne na kapitolu), jen sjednocené do jednoho čísla
      * napříč knihovnou. */
     @Query(
@@ -255,29 +260,27 @@ interface ChapterDao {
     // (tam je group by no-op). Kapitoly s číslem 0 (parser číslo nenašel) se NESLUČUJÍ -
     // každá je samostatná (klíč = id), jinak by se všechny "bezčíselné" kapitoly titulu
     // počítaly jako jedna.
+    // Atomická náhrada dřívějších observeUnreadCounts/observeTotalCounts (JIYU-21):
+    // jeden scan, stejná dedup sémantika (chapterNumber>0 -> exact číslo, jinak id;
+    // bezčíselné kapitoly se neslčují). unread = dedup klíče, kde ŽÁDNÁ verze není
+    // přečtená; total = všechny dedup klíče. Kromě atomičnosti je to i rychlejší -
+    // jeden průchod tabulkou místo dvou.
     @Query(
         """
-        SELECT mangaId, COUNT(*) as count FROM (
-            SELECT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
+        SELECT mangaId,
+               COUNT(*) AS total,
+               SUM(CASE WHEN anyRead = 0 THEN 1 ELSE 0 END) AS unread
+        FROM (
+            SELECT mangaId,
+                   (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey,
+                   MAX(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS anyRead
             FROM chapter
             GROUP BY mangaId, chapterKey
-            HAVING SUM(CASE WHEN read = 1 THEN 1 ELSE 0 END) = 0
         )
         GROUP BY mangaId
         """
     )
-    fun observeUnreadCounts(): Flow<List<MangaUnreadCount>>
-
-    @Query(
-        """
-        SELECT mangaId, COUNT(*) as count FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter
-        )
-        GROUP BY mangaId
-        """
-    )
-    fun observeTotalCounts(): Flow<List<MangaTotalCount>>
+    fun observeChapterCounts(): Flow<List<MangaChapterCount>>
 
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE downloadStatus = 'DOWNLOADED' GROUP BY mangaId")
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>>

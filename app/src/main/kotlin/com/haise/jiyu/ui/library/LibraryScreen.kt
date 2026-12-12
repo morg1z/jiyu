@@ -105,8 +105,7 @@ fun LibraryScreen(
     val continueReading   by viewModel.continueReading.collectAsStateWithLifecycle()
     val recentlyAdded      by viewModel.recentlyAdded.collectAsStateWithLifecycle()
     val completed           by viewModel.completed.collectAsStateWithLifecycle()
-    val unreadCounts         by viewModel.unreadCounts.collectAsStateWithLifecycle()
-    val totalCounts           by viewModel.totalCounts.collectAsStateWithLifecycle()
+    val chapterCounts         by viewModel.chapterCounts.collectAsStateWithLifecycle()
     val libraryCount            by viewModel.libraryCount.collectAsStateWithLifecycle()
     val favoriteCount             by viewModel.favoriteCount.collectAsStateWithLifecycle()
     val todayReadingMinutes        by viewModel.todayReadingMinutes.collectAsStateWithLifecycle()
@@ -249,7 +248,7 @@ fun LibraryScreen(
                 if (heroItem != null) {
                     HeroContinueReadingCard(
                         item = heroItem,
-                        progressPercent = progressPercentFor(heroItem, unreadCounts, totalCounts),
+                        progressPercent = progressPercentFor(heroItem, chapterCounts),
                         onFavoriteToggle = { viewModel.toggleFavorite(heroItem.manga.id, heroItem.manga.isFavorite) },
                         onOpenDetail = { onOpenManga(heroItem.manga.id) },
                         onContinue = {
@@ -276,7 +275,7 @@ fun LibraryScreen(
                             items(continueReading, key = { it.manga.id }) { item ->
                                 ContinueReadingCard(
                                     item = item,
-                                    progressPercent = progressPercentFor(item, unreadCounts, totalCounts),
+                                    progressPercent = progressPercentFor(item, chapterCounts),
                                     onOpenDetail = { onOpenManga(item.manga.id) },
                                     onContinue = {
                                         val chapterId = item.manga.lastReadChapterId
@@ -342,7 +341,10 @@ fun LibraryScreen(
  * Bez známého počtu stranek (staré záznamy z dob, kdy se verifiedPageCount ještě neukládal)
  * se vrať na dřívější podíl přečtených kapitol - lepší odhad než 0 %.
  */
-internal fun progressPercentFor(item: ContinueReadingItem, unreadCounts: Map<String, Int>, totalCounts: Map<String, Int>): Int {
+internal fun progressPercentFor(
+    item: ContinueReadingItem,
+    chapterCounts: Map<String, com.haise.jiyu.data.db.MangaChapterCount>?,
+): Int? {
     if (item.lastChapterRead == true) return 100
     val pageCount = item.lastPageCount ?: 0
     if (pageCount > 0) {
@@ -350,9 +352,13 @@ internal fun progressPercentFor(item: ContinueReadingItem, unreadCounts: Map<Str
         // Rozctena kapitola nemuze ukazat 100 % - to patri jen read=true (viz vyse).
         return ((lastPage + 1).toFloat() / pageCount.toFloat() * 100f).toInt().coerceIn(0, 99)
     }
-    val total = totalCounts[item.manga.id] ?: 0
+    // Fallback pres pomer prectenych kapitol potrebuje atomicky counts par. null mapa
+    // = jeste nenacteno -> null procento (unknown), NE 0 - nula je platna hodnota
+    // "nic precteno" a nesmi se vykreslit, dokud ji data nepotvrdi (JIYU-21).
+    val counts = chapterCounts ?: return null
+    val total = counts[item.manga.id]?.total ?: 0
     if (total <= 0) return 0
-    val unread = unreadCounts[item.manga.id] ?: 0
+    val unread = counts[item.manga.id]?.unread ?: 0
     val read = (total - unread).coerceAtLeast(0)
     return ((read.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
 }
@@ -381,7 +387,7 @@ private fun DashboardEmptyState(text: String, subtitle: String) {
 @Composable
 private fun HeroContinueReadingCard(
     item: ContinueReadingItem,
-    progressPercent: Int,
+    progressPercent: Int?,
     onFavoriteToggle: () -> Unit,
     onOpenDetail: () -> Unit,
     onContinue: () -> Unit,
@@ -441,16 +447,18 @@ private fun HeroContinueReadingCard(
                     fontSize = 12.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progressPercent / 100f)
-                            .fillMaxHeight()
-                            .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan)), RoundedCornerShape(50)),
-                    )
+                if (progressPercent != null) {
+                    Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressPercent / 100f)
+                                .fillMaxHeight()
+                                .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan)), RoundedCornerShape(50)),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.library_percent_read, progressPercent), color = TextSecondary, fontSize = 11.sp)
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.library_percent_read, progressPercent), color = TextSecondary, fontSize = 11.sp)
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -570,7 +578,7 @@ private fun CarouselSection(title: String, onShowAll: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int, onOpenDetail: () -> Unit, onContinue: () -> Unit, onLongPress: () -> Unit) {
+private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int?, onOpenDetail: () -> Unit, onContinue: () -> Unit, onLongPress: () -> Unit) {
     Column(
         modifier = Modifier
             .width(130.dp)
@@ -632,17 +640,19 @@ private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int,
                     )
                 }
             }
-            Text(
-                text = "$progressPercent %",
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 11.dp),
-            )
+            if (progressPercent != null) {
+                Text(
+                    text = "$progressPercent %",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 11.dp),
+                )
+            }
             Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.15f))) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progressPercent / 100f)
+                        .fillMaxWidth((progressPercent ?: 0) / 100f)
                         .fillMaxHeight()
                         .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan))),
                 )

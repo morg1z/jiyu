@@ -84,13 +84,20 @@ class UpdatesFeedPerfTest {
 
             // Agregace counts na knihovni obrazovce - kandidati dalsi optimalizace.
             val countsQueries = mapOf(
-                "unreadCounts" to """SELECT mangaId, COUNT(*) as count FROM (
+                // JIYU-21: produkcni counts jsou atomicky kombinovany dotaz (total+unread
+                // z jednoho scanu). Puvodni dva zustavaji jako referencni srovnani nakladu.
+                "chapterCountsCombined" to """SELECT mangaId, COUNT(*) AS total, SUM(CASE WHEN anyRead = 0 THEN 1 ELSE 0 END) AS unread FROM (
+                    SELECT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey,
+                           MAX(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS anyRead
+                    FROM chapter GROUP BY mangaId, chapterKey
+                ) GROUP BY mangaId""",
+                "unreadCountsLegacy" to """SELECT mangaId, COUNT(*) as count FROM (
                     SELECT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
                     FROM chapter
                     GROUP BY mangaId, chapterKey
                     HAVING SUM(CASE WHEN read = 1 THEN 1 ELSE 0 END) = 0
                 ) GROUP BY mangaId""",
-                "totalCounts" to """SELECT mangaId, COUNT(*) as count FROM (
+                "totalCountsLegacy" to """SELECT mangaId, COUNT(*) as count FROM (
                     SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
                     FROM chapter
                 ) GROUP BY mangaId""",
