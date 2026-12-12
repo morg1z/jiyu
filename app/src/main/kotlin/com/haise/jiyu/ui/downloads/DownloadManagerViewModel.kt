@@ -143,7 +143,12 @@ class DownloadManagerViewModel @Inject constructor(
     fun deleteReadChapters() {
         viewModelScope.launch {
             val allChapters = downloadGroups.value.flatMap { it.chapters }
-            resetAndDeleteFiles(allChapters.filter { it.read && it.downloadStatus == DownloadStatus.DOWNLOADED })
+            resetAndDeleteFiles(
+                allChapters.filter {
+                    it.read && it.downloadStatus == DownloadStatus.DOWNLOADED &&
+                        !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
+                }
+            )
         }
     }
 }

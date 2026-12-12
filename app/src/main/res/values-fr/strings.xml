@@ -957,6 +957,8 @@
     <string name="downloads_manager_error_status">Erreur</string>
     <string name="downloads_manager_error_desc">Échec du téléchargement, touchez pour supprimer</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Supprime le chapitre téléchargé « %1$s » du stockage.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">« %1$s » est un import local : la copie originale d’un fichier importé. Sa suppression du stockage est définitive et irréversible.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">Ce groupe contient des imports locaux. Ce sont les copies originales de fichiers importés et leur suppression est définitive.</string>
 
     <!-- Doublons -->
     <string name="duplicates_title">Doublons</string>

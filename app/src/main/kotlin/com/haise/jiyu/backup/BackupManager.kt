@@ -393,7 +393,7 @@ class BackupManager @Inject constructor(
     private fun validateDownloadedChapters(chapters: List<ChapterEntity>): List<ChapterEntity> = chapters.map { c ->
         val localPath = c.localPath
         if (c.downloadStatus == DownloadStatus.DOWNLOADED && localPath != null &&
-            ChapterStorage.listPageUrls(context, localPath).isEmpty()
+            (!ChapterStorage.isManagedStoragePath(context, localPath) || ChapterStorage.listPageUrls(context, localPath).isEmpty())
         ) {
             c.copy(downloadStatus = DownloadStatus.NOT_DOWNLOADED, localPath = null, pageCount = 0)
         } else {

@@ -31,7 +31,9 @@ class AutoDeleteWorker @AssistedInject constructor(
         // prace smazala soubory i po vypnuti (audit - ztrata dat proti vuli uzivatele).
         if (!settings.autoDeleteRead.first()) return Result.success()
         val chapter = repository.getChapter(chapterId) ?: return Result.success()
-        if (chapter.read && chapter.downloadStatus == DownloadStatus.DOWNLOADED) {
+        if (chapter.read && chapter.downloadStatus == DownloadStatus.DOWNLOADED &&
+            !ChapterStorage.isProtectedLocalImport(context, chapter.sourceId, chapter.localPath)
+        ) {
             chapter.localPath?.let { path -> ChapterStorage.deleteRecursively(context, path) }
             repository.resetDownloadForChapter(chapterId)
         }

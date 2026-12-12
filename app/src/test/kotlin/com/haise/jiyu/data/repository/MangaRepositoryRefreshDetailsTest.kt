@@ -44,6 +44,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class MangaRepositoryRefreshDetailsTest {
 
+    private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var mangaDao: MangaDao
     private lateinit var chapterDao: ChapterDao
@@ -75,7 +76,7 @@ class MangaRepositoryRefreshDetailsTest {
 
     @Before
     fun setUp() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
+        context = ApplicationProvider.getApplicationContext()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
@@ -232,6 +233,37 @@ class MangaRepositoryRefreshDetailsTest {
         assertEquals(DownloadStatus.NOT_DOWNLOADED, c.downloadStatus)
         assertEquals(null, c.localPath)
         assertEquals(0, c.pageCount)
+    }
+
+    @Test
+    fun `removing a local import from the library does not delete or detach the original files`() = runTest {
+        val importDir = java.io.File(context.filesDir, "local/removal-import")
+        importDir.mkdirs()
+        java.io.File(importDir, "001.png").writeBytes(byteArrayOf(1, 2, 3))
+        try {
+            mangaDao.upsert(entity("local::removal-import").copy(sourceId = "local", url = "removal-import"))
+            chapterDao.upsertAll(
+                listOf(
+                    ChapterEntity(
+                        id = "local_ch::removal-import", mangaId = "local::removal-import", sourceId = "local",
+                        url = "", name = "Lokální soubor", chapterNumber = 1f, dateUpload = 0L,
+                        read = true, lastPageRead = 4, downloadStatus = DownloadStatus.DOWNLOADED,
+                        localPath = importDir.absolutePath, pageCount = 1,
+                    ),
+                ),
+            )
+
+            repository.removeFromLibrary("local::removal-import")
+
+            val chapter = chapterDao.getById("local_ch::removal-import")!!
+            assertEquals(false, chapter.read)
+            assertEquals(0, chapter.lastPageRead)
+            assertEquals(DownloadStatus.DOWNLOADED, chapter.downloadStatus)
+            assertEquals(importDir.absolutePath, chapter.localPath)
+            assertEquals(true, java.io.File(importDir, "001.png").exists())
+        } finally {
+            importDir.deleteRecursively()
+        }
     }
 
     @Test

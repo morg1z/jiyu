@@ -359,15 +359,17 @@ class MangaRepository @Inject constructor(
     // nahlaseno v auditu).
     suspend fun removeFromLibrary(mangaId: String) {
         val downloadedPaths = db.withTransaction {
-            val paths = chapterDao.getAllForManga(mangaId)
+            val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
-                .mapNotNull { it.localPath }
+            val deletableDownloads = downloadedChapters.filter {
+                !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
+            }
             mangaDao.setInLibrary(mangaId, false)
             mangaDao.resetReadProgress(mangaId)
             chapterDao.resetProgressForManga(mangaId)
             // Bez tohohle zůstaly kapitoly "stažené" s localPath na smazané soubory.
-            chapterDao.resetDownloadsForManga(mangaId)
-            paths
+            deletableDownloads.forEach { chapterDao.resetDownloadForChapter(it.id) }
+            deletableDownloads.mapNotNull { it.localPath }
         }
         // Soubory až PO úspěšné transakci - když spadne zápis do DB, o stažené kapitoly nepřijdeme.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {

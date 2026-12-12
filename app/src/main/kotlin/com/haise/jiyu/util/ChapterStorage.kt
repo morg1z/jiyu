@@ -2,10 +2,12 @@ package com.haise.jiyu.util
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.haise.jiyu.util.report
@@ -19,7 +21,99 @@ import com.haise.jiyu.util.report
  */
 object ChapterStorage {
 
+    internal enum class ManagedStorageKind { DOWNLOAD, LOCAL_IMPORT }
+
     private fun isSaf(path: String) = path.startsWith("content://")
+
+    internal fun managedStorageKind(context: Context, path: String): ManagedStorageKind? {
+        if (path.isBlank() || isSaf(path)) return null
+        val candidate = try {
+            File(path).absoluteFile.toPath().normalize().toFile()
+        } catch (_: Exception) {
+            return null
+        }
+        if (!candidate.isAbsolute) return null
+        return managedFileKindInRoot(File(context.filesDir, "downloads"), candidate, ManagedStorageKind.DOWNLOAD)
+            ?: managedFileKindInRoot(File(context.filesDir, "local"), candidate, ManagedStorageKind.LOCAL_IMPORT)
+    }
+
+    private fun managedFileKindInRoot(root: File, candidate: File, kind: ManagedStorageKind): ManagedStorageKind? {
+        return try {
+            val rawRoot = root.absoluteFile.toPath().normalize()
+            val rawCandidate = candidate.absoluteFile.toPath().normalize()
+            if (rawCandidate == rawRoot || !rawCandidate.startsWith(rawRoot)) return null
+
+            val canonicalRoot = root.canonicalFile.toPath()
+            val canonicalCandidate = candidate.canonicalFile.toPath()
+            if (canonicalCandidate == canonicalRoot || !canonicalCandidate.startsWith(canonicalRoot)) return null
+            if (containsSymlinkBelowRoot(rawRoot, rawCandidate)) return null
+            if (candidate.exists() && !candidate.isDirectory) return null
+
+            val relative = canonicalRoot.relativize(canonicalCandidate).map { it.toString() }
+            val validShape = when (kind) {
+                ManagedStorageKind.DOWNLOAD -> isManagedDownloadRelativePath(relative)
+                ManagedStorageKind.LOCAL_IMPORT -> relative.size == 1
+            }
+            if (validShape) kind else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun containsSymlinkBelowRoot(root: java.nio.file.Path, candidate: java.nio.file.Path): Boolean {
+        var current: java.nio.file.Path? = candidate
+        while (current != null && current != root) {
+            if (Files.isSymbolicLink(current)) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    internal fun isManagedDownloadRelativePath(relativeSegments: List<String>): Boolean =
+        relativeSegments.size in 2..3 || relativeSegments.joinToString("/").contains("::")
+
+    internal fun relativeSafPathSegments(treeDocumentId: String, documentId: String): List<String>? {
+        val tree = treeDocumentId.trimEnd('/')
+        if (tree.isBlank() || documentId.isBlank()) return null
+        if (documentId == tree) return emptyList()
+        val relative = when {
+            tree.endsWith(":") && documentId.startsWith(tree) -> documentId.removePrefix(tree)
+            documentId.startsWith("$tree/") -> documentId.removePrefix("$tree/")
+            else -> return null
+        }
+        val segments = relative.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." }) return null
+        return segments
+    }
+
+    private fun isManagedSafChapterPath(context: Context, path: String): Boolean {
+        return try {
+            val uri = Uri.parse(path)
+            if (!DocumentsContract.isTreeUri(uri)) return false
+            val treeDocumentId = DocumentsContract.getTreeDocumentId(uri)
+            val documentId = DocumentsContract.getDocumentId(uri)
+            val relative = relativeSafPathSegments(treeDocumentId, documentId) ?: return false
+            if (!isManagedDownloadRelativePath(relative)) return false
+            DocumentFile.fromTreeUri(context, uri)?.let { it.exists() && it.isDirectory } == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isManagedStoragePath(context: Context, path: String): Boolean {
+        if (path.isBlank()) return false
+        return if (isSaf(path)) {
+            isManagedSafChapterPath(context, path)
+        } else {
+            managedStorageKind(context, path) != null
+        }
+    }
+
+    fun isLocalImportPath(context: Context, path: String?): Boolean =
+        path != null && managedStorageKind(context, path) == ManagedStorageKind.LOCAL_IMPORT
+
+    fun isProtectedLocalImport(context: Context, sourceId: String, path: String?): Boolean =
+        sourceId == "local" || isLocalImportPath(context, path)
 
     /**
      * Očistí název mangy/kapitoly na bezpečný název souboru/složky - dřív se stažená
@@ -255,15 +349,20 @@ object ChapterStorage {
         } catch (_: Exception) { 0L }
     }
 
-    fun deleteRecursively(context: Context, dirPath: String) {
-        try {
+    fun deleteRecursively(context: Context, dirPath: String): Boolean {
+        if (!isManagedStoragePath(context, dirPath)) {
+            IllegalStateException("Odmítnuto mazání cesty mimo spravované úložiště kapitol").report("storage:unsafeDeleteBlocked")
+            return false
+        }
+        return try {
             if (isSaf(dirPath)) {
-                DocumentFile.fromTreeUri(context, Uri.parse(dirPath))?.delete()
+                DocumentFile.fromTreeUri(context, Uri.parse(dirPath))?.delete() == true
             } else {
                 File(dirPath).deleteRecursively()
             }
         } catch (e: Exception) {
             e.report("storage:deleteChapterFiles")
+            false
         }
     }
 }

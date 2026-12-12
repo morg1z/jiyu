@@ -336,10 +336,16 @@ class SettingsViewModel @Inject constructor(
 
     fun deleteAllDownloads() = viewModelScope.launch {
         val chapters = repository.getAllLibraryChapters()
-        chapters.filter { it.downloadStatus == DownloadStatus.DOWNLOADED }.forEach { chapter ->
-            chapter.localPath?.let { path -> com.haise.jiyu.util.ChapterStorage.deleteRecursively(context, path) }
+        val deletable = chapters.filter {
+            it.downloadStatus == DownloadStatus.DOWNLOADED &&
+                !com.haise.jiyu.util.ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
         }
-        repository.clearAllDownloaded()
+        deletable.forEach { repository.resetDownloadForChapter(it.id) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            deletable.forEach { chapter ->
+                chapter.localPath?.let { path -> com.haise.jiyu.util.ChapterStorage.deleteRecursively(context, path) }
+            }
+        }
     }
 
     private fun refreshCacheCount() = viewModelScope.launch {
