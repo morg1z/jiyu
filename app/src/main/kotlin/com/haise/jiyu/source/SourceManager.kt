@@ -9,6 +9,7 @@ import com.haise.jiyu.source.hostednovel.HostedNovelSource
 import com.haise.jiyu.source.mangadenizi.MangaDeniziSource
 import com.haise.jiyu.source.manhuabuddy.ManhuaBuddySource
 import com.haise.jiyu.source.woopread.WoopReadSource
+import com.haise.jiyu.source.elftoon.ElfToonSource
 import com.haise.jiyu.source.dynasty.DynastySource
 import com.haise.jiyu.source.hitomi.HitomiSource
 import com.haise.jiyu.source.comix.ComixSource
@@ -197,6 +198,7 @@ class SourceManager @Inject constructor(
     hostedNovelSource: HostedNovelSource,
     manhuaBuddySource: ManhuaBuddySource,
     woopReadSource: WoopReadSource,
+    elfToonSource: ElfToonSource,
     mangaDeniziSource: MangaDeniziSource,
     likeMangaSource: LikeMangaSource,
     hachirawSource: HachirawSource,
@@ -564,6 +566,9 @@ class SourceManager @Inject constructor(
         // WoopRead (woopread.com) - textovy light-novel web, vlastni Next.js
         // App Router frontend, nikdy nebyl Madara.
         woopReadSource,
+        // ElfToon (elftoon.com) - Next.js CSR web s internim JSON API
+        // (/api/series) a SSR detaily/kapitolami; stranky v RSC payloadu.
+        elfToonSource,
         // MangaDenizi (mangadenizi.net, TR) - nikdy nebylo Madara. Nuxt SPA bez
         // dat ve statickem HTML, ale ma plne funkcni interni REST API (viz
         // komentar u tridy) - vcetne rozskladani zamichanych "tiled-v1"
