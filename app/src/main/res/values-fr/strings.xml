@@ -236,7 +236,7 @@
     <string name="settings_downloads_delay_3_days">3 jours</string>
     <string name="settings_downloads_delay_7_days">7 jours</string>
     <string name="settings_downloads_export_cbz_title">Exporter en CBZ</string>
-    <string name="settings_downloads_export_cbz_desc">Crée un fichier .cbz à côté du dossier d\'images après le téléchargement</string>
+    <string name="settings_downloads_export_cbz_desc">Crée un fichier .cbz dans le dossier du chapitre après le téléchargement ; l\'archive est conservée même si les pages téléchargées sont supprimées</string>
     <string name="settings_downloads_parallel_title">Téléchargements parallèles</string>
     <string name="settings_downloads_parallel_1">1 (séquentiel)</string>
     <string name="settings_downloads_parallel_2">2 à la fois</string>
