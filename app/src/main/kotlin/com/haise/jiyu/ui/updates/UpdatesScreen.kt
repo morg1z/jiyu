@@ -187,15 +187,12 @@ fun UpdatesScreen(
                 return@Column
             }
 
-            // Group by date; items with dateUpload=0 go at the end by chapter number
+            // JIYU-107: grupy se radi chronologicky podle dateUpload (vstup je
+            // discoveredAt-ordered, coz s publikacnim dnem nesouvisi) - viz helper.
             val noDateLabel = stringResource(R.string.updates_no_date)
-            val (dated, undated) = displayedUpdates.partition { it.dateUpload > 0 }
-            val grouped = dated
-                .groupBy { SimpleDateFormat("d. M. yyyy", Locale.getDefault()).format(Date(it.dateUpload)) }
-                .toMutableMap()
-            if (undated.isNotEmpty()) {
-                // Sort undated by chapterNumber descending so newest chapters appear first
-                grouped[noDateLabel] = undated.sortedByDescending { it.chapterNumber }
+            val dateFormat = remember { SimpleDateFormat("d. M. yyyy", Locale.getDefault()) }
+            val grouped = remember(displayedUpdates, noDateLabel) {
+                groupUpdatesByDate(displayedUpdates, noDateLabel) { ts -> dateFormat.format(Date(ts)) }
             }
 
             LazyColumn(modifier = Modifier.fillMaxSize()) {
