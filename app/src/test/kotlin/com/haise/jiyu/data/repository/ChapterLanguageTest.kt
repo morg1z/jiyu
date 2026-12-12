@@ -114,4 +114,35 @@ class ChapterLanguageTest {
         assert(!isEnglishChapterLanguage("pt-br"))
         assert(!isEnglishChapterLanguage("jp"))
     }
+
+    @Test
+    fun `languageOpenRank ranks explicit english before unknown before foreign`() {
+        assertEquals(0, languageOpenRank("en"))
+        assertEquals(0, languageOpenRank("en-us"))
+        assertEquals(0, languageOpenRank("EN"))
+        assertEquals(1, languageOpenRank(null))
+        assertEquals(1, languageOpenRank(""))
+        assertEquals(2, languageOpenRank("id"))
+        assertEquals(2, languageOpenRank("pt-br"))
+    }
+
+    @Test
+    fun `compareChapterVariants picks english regardless of row order`() {
+        // Regrese JIYU-111: stara worker varianta firstOrNull{isEnglish} brala null za EN,
+        // takze u skupiny [null-lang, en] zalezalo na nahodnem poradi. Sdileny rank musi
+        // vzdy vybrat explicitni EN a vystup byt invariantni vuci poradi vstupu.
+        val en = ch("en", 7f, "en").copy(discoveredAt = 2_100L)
+        val unknown = ch("unknown", 7f, null).copy(discoveredAt = 2_000L)
+        val foreign = ch("foreign", 7f, "id").copy(discoveredAt = 1_900L)
+        for (rows in listOf(listOf(en, unknown, foreign), listOf(foreign, unknown, en), listOf(unknown, en, foreign))) {
+            assertEquals("en", rows.minWithOrNull(compareChapterVariants())!!.id)
+        }
+    }
+
+    @Test
+    fun `compareChapterVariants falls back to earliest discovery within the same rank`() {
+        val late = ch("late", 7f, null).copy(discoveredAt = 2_100L)
+        val early = ch("early", 7f, null).copy(discoveredAt = 2_000L)
+        assertEquals("early", listOf(late, early).minWithOrNull(compareChapterVariants())!!.id)
+    }
 }
