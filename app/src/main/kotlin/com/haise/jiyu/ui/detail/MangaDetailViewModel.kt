@@ -171,6 +171,31 @@ class MangaDetailViewModel @Inject constructor(
                 _isRefreshing.value = false
             }
         }
+        // Stale-refresh-on-open (JIYU-23): titul, co uz kapitoly v DB ma, se ukaze okamzite
+        // z cache, ale data mezi periodickymi behy updateru (vychozi 12 h) zustavaji zastarala -
+        // driv se pri otevreni detailu NIKDY neaktualizovaly a uzivatel musel manualne
+        // pull-to-refreshnout. Tady se pri otevreni spusti potichu background refresh,
+        // kdyz je seznam kapitol starsi nez CHAPTER_LIST_STALE_MS (posledni uspesny refresh
+        // dela i updater/manualni pull, takze se nepretizeni zdroje nekoname). Tiche selhani:
+        // nevalidni cache je lepsi nez zadna a chybovy banner by u ctenari otravoval - chybu
+        // uvidí az pri vedomem pull-to-refreshi. Zadny loading indikator, cache uz je videt.
+        viewModelScope.launch {
+            try {
+                val entity = repository.observeMangaById(mangaId).first { it != null } ?: return@launch
+                val hasChapters = repository.observeChapters(mangaId).first().isNotEmpty()
+                if (!shouldAutoRefreshChapterList(entity.lastChapterRefreshAt, networkMonitor.isOnline, hasChapters)) return@launch
+                val sManga = SManga(entity.sourceId, entity.url, entity.title, entity.coverUrl, entity.description, entity.status, contentType = entity.contentType)
+                // noSolve: stejny duvod jako auto-details blok vyse - automaticky refresh
+                // nesmi sam od sebe vytahnout interaktivni anti-bot vyzvu.
+                InteractiveChallengePolicy.noSolve {
+                    repository.refreshChapters(mangaId, sManga)
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.report("detail:autoRefreshStaleChapters")
+            }
+        }
     }
 
     val manga: StateFlow<MangaEntity?> = repository.observeMangaById(mangaId)
@@ -1281,3 +1306,26 @@ internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String
         lastGroup != null && it.scanlationGroup?.trim()?.lowercase() == lastGroup
     } ?: block.first()
 }
+
+/** Rozhodnuti, jestli se ma pri otevreni detailu spustit tichy background refresh
+ *  seznamu kapitol (JIYU-23). Refresh skipujeme, kdyz: neni internet, titul jeste
+ *  nema zadne kapitoly (prazdny stav resi instant-open blok v init - ten ukazuje
+ *  chybu uzivateli, protoze bez cache neni co ukazat), nebo je seznam cerstvy
+ *  (nekdo - updater/manualni pull/predchozi auto-refresh - ho stahnul pred mene
+ *  nez [CHAPTER_LIST_STALE_MS]). lastChapterRefreshAt = 0 znamena "nikdy
+ *  neprobehl uspesny refresh" -> vzdy stale. */
+internal fun shouldAutoRefreshChapterList(
+    lastChapterRefreshAt: Long,
+    online: Boolean,
+    hasChapters: Boolean,
+    now: Long = System.currentTimeMillis(),
+): Boolean {
+    if (!online || !hasChapters) return false
+    return now - lastChapterRefreshAt > CHAPTER_LIST_STALE_MS
+}
+
+/** Stale prah pro tichy refresh seznamu kapitol pri otevreni detailu. 2 hodiny:
+ *  kratke proti periodickemu updateru (12 h vychozi), aby aktivne cteny titul mel
+ *  nove kapitoly bez manualniho pullu, ale dost dlouhe, aby typicke cteni
+ *  (otevreni detailu parokrat za sezení) nespoustelo fetch pokazde. */
+internal const val CHAPTER_LIST_STALE_MS = 2 * 60 * 60 * 1000L

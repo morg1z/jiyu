@@ -634,9 +634,6 @@ class MangaRepository @Inject constructor(
         val previousMax = chapterDao.getMaxChapterNumber(mangaId)
         val baselineTs = mangaDao.getById(mangaId)?.addedAt ?: 0L
         val chapters = source.getChapterList(manga)
-        // Razitko uspesneho fetchu - i prazdny vysledek je platna odpoved (titul bez
-        // kapitol se nesmi backfillovat donekonecna).
-        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
         val now = System.currentTimeMillis()
@@ -674,6 +671,12 @@ class MangaRepository @Inject constructor(
                 .map { ChapterLanguageUpdate(it.id, it.language) }
             if (langUpdates.isNotEmpty()) chapterDao.updateLanguages(langUpdates)
         }
+        // Razitko uspesneho refresh az PO dokonceni vsech DB zapisu - driv se psalo rovnou
+        // po fetchi, takze crash/selhani insertu zanechalo lastChapterRefreshAt nastavene,
+        // pritom data v DB nebyla (falesna cerstvost - auto-refresh-on-open by titul
+        // preskocil). I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi
+        // backfillovat donekonecna).
+        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
         // NULL previousMax = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic se
         // nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen cisla nad maximem,
         // ktera navic vydal zdroj AZ PO pridani titulu (viz doc - 2023 archiv neni novinka).
