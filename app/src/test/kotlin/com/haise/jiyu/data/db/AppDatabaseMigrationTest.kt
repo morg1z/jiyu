@@ -338,4 +338,49 @@ class AppDatabaseMigrationTest {
         db.close()
         context.deleteDatabase(name)
     }
+    @Test
+    fun `MIGRATION_50_51 adds identity columns as NULL without touching legacy manual edits`() = runTest {
+        val context = context()
+        val name = "v51-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 50, name)
+
+        // Legacy radek z v50 - bez pozice i ordinalu. Migrace ho nesmi priradit
+        // zadne bubline (null sloupce = legacy parovani jen pri unikatnim textu).
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(50) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manual_translation (id, chapterId, pageIndex, targetLanguage, originalText, text, updatedAt) " +
+                "VALUES ('ch1::0::Czech::HELLO', 'ch1', 0, 'Czech', 'HELLO', 'AHOJ', 123456)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        val row = db.manualTranslationDao().forPage("ch1", 0, "Czech").single()
+        assertEquals("ch1::0::Czech::HELLO", row.id)
+        assertEquals("AHOJ", row.text)
+        assertEquals(123456L, row.updatedAt)
+        // Klicove pro JIYU-06: migrace NESMI naslepo priradit identitu - null = legacy.
+        assertEquals(null, row.centerX)
+        assertEquals(null, row.centerY)
+        assertEquals(null, row.occurrenceOrdinal)
+
+        // Nove sloupce jsou zapisovatelne.
+        db.manualTranslationDao().upsert(row.copy(centerX = 0.5f, centerY = 0.25f, occurrenceOrdinal = 2))
+        val updated = db.manualTranslationDao().forPage("ch1", 0, "Czech").single()
+        assertEquals(0.5f, updated.centerX!!, 0.0001f)
+        assertEquals(0.25f, updated.centerY!!, 0.0001f)
+        assertEquals(2, updated.occurrenceOrdinal)
+        db.close()
+    }
+
 }

@@ -106,7 +106,7 @@ fun MangaPageCurlReader(
     curlStyle: String = com.haise.jiyu.settings.CurlStyleSetting.CLASSIC,
     flippedBubbles: Set<String> = emptySet(),
     onToggleBubbleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _ -> },
-    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _ -> },
+    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _ -> },
     /** Stejný význam jako v MangaReader - retry chip nad stránkou se selhaným překladem. */
     translateFailedPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit = {},

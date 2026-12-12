@@ -46,7 +46,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 50,
+    version = 51,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -500,6 +500,18 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_50_51 = object : Migration(50, 51) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
+                // duplicitnich replik se stejnym textem. Nedestruktivni - nullable sloupce,
+                // existujici radky zustavaji legacy (NULL) a paruji se jen pri unikatnim
+                // textu, takze migrace sama nicemu opravu nepreriadi.
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN centerX REAL")
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN centerY REAL")
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN occurrenceOrdinal INTEGER")
+            }
+        }
+
         /**
          * VŠECHNY migrace v pořadí - jediný zdroj pravdy pro [com.haise.jiyu.di.AppModule] i testy. Dřív je
          * AppModule i migrační test vypisovaly každý zvlášť, takže zapomenutá migrace v jednom místě prošla
@@ -553,6 +565,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_47_48,
             MIGRATION_48_49,
             MIGRATION_49_50,
+            MIGRATION_50_51,
         )
     }
 }

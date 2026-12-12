@@ -816,8 +816,11 @@ class ReaderViewModel @Inject constructor(
         val chapterId = currentChapter?.id ?: return
         val originalParagraphs = _novelText.value.split("\n").filter { it.isNotBlank() }
         val originalText = originalParagraphs.getOrNull(paragraphIndex) ?: return
+        // JIYU-06: occurrence ordinal rozlisi duplicitni odstavce tehoz textu - novel
+        // zdroj je deterministicky (parser, ne OCR), takze ordinal je stabilni identita.
+        val ordinal = com.haise.jiyu.translate.occurrenceOrdinalOf(originalParagraphs, paragraphIndex).takeIf { it >= 0 }
         viewModelScope.launch {
-            translateRepository.saveNovelParagraphEdit(chapterId, originalText, newText, _targetLanguage.value)
+            translateRepository.saveNovelParagraphEdit(chapterId, originalText, newText, _targetLanguage.value, ordinal)
             val trimmed = newText.trim()
             if (trimmed.isBlank()) return@launch
             val current = _novelTranslatedText.value ?: return@launch
@@ -938,11 +941,11 @@ class ReaderViewModel @Inject constructor(
      * Prázdný text opravu zruší, ale strojový překlad se vrátí až po znovunačtení stránky -
      * původní strojový text už v paměti není a tahat ho z cache kvůli tomu zvlášť nestojí za to.
      */
-    fun saveBubbleEdit(chapterId: String, pageIndex: Int, originalText: String, text: String, offsetXDp: Float? = null, offsetYDp: Float? = null) {
+    fun saveBubbleEdit(chapterId: String, pageIndex: Int, originalText: String, text: String, offsetXDp: Float? = null, offsetYDp: Float? = null, centerX: Float? = null, centerY: Float? = null) {
         viewModelScope.launch {
             // TR-5: oprava se vaze na cilovy jazyk, ve kterem uzivatel prave cetl -
             // jinak by cesky edit prekryl i anglicky prepocet stejne bubliny.
-            translateRepository.saveManualEdit(chapterId, pageIndex, originalText, text, _targetLanguage.value, offsetXDp, offsetYDp)
+            translateRepository.saveManualEdit(chapterId, pageIndex, originalText, text, _targetLanguage.value, offsetXDp, offsetYDp, centerX, centerY)
             // Bloky cteme z per-chapter mapy, ne z _translatedPages - v nekonecnem
             // webtoon scrollu muze editovana bublina patrit odscrollanemu segmentu
             // JINE kapitoly, nez je aktualni (audit RD-4); _translatedPages je vzdy
@@ -950,8 +953,21 @@ class ReaderViewModel @Inject constructor(
             val blocks = _translatedPagesByChapter.value[chapterId]?.get(pageIndex) ?: return@launch
             val trimmed = text.trim()
             if (trimmed.isBlank()) return@launch
+            // JIYU-06: cilovy blok se vybere nearest-match podle pozice (geometricka
+            // identita), ne podle samotneho textu - driv se prepisovaly VSECHNY
+            // duplicitni repliky se stejnym textem na strance. Bez pozice (legacy
+            // cesta) se vezme prvni kandidat - projekce je jen transient visual,
+            // persistentni parovani resi repository presneji.
+            val matching = blocks.filter { normalizeOriginal(it.originalText) == normalizeOriginal(originalText) }
+            val targetBlock = if (centerX != null && centerY != null) {
+                matching.minByOrNull { b ->
+                    val bx = (b.leftF + b.rightF) / 2f - centerX
+                    val by = (b.topF + b.bottomF) / 2f - centerY
+                    bx * bx + by * by
+                }
+            } else matching.firstOrNull()
             val updated = blocks.map { block ->
-                if (normalizeOriginal(block.originalText) == normalizeOriginal(originalText)) {
+                if (targetBlock != null && block === targetBlock) {
                     block.copy(
                         translatedText = trimmed,
                         displayText = trimmed,
@@ -973,10 +989,10 @@ class ReaderViewModel @Inject constructor(
      * pro případ, kdy jde o víc bublin naráz (zacyklení, špatný jazyk...), ne jen jednu, kterou
      * by šlo opravit ručně přes [saveBubbleEdit]. Ruční opravy na téhle stránce se aplikují
      * zpátky automaticky (viz [TranslateRepository.translatePage]'s `withManualEdits` na konci) -
-     * podle originálního OCR textu bubliny, takže PŘEŽIJÍ jen pokud OCR znovu rozpozná stejný
-     * text; pokud se OCR výstup mezitím liší, oprava zůstane uložená, ale na tenhle nový
-     * strojový překlad se nenapaří (identita se neshoduje) - stejné omezení, jaké
-     * [manualEditId] má odjakživa.
+     * naparovany podle textu A geometricke pozice (JIYU-06), takze preziji OCR prepocet, ktery
+     * rozpozna stejny text na stejnem miste (s toleranci driftu); kdyz se OCR vystup zmeni
+     * nad tuto toleranci, oprava zustane ulozena, ale nenaparuje se - konzervativni dormantni
+     * degradace misto rizika nalepit cizi text na cizi bublinu.
      */
     fun retranslatePage(chapterId: String, pageIndex: Int) {
         // Joby běžících/čekajících retranslatePage per chapterId (audit TR-6):

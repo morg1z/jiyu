@@ -89,8 +89,14 @@ class BackupRoundTripTest {
         db.mangaNoteDao().upsertAll(listOf(MangaNoteEntity(manga.id, "poznámka", 55L)))
         db.readHistoryDao().upsertAll(listOf(ReadHistoryEntity(chapter.id, manga.id, manga.title, null, chapter.name, 444L)))
         db.glossaryDao().upsertAll(listOf(GlossaryEntity("g1", manga.id, "原", "Original", "English", protectExact = true)))
+        // JIYU-06: dve opravy stejneho textu "原" na jedne strance - pozicni identita
+        // je jedine, co je drzi od sebe. Round-trip je nesmi zkolabovat do jedne.
+        val positionedId = com.haise.jiyu.translate.manualEditIdAware(chapter.id, 0, "Czech", "原", 0.5f, 0.3f, null)
         db.manualTranslationDao().upsertAll(
-            listOf(ManualTranslationEntity("${chapter.id}::0::Czech::原", chapter.id, 0, "Czech", "原", "Fix", 66L, offsetXDp = 1.5f, offsetYDp = null)),
+            listOf(
+                ManualTranslationEntity("${chapter.id}::0::Czech::原", chapter.id, 0, "Czech", "原", "Fix", 66L, offsetXDp = 1.5f, offsetYDp = null),
+                ManualTranslationEntity(positionedId, chapter.id, 0, "Czech", "原", "Fix pozicni", 67L, centerX = 0.5f, centerY = 0.3f),
+            ),
         )
 
         assertTrue(manager.exportToFile(file).isSuccess)
@@ -102,9 +108,18 @@ class BackupRoundTripTest {
         assertEquals(listOf(CategoryEntity("cat1", "Favorites", "#112233")), parsed.categories)
         assertEquals("MANHWA", parsed.customSources.single().contentType)
         assertEquals("poznámka", parsed.notes.single().content)
-        assertEquals("Fix", parsed.manualTranslations.single().text)
-        assertEquals(1.5f, parsed.manualTranslations.single().offsetXDp)
-        assertEquals(null, parsed.manualTranslations.single().offsetYDp)
+        assertEquals(2, parsed.manualTranslations.size)
+        val legacy = parsed.manualTranslations.single { it.centerX == null }
+        assertEquals("Fix", legacy.text)
+        assertEquals(1.5f, legacy.offsetXDp)
+        assertEquals(null, legacy.offsetYDp)
+        val positioned = parsed.manualTranslations.single { it.centerX != null }
+        assertEquals("Fix pozicni", positioned.text)
+        assertEquals(0.5f, positioned.centerX!!, 0.0001f)
+        assertEquals(0.3f, positioned.centerY!!, 0.0001f)
+        // Restore prepocitava id z poli - pozicni id musi vyjit identicky, jinak by
+        // re-edit po obnove zalohy netrefil existujici radek a vytvoril duplicitu.
+        assertEquals(positionedId, positioned.id)
         assertEquals(true, parsed.glossary.single().protectExact)
         assertEquals(chapter.id, parsed.readHistory.single().chapterId)
         assertEquals(0, parsed.skippedCount)

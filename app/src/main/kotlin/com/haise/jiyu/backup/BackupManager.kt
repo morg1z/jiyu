@@ -25,6 +25,7 @@ import com.haise.jiyu.data.db.entity.ReadHistoryEntity
 import com.haise.jiyu.data.db.entity.SourceResolutionEntity
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.translate.manualEditId
+import com.haise.jiyu.translate.manualEditIdAware
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -287,6 +288,9 @@ class BackupManager @Inject constructor(
                 f("updatedAt",    t.updatedAt)
                 t.offsetXDp?.let { f("offsetXDp", it.toDouble()) }
                 t.offsetYDp?.let { f("offsetYDp", it.toDouble()) }
+                t.centerX?.let { f("centerX", it.toDouble()) }
+                t.centerY?.let { f("centerY", it.toDouble()) }
+                t.occurrenceOrdinal?.let { f("occurrenceOrdinal", it) }
             }
 
             w.array("readHistory", d.history) { h ->
@@ -685,11 +689,18 @@ internal fun parseBackupJson(json: String): ParsedBackup {
         // cilem appky, stejne jako dela MIGRATION_43_44 pro existujici DB radky.
         val lang = t.optString("targetLanguage", "").ifEmpty { "Czech" }
         val orig = t.getString("originalText")
+        // JIYU-06: pozicni/ordinalni identita se prenasi v zaloze - bez ni by restore
+        // prepocital legacy id a dve nezavisle opravy duplicitnich replik by zkolabovaly
+        // do jedineho zaznamu (upsert REPLACE). Zalohy z verze <51 pole nemaji - radky
+        // zustanou legacy, coz odpovida jejich pivodni semantice.
+        val cx = if (t.has("centerX")) t.getDouble("centerX").toFloat() else null
+        val cy = if (t.has("centerY")) t.getDouble("centerY").toFloat() else null
+        val ord = if (t.has("occurrenceOrdinal")) t.getInt("occurrenceOrdinal") else null
         ManualTranslationEntity(
             // id se NEcte ze zalohy, ale prepocita z poli - stary zaznam ma id bez
             // jazyka, takze by ho delete podle manualEditId v novem formatu minul
             // a oprava by sla aplikovat, ale ne odstranit.
-            id           = manualEditId(t.getString("chapterId"), t.getInt("pageIndex"), lang, orig),
+            id           = manualEditIdAware(t.getString("chapterId"), t.getInt("pageIndex"), lang, orig, cx, cy, ord),
             chapterId    = t.getString("chapterId"),
             pageIndex    = t.getInt("pageIndex"),
             targetLanguage = lang,
@@ -698,6 +709,9 @@ internal fun parseBackupJson(json: String): ParsedBackup {
             updatedAt    = t.optLong("updatedAt", 0L),
             offsetXDp    = if (t.has("offsetXDp")) t.getDouble("offsetXDp").toFloat() else null,
             offsetYDp    = if (t.has("offsetYDp")) t.getDouble("offsetYDp").toFloat() else null,
+            centerX      = cx,
+            centerY      = cy,
+            occurrenceOrdinal = ord,
         )
     }
 
