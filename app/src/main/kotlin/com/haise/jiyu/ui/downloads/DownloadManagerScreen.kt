@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -66,6 +67,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.util.ChapterStorage
 
 @Composable
 fun DownloadManagerScreen(
@@ -298,7 +300,20 @@ private fun DownloadGroupCard(
             onDismissRequest = { showConfirm = false },
             containerColor = Color(0xFF111B35),
             title = { Text(stringResource(R.string.downloads_manager_delete_group_confirm_title), color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(pluralStringResource(R.plurals.downloads_manager_delete_group_confirm_body, downloaded, downloaded, group.manga.title), color = Color(0xFFB0BEC5)) },
+            text = {
+                val base = pluralStringResource(R.plurals.downloads_manager_delete_group_confirm_body, downloaded, downloaded, group.manga.title)
+                // Stejna detekce jako sama ochrana mazani: original je poznat i podle
+                // fyzicke cesty pod files/local, ne jen podle sourceId z metadat (ta muze
+                // v zaloze nekdo podvrhnout).
+                val context = LocalContext.current
+                val hasLocalImport = remember(group.chapters) {
+                    group.chapters.any { ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath) }
+                }
+                val localImportWarning = if (hasLocalImport) {
+                    "\n\n" + stringResource(R.string.downloads_manager_delete_group_local_import_warning)
+                } else ""
+                Text(base + localImportWarning, color = Color(0xFFB0BEC5))
+            },
             confirmButton = {
                 TextButton(onClick = { onDeleteManga(); showConfirm = false }) {
                     Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
@@ -408,7 +423,18 @@ private fun ChapterDownloadRow(
             onDismissRequest = { showDeleteConfirm = false },
             containerColor = Color(0xFF111B35),
             title = { Text(stringResource(R.string.common_delete), color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.downloads_manager_delete_chapter_confirm_body, chapter.name), color = Color(0xFFB0BEC5)) },
+            text = {
+                val context = LocalContext.current
+                val isLocalImport = remember(chapter.id) {
+                    ChapterStorage.isProtectedLocalImport(context, chapter.sourceId, chapter.localPath)
+                }
+                val bodyRes = if (isLocalImport) {
+                    R.string.downloads_manager_delete_local_import_confirm_body
+                } else {
+                    R.string.downloads_manager_delete_chapter_confirm_body
+                }
+                Text(stringResource(bodyRes, chapter.name), color = Color(0xFFB0BEC5))
+            },
             confirmButton = {
                 TextButton(onClick = { onDelete(); showDeleteConfirm = false }) {
                     Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)

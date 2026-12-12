@@ -957,6 +957,8 @@
     <string name="downloads_manager_error_status">Error</string>
     <string name="downloads_manager_error_desc">Fallo en la descarga, toca para eliminar</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Elimina el capítulo descargado "%1$s" del almacenamiento.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">"%1$s" es una importación local: la copia original de un archivo importado. Eliminarla del almacenamiento es permanente y no se puede deshacer.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">Este grupo contiene importaciones locales. Son copias originales de archivos importados y eliminarlas es permanente.</string>
 
     <!-- Duplicados -->
     <string name="duplicates_title">Duplicados</string>

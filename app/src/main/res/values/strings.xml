@@ -1047,6 +1047,8 @@
     <string name="downloads_manager_error_status">Chyba</string>
     <string name="downloads_manager_error_desc">Stahování selhalo, klepnutím odstranit</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Smaže staženou kapitolu „%1$s“ z úložiště.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">„%1$s“ je lokální import – původní kopie importovaného souboru. Smazání z úložiště je trvalé a nejde ho vzít zpět.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">Skupina obsahuje lokální importy. Ty jsou původní kopie importovaných souborů a jejich smazání je trvalé.</string>
 
     <!-- Duplikáty -->
     <string name="duplicates_title">Duplikáty</string>

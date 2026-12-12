@@ -967,6 +967,8 @@
     <string name="downloads_manager_error_status">Error</string>
     <string name="downloads_manager_error_desc">Download failed, tap to remove</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Deletes the downloaded chapter "%1$s" from storage.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">"%1$s" is a local import — the original copy of an imported file. Deleting it from storage is permanent and cannot be undone.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">This group contains local imports. They are original copies of imported files and deleting them is permanent.</string>
 
     <!-- Duplicates -->
     <string name="duplicates_title">Duplicates</string>
