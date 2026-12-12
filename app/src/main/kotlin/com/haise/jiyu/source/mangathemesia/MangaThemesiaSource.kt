@@ -109,6 +109,8 @@ class MangaThemesiaSource(
     /** Filtr typu dila /{listPath}/?type= - standardni themesia nabidka je
      * comic/manga/manhua/manhwa/novel (FilterTag id = query hodnota). */
     private val comicTypes: List<FilterTag> = THEMESIA_TYPES,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     override val includeInGlobalSearch: Boolean get() = inGlobalSearch

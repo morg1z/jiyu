@@ -25,7 +25,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * comix.to - SPA (Nuxt/Vue) s podepsanĂ˝m API `/api/v1`. NepodepsanĂ˝ dotaz vracĂ­
+ * comix.to (nove comix.li - web se stehuje z .to, oficialni mirrory
+ * comix.li/.st/.ws sdili ucet i data, viz /user/domain-move; hub: mycomix.info) - SPA (Nuxt/Vue) s podepsanĂ˝m API `/api/v1`. NepodepsanĂ˝ dotaz vracĂ­
  * `{"message":"Missing token."}`. Zdroj mĂˇ tĹ™i cesty k datĹŻm, od nejlevnÄ›jĹˇĂ­:
  *
  * 1. **SSR `script#initial-data`** - detail titulu (a vyjĂ­meÄŤnÄ› listing) je v HTML
@@ -556,7 +557,7 @@ class ComixSource @Inject constructor(
         if (n == n.toInt().toFloat()) n.toInt().toString() else n.toString()
 
     companion object {
-        private const val BASE = "https://comix.to"
+        private const val BASE = "https://comix.li"
 
         /** Bezpecne + sugestivni (appka zadny per-source rating filtr neresiduuje). */
         private const val CONTENT_RATINGS = "safe,suggestive"

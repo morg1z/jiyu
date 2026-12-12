@@ -37,6 +37,8 @@ class KaliScanSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override val id = "kaliscan"
     override val name = "KaliScan"
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String? get() = "Domeny kaliscan.io/.com/.me jsou mrtve (NXDOMAIN i pres Cloudflare/Google DoH, audit 2026-12)"
     override val homepageUrl get() = base
     private val base = "https://kaliscan.io"
 

@@ -118,6 +118,8 @@ class MadaraSource(
      * viditelnem formulari nemaji (madara-core ho zpracovava vzdy -
      * overeno zive na mangaread.org 2026-10). */
     private val supportsStatus: Boolean = true,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     override val includeInGlobalSearch: Boolean get() = inGlobalSearch

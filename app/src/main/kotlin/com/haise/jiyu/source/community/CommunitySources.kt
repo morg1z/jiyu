@@ -22,21 +22,23 @@ object CommunitySources {
         fun m(
             id: String, name: String, url: String, lang: String,
             type: String = "MANGA", adult: Boolean = false, list: String = "manga", tag: String = "genre", date: String? = null,
-            tags: Boolean = true, pagination: Boolean = true, sorts: Boolean = true,
+            tags: Boolean = true, pagination: Boolean = true, sorts: Boolean = true, broken: String? = null,
         ) = MadaraSource(
             id = id, name = name, baseUrl = url, client = client, contentTypeOverride = type, isAdultOverride = adult,
             listPath = list, tagPrefix = tag, languageOverride = lang, datePattern = date, inGlobalSearch = false,
             supportsTags = tags, hasPagination = pagination, supportsSorts = sorts,
+            isBroken = broken != null, brokenReason = broken,
         )
 
         fun t(
             id: String, name: String, url: String, lang: String,
             type: String = "MANGA", adult: Boolean = false, list: String = "manga", date: String? = null,
-            netShield: Boolean = false, tags: Boolean = true, pagination: Boolean = true,
+            netShield: Boolean = false, tags: Boolean = true, pagination: Boolean = true, broken: String? = null,
         ) = MangaThemesiaSource(
             id = id, name = name, baseUrl = url, client = client, contentTypeOverride = type, isAdultOverride = adult,
             languageOverride = lang, listPath = list, datePattern = date, inGlobalSearch = false,
             netShield = netShield, jsRunner = jsRunner, supportsTags = tags, hasPagination = pagination,
+            isBroken = broken != null, brokenReason = broken,
         )
 
         fun z(
@@ -83,9 +85,9 @@ object CommunitySources {
         m("ext:diamondfansub", "DiamondFansub", "https://diamondfansub.com", "tr", list = "seri", tag = "seri-turu", date = "d MMMM", tags = false),
         // ext:gdscans odstranen 2026-10 - gdscans.com opakovane timeout (30s+), mrtvy web.
         m("ext:gedecomix", "GedeComix", "https://gedecomix.com", "en", adult = true, list = "porncomic", tag = "comics-tag", tags = false),
-        m("ext:harmonyscan", "HarmonyScan", "https://harmony-scan.fr", "fr", tag = "manga-genre"),
+        m("ext:harmonyscan", "HarmonyScan", "https://harmony-scan.fr", "fr", tag = "manga-genre", broken = "Domena harmony-scan.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:hentaixyuri", "HentaiXYuri", "https://hentaixyuri.com", "en", adult = true, tag = "manga-genre"),
-        m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre"),
+        m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre", broken = "Domena hhentai.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:ksgroupscans", "KsGroupScans", "https://ksgroupscans.com", "en", tag = "manga-genre"),
         m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre"),
         m("ext:manga18x", "Manga18x", "https://manga18x.net", "en", adult = true, tag = "manga-genre"),
@@ -102,7 +104,7 @@ object CommunitySources {
         m("ext:petrotechsociety", "Petrotech Society", "https://www.petrotechsociety.org", "en", adult = true, tag = "manga-genre"),
         m("ext:ragnarokscanlation", "RagnarokScanlation", "https://ragnarokscanlation.org", "es", tag = "manga-genre"),
         m("ext:richtoscan", "RichtoScan", "https://r1.richtoon.top", "es", tag = "manga-generos", tags = false),
-        m("ext:s2manga", "S2Read", "https://s2read.com", "en", tag = "manga-genre", date = "MMMM dd, yyyy"),
+        m("ext:s2manga", "S2Read", "https://s2read.com", "en", tag = "manga-genre", date = "MMMM dd, yyyy", broken = "Domena s2read.com je mrtva (NXDOMAIN, audit 2026-12)"),
         // SamuraiScan - archivni strankovani i razeni web ignoruje (page=N i m_orderby
         // vraci identicky obsah - audit DUP + latest==popular).
         m("ext:samuraiscan", "SamuraiScan", "https://samuraiscan.com", "es", list = "read", tag = "manga-genre", tags = false, pagination = false, sorts = false),
@@ -132,7 +134,7 @@ object CommunitySources {
             languageOverride = "id", datePattern = "MMM d, yyyy", inGlobalSearch = false,
             searchUrl = { root, q, p -> if (p <= 1) "$root/search/$q/" else "$root/search/$q/page/$p/" },
         ),
-        t("ext:lamimanga", "LamiManga", "https://mangalami.com", "th"),
+        t("ext:lamimanga", "LamiManga", "https://mangalami.com", "th", broken = "Domena mangalami.com je mrtva (NXDOMAIN, audit 2026-12)"),
         t("ext:luvyaa", "Luvyaa", "https://v4.luvyaa.co", "id", adult = true, date = "MMM d, yyyy"),
         // ext:makimaaaaa odstranen 2026-11 - web vypnul archiv "/manga/" uplne
         // (404 i bez parametru); prochazi jen pres "?s=" a "/genres/{slug}/",
@@ -142,10 +144,10 @@ object CommunitySources {
         t("ext:miauscan", "LectorMiau", "https://leemiau.com", "es"),
         t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr"),
         t("ext:noromax", "Noromax", "https://noromax02.my.id", "id"),
-        t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt"),
+        t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt", broken = "Domena origami-orpheans.com je mrtva (NXDOMAIN, audit 2026-12)"),
         t("ext:rackusreads", "RackusReads", "https://rackusreads.com", "en"),
         t("ext:ravenscans", "RavenScans", "https://ravenscans.org", "en", date = "MMM d, yyyy"),
-        t("ext:reapertrans", "ReaperTrans", "https://reapertrans.com", "th"),
+        t("ext:reapertrans", "ReaperTrans", "https://reapertrans.com", "th", broken = "Reaper Translations trvale ukonceno (NXDOMAIN; sestersky Reaper Scans dostal C&D od Kakao 2025-05, audit 2026-12)"),
         t("ext:sasangeyou", "Sasangeyou", "https://sasangeyou.net", "id", adult = true),
         t("ext:sektedoujin", "SekteDoujin", "https://sektedoujin.cc", "id", adult = true, date = "MMM d, yyyy"),
         t("ext:sereinscan", "SereinScan", "https://sereinscan.com", "tr"),

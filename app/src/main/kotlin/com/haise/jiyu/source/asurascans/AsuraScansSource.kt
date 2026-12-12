@@ -1,6 +1,5 @@
 package com.haise.jiyu.source.asurascans
 
-import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
@@ -16,25 +15,35 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
-import org.jsoup.Jsoup
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Puvodni domena asuracomic.net ted 301-redirectuje na asurascans.com, ktere
- * bezi na kompletne prepsanem Astro frontendu - zmenila se cesta (/series ->
- * /browse, /series/{slug} -> /comics/{slug}-{hash}) i markup (div.series-card
- * misto div.grid > a, obrazky stranek maji atribut data-page-index misto
- * id readerarea).
+ * Asura Scans - cely zdroj jedouci pres interni JSON API webu (api.asurascans.com),
+ * ktere samotna Astro stranka pouziva pro data. API je bez Cloudflare (overeno
+ * zive 2026-12-12), zatimco HTML detail/kapitoly jsou za CF Turnstile - scraping
+ * HTML tak byl v praxi nepouzitelny (uzivatel nahlasil "Asura nefunguje").
+ *
+ * Overene endpointy (zive):
+ *   GET /api/series?page=N&sort=popular|rating|latest&q=hledani&genre=slug&status=&type=
+ *       -> {"data": [{slug,title,cover,public_url,...}], "meta": {total,per_page}}
+ *   GET /api/series/{slug}          -> {"series": {...vsechna metadata...}}
+ *   GET /api/series/{slug}/chapters -> {"data": [{number,slug,page_count,published_at,...}]} (vse najednou)
+ *   GET /api/series/{slug}/chapters/{number} -> {"data": {"chapter": {"pages": [{url,width,height}]}}} (chapter zanoreny pod data!)
+ *
+ * Slug funguje ve vsech endpointech i bez hash pripony, takze stare knihovni
+ * zaznamy (z /series/ nebo asuracomic.net ery) se chte-nechte znovu rozjedou
+ * bez nutnosti reimportu.
  */
 @Singleton
 class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
     override val id = "asurascans"
     override val name = "Asura Scans"
-    override val supportsSortOrder: Boolean get() = false
-    override val homepageUrl get() = base
+    override val supportsSortOrder: Boolean get() = true
+    override val homepageUrl get() = "https://asurascans.com"
     private val base = "https://asurascans.com"
+    private val apiBase = "https://api.asurascans.com"
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
@@ -44,29 +53,24 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
-    private fun parseList(html: String): List<SManga> {
-        val doc = Jsoup.parse(html)
-        return doc.select("div.series-card").mapNotNull { card ->
-            val link = card.selectFirst("a[href^=/comics/]") ?: return@mapNotNull null
-            val href = link.attr("href")
-            val img = link.selectFirst("img")
-            val title = card.selectFirst("h3")?.text()?.trim()?.ifBlank { null }
-                ?: img?.attr("alt")?.trim()?.ifBlank { null }
-                ?: return@mapNotNull null
-            val cover = img?.attr("src")?.takeIf { it.isNotBlank() }
-            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
-        }
+    // ── Slug pomocne ─────────────────────────────────────────────────────────
+    // manga.url je vzdy "/comics/{slug}-{hash}" (public_url z API), ale v knihovne
+    // mohou byt starsi tvary ("/series/{slug}", plne URL, slug bez hashe) - API
+    // prijima vsechny, staci z url vydolovat posledni cast cesty bez "comics/series".
+    private fun mangaSlug(mangaUrl: String): String {
+        val path = mangaUrl.substringAfter("asurascans.com").substringAfter("asuracomic.net")
+        return path.trimEnd('/')
+            .removePrefix("/comics/").removePrefix("/series/")
+            .substringBefore("/").ifBlank { path.removePrefix("/") }
     }
 
-    // Klientske "/browse?genre=..." parametry na hlavni Astro strance ticha ignoruje
-    // (overeno zive - HTML odpoved je bajtove identicka az na "data-country"). Skutecne
-    // filtrovani jede pres samostatny backend "api.asurascans.com/api/series?genre={slug}"
-    // (JSON, ktery hlavni stranka nacita klientsky pres JS) - overeno zive, ze vraci jen
-    // tituly, ktere maji dany slug ve svem "genres" poli (napr. "martial-arts": 8 vysledku
-    // misto 342 celkem). Vice zanru najednou se AND nekombinuje (opakovany "genre=" parametr
-    // vraci stejnych 8 jako jediny zadany), proto se pouziva jen prvni vybrany tag.
-    private val apiBase = "https://api.asurascans.com"
+    private fun chapterApiSlug(mangaUrl: String, chapterUrl: String): Pair<String, String> {
+        val slug = mangaSlug(mangaUrl)
+        val num = chapterUrl.substringAfterLast("/chapter/").trimEnd('/')
+        return slug to num
+    }
 
+    // ── Filtry ───────────────────────────────────────────────────────────────
     @Volatile private var cachedTags: List<FilterTag>? = null
 
     override val supportsTagFilter: Boolean get() = true
@@ -87,20 +91,6 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    private fun parseApiSeries(body: String): List<SManga> {
-        val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
-        return (0 until arr.length()).mapNotNull { i ->
-            val o = arr.getJSONObject(i)
-            val href = o.optString("public_url").ifBlank { return@mapNotNull null }
-            val title = o.optString("title").ifBlank { return@mapNotNull null }
-            val cover = o.optString("cover").ifBlank { null }
-            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
-        }
-    }
-
-    // /api/series prijima status= (ongoing|completed|hiatus|dropped) a type=
-    // (manga|manhwa|manhua) - overeno zive: status=completed vraci jen completed,
-    // type=manga jen manga.
     override val supportsStatusFilter: Boolean get() = true
     override val availableStatuses: List<String> get() =
         listOf("ongoing", "completed", "hiatus", "cancelled")
@@ -116,108 +106,110 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     )
     private val siteTypes = setOf("manga", "manhwa", "manhua")
 
-    private fun apiSeriesUrl(page: Int, filter: MangaFilter): String = buildString {
+    private fun apiSeriesUrl(page: Int, filter: MangaFilter, query: String?, sort: String?): String = buildString {
         append("$apiBase/api/series?page=").append(page)
+        if (sort != null) append("&sort=").append(sort)
+        if (!query.isNullOrBlank()) append("&q=").append(URLEncoder.encode(query, "UTF-8"))
         filter.genres.firstOrNull()?.let { append("&genre=").append(URLEncoder.encode(it, "UTF-8")) }
         statusValues[filter.status]?.let { append("&status=").append(it) }
         filter.comicTypes.firstOrNull()?.takeIf { it in siteTypes }?.let { append("&type=").append(it) }
     }
 
+    private fun parseApiSeries(body: String): List<SManga> {
+        val arr = JSONObject(body).optJSONArray("data") ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val href = o.optString("public_url").ifBlank { return@mapNotNull null }
+            val title = o.optString("title").ifBlank { return@mapNotNull null }
+            val cover = o.optString("cover").ifBlank { null }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
+        }
+    }
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try {
-            if (filter.genres.isNotEmpty() || filter.status != null || filter.comicTypes.isNotEmpty())
-                return@withContext parseApiSeries(get(apiSeriesUrl(page, filter)))
-            parseList(get("$base/browse?page=$page"))
+            parseApiSeries(get(apiSeriesUrl(page, filter, query = null, sort = if (filter.sortBy == "latest") "latest" else "popular")))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
+
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try {
-            if (filter.genres.isNotEmpty() || filter.status != null || filter.comicTypes.isNotEmpty())
-                return@withContext parseApiSeries(get(apiSeriesUrl(page, filter)))
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/browse?page=$page&q=$q"))
+            parseApiSeries(get(apiSeriesUrl(page, filter, query = query, sort = null)))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+            val json = JSONObject(get("$apiBase/api/series/${mangaSlug(manga.url)}"))
+            val s = json.optJSONObject("series") ?: return@withContext manga
+            val genresArr = s.optJSONArray("genres")
+            val genres = if (genresArr != null) (0 until genresArr.length()).mapNotNull { i ->
+                genresArr.optJSONObject(i)?.optString("name")?.ifBlank { null }
+            } else emptyList()
             manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")?.takeIf { it.isNotBlank() }
-                    ?: manga.coverUrl,
-                description = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim(),
-                genres = doc.select("a[href*=genre]").map { it.text().trim() }.filter { it.isNotBlank() },
-                author = parseCreator(doc, "Author"),
-                artist = parseCreator(doc, "Artist"),
-                status = parseInfoCard(doc, "Status")?.lowercase(),
-                contentType = parseContentType(doc),
+                title = s.optString("title").ifBlank { manga.title },
+                coverUrl = s.optString("cover").ifBlank { manga.coverUrl },
+                description = s.optString("description").ifBlank { null },
+                genres = genres,
+                author = s.optString("author").ifBlank { null },
+                artist = s.optString("artist").ifBlank { null },
+                status = s.optString("status").lowercase().ifBlank { null },
+                contentType = when (s.optString("type").uppercase()) {
+                    "MANHWA" -> "MANHWA"
+                    "MANHUA" -> "MANHUA"
+                    "NOVEL" -> "NOVEL"
+                    else -> "MANGA"
+                },
             )
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
-    /**
-     * Info karty ("Status", "Type") maji tvar: label DIV bez potomku, jeho SOUROZENEC je
-     * dalsi div, ve kterem je hodnota jako posledni span (prvni span je jen barevna teckova
-     * znacka). "Type" byl overeny drive (viz parseContentType) - "Status" ma stejny tvar.
-     */
-    private fun parseInfoCard(doc: org.jsoup.nodes.Document, label: String): String? {
-        val labelDiv = doc.select("div").firstOrNull { it.ownText().trim().equals(label, ignoreCase = true) }
-        return labelDiv?.nextElementSibling()?.select("span")?.lastOrNull()?.text()?.trim()
-    }
-
-    /**
-     * Detailni stranka ma info kartu s labelem "Type" (Manga/Manhwa/Manhua/Novel) - overeno
-     * zive na "Return of The Unrivaled Spear Knight" (Manhwa, ne Manga jak appka ukazovala
-     * pred timhle fixem, protoze contentType se nikde nenastavoval a ticha vychozi hodnota
-     * SManga je "MANGA").
-     */
-    private fun parseContentType(doc: org.jsoup.nodes.Document): String {
-        val raw = parseInfoCard(doc, "Type")?.uppercase()
-        return when (raw) {
-            "MANHWA", "MANHUA", "NOVEL" -> raw
-            else -> "MANGA"
-        }
-    }
-
-    /**
-     * Autor/kresli udaj ma JINY tvar nez info karty vyse - LABEL je span (ne div), jeho
-     * rodicovsky div ma jako SOUROZENCE odkaz <a> s hodnotou. Puvodni selektor
-     * "div:contains(Author) span" byl chybny - jsoup :contains() hleda text KDEKOLI
-     * v potomcich, takze vybral prvni (velky) obalujici div a z nej prvni span na cele
-     * strance ("Search", ne jmeno autora) - overeno zive, ze puvodni selektor vraci
-     * spatnou hodnotu. Tenhle vyhledava presne label span a bere jeho sourozence.
-     */
-    private fun parseCreator(doc: org.jsoup.nodes.Document, label: String): String? {
-        val labelSpan = doc.select("span").firstOrNull { it.ownText().trim().equals(label, ignoreCase = true) }
-        val wrapper = labelSpan?.parent() ?: return null
-        return wrapper.nextElementSibling()?.text()?.trim()?.ifBlank { null }
-    }
-
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val chapters = doc.select("a[href^=${manga.url}/chapter/]").distinctBy { it.attr("href") }
-            chapters.mapIndexed { i, a ->
-                val href = a.attr("href")
-                val text = a.selectFirst("span.font-medium")?.text()?.trim()?.ifBlank { null }
-                    ?: a.text().trim()
-                val num = href.substringAfterLast("/chapter/").toFloatOrNull()
-                    ?: (chapters.size - i).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
-                    chapterNumber = num, dateUpload = 0L)
+            val slug = mangaSlug(manga.url)
+            val json = JSONObject(get("$apiBase/api/series/$slug/chapters"))
+            val arr = json.optJSONArray("data") ?: return@withContext emptyList()
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.getJSONObject(i)
+                val num = o.optDouble("number", Double.NaN)
+                if (num.isNaN()) return@mapNotNull null
+                val numStr = if (num == num.toLong().toDouble()) num.toLong().toString() else num.toString()
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "${manga.url.trimEnd('/')}/chapter/$numStr",
+                    name = "Chapter $numStr",
+                    chapterNumber = num.toFloat(),
+                    dateUpload = parseIsoDate(o.optString("published_at")),
+                )
             }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img[data-page-index]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            val (slug, num) = chapterApiSlug(chapter.mangaUrl, chapter.url)
+            if (slug.isBlank() || num.isBlank()) return@withContext emptyList()
+            val json = JSONObject(get("$apiBase/api/series/$slug/chapters/$num"))
+            val ch = json.optJSONObject("data")?.optJSONObject("chapter") ?: return@withContext emptyList()
+            val pages = ch.optJSONArray("pages") ?: return@withContext emptyList()
+            (0 until pages.length()).mapNotNull { i ->
+                val p = pages.getJSONObject(i)
+                val url = p.optString("url").ifBlank { return@mapNotNull null }
                 Page(i, url, url)
             }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    }
+
+    private fun parseIsoDate(raw: String): Long {
+        if (raw.isBlank()) return 0L
+        return try {
+            java.time.Instant.parse(raw).toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+            } catch (_: Exception) { 0L }
+        }
     }
 }

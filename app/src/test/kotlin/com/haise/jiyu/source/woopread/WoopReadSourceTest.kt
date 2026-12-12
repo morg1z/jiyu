@@ -21,7 +21,8 @@ class WoopReadSourceTest {
     private val listHtml = """
         <html><body>
         <a class="block" href="/series/test-novel">
-          <img alt="Test Novel" srcset="/_next/image?url=https%3A%2F%2Fimgcdn.example.com%2Fcover.jpg&amp;w=256&amp;q=75 256w"/>
+          <img alt="" srcset="/_next/image?url=https%3A%2F%2Fimgcdn.example.com%2Fcover.jpg&amp;w=256&amp;q=75 256w"/>
+          <h3 class="text-sm font-semibold">Test Novel</h3>
         </a>
         </body></html>
     """.trimIndent()
