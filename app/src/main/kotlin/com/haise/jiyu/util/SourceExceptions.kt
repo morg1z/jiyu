@@ -8,11 +8,15 @@ import kotlin.coroutines.cancellation.CancellationException
  * seznam: přehodí jen výjimky, které se polykat nesmějí - [CancellationException] (jinak by zrušená
  * korutina běžela dál a rozbila se strukturovaná konkurence) a [SourceRateLimitedException] (HTTP 429,
  * viz RateLimitInterceptor; bez přehození se hláška "příliš mnoho požadavků, zkus to za N s"
- * nikdy nedostala k uživateli a limit vypadal jako "žádné výsledky"). Ostatní chyby se dál polykají
- * jako dřív (audit nález JIYU-SRC-1).
+ * nikdy nedostala k uživateli a limit vypadal jako "žádné výsledky") a [CloudflareException]
+ * (UI na ni umí nabídnout "Vyřešit ověření" - spolknutá by znamenala "Žádné výsledky" bez
+ * jakékoli cesty ven, zjištěno auditem 2026-12 na Japscanu: 43 s neúspěšného tichého řešení
+ * Turnstile a uživatel viděl jen prázdnou mřížku). Browse/detail/reader mají ErrorAction
+ * rendering kompletně napojený, globální hledání chytá CF výjimky per-zdroj. Ostatní chyby
+ * se dál polykají jako dřív (audit nález JIYU-SRC-1).
  */
 fun Exception.rethrowIfControl() {
-    if (this is CancellationException || this is SourceRateLimitedException) throw this
+    if (this is CancellationException || this is SourceRateLimitedException || this is CloudflareException) throw this
 }
 
 /**
