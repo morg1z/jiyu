@@ -80,9 +80,14 @@ class LibraryViewModel @Inject constructor(
     private var randomSeed = System.currentTimeMillis()
 
     // ── Počty kapitol ─────────────────────────────────────────────────────────
-    val unreadCounts: StateFlow<Map<String, Int>> = repository.observeUnreadCounts()
-        .map { list -> list.associate { it.mangaId to it.count } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    // Atomické počty (total+unread z jednoho DB scanu, JIYU-21): null = ještě se
+    // nenačetlo - UI musí odlišit unknown od skutečné nuly (jinak total-0 vypadá
+    // jako "plně přečteno"). Pár je vždy konzistentní - dřívější dva nezávislé
+    // debouncované dotazy uměly emitnout čerstvý total se starým unread.
+    val chapterCounts: StateFlow<Map<String, com.haise.jiyu.data.db.MangaChapterCount>?> =
+        repository.observeChapterCounts()
+            .map { list -> list.associate { it.mangaId to it } }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val library: StateFlow<List<MangaEntity>> = combine(
@@ -99,9 +104,9 @@ class LibraryViewModel @Inject constructor(
             result
         },
         _searchQuery,
-        unreadCounts,
+        chapterCounts,
         combine(_sortOption, _sortAscending, ::Pair),
-    ) { list, query, unread, (sort, ascending) ->
+    ) { list, query, counts, (sort, ascending) ->
         val filtered = if (query.isBlank()) list
             else list.filter { m ->
                 m.title.contains(query, ignoreCase = true) ||
@@ -113,7 +118,7 @@ class LibraryViewModel @Inject constructor(
         val sorted = when (sort) {
             LibrarySortOption.TITLE        -> filtered.sortedBy { it.title.lowercase() }
             LibrarySortOption.LAST_UPDATED -> filtered.sortedByDescending { it.lastUpdated }
-            LibrarySortOption.UNREAD_COUNT -> filtered.sortedByDescending { unread[it.id] ?: 0 }
+            LibrarySortOption.UNREAD_COUNT -> filtered.sortedByDescending { counts?.get(it.id)?.unread ?: 0 }
             LibrarySortOption.DATE_ADDED   -> filtered.sortedByDescending { it.addedAt }
             LibrarySortOption.RANDOM       -> filtered.shuffled(Random(randomSeed))
         }
@@ -133,10 +138,6 @@ class LibraryViewModel @Inject constructor(
 
     val completed: StateFlow<List<MangaEntity>> = repository.observeCompleted()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val totalCounts: StateFlow<Map<String, Int>> = repository.observeTotalCounts()
-        .map { list -> list.associate { it.mangaId to it.count } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     val downloadedPerManga: StateFlow<Map<String, Int>> = repository.observeDownloadedCountPerManga()
         .map { list -> list.associate { it.mangaId to it.count } }

@@ -9,8 +9,6 @@ import com.haise.jiyu.data.db.CustomSourceDao
 import com.haise.jiyu.data.db.MangaCategoryMapping
 import com.haise.jiyu.data.db.MangaDao
 import com.haise.jiyu.data.db.MangaDownloadedCount
-import com.haise.jiyu.data.db.MangaTotalCount
-import com.haise.jiyu.data.db.MangaUnreadCount
 import com.haise.jiyu.data.db.ManualTranslationDao
 import com.haise.jiyu.data.db.ReadHistoryDao
 import com.haise.jiyu.data.db.TranslatedNovelDao
@@ -142,12 +140,13 @@ class MangaRepository @Inject constructor(
     /** Dávkuje po 400, aby nenarazila na SQLite strop na počet parametrů (999). */
     suspend fun getChaptersByIds(ids: List<String>): List<ChapterEntity> =
         ids.chunked(400).flatMap { chapterDao.getByIds(it) }
+    /** Atomické počty kapitol (total+unread z jednoho scanu) - viz ChapterDao.
+     *  Nahrazuje dřívější oddělené observeUnreadCounts/observeTotalCounts, jejichž
+     *  nezávislá invalidace+debounce uměla transienně vydat nekompatibilní pár
+     *  (JIYU-21). */
     @OptIn(FlowPreview::class)
-    fun observeUnreadCounts(): Flow<List<MangaUnreadCount>> =
-        chapterDao.observeUnreadCounts().debounce(AGGREGATE_DEBOUNCE_MS)
-    @OptIn(FlowPreview::class)
-    fun observeTotalCounts(): Flow<List<MangaTotalCount>> =
-        chapterDao.observeTotalCounts().debounce(AGGREGATE_DEBOUNCE_MS)
+    fun observeChapterCounts(): Flow<List<com.haise.jiyu.data.db.MangaChapterCount>> =
+        chapterDao.observeChapterCounts().debounce(AGGREGATE_DEBOUNCE_MS)
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>> = chapterDao.observeDownloadedCountPerManga()
     fun observeNonEmptyDownloads(): Flow<List<ChapterEntity>> = chapterDao.observeNonEmptyDownloads()
     fun observeDownloadedCount(): Flow<Int> = chapterDao.observeDownloadedCount()
@@ -310,7 +309,7 @@ class MangaRepository @Inject constructor(
             .filter { it.sourceId != excludeSourceId && normalizeMangaTitle(it.title) == normalized }
         if (matches.isEmpty()) return emptyList()
         // Jeden batched count misto N+1 (countForManga volaneho zvlast pro kazdou shodu -
-        // audit nalez), stejny GROUP BY vzor jako ChapterDao.observeTotalCounts().
+        // audit nalez), stejny GROUP BY vzor jako ChapterDao.observeChapterCounts().
         val counts = chapterDao.countForMangas(matches.map { it.id }).associateBy({ it.mangaId }, { it.count })
         return matches.map { entity ->
             DuplicateMatch(
@@ -1234,9 +1233,7 @@ class MangaRepository @Inject constructor(
          * `dateUpload` s denní přesností (půlnoc), takže kapitola vydaná tentýž den, kdy
          * uživatel titul přidal, nesmí gatem propadnout. 2023 archiv tohle nikdy neprojde. */
         const val NEW_CHAPTER_UPLOAD_GRACE_MS = 24L * 60 * 60 * 1000
-        /** Agregátory s více řádky na jedno číslo kapitoly (skupiny/jazyky) - u nich
-         * číslo není unikátní klíč, takže [migrateOrphanedChapters] se přeskakuje. */
-        private val AGGREGATOR_SOURCE_IDS = setOf("comick", "comickart")
+
     }
 
     fun mangaId(sourceId: String, url: String) = "$sourceId::$url"
@@ -1282,3 +1279,14 @@ internal fun deserializeChapterGroups(json: String?): List<SGroup> {
         emptyList()
     }
 }
+
+/** Agregator s vice radky na jedno cislo kapitoly (scanlacni skupiny/jazyky)?
+ *  Sdilena brana pro detail i migrace - driv detail testoval jen `== "comick"`,
+ *  takze comickart tituly mely v detailu surove pocty radku a v knihovne dedup
+ *  pocty cisel (JIYU-21 nesrovnalost). Mnozina je interni; pripadny novy agregator
+ *  se prida na jednom miste. */
+/** Agregátory s více řádky na jedno číslo kapitoly (skupiny/jazyky) - u nich
+ * číslo není unikátní klíč, takže [MangaRepository.migrateOrphanedChapters] se přeskakuje
+ * a detail/knihovna počítají dedup počty. Jediná množina pro celou appku. */
+private val AGGREGATOR_SOURCE_IDS = setOf("comick", "comickart")
+fun isAggregatorSourceId(sourceId: String): Boolean = sourceId in AGGREGATOR_SOURCE_IDS

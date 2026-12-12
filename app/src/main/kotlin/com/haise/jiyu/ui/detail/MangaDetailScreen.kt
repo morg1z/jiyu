@@ -576,7 +576,10 @@ fun MangaDetailScreen(
                             // exact cislo (fractional 131.5 JE zvlastni kapitola, floor()
                             // by ji sloucil a cisla se nesly s Seznamem - audit: Seznam
                             // 133/204 vs detail 131/202), jinak id.
-                            val isComick = manga?.sourceId == "comick"
+                            // Jedna brana pro vsechny agregatory (comick i comickart) - driv jen
+                            // comick, takze comickart detail ukazoval surove radky zatimco knihovna
+                            // dedup cisla (JIYU-21).
+                            val isComick = manga?.sourceId?.let { com.haise.jiyu.data.repository.isAggregatorSourceId(it) } == true
                             fun chapterKey(c: ChapterEntity): Any =
                                 if (c.chapterNumber > 0) c.chapterNumber else c.id
                             val totalCount = if (isComick) {
