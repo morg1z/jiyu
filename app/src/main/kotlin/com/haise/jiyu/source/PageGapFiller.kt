@@ -64,6 +64,39 @@ import okhttp3.Request
  * posunou, takže při prvním úspěšném doplnění se staré překlady kapitoly mažou
  * (marker v SharedPreferences, při opakovaném doplnění už se nemaže).
  */
+/**
+ * JIYU-26/JIYU-40: vyber donor kapitoly z kandidatu se stejnym cislem. Drive se brala
+ * prvni shoda cisla bez ohledu na jazyk/scanlaci - donor tak mohl byt FR/ID/PT-BR varianta
+ * a do EN cteni se vlozila cizojazycna stranka (hlaseny bug-mix). Pravidla (sdilena EN
+ * politika, viz [com.haise.jiyu.data.repository.isEnglishChapterLanguage]):
+ * - explicitne cizojazycne varianty se NIKDY nevyberou (null jazyk projde - bezne zdroje
+ *   ho nehlasi a jsou implicitne EN-only),
+ * - explicitni EN ma prednost pred neznamym,
+ * - pri stejnem jazykovem ranku vyhrava scanlation shoda s host kapitolou.
+ *
+ * Ciste rozhodovaci - zadna sit, primo testovatelne.
+ */
+internal fun selectDonorChapter(
+    candidates: List<SChapter>,
+    chapterNumber: Float,
+    hostGroup: String?,
+): SChapter? {
+    val matching = candidates.filter { kotlin.math.abs(it.chapterNumber - chapterNumber) < 0.01f }
+    if (matching.isEmpty()) return null
+    // explicitne cizojazycne NIKDY - ani jako posledni zachranu (JIYU-40 "nikdy automaticky")
+    val eligible = matching.filter { com.haise.jiyu.data.repository.isEnglishChapterLanguage(it.language) }
+    if (eligible.isEmpty()) return null
+    val hostNorm = hostGroup?.trim()?.lowercase()?.ifBlank { null }
+    fun langRank(c: SChapter): Int {
+        val fam = c.language?.substringBefore('-')?.lowercase()?.ifBlank { null } ?: return 1
+        return if (fam == "en") 0 else 2 // rank 2 sem prakticky nedojde (vyfiltrvano vyse)
+    }
+    return eligible.sortedWith(
+        compareBy<SChapter> { langRank(it) }
+            .thenBy { c -> if (hostNorm != null && c.scanlationGroup?.trim()?.lowercase() == hostNorm) 0 else 1 },
+    ).first()
+}
+
 @Singleton
 class PageGapFiller @Inject constructor(
     private val crossSourceSearch: CrossSourceSearch,
@@ -164,7 +197,7 @@ class PageGapFiller @Inject constructor(
                         crossSourceSearch.seeds(manga, source, relaxedTitleMatch = true).collect { seed ->
                             if (!donorsSeen.add(seed.source.id)) return@collect
                             seed.chapters
-                                .firstOrNull { abs(it.chapterNumber - chapterNumber) < 0.01f }
+                                .let { chapters -> selectDonorChapter(chapters, chapterNumber, chapter?.scanlationGroup) }
                                 ?.let { donorChapter ->
                                     launch {
                                         val donorPages = try {
@@ -238,6 +271,10 @@ class PageGapFiller @Inject constructor(
                         "seed ${seed.source.id}: '${seed.manga.title}' (${seed.chapters.size} chapters)")
                     seed.chapters
                         .filter { abs(it.chapterNumber - chapterNumber) < 0.01f }
+                        // JIYU-40: explicitne cizojazycne varianty se z donor zavodu
+                        // vylouci - nikdy automaticky nemichat jazyky. Obsahova
+                        // verifikace zustava na tryDonor/alignByContent.
+                        .filter { com.haise.jiyu.data.repository.isEnglishChapterLanguage(it.language) }
                         .forEach { donorChapter ->
                             // Stejný donor zdroj+kapitola umí dorazit ve více seedech
                             // (sweep posílá víc dotazů) - bez deduplikace by dvě tryDonor
@@ -568,6 +605,46 @@ class PageGapFiller @Inject constructor(
         val sig = RowProfileMatcher.of(bmp)
         if (bmp !== null && !bmp.isRecycled) bmp.recycle()
         return sig
+    }
+
+    /**
+     * JIYU-26: verifikace same-index donor splicingu z readeru (onPagePermanentlyFailed).
+     * Reader při trvalém výpadku stránky i dosud naslepo splajchnul donor[i] na pozici
+     * host[i] - ale číslo kapitoly samo o sobě NEZARUČUJE stejné řezání stránek: donor
+     * může mít credit/endcard stránky navíc, jiný počet dílů webtoon řezu nebo úplně
+     * jiný upload. Same-index splice je pak tiše vloží cizí kus příběhu.
+     *
+     * Důkazní trik: host stránka na [hostNeighbor] je ŽIVÁ (soused výpadku) - když se
+     * její obsah shoduje s donor stranou na TÉŽ indexové pozici, donor řeže kapitolu
+     * stejně jako host a same-index splice je věrohodný. Nesedí = zamítnout.
+     *
+     * @return true = shoda ověřena (splice povolit), false = prokázaný mismatch (donor
+     *   řeže jinak / cizí obsah - pro kapitolu donor zavrhnout), null = neprůkazné
+     *   (stahování/dekód selhalo, scrambled, holá stránka - volající zkusí druhého souseda).
+     */
+    suspend fun verifyDonorNeighbor(
+        hostSource: MangaSource,
+        hostNeighbor: Page,
+        donorSource: MangaSource,
+        donorNeighbor: Page,
+    ): Boolean? = withContext(Dispatchers.IO) {
+        // Scrambled tiling se descrambluje az klient-side - surove bajty nesou rozsekanou
+        // podobu, ktera se ani u tehoz obsahu neshoduje (jine seedy). Neverifikovatelne.
+        val hostRaw = hostNeighbor.imageUrl ?: hostNeighbor.url
+        val donorRaw = donorNeighbor.imageUrl ?: donorNeighbor.url
+        if (ScrambledImageUrl.parse(hostRaw) != null || ScrambledImageUrl.parse(donorRaw) != null) {
+            return@withContext null
+        }
+        val hostSig = profileOf(hostSource, hostNeighbor) ?: return@withContext null
+        val donorSig = profileOf(donorSource, donorNeighbor) ?: return@withContext null
+        val score = RowProfileMatcher.pageSimilarity(hostSig, donorSig)
+        if (BuildConfig.DEBUG) android.util.Log.i(TAG,
+            "donor verify ${hostSource.id}<-${donorSource.id} idx${hostNeighbor.index}: score=$score")
+        when {
+            score == null -> null
+            score >= RowProfileMatcher.MIN_PAGE_SIMILARITY -> true
+            else -> false
+        }
     }
 
     /** Donor stránka: bajty → dočasný soubor (pro přesný ořez) + zmenšený profil. */

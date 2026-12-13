@@ -107,4 +107,83 @@ class RowProfileMatcherTest {
         // kratasi pas nez 4 radky nikdy neinformativni
         assertTrue(!content.isInformative(0, 3))
     }
+
+
+    // -- JIYU-26: pageSimilarity (celostrankova verifikace donor splicingu) --
+    // Realne stranky maji KONTINUALNI obsah - sousedni radky si jsou podobne
+    // (contentRow je schvalne pseudo-nahodny pro strip testy, tady by skalovaci
+    // vzorkovani +-1 radek simuloval sum, ktery v realu neexistuje). smoothRow
+    // modeluje plynulou kresbu s vertikalni strukturou i asymetrii v radku.
+    private fun smoothRow(r: Int, phase: Float = 0f, freq: Float = 0.11f): Triple<Float, Float, Float> {
+        val t = (r * freq + phase)
+        val m = 60f + 120f * (0.5f + 0.5f * kotlin.math.sin(t))
+        val asym = 25f * kotlin.math.sin(t * 0.7f + 1f)
+        return Triple(m, (m + asym).coerceIn(0f, 255f), (m - asym).coerceIn(0f, 255f))
+    }
+
+    @Test
+    fun `pageSimilarity - identicky profil skoruje 1`() {
+        val a = sig(100) { smoothRow(it) }
+        assertEquals(1f, RowProfileMatcher.pageSimilarity(a, a) ?: 0f, 0.001f)
+    }
+
+    @Test
+    fun `pageSimilarity - rekomprimovana kopie s malym sumem nad prahem`() {
+        val a = sig(120) { smoothRow(it) }
+        // jpg vs webp: sum +-5 bodu jasu
+        val b = sig(120) {
+            val (m, l, r) = smoothRow(it)
+            Triple((m + 4f).coerceIn(0f, 255f), (l - 3f).coerceIn(0f, 255f), (r + 5f).coerceIn(0f, 255f))
+        }
+        val score = RowProfileMatcher.pageSimilarity(a, b)
+        assertTrue("score=$score", (score ?: 0f) >= RowProfileMatcher.MIN_PAGE_SIMILARITY)
+    }
+
+    @Test
+    fun `pageSimilarity - o 5 procent jina vyska (prescaling) porad nad prahem`() {
+        val a = sig(120) { smoothRow(it) }
+        // tentyz obsah natizeny na 126 radku (mirne jina sifra rezu u donoru)
+        val b = sig(126) { smoothRow((it * 120) / 126) }
+        val score = RowProfileMatcher.pageSimilarity(a, b)
+        assertTrue("score=$score", (score ?: 0f) >= RowProfileMatcher.MIN_PAGE_SIMILARITY)
+    }
+
+    @Test
+    fun `pageSimilarity - cizi stranka pod prahem`() {
+        val a = sig(120) { smoothRow(it) }
+        // jina kresba: posunuta faze i frekvence = jiny obsah stranky
+        val foreign = sig(120) { smoothRow(it, phase = 2.4f, freq = 0.17f) }
+        val score = RowProfileMatcher.pageSimilarity(a, foreign)
+        assertTrue("score=$score", (score ?: 1f) < RowProfileMatcher.MIN_PAGE_SIMILARITY)
+    }
+
+    @Test
+    fun `pageSimilarity - vyrazne jina vyska profilu zamitne jako jiny rez`() {
+        val a = sig(120) { smoothRow(it) }
+        // webtoon rezanec: dvojnasobna vyska = donor reze jinak -> 0, rozhodne zamitnuti
+        val tall = sig(240) { smoothRow(it / 2) }
+        assertEquals(0f, RowProfileMatcher.pageSimilarity(a, tall) ?: -1f, 0.001f)
+    }
+
+    @Test
+    fun `pageSimilarity - hola stranka je neprukazna - null`() {
+        val blank = sig(100) { Triple(252f, 252f, 252f) }
+        val blank2 = sig(100) { Triple(250f, 250f, 250f) }
+        assertNull(RowProfileMatcher.pageSimilarity(blank, blank2))
+    }
+
+    @Test
+    fun `pageSimilarity - hola host vs obsahovy donor je mismatch - 0`() {
+        val blank = sig(100) { Triple(252f, 252f, 252f) }
+        val content = sig(100) { smoothRow(it) }
+        assertEquals(0f, RowProfileMatcher.pageSimilarity(blank, content) ?: -1f, 0.001f)
+        assertEquals(0f, RowProfileMatcher.pageSimilarity(content, blank) ?: -1f, 0.001f)
+    }
+
+    @Test
+    fun `pageSimilarity - prazdne profily jsou neprukazne`() {
+        val tiny = sig(4) { smoothRow(it) }
+        val normal = sig(100) { smoothRow(it) }
+        assertNull(RowProfileMatcher.pageSimilarity(tiny, normal))
+    }
 }
