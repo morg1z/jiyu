@@ -154,31 +154,6 @@ class ComixSourceTest {
     // ---------- chapters ----------
 
     @Test
-    fun `parseChaptersCompact reconstructs urls and groups`() {
-        val payload = JSONObject(
-            """{"prefix":"/title/lly3j-how-to-use-a-returner/",
-               "groups":[{"o":0,"name":"TeamX"},{"o":1}],
-               "items":[
-                 {"i":11388064,"n":204.0,"u":"11388064-chapter-204","g":0,"c":1700000000},
-                 {"i":3113253,"n":0.1,"u":"3113253-chapter-0.1","g":1,"t":"Prolog"}
-               ]}""",
-        )
-        val chapters = source.parseChaptersCompact(payload, "lly3j", "/title/lly3j")
-        assertEquals(2, chapters.size)
-        // serazeno od nejnovejsi (204 prvni)
-        assertEquals(204f, chapters[0].chapterNumber)
-        assertEquals(
-            "https://comix.li/title/lly3j-how-to-use-a-returner/11388064-chapter-204",
-            chapters[0].url,
-        )
-        assertEquals("TeamX", chapters[0].scanlationGroup)
-        assertEquals(1700000000L * 1000L, chapters[0].dateUpload)
-        assertEquals(0.1f, chapters[1].chapterNumber)
-        assertEquals("Chapter 0.1: Prolog", chapters[1].name)
-        assertEquals("Official", chapters[1].scanlationGroup)
-    }
-
-    @Test
     fun `chapterToSChapter native format`() {
         val ch = JSONObject(
             """{"id":55,"number":12.5,"name":"x","url":"/title/lly3j-s/55-chapter-12.5",

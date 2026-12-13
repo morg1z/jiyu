@@ -227,6 +227,16 @@ $CLOUDFLARE_DETECT_JS
      * Stejná technika pro reader stránku - zachytává payload poznatelný podle
      * `result.pages` (`{baseUrl, items:[{url,s}]}`).
      */
+    /**
+     * PREPSANO 2026-12-13: API readeru je sifrovane a desifruje se ve workeru -
+     * response hooky v main threadu plaintext nevidí (overeno sondou: pres JSON.parse
+     * projde jen initial-data, zadna API data). Reader ale nakonec renderuje stranky
+     * jako plain `<img src="https://pq4.{rotujici-cdn}/hi/{token}">` do DOM - DOM
+     * scraping proto obchazi crypto kompletne. Stranky se lazy-loaduji/virtualizuji,
+     * takze se sbiraji PRUBEZNE behem pomaleho scrollu (virtualizace starsi img
+     * z DOM maze). Payload zachovava kontrakt `{result:{pages:{baseUrl:"",items:[{url}]}}}`
+     * pro `parsePages`.
+     */
     val PAGES_CAPTURE: String = """
         <script>
         (async () => {
@@ -234,18 +244,145 @@ $CLOUDFLARE_DETECT_JS
 $CLOUDFLARE_DETECT_JS
             if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
             if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
-            const original = JSON.parse;
-            let captured = null;
-            const take = (obj) => {
-                if (captured) return true;
+            // cdn readeru: {rotujici-prefix}.{domena}.site/hi/{token} - prefix se meni (pq4/1xx/...)
+            const PAGE_IMG = /^https:\/\/[^/]+\.site\/hi\/[A-Za-z0-9_-]+/;
+            const collected = new Map();
+            const scan = () => {
                 try {
-                    const result = obj && obj.result ? obj.result : obj;
-                    if (result && result.pages) {
-                        captured = JSON.stringify({ result: result });
-                        return true;
+                    document.querySelectorAll('img').forEach((im) => {
+                        const src = im.src || im.currentSrc || '';
+                        if (PAGE_IMG.test(src) && !collected.has(src)) {
+                            collected.set(src, { url: src });
+                        }
+                    });
+                } catch (e) {}
+            };
+            // pomaly scroll dolu - reader lazy-loaduje a virtualizuje; na konci zpet
+            // nahoru pro pripad, ze by virtualizace odstranila zacatek
+            const viewport = window.innerHeight || 800;
+            let pos = 0;
+            let stableRounds = 0;
+            let lastSize = 0;
+            for (let i = 0; i < $POLL_TICKS; i++) {
+                if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
+                if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
+                scan();
+                const docH = Math.max(
+                    document.body ? document.body.scrollHeight : 0,
+                    document.documentElement ? document.documentElement.scrollHeight : 0
+                );
+                if (pos < docH) {
+                    pos += Math.floor(viewport * 0.6);
+                    window.scrollTo(0, pos);
+                } else if (collected.size === 0) {
+                    // jeste nic - drzet se dole a cekat na lazy render (nebo scrollnout
+                    // znovu od zacatku, kdyby se dokument mezitim natahl)
+                    pos = 0;
+                    window.scrollTo(0, 0);
+                } else {
+                    // jsme na konci - pokud se nic pridava, jsme hotovi; ale ne drive
+                    // nez po ~100 ticich (SPA boot + worker decrypt trva sekundy) a
+                    // dokud vubec neco nemame, stabilitu nepocitat vubec
+                    if (collected.size === lastSize) {
+                        if (collected.size > 0 && i > 100) stableRounds++;
+                        if (stableRounds > 15) break;
+                    } else {
+                        stableRounds = 0;
+                        lastSize = collected.size;
+                        // zkusime jeste projet zpet nahoru a znovu dolu pro virtualizovane
+                        pos = Math.max(0, docH - viewport * 2);
+                        window.scrollTo(0, pos);
+                    }
+                }
+                await sleep(110);
+            }
+            scan();
+            if (collected.size === 0) { window.__jiyuComixFail('no page images in DOM'); return; }
+            const items = Array.from(collected.values());
+            window.__jiyuComixPass(JSON.stringify({ result: { pages: { baseUrl: '', items: items } } }));
+        })();
+        </script>
+    """.trimIndent()
+
+    /**
+     * Stáhne celý seznam kapitol: vytáhne `env-*.js` bundle referencovaný hlavním
+     * modulem stránky, importuje ho a volá jeho `mangaApi.chapters()` - requesty
+     * si podepisuje a dešifruje kód webu sám. Stránky po 100 se dotahují
+     * paralelně (6 najednou) podle `meta.lastPage`.
+     *
+     * Výsledek je kompaktní - sdílený URL prefix a seznam skupin jdou jen jednou,
+     * kapitoly na ně odkazují indexem:
+     *   prefix  sdílený začátek všech chapter URL
+     *   groups  [{ id?, name?, o }]  - o = 1 pro oficiální release
+     *   items   [{ i: id, n: number, u: url suffix, g: group index,
+     *              v: volume?, t: name?, c: epoch seconds?, d: relative date? }]
+     */
+    /**
+     * PREPSANO 2026-12-13: puvodni implementace importovala `env-*.js` bundle a volala
+     * vlastni `mangaApi.chapters()` - web ale bundly restrukturoval a env modul zanikl
+     * (overeno zive: main bundle zadne env soubory neodkazuje). Nova verze pouziva
+     * stejnou pasivni techniku jako browse capture: hookne `JSON.parse`/`fetch`/`XHR`
+     * a zachyti dešifrovane kapitoly, ktere si SPA samo dotahne pri renderu detailu
+     * (podepisovani zustava na webu, my se ho vubec nedotykame). Behem pollingu
+     * scrolluje, aby pripadny lazy mount chapter sekce triggerl.
+     *
+     * Payload: `{items:[...]}` s plnymi chapter objekty (id, number, url, group,
+     * createdAt...) - parsuje je primo `chapterToSChapter`. Pozn.: SPA nacte max.
+     * stranku, kterou samo potrebuje (limit 100) - serie se 100+ kapitolami mimo
+     * prvni stranku zatim nezachyti; vetsina katalogu se vejde.
+     */
+    fun chapterCapture(hid: String): String = """
+        <script>
+        (async () => {
+$CLOUDFLARE_DETECT_JS
+            const MANGA_HID = ${jsString(hid)};
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
+            if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
+            const original = JSON.parse;
+            const chapterRows = new Map();
+            const looksLikeChapterItems = (obj) => {
+                try {
+                    const items = obj && (obj.items || (obj.result && obj.result.items));
+                    if (!Array.isArray(items) || items.length === 0) return false;
+                    // chapter item: numericke number a (id nebo url); doporuceni/detail
+                    // tituly number nemaji, takze je to celkem discriminujici tvar
+                    const first = items[0];
+                    const num = first && first.number;
+                    return typeof first === 'object' && first !== null &&
+                        (typeof num === 'number' || (typeof num === 'string' && num !== '' && !isNaN(+num))) &&
+                        (first.id != null || first.url != null);
+                } catch (e) { return false; }
+            };
+            const keepFields = (c) => {
+                const out = {};
+                if (c.id != null) out.id = c.id;
+                if (typeof c.number === 'number') out.number = c.number;
+                else if (typeof c.number === 'string' && c.number !== '' && !isNaN(+c.number)) out.number = +c.number;
+                if (c.url) out.url = c.url;
+                if (c.name) out.name = c.name;
+                if (c.volume != null) out.volume = String(c.volume);
+                if (c.createdAt != null) out.createdAt = c.createdAt;
+                if (c.createdAtFormatted) out.createdAtFormatted = c.createdAtFormatted;
+                if (c.isOfficial) out.isOfficial = true;
+                if (c.group && typeof c.group === 'object') {
+                    out.group = {};
+                    if (c.group.id != null) out.group.id = c.group.id;
+                    if (c.group.name) out.group.name = c.group.name;
+                }
+                return out;
+            };
+            const take = (obj) => {
+                try {
+                    if (!looksLikeChapterItems(obj)) return;
+                    const items = obj.items || (obj.result && obj.result.items);
+                    for (const c of items) {
+                        if (!c || (typeof c.number !== 'number' && typeof c.number !== 'string')) continue;
+                        const key = (c.id != null ? 'i' + c.id : 'x') + '|' + (+c.number) +
+                            '|' + (c.group && c.group.id != null ? c.group.id : 'x');
+                        if (!chapterRows.has(key)) chapterRows.set(key, keepFields(c));
                     }
                 } catch (e) {}
-                return false;
             };
             JSON.parse = function () {
                 const parsed = original.apply(this, arguments);
@@ -268,166 +405,63 @@ $CLOUDFLARE_DETECT_JS
             const originalSend = XMLHttpRequest.prototype.send;
             XMLHttpRequest.prototype.send = function () {
                 this.addEventListener('load', function () {
-                    try { take(original(this.responseText)); } catch (e) {}
+                    try {
+                        if (this.responseType === 'json' && this.response) {
+                            take(this.response);
+                        } else {
+                            take(original(this.responseText));
+                        }
+                    } catch (e) {}
                 });
                 return originalSend.apply(this, arguments);
             };
+            // DOM scraping fallback: kapitoly se v UI renderuji jako odkazy
+            // /title/{hid}/{id}-chapter-{n} - robustni vuci sifrovani API, protoze
+            // cteme az vysledny DOM (SPA si desifruje sama). Scroll postupne
+            // odhaluje lazy obsah.
+            const scrapeDomChapters = () => {
+                try {
+                    const links = document.querySelectorAll('a[href*="-chapter-"]');
+                    for (const a of links) {
+                        const href = a.getAttribute('href') || '';
+                        const m = href.match(/\/(\d+)-chapter-([0-9.]+)/);
+                        if (!m) continue;
+                        const key = 'dom|' + m[1] + '|' + m[2];
+                        if (chapterRows.has(key)) continue;
+                        chapterRows.set(key, {
+                            id: parseInt(m[1], 10),
+                            number: parseFloat(m[2]),
+                            url: href,
+                            name: (a.textContent || '').trim().slice(0, 120) || undefined,
+                        });
+                    }
+                } catch (e) {}
+            };
+            // scroll trigger pro lazy mount chapter listu (opatrne, bez nekonecne smycky)
+            let scrollStep = 0;
+            let lastCount = 0;
+            let stableTicks = 0;
             for (let i = 0; i < $POLL_TICKS; i++) {
-                if (captured) { window.__jiyuComixPass(captured); return; }
                 if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
                 if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
                 try {
-                    const node = document.querySelector('script#initial-data');
-                    if (node && node.textContent) {
-                        const queries = original(node.textContent).queries;
-                        if (queries) {
-                            for (const k in queries) { if (take(queries[k])) break; }
-                        }
+                    if (scrollStep < 30 && (i % 5) === 0) {
+                        scrollStep++;
+                        window.scrollTo(0, scrollStep * 700);
+                        // po projeti zpet nahoru - nektere virtualizace se renderuji prubezne
+                        if (scrollStep === 30) window.scrollTo(0, 0);
                     }
+                    scrapeDomChapters();
                 } catch (e) {}
+                // stabilizace: po 30 ticich bez nove polozky a aspon nejakych datech koncime
+                if (chapterRows.size === lastCount) stableTicks++; else { stableTicks = 0; lastCount = chapterRows.size; }
+                if (chapterRows.size > 0 && stableTicks > 30 && i > 60) break;
                 await sleep(100);
             }
-            window.__jiyuComixFail('no page data captured');
-        })();
-        </script>
-    """.trimIndent()
-
-    /**
-     * Stáhne celý seznam kapitol: vytáhne `env-*.js` bundle referencovaný hlavním
-     * modulem stránky, importuje ho a volá jeho `mangaApi.chapters()` - requesty
-     * si podepisuje a dešifruje kód webu sám. Stránky po 100 se dotahují
-     * paralelně (6 najednou) podle `meta.lastPage`.
-     *
-     * Výsledek je kompaktní - sdílený URL prefix a seznam skupin jdou jen jednou,
-     * kapitoly na ně odkazují indexem:
-     *   prefix  sdílený začátek všech chapter URL
-     *   groups  [{ id?, name?, o }]  - o = 1 pro oficiální release
-     *   items   [{ i: id, n: number, u: url suffix, g: group index,
-     *              v: volume?, t: name?, c: epoch seconds?, d: relative date? }]
-     */
-    fun chapterFetch(hid: String, envUrl: String?): String = """
-        <script>
-        (async () => {
-$CLOUDFLARE_DETECT_JS
-            if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
-            if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
-            const MANGA_ID = ${jsString(hid)};
-            const KNOWN_ENV_URL = ${jsString(envUrl)};
-            const MAX_PAGES = 200;
-            const CONCURRENCY = 6;
-            const BUNDLE_WAIT_TICKS = 200;
-            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-            try {
-                let envUrl = KNOWN_ENV_URL;
-                if (!envUrl) {
-                    let mainScript = null;
-                    for (let i = 0; i < BUNDLE_WAIT_TICKS; i++) {
-                        if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
-                        if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
-                        mainScript = document.querySelector('script[type=module][src*="/dist/main-"]');
-                        if (mainScript && mainScript.src) break;
-                        await sleep(100);
-                    }
-                    if (!mainScript || !mainScript.src) { window.__jiyuComixFail('main bundle not found'); return; }
-                    const mainResponse = await fetch(mainScript.src);
-                    if (!mainResponse.ok) { window.__jiyuComixFail('could not load main bundle'); return; }
-                    const mainJavaScript = await mainResponse.text();
-                    const environmentFile = mainJavaScript.match(/from\s*["']\.\/(env-[^"']+\.js)["']/);
-                    if (!environmentFile) { window.__jiyuComixFail('env bundle not found'); return; }
-                    envUrl = new URL(environmentFile[1], mainScript.src).href;
-                }
-                // Osobny import() v injektovanem skriptu se parsuje ve spatnem
-                // kontextu; pres Function zustane skutecnym dynamickym importem.
-                const importBundle = new Function('url', 'return import(url)');
-                const environment = await importBundle(envUrl);
-                const mangaApi = Object.values(environment).find((value) =>
-                    value && typeof value === 'object' && typeof value.chapters === 'function');
-                if (!mangaApi) { window.__jiyuComixFail('manga API not found'); return; }
-
-                const askFor = (page) => mangaApi.chapters(MANGA_ID, {
-                    page: page, limit: 100, order: { number: 'desc' }
-                });
-                const rowsOf = (response) => response && (response.items ||
-                    (response.result && response.result.items));
-
-                const collected = [];
-                const first = await askFor(1);
-                const firstItems = rowsOf(first);
-                if (!Array.isArray(firstItems)) { window.__jiyuComixFail('unexpected chapter response'); return; }
-                collected.push(...firstItems);
-
-                const meta = first.meta || first.pagination || (first.result && (first.result.meta || first.result.pagination)) || {};
-                const lastPage = Math.min(meta.lastPage || meta.last_page || 1, MAX_PAGES);
-                if (firstItems.length > 0 && lastPage > 1) {
-                    let nextPage = 2;
-                    const worker = async () => {
-                        for (;;) {
-                            const page = nextPage++;
-                            if (page > lastPage) return;
-                            const items = rowsOf(await askFor(page));
-                            if (Array.isArray(items)) collected.push(...items);
-                        }
-                    };
-                    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, lastPage - 1) }, worker));
-                } else if (meta.hasNext) {
-                    let page = 2;
-                    while (page <= MAX_PAGES) {
-                        const response = await askFor(page);
-                        const items = rowsOf(response);
-                        if (!Array.isArray(items) || items.length === 0) break;
-                        collected.push(...items);
-                        const pageMeta = response.meta || response.pagination || {};
-                        if (!pageMeta.hasNext) break;
-                        page++;
-                    }
-                }
-
-                let prefix = collected.length ? String(collected[0].url || '') : '';
-                for (const chapter of collected) {
-                    const url = String(chapter.url || '');
-                    let i = 0;
-                    while (i < prefix.length && i < url.length && prefix[i] === url[i]) i++;
-                    prefix = prefix.slice(0, i);
-                }
-                const groups = [];
-                const groupIndex = new Map();
-                const items = collected.map((chapter) => {
-                    const group = chapter.group || null;
-                    const official = chapter.isOfficial ? 1 : 0;
-                    const groupId = group && group.id != null ? group.id : null;
-                    const groupName = group && group.name ? group.name : (official ? 'Official' : null);
-                    const key = (groupId != null ? 'i' + groupId : 'n' + (groupName || '')) + '|' + official;
-                    let g = groupIndex.get(key);
-                    if (g === undefined) {
-                        g = groups.length;
-                        groupIndex.set(key, g);
-                        const entry = { o: official };
-                        if (groupId != null) entry.id = groupId;
-                        if (groupName) entry.name = groupName;
-                        groups.push(entry);
-                    }
-                    const row = {
-                        i: chapter.id,
-                        n: typeof chapter.number === 'number' ? chapter.number : Number(chapter.number) || 0,
-                        u: String(chapter.url || '').slice(prefix.length),
-                        g: g
-                    };
-                    if (chapter.volume != null) row.v = chapter.volume;
-                    if (chapter.name) row.t = chapter.name;
-                    if (typeof chapter.createdAt === 'number') row.c = chapter.createdAt;
-                    else if (chapter.createdAtFormatted) row.d = chapter.createdAtFormatted;
-                    return row;
-                });
-                window.__jiyuComixPass(JSON.stringify({
-                    prefix: prefix,
-                    groups: groups,
-                    items: items,
-                    empty: items.length === 0,
-                    env: envUrl
-                }));
-            } catch (error) {
-                window.__jiyuComixFail((error && error.message) || error);
-            }
+            scrapeDomChapters();
+            if (chapterRows.size === 0) { window.__jiyuComixFail('no chapters captured'); return; }
+            const items = Array.from(chapterRows.values());
+            window.__jiyuComixPass(JSON.stringify({ items: items }));
         })();
         </script>
     """.trimIndent()
