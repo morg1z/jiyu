@@ -269,7 +269,6 @@ class SourceManager @Inject constructor(
     private val jsRunner: com.haise.jiyu.util.WebViewJsRunner,
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val _cache = MutableStateFlow<List<MangaSource>>(emptyList())
 
     // Rozšířený katalog webů na šablonách Madara/MangaThemesia (viz CommunitySources).
     private val communitySources: List<MangaSource> = com.haise.jiyu.source.community.CommunitySources.build(client, jsRunner)
@@ -1023,6 +1022,11 @@ class SourceManager @Inject constructor(
         // obsah (jen par odkazu na CIZI blogspot ucty s kapitolami) - neni co
         // strukturovane scrapovat z jednoho zdroje.
     )
+
+    // JIYU-105: staticky katalog je pocatecni hodnota, ne emptyList - Browse tak neukazuje
+    // kratce po startu falesne prazdny seznam zdroju, dokud Room nedoda custom zdroje.
+    // Async merge v kolektoru nize jen doplni custom/community polozky.
+    private val _cache = MutableStateFlow<List<MangaSource>>(staticSources + communitySources + novelCommunitySources)
 
     init {
         // Uživatelská "zrcadla": původní host zdroje (z homepageUrl) -> nový host, ten pak přepisuje
