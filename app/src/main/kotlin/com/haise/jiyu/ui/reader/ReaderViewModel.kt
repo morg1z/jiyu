@@ -1140,8 +1140,14 @@ class ReaderViewModel @Inject constructor(
     private var handedOffPageJob = false
     private var handedOffBatchJob = false
     private val processLifecycleObserver = object : DefaultLifecycleObserver {
-        override fun onStop(owner: LifecycleOwner) = handoffTranslationToBackground()
-        override fun onStart(owner: LifecycleOwner) = resumeTranslationInForeground()
+        override fun onStop(owner: LifecycleOwner) {
+            flushReadingClockForBackground()
+            handoffTranslationToBackground()
+        }
+        override fun onStart(owner: LifecycleOwner) {
+            restartReadingClockForForeground()
+            resumeTranslationInForeground()
+        }
     }
     private var lastPageChangeMs = 0L
 
@@ -1150,6 +1156,10 @@ class ReaderViewModel @Inject constructor(
 
     /** Kapitoly, u kterych uz tato relace dosla na posledni stranku - trackery a auto-delete jen jednou. */
     private val markedReadChapterIds = mutableSetOf<String>()
+
+    /** Kapitoly s uz zapsanou cteci session v teto relaci ctecky - JIYU-22 eventova
+     *  historie zapisuje JEDEN radek za session (driv per-page upsert na PK chapterId). */
+    private val historyRecordedChapterIds = mutableSetOf<String>()
 
     /**
      * Kapitoly dočtené v téhle relaci, jejichž smazání (autoDeleteDelayDays == 0) čeká na OPUŠTĚNÍ
@@ -2431,6 +2441,34 @@ class ReaderViewModel @Inject constructor(
     }
 
     /**
+     * JIYU-22: aktivni cas cteni je lifecycle-aware. Kdyz appka odejde na pozadi uprostred
+     * stranky, bez flushu by se cas v pozadi pripocital k dalsimu otoceni (az do 3min capu
+     * na epizodu). Flush zapocita cas do okamziku pozadi (ten je realny) a vynuluje hodiny;
+     * restart pri navratu je nastartuje znovu, takze delta pristiho otoceni meri jen cas
+     * v popredi. Zapis respektuje inkognito stejne jako processPageProgress.
+     * Viditelne pro testy - JVM harness neregistruje lifecycle observer, vola je primo.
+     */
+    internal fun flushReadingClockForBackground() {
+        val last = lastPageChangeMs
+        if (last <= 0) return
+        lastPageChangeMs = 0L
+        val pending = minOf(System.currentTimeMillis() - last, 3 * 60_000L)
+        if (pending <= 0) return
+        if (_incognitoMode.value) return
+        val mangaId = currentChapter?.mangaId ?: return
+        viewModelScope.launch {
+            settings.addReadingTime(pending)
+            repository.addMangaReadingTime(mangaId, pending)
+        }
+    }
+
+    /** Protejsek [flushReadingClockForBackground] - po navratu do popredi hodiny nastartuje
+     *  od NOW, takze delta pristiho otoceni stranky pocita jen cas straveny v popredi. */
+    internal fun restartReadingClockForForeground() {
+        if (currentChapter != null) lastPageChangeMs = System.currentTimeMillis()
+    }
+
+    /**
      * Progress z light-novel ctecky (audit RD-6): NovelContent hlasi index odstavce,
      * pixel offset polozky a celkovy pocet odstavcu. Jde pres stejny sekveneni kanal
      * jako strankovani mange (pageProgressEvents -> processPageProgress), takze
@@ -2541,7 +2579,9 @@ class ReaderViewModel @Inject constructor(
                 settings.addReadingTime(event.deltaMs)
                 repository.addMangaReadingTime(chapter.mangaId, event.deltaMs)
             }
-            if (manga != null) {
+            // JIYU-22: jeden event za session - opakovane otaceni stranek uz nezapisuje
+            // (driv per-page upsert, ktery by s eventovou tabulkou spamoval radky).
+            if (manga != null && historyRecordedChapterIds.add(chapterId)) {
                 historyRepository.record(
                     ReadHistoryEntity(
                         chapterId = chapterId,

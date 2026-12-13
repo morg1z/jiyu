@@ -87,7 +87,7 @@ class BackupRoundTripTest {
     @Test
     fun `everything that is exported is read back unchanged`() = runTest {
         db.mangaNoteDao().upsertAll(listOf(MangaNoteEntity(manga.id, "poznámka", 55L)))
-        db.readHistoryDao().upsertAll(listOf(ReadHistoryEntity(chapter.id, manga.id, manga.title, null, chapter.name, 444L)))
+        db.readHistoryDao().upsertAll(listOf(ReadHistoryEntity(chapterId = chapter.id, mangaId = manga.id, mangaTitle = manga.title, coverUrl = null, chapterName = chapter.name, readAt = 444L)))
         db.glossaryDao().upsertAll(listOf(GlossaryEntity("g1", manga.id, "原", "Original", "English", protectExact = true)))
         // JIYU-06: dve opravy stejneho textu "原" na jedne strance - pozicni identita
         // je jedine, co je drzi od sebe. Round-trip je nesmi zkolabovat do jedne.
