@@ -10,6 +10,7 @@ import com.haise.jiyu.source.mangadenizi.MangaDeniziSource
 import com.haise.jiyu.source.manhuabuddy.ManhuaBuddySource
 import com.haise.jiyu.source.woopread.WoopReadSource
 import com.haise.jiyu.source.elftoon.ElfToonSource
+import com.haise.jiyu.source.domscraper.WebViewDomScraper
 import com.haise.jiyu.source.dynasty.DynastySource
 import com.haise.jiyu.source.hitomi.HitomiSource
 import com.haise.jiyu.source.comix.ComixSource
@@ -199,6 +200,7 @@ class SourceManager @Inject constructor(
     manhuaBuddySource: ManhuaBuddySource,
     woopReadSource: WoopReadSource,
     elfToonSource: ElfToonSource,
+    webViewDomScraper: WebViewDomScraper,
     mangaDeniziSource: MangaDeniziSource,
     likeMangaSource: LikeMangaSource,
     hachirawSource: HachirawSource,
@@ -731,11 +733,11 @@ class SourceManager @Inject constructor(
         ),
         // Nyanu Kafe (nyanukafe.com) - stejna sdilena sablona jako Timeless Toons/Genz
         // Toons (cdn.meowing.org, overeno zive primo v JS webu), maly katalog (6 serii).
-        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client),
+        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper),
         // Asmodeus Scans / Asmotoon (asmotoon.com) - stejna sdilena sablona jako Timeless
         // Toons/Genz Toons/Nyanu Kafe (cdn.meowing.org, overeno zive - tags atribut,
         // #expand_content, img[uid] na kapitolach). Vetsi katalog (225 titulu).
-        MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client),
+        MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client, webViewDomScraper),
         // Spider Scans (spiderscans.xyz) - bespoke web, vlastni trida. Maly katalog
         // (5 titulu, overeno zive), ale zanrovy filtr i fulltextove hledani funkcni.
         spiderScansSource,
@@ -944,8 +946,8 @@ class SourceManager @Inject constructor(
         // NEPRIDAN ZVLAST - puvodni domena manhwafreak.com uz vubec neexistuje
         // (rebranding potvrzen i mimo appku), skupina ted zije pod Utoon (utoon.us),
         // ktery uz appka ma.
-        MeowingToonsSource("timelesstoons", "Timeless Toons", "https://timelesstoons.org", client),
-        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.org", client),
+        MeowingToonsSource("timelesstoons", "Timeless Toons", "https://timelesstoons.net", client, webViewDomScraper),
+        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.org", client, webViewDomScraper),
         // Dusk Scans (duskscans.com) VYNECHÁN - plne klientsky renderovana Next.js
         // App Router aplikace (React Server Components), zadny obsah ani API
         // endpoint viditelny ve staticky stazenem HTML (overeno zive) - vyzadovalo
