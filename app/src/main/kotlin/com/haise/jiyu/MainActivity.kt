@@ -113,6 +113,7 @@ class MainActivity : AppCompatActivity() {
             // effectiveThemeAccent: během tahu hue sliderem ve Vzhledu nese živý náhled
             // (in-memory), jinak persistovanou hodnotu - celá app se přebarvuje za tahu.
             val accent by settings.effectiveThemeAccent.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.settings.AccentOption.VIOLET)
+            val uiFont by settings.uiFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
             // null = ještě načítáme; false = onboarding nutný; true = přeskočit
             val onboardingCompleted by settings.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
             val isDark = when (theme) {
@@ -128,7 +129,7 @@ class MainActivity : AppCompatActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            JiyuTheme(mode = theme, accentKey = accent) {
+            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont) {
                 // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
                 if (onboardingCompleted != null) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,

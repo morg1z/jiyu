@@ -57,6 +57,15 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.accentSpecFor
 import com.haise.jiyu.ui.theme.screenGradient
 import kotlin.math.roundToInt
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
+import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.UiFont
+import com.haise.jiyu.ui.theme.Violet
+import com.haise.jiyu.ui.theme.fontFamilyFor
 
 @Composable
 fun AppearanceSettingsScreen(
@@ -65,6 +74,7 @@ fun AppearanceSettingsScreen(
 ) {
     val theme             by viewModel.theme.collectAsStateWithLifecycle()
     val themeAccent       by viewModel.themeAccent.collectAsStateWithLifecycle()
+    val uiFont            by viewModel.uiFont.collectAsStateWithLifecycle()
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
@@ -118,6 +128,27 @@ fun AppearanceSettingsScreen(
 
                 Spacer(Modifier.height(12.dp))
 
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_font_title)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_appearance_font_desc),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        // JIYU-119/120: ziva ukazka primo v radku - kazdy radek renderuje
+                        // svuj nazev i cesky pangram vlastnim fontem; zmena se aplikuje
+                        // okamzite na cele UI skrze flow v MainActivity (bez restartu).
+                        UiFont.entries.forEach { font ->
+                            FontPickerRow(
+                                font = font,
+                                selected = uiFont == font.key,
+                                onClick = { viewModel.setUiFont(font.key) },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_accent_title)) {
                     // SettingsSection nemá vnitřní padding - obsah by přesahoval na hranu karty.
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
@@ -286,6 +317,42 @@ private fun AccentHuePicker(
                 .clip(CircleShape)
                 .background(thumbColor)
                 .border(2.dp, Color.White, CircleShape),
+        )
+    }
+}
+
+/**
+ * Radio radek s nazvem fontu renderovanym v tom fontu + ukazkove vety s ceskou
+ * diakritikou a cisly (JIYU-120). SYSTEM nema vlastni family - renderuje se vychozi.
+ */
+@Composable
+private fun FontPickerRow(font: UiFont, selected: Boolean, onClick: () -> Unit) {
+    val family = fontFamilyFor(font)
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
+            .padding(vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            RadioButton(
+                selected = selected,
+                onClick = null,
+                colors = RadioButtonDefaults.colors(selectedColor = Violet, unselectedColor = TextSecondary),
+            )
+            Text(
+                text = font.displayName,
+                color = if (selected) TextPrimary else TextSecondary,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                fontFamily = family,
+            )
+        }
+        Text(
+            text = font.sampleText,
+            color = TextMuted,
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = family,
+            modifier = Modifier.padding(start = 48.dp),
         )
     }
 }

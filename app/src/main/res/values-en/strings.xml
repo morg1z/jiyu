@@ -106,6 +106,8 @@
     <!-- Settings: Appearance -->
     <string name="settings_appearance_theme_title">Theme</string>
     <string name="settings_appearance_accent_title">App color</string>
+    <string name="settings_appearance_font_title">App font</string>
+    <string name="settings_appearance_font_desc">Each preview renders in its own font – the change applies instantly to the whole UI</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_teal">Teal</string>

@@ -172,6 +172,8 @@ class SettingsViewModel @Inject constructor(
 
     val themeAccent: StateFlow<String> = settings.themeAccent
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.AccentOption.VIOLET)
+    val uiFont: StateFlow<String> = settings.uiFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
 
     val readingDirection: StateFlow<String> = settings.readingDirection
         .stateIn(viewModelScope, SharingStarted.Eagerly, "ltr")
@@ -251,6 +253,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setTargetLanguage(lang: String)  = viewModelScope.launch { settings.setTargetLanguage(lang) }
     fun setTheme(t: String)              = viewModelScope.launch { settings.setTheme(t) }
+    fun setUiFont(key: String)           = viewModelScope.launch { settings.setUiFont(key) }
     fun setThemeAccent(a: String)        = viewModelScope.launch { settings.setThemeAccent(a) }
     /** Živý náhled akcentu během tahu hue sliderem (in-memory, bez DataStore zápisu). */
     fun previewThemeAccent(a: String?)   = settings.setThemeAccentPreview(a)

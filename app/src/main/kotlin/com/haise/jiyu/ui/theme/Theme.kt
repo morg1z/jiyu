@@ -29,6 +29,7 @@ val JiyuShapes = Shapes(
 fun JiyuTheme(
     mode: String = ThemeOption.SYSTEM,
     accentKey: String = AccentOption.VIOLET,
+    fontKey: String = UiFont.DEFAULT.key,
     content: @Composable () -> Unit,
 ) {
     val resolvedMode = if (mode == ThemeOption.SYSTEM) {
@@ -77,7 +78,10 @@ fun JiyuTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         shapes = JiyuShapes,
-        typography = JiyuTypography,
+        // JIYU-117/119: centralni font celeho UI - vymena fontu v nastaveni se
+        // projevi okamzite rekomposici (flow v MainActivity), bez restartu a bez
+        // zasahu do jednotlivych obrazovek. SYSTEM/unknown = vychozi Inter jako driv.
+        typography = typographyFor(UiFont.fromKey(fontKey)) ?: JiyuTypography,
         content = content,
     )
 }

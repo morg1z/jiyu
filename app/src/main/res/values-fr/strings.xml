@@ -103,6 +103,8 @@
     <!-- Paramètres : Apparence -->
     <string name="settings_appearance_theme_title">Thème</string>
     <string name="settings_appearance_accent_title">Couleur de l’application</string>
+    <string name="settings_appearance_font_title">Police de l’application</string>
+    <string name="settings_appearance_font_desc">Chaque aperçu est rendu dans sa propre police – le changement s’applique instantanément à toute l’interface</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Bleu</string>
     <string name="accent_teal">Turquoise</string>
