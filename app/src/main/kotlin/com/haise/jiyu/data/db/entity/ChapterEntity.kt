@@ -62,6 +62,11 @@ data class ChapterEntity(
      * vlozi naraz a MEL by se brat jako "uz mam precteno/videno", ne jako "8 novych upozorneni".
      * MangaRepository.refreshChapters nastavi na System.currentTimeMillis() pri vytvoreni. */
     val discoveredAt: Long = 0L,
+    /** Kdy uzivatel novinku zahlédl ve feedu Novinky (JIYU-114 oddeleni stavu):
+     * NULL = nevideno (pocita se do badge), jinak timestamp otevreni feedu.
+     * Oddeleno od [read] - read znamena precetl obsah kapitoly v ctece, seen jen
+     * zaregistroval existenci nove kapitoly. */
+    val seenAt: Long? = null,
     /** Overeny pocet stranek pri ONLINE cteni (ne stazeni - to je pageCount) - jakmile appka
      * jednou zkontroluje kompletnost kapitoly (viz SourceResolverViewModel fallback), zapise
      * sem vysledek, aby se pri pristim otevreni uz nic znovu nekontrolovalo. null = jeste
