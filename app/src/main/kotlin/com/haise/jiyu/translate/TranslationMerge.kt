@@ -82,6 +82,12 @@ internal fun isUsableTranslation(translation: GeminiBubbleTranslation?, expected
     val text = translation?.translated?.trim() ?: return false
     if (text.isEmpty() || text == GeminiUltraPrompt.UNTRANSLATED_MARKER) return false
     if (isSuspiciousVerbatimCopy(expectedOriginal, text)) return false
+    // Zacyklený výstup ("HOSPITALIZED AND WERE HOSPITALIZED...") je stejná třída selhání
+    // jako prázdná odpověď - JIYU-95: po vyčerpání opravného retry má čtenář vidět čitelný
+    // originál, ne zdegenerovaný nesmysl, a cache-read retry (hasRetryableUntrans) dostane
+    // při příštím otevření stránky novou šanci. Pozor na pořadí - tahle kontrola se používá
+    // i v mergeRetry, takže zacyklený retry výsledek se správně zahodí jako "žádné zlepšení".
+    if (isRepetitionLoop(text)) return false
     return originalMatches(translation.original, expectedOriginal)
 }
 
@@ -295,6 +301,45 @@ internal fun mergeRetry(
  * testy a její chování (chybějící/prázdné/marker/špatné číslování) se nemění, jen se
  * přidávají další důvody k retry stejnou cestou ([mergeRetry] přes stejný `retriedIndices`).
  */
+/**
+ * Poziční obdoba [retryIndicesWithQualityChecks] pro cesty, jejichž provider vrací holý
+ * List<String> párovaný POZICÍ (Groq/OpenRouter/Mistral přes proxy, BYOK endpoint) - na
+ * rozdíl od Gemini větve nemají id-keyed echo odpověď, takže [missingTranslationIndices]
+ * na ně nejde použít. Kritéria jsou stejná jako tam: prázdná položka, UNTRANSLATED marker,
+ * doslovná kopie originálu ([isSuspiciousVerbatimCopy]), zacyklený výstup ([isRepetitionLoop])
+ * a vícevětá bublina, která v překladu přišla o větu ([likelyDroppedSentence]).
+ *
+ * Byok/Groq větve je dřív používaly jen zčásti nebo vůbec (JIYU-95 uniformizace) - Byok
+ * neměl žádnou kvalitativní opravu a smyčky/kopie prošly jako "hotový překlad", Groq
+ * nehlídal ztracenou větu (jen logoval).
+ */
+internal fun badPositionalTranslationIndices(
+    originals: List<String>,
+    translations: List<String>,
+): List<Int> = translations.indices.filter { i ->
+    val t = translations[i]
+    val src = originals.getOrNull(i).orEmpty()
+    t.isBlank() || t == GeminiUltraPrompt.UNTRANSLATED_MARKER ||
+        isSuspiciousVerbatimCopy(src, t) || isRepetitionLoop(t) || likelyDroppedSentence(src, t)
+}
+
+/**
+ * Poziční obdoba [mergeRetry]: výsledky cíleného retry postižených indexů zmerguje zpátky
+ * do původní poziční odpovědi. Jiný počet položek retry než se poslalo = nedůvěryhodná
+ * odpověď, zahodit celou a nechat původní (stejná disciplína jako u Groq/Byok TR-7 guardu -
+ * posunutá pozice by přiřadila překlad cizí bublině, což je horší než nepřeložený originál).
+ */
+internal fun mergePositionalRetry(
+    translations: List<String>,
+    badIndices: List<Int>,
+    retryTranslations: List<String>,
+): List<String> {
+    if (retryTranslations.size != badIndices.size) return translations
+    val merged = translations.toMutableList()
+    badIndices.forEachIndexed { j, idx -> merged[idx] = retryTranslations[j] }
+    return merged
+}
+
 internal fun retryIndicesWithQualityChecks(
     classified: List<ClassifiedBubble>,
     byId: Map<Int, GeminiBubbleTranslation>,
