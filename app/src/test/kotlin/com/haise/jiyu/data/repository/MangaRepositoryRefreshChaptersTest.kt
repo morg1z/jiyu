@@ -159,4 +159,69 @@ class MangaRepositoryRefreshChaptersTest {
         val secondNew = repository(db.chapterDao()).refreshChapters("m1", sManga())
         assertEquals(listOf(3f), secondNew.map { it.chapterNumber })
     }
+
+    private fun chapterLang(number: Float, language: String?, upload: Long = 1000L, urlSuffix: String = "") = SChapter(
+        sourceId = "comick",
+        mangaUrl = "https://comick.dev/comic/test-series",
+        url = "https://comick.dev/chapter/$number$urlSuffix",
+        name = "Chapter $number",
+        chapterNumber = number,
+        dateUpload = upload,
+        language = language,
+    )
+
+    @Test
+    fun `gap fill below previous max is reported as new`() = runTest {
+        // JIYU-112: scanlator doplni chybejici kapitolu 2 az po vydani 3 - cislo 2 nebylo
+        // nikdy v DB, takze jde o skutecne novy obsah, i kdyz je pod maximalnim cislem.
+        seedManga("m1")
+        stubSource(chapters(1f, 3f))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+
+        stubSource(chapters(1f, 2f, 3f))
+        val found = repository(db.chapterDao()).refreshChapters("m1", sManga())
+        assertEquals(listOf(2f), found.map { it.chapterNumber })
+    }
+
+    @Test
+    fun `gap fill gets fresh discoveredAt in feed`() = runTest {
+        seedManga("m1")
+        stubSource(chapters(1f, 3f))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+
+        stubSource(chapters(1f, 2f, 3f))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+        val rows = db.chapterDao().getAllForManga("m1")
+        val gap = rows.first { it.chapterNumber == 2f }
+        val old = rows.first { it.chapterNumber == 1f }
+        assertTrue("mezera musi mit cerstve discoveredAt, ne baseline", gap.discoveredAt > old.discoveredAt)
+    }
+
+    @Test
+    fun `same number reupload with same language is not reported again`() = runTest {
+        // Reupload stejne kapitoly pod novym URL: cislo+jazyk je zname, neni to novinka.
+        seedManga("m1")
+        stubSource(listOf(chapterLang(5f, "en")))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+
+        stubSource(listOf(chapterLang(5f, "en", urlSuffix = "-v2")))
+        val found = repository(db.chapterDao()).refreshChapters("m1", sManga())
+        assertTrue(found.isEmpty())
+    }
+
+    @Test
+    fun `english variant of previously non-english number is discovered`() = runTest {
+        // Strict-EN uzivatel: kapitola existovala jen indonesky, anglicka varianta je
+        // pro nej skutecny novy obsah.
+        seedManga("m1")
+        stubSource(listOf(chapterLang(5f, "id")))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+
+        // Varianty musi mit odlisna URL - na realnych agregatorech ma kazda varianta
+        // vlastni chapter id (jinak by insertNewOnly druhou povazoval za duplicitu).
+        stubSource(listOf(chapterLang(5f, "id"), chapterLang(5f, "en", urlSuffix = "-en")))
+        val found = repository(db.chapterDao()).refreshChapters("m1", sManga())
+        assertEquals(1, found.size)
+        assertEquals("en", found.first().language)
+    }
 }
