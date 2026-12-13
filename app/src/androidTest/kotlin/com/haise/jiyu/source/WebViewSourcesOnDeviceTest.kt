@@ -94,6 +94,41 @@ class WebViewSourcesOnDeviceTest {
     }
 
     @Test
+    fun genztoonsLiveChain() {
+        val scraper = WebViewDomScraper(InstrumentationRegistry.getInstrumentation().targetContext)
+        val src = MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.net", client, scraper)
+        probe("GenzToons(.net)") {
+            val popular = src.getPopular(1, MangaFilter())
+            if (popular.isEmpty()) return@probe "listing prazdny" to false
+            val chapters = src.getChapterList(popular.first())
+            if (chapters.isEmpty()) return@probe "ch=0" to false
+            val pages = src.getPageList(chapters.last())
+            "list=${popular.size} first='${popular.firstOrNull()?.title?.take(25)}' ch=${chapters.size} pg=${pages.size}" to
+                (pages.isNotEmpty())
+        }
+        assertTrue(report.toString(), report.contains("OK"))
+    }
+
+    @Test
+    fun nyanukafeLegacyLiveChain() {
+        val scraper = WebViewDomScraper(InstrumentationRegistry.getInstrumentation().targetContext)
+        val src = MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, scraper)
+        probe("NyanuKafe(legacy)") {
+            val popular = src.getPopular(1, MangaFilter())
+            if (popular.isEmpty()) return@probe "listing prazdny (legacy library)" to false
+            val first = popular.first()
+            val chapters = src.getChapterList(first)
+            if (chapters.isEmpty()) return@probe "titul='${first.title.take(30)}' ch=0" to false
+            // nejstarsi kapitolu - novejsi byvaji zamcene (paid)
+            val pages = src.getPageList(chapters.last())
+            val details = src.getMangaDetails(first)
+            "titul='${first.title.take(25)}' list=${popular.size} ch=${chapters.size} pg=${pages.size} desc=${details.description?.take(15)}" to
+                (pages.isNotEmpty())
+        }
+        assertTrue(report.toString(), report.contains("OK"))
+    }
+
+    @Test
     fun asmotoonLiveChain() {
         val scraper = WebViewDomScraper(InstrumentationRegistry.getInstrumentation().targetContext)
         val src = MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client, scraper)
