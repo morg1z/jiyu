@@ -1013,6 +1013,10 @@ class MangaDetailViewModel @Inject constructor(
         val mangaUrl = manga.value?.url ?: return
         viewModelScope.launch {
             chapters.value
+                // JIYU-38: sdilena EN politika - cizojazycne radky strict ctecka neotevre,
+                // stahovat je je plytvani datama/mistom. Jednojazycne zdroje (null jazyk)
+                // filtr propuští beze zmeny.
+                .englishOnlyChapters()
                 .filter { it.downloadStatus == DownloadStatus.NOT_DOWNLOADED || it.downloadStatus == DownloadStatus.ERROR }
                 .filter { it.sourceId != "comick" }
                 .forEach { chapter ->
@@ -1025,6 +1029,7 @@ class MangaDetailViewModel @Inject constructor(
         val mangaUrl = manga.value?.url ?: return
         viewModelScope.launch {
             chapters.value
+                .englishOnlyChapters() // JIYU-38 - viz downloadAll
                 .filter { !it.read && (it.downloadStatus == DownloadStatus.NOT_DOWNLOADED || it.downloadStatus == DownloadStatus.ERROR) }
                 .filter { it.sourceId != "comick" }
                 .forEach { chapter ->
