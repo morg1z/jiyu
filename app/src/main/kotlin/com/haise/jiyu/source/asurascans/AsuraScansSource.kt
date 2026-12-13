@@ -107,7 +107,10 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     private val siteTypes = setOf("manga", "manhwa", "manhua")
 
     private fun apiSeriesUrl(page: Int, filter: MangaFilter, query: String?, sort: String?): String = buildString {
-        append("$apiBase/api/series?page=").append(page)
+        // API stránkuje přes OFFSET, parametr "page" tiše ignoruje a vrací pořád první
+        // stránku (ověřeno živě 2026-12-13: page=1 a page=2 vrátí identická data,
+        // offset=20/40 správně další stránky). Per-page je fixních 20.
+        append("$apiBase/api/series?offset=").append((page - 1).coerceAtLeast(0) * 20)
         if (sort != null) append("&sort=").append(sort)
         if (!query.isNullOrBlank()) append("&q=").append(URLEncoder.encode(query, "UTF-8"))
         filter.genres.firstOrNull()?.let { append("&genre=").append(URLEncoder.encode(it, "UTF-8")) }

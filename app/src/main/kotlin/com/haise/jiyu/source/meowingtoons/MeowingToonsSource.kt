@@ -15,22 +15,27 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
+import org.json.JSONObject
 import org.jsoup.Jsoup
 
 /**
- * Genericky zdroj pro sdilenou komercni sablonu pouzivajici CDN "cdn.meowing.org" -
- * potvrzeno zive na Timeless Toons (timelesstoons.org) i Genz Toons (genztoons.org),
- * identicka struktura na obou.
+ * Genericky zdroj pro sdilenou sablonu "meowing" (CDN cdn.meowing.org) - Timeless
+ * Toons, Asmodeus Scans, Nyanu Kafe, Genz Toons.
  *
- * Cely katalog je vzdy na jedne strance ("/library/", zadne strankovani - overeno
- * zive) - appka ho stahne cely a hleda v nem sama, protoze "vyhledavaci" formular na
- * webu (`/series?q=...`) ve skutecnosti nefiltruje (vraci porad stejny plny seznam,
- * overeno zive s nesmyslnym dotazem).
+ * PREPIS 2026-12-13 pro novou HTMX sablonu (puvodni /series/ a /chapter/ struktura
+ * zanikla). Nova architektura webu - overeno zive na timelesstoons.net:
+ * - katalog `/recently-updated?page=N` je SSR (`article.ru-card`), strankovany klasicky
+ * - search `/?q=dotaz` je SSR (`#series-grid a`)
+ * - detail `/{slug}` je SSR (h1, #series-desc, status), ale chapter list se hydratuje
+ *   pres fragment endpoint `/?_chapters_html=1&series_uid=X&series_slug=Y&part=N`
+ *   (JSON `{"success":true,"chapter_count":N,"rows_html":"<a class=chapter-row...>"}`),
+ *   ktery funguje STATICKY bez WebView/cookies - series_uid je v detailu na
+ *   `#chapters-list[data-series-uid]`
+ * - stranky kapitoly `/{slug}-chapter-N` jsou SSR: `img.reader-page[data-page=N]` s
+ *   primou CDN URL (cdn.meowing.org/uploads/…) - avif format
  *
- * Stranky kapitoly jsou lazy-load `<img uid="...">` placeholdery - skutecna URL se
- * sklada klientskym JS jako `https://cdn.meowing.org/uploads/{uid}` (stejna domena
- * pro oba weby), appka to jen replikuje bez nutnosti JS.
+ * WebView eskalace (tier 2) zustava jako posledni zachrana pro pripad, ze web
+ * fragment endpoint vypne - viz docs/scraping/TIERED_EXTRACTION.md.
  */
 class MeowingToonsSource(
     override val id: String,
@@ -49,146 +54,185 @@ class MeowingToonsSource(
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
-    private val coverStyleRegex = Regex("""url\(([^)]+)\)""")
+    // ---------- listing / search ----------
 
-    private fun parseLibrary(html: String): List<SManga> {
+    /** Karta v /recently-updated: `article.ru-card` s cover odkazem a `h2.ru-title a`. */
+    private fun parseRecentCards(html: String): List<SManga> {
         val doc = Jsoup.parse(html, root)
-        return doc.select("a[href^=/series/]").mapNotNull { card ->
-            val href = card.absUrl("href").ifBlank { return@mapNotNull null }
-            if (!href.matches(Regex(""".*/series/[^/?]+/?$"""))) return@mapNotNull null
-            val title = card.attr("title").ifBlank { card.attr("alt") }.trim().ifBlank { return@mapNotNull null }
-            val styleHost = card.selectFirst("[style*=background-image]")
-            val cover = styleHost?.attr("style")?.let { coverStyleRegex.find(it)?.groupValues?.get(1) }
-                ?.trim('\'', '"', ' ')?.ifBlank { null }
+        return doc.select("article.ru-card").mapNotNull { card ->
+            val titleA = card.selectFirst("h2.ru-title a[href]") ?: return@mapNotNull null
+            val href = titleA.absUrl("href").ifBlank { return@mapNotNull null }
+            val title = titleA.text().trim().ifBlank { return@mapNotNull null }
+            // lazy cover: data-src ma skutecne URL (src je 1px gif placeholder)
+            // lazy cover: data-src ma skutecnou URL - wsrv.nl proxy s w=200&q=55,
+            // coz je idealni velikost pro thumby v listu; jsoup entity dekoduje sam
+            val cover = card.selectFirst("img.ru-cover-img")?.let { img ->
+                img.attr("data-src").ifBlank { img.attr("src") }.ifBlank { null }
+            }
             SManga(sourceId = id, url = href, title = title, coverUrl = cover)
         }.distinctBy { it.url }
     }
 
-    /**
-     * Adaptivni eskalace tieru (docs/scraping/TIERED_EXTRACTION.md): nejdriv levna
-     * statika (tier 1). Kdyz parser nenajde zadne series karty - typicky stav CSR
-     * shellu (audit 2026-12: asmotoon/timelesstoons migrovaly na HTMX app shell) -
-     * a je k dispozici DomScraper, eskaluje na tier 2: WebView stranku vyrenderuje,
-     * necha hydratovat a vrati jeji DOM. Stejne selektory pak funguji beze zmeny.
-     */
-    private suspend fun fetchCatalogHtml(path: String): String {
-        val staticHtml = get(path)
-        if (staticHtml.contains("/series/")) return staticHtml
-        val scraper = domScraper ?: return staticHtml
-        val rendered = try {
-            scraper.renderHtml(path, waitSelector = "a[href^='/series/']", timeoutMs = 30_000L)
-        } catch (e: Exception) { e.rethrowIfControl(); null } ?: return staticHtml
-        return if (rendered.html.contains("/series/")) rendered.html else staticHtml
-    }
-
-    // Karta v /library/ je <a href="/series/..."> vnorena v obalovem <button tags='[...]'>
-    // s JSON polem stitku primo pro dane dilo (overeno zive na timelesstoons.org i
-    // genztoons.org) - appka uz cely katalog stahuje pro klientske vyhledavani, takze
-    // pouziti stejneho zdroje pro tag filter nestoji zadny navic request.
-    private fun parseLibraryWithTags(html: String): List<Pair<SManga, List<String>>> {
+    /** Vysledky hledani `/?q=`: `#series-grid a[href]` s img[alt=title] uvnitr. */
+    private fun parseSearchResults(html: String): List<SManga> {
         val doc = Jsoup.parse(html, root)
-        return doc.select("a[href^=/series/]").mapNotNull { card ->
-            val href = card.absUrl("href").ifBlank { return@mapNotNull null }
-            if (!href.matches(Regex(""".*/series/[^/?]+/?$"""))) return@mapNotNull null
-            val title = card.attr("title").ifBlank { card.attr("alt") }.trim().ifBlank { return@mapNotNull null }
-            val styleHost = card.selectFirst("[style*=background-image]")
-            val cover = styleHost?.attr("style")?.let { coverStyleRegex.find(it)?.groupValues?.get(1) }
-                ?.trim('\'', '"', ' ')?.ifBlank { null }
-            val tagsAttr = card.parent()?.attr("tags").orEmpty()
-            val tags = try {
-                val arr = JSONArray(tagsAttr)
-                (0 until arr.length()).mapNotNull { arr.optString(it)?.trim()?.ifBlank { null } }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            SManga(sourceId = id, url = href, title = title, coverUrl = cover) to tags
-        }.distinctBy { it.first.url }
+        return doc.select("#series-grid a[href]").mapNotNull { a ->
+            val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+            // jen manga slugy (root-level), ne navigace
+            if (!href.matches(Regex(Regex.escape(root) + """/[a-z0-9][a-z0-9-]{2,}/?$"""))) return@mapNotNull null
+            // serie karta ma vzdy cover img - ciste textove/navigacni odkazy preskocit
+            val img = a.selectFirst("img") ?: return@mapNotNull null
+            val title = img?.attr("alt")?.trim()?.ifBlank { null }
+                ?: a.text().trim().ifBlank { return@mapNotNull null }
+            val cover = img?.let {
+                it.attr("data-src").ifBlank { it.attr("src") }.ifBlank { null }
+            }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
+        }.distinctBy { it.url }
     }
 
-    override val supportsTagFilter: Boolean get() = true
+    override val supportsTagFilter: Boolean get() = false
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    override suspend fun getAvailableTags(): List<FilterTag> = emptyList()
 
-    override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
-        try {
-            val tags = parseLibraryWithTags(fetchCatalogHtml("$root/library/"))
-                .flatMap { it.second }
-                .distinct()
-                .sortedBy { it.lowercase() }
-                .map { FilterTag(id = it, label = it) }
-            cachedTags = tags
-            tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    /**
+     * Adaptivni eskalace (tier 1 -> tier 2, docs/scraping/TIERED_EXTRACTION.md):
+     * /recently-updated je SSR, takze statika normalne staci. Kdyby web listing
+     * prehodil za JS hydrataci (ru-card v statickem HTML zmizi), eskaluje se na
+     * WebView render se waitSelectorem - stejne selektory pak funguji beze zmeny.
+     */
+    private suspend fun fetchListingCards(url: String): List<SManga> {
+        val staticHtml = get(url)
+        val parsed = parseRecentCards(staticHtml)
+        if (parsed.isNotEmpty()) return parsed
+        val scraper = domScraper ?: return parsed
+        val rendered = try {
+            scraper.renderHtml(url, waitSelector = "article.ru-card", timeoutMs = 30_000L)
+        } catch (e: Exception) { e.rethrowIfControl(); null } ?: return parsed
+        return parseRecentCards(rendered.html).ifEmpty { parsed }
     }
-
-    private fun filterByGenres(items: List<Pair<SManga, List<String>>>, genres: List<String>): List<SManga> =
-        items.filter { (_, tags) -> genres.any { g -> tags.any { it.equals(g, ignoreCase = true) } } }.map { it.first }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (filter.genres.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
-            return@withContext try {
-                filterByGenres(parseLibraryWithTags(fetchCatalogHtml("$root/library/")), filter.genres)
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        }
-        if (page > 1) return@withContext emptyList()
-        // overeno zive na obou webech (timelesstoons.org i genztoons.org): "/latest/"
-        // vraci stejnou kartovou strukturu jako "/library/", ale v poradi dle
-        // posledni aktualizace, ne shodnem s "/library/" - take bez strankovani.
-        val path = if (filter.sortBy == "latest") "$root/latest/" else "$root/library/"
         try {
-            parseLibrary(fetchCatalogHtml(path))
+            fetchListingCards("$root/recently-updated?page=$page")
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (filter.genres.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
-            val matched = try {
-                filterByGenres(parseLibraryWithTags(fetchCatalogHtml("$root/library/")), filter.genres)
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            return@withContext if (query.isBlank()) matched else matched.filter { it.title.contains(query, ignoreCase = true) }
-        }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        if (page > 1) return@withContext emptyList()
+        if (page > 1) return@withContext emptyList() // search nema strankovani (overeno)
         try {
-            parseLibrary(fetchCatalogHtml("$root/library/")).filter { it.title.contains(query, ignoreCase = true) }
+            parseSearchResults(get("$root/?q=" + java.net.URLEncoder.encode(query, "UTF-8")))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
+
+    // ---------- detail ----------
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(manga.url), manga.url)
-            val description = doc.selectFirst("#expand_content p")?.text()?.trim()?.ifBlank { null }
-            val genres = doc.select("a[href*=\"?genre=\"]").map { it.text().trim() }.filter { it.isNotBlank() }
+            val description = doc.selectFirst("#series-desc")?.text()?.trim()?.ifBlank { null }
+            // badge ve formatu "Ongoing series" / "Completed series" (overeno zive)
+            val status = Regex("""(Ongoing|Completed|Hiatus)\s+series""", RegexOption.IGNORE_CASE)
+                .find(doc.text())?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
+            // genres jsou browse linky `/?browse&tag%5B%5D=xyz` s textem tagu
+            val genres = doc.select("a[href^=/?browse]").mapNotNull {
+                it.text().trim().ifBlank { null }
+            }.distinct()
             manga.copy(
                 title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
                 description = description,
+                status = status,
                 genres = genres,
             )
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // ---------- kapitoly ----------
+
+    /**
+     * Chapter list z HTMX fragment endpointu `/?_chapters_html=1` - JSON s rows_html
+     * (unescape + Jsoup parse). Radky `a.chapter-row[data-ch-url,data-ch-label,data-ch-date,
+     * data-ch-locked]`. Dlouhe serie se strankuji pres part=0,1,2... - iterujeme,
+     * dokud rows chodi (cap 20 partu = 1000+ kapitol, bezpecnostni brzda).
+     * Zamcene kapitoly (data-ch-locked=1) preskakujeme - nejsou zdarma citelne.
+     */
+    private suspend fun fetchChapters(seriesUid: String, seriesSlug: String, mangaUrl: String): List<SChapter> {
+        val out = mutableListOf<SChapter>()
+        val seen = mutableSetOf<String>()
+        for (part in 0..19) {
+            val url = "$root/?_chapters_html=1&series_uid=$seriesUid&series_slug=$seriesSlug&part=$part"
+            val json = try {
+                JSONObject(get(url))
+            } catch (e: Exception) { e.rethrowIfControl(); break }
+            if (!json.optBoolean("success")) break
+            val rowsHtml = json.optString("rows_html")
+            if (rowsHtml.isBlank()) break
+            val rows = Jsoup.parse(rowsHtml, root).select("a.chapter-row")
+            var added = 0
+            for (row in rows) {
+                if (row.attr("data-ch-locked") == "1") continue
+                val chPath = row.attr("data-ch-url").ifBlank { continue }
+                if (!seen.add(chPath)) continue
+                val label = row.attr("data-ch-label").trim()
+                val num = parseChapterNumber(label)
+                    ?: Regex("""chapter-(\d+(?:\.\d+)?)""").find(chPath)?.groupValues?.get(1)?.toFloatOrNull()
+                    ?: continue
+                val dateIso = row.attr("data-ch-date").trim()
+                out += SChapter(
+                    sourceId = id,
+                    mangaUrl = mangaUrl,
+                    url = if (chPath.startsWith("http")) chPath else "$root$chPath",
+                    name = label.ifBlank { "Chapter $num" },
+                    chapterNumber = num,
+                    dateUpload = parseIsoDate(dateIso),
+                )
+                added++
+            }
+            if (added == 0) break
+        }
+        return out.sortedByDescending { it.chapterNumber }
+    }
+
+    /** ISO datetime z data-ch-date (`2026-12-12T09:43:30+00:00` nebo epoch fallback). */
+    private fun parseIsoDate(raw: String): Long {
+        if (raw.isBlank()) return System.currentTimeMillis()
+        return try {
+            java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
+        } catch (_: Exception) {
+            try {
+                java.time.Instant.parse(raw).toEpochMilli()
+            } catch (_: Exception) { System.currentTimeMillis() }
+        }
+    }
+
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(manga.url), manga.url)
-            doc.select("a[href^=/chapter/]").mapNotNull { a ->
-                val href = a.absUrl("href").ifBlank { return@mapNotNull null }
-                val label = a.attr("title").ifBlank { a.attr("alt") }.trim()
-                val num = parseChapterNumber(label) ?: return@mapNotNull null
-                val name = label.ifBlank { "Chapter $num" }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = System.currentTimeMillis())
-            }.distinctBy { it.url }
+            val list = doc.selectFirst("#chapters-list") ?: return@withContext emptyList()
+            val uid = list.attr("data-series-uid").trim()
+            val slug = list.attr("data-series-slug").trim()
+                // fallback: slug z URL detailu (root-level slug)
+                .ifBlank { manga.url.trimEnd('/').substringAfterLast('/') }
+            if (uid.isBlank()) return@withContext emptyList()
+            fetchChapters(uid, slug, manga.url)
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
+    // ---------- stranky ----------
+
+    /** Chapter stranka je SSR: `img.reader-page[data-page=N]` s primou CDN URL. */
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(chapter.url), chapter.url)
-            doc.select("img[uid]").mapIndexedNotNull { i, img ->
-                val uid = img.attr("uid").trim().ifBlank { return@mapIndexedNotNull null }
-                val url = "https://cdn.meowing.org/uploads/$uid"
-                Page(i, url, url)
-            }
+            doc.select("img.reader-page")
+                .mapNotNull { img ->
+                    val url = img.attr("src").trim().ifBlank { return@mapNotNull null }
+                    val idx = img.attr("data-page").toIntOrNull()?.minus(1)
+                    (idx ?: -1) to url
+                }
+                .sortedBy { if (it.first >= 0) it.first else Int.MAX_VALUE }
+                .mapIndexed { i, (_, url) -> Page(i, url, url) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 }
