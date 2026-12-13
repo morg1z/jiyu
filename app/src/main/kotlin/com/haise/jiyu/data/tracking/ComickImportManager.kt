@@ -137,6 +137,7 @@ class ComickImportManager @Inject constructor(
     private val chapterDao: ChapterDao,
     private val settings: SettingsRepository,
     private val db: AppDatabase,
+    private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
 ) {
     private val _state = MutableStateFlow<ComickImportState>(ComickImportState.Idle)
     val state: StateFlow<ComickImportState> = _state.asStateFlow()
@@ -437,13 +438,18 @@ class ComickImportManager @Inject constructor(
      * kapitoly se stahnou pri dalsi aktualizaci knihovny nebo otevreni detailu.
      */
     private suspend fun prefetchChapters(manga: MangaEntity, entry: ComickLibraryEntry) {
-        try {
-            mangaRepository.refreshChapters(
-                manga.id,
-                SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, contentType = manga.contentType),
-            )
-        } catch (e: Exception) {
+        // Sdilena pipeline (JIYU-113): import muze bezel zaroven s periodicke sweepem -
+        // bez zámku by se seznam kapitol tahl dvakrat. Baseline prvni napln se hlasi
+        // jako prazdny vysledek (zadne novinky), takze zadna notifikacni vlna nehrozi.
+        val result = refresher.refreshTitle(manga)
+        result.error?.let { e ->
             e.report("comick:import:chapters:${entry.hid}")
+            return
+        }
+        if (result.skippedLocked && chapterDao.countForManga(manga.id) == 0) {
+            // Zrovna ho refreshuje nekdo jiny - kapitoly dorazi reaktivne, ale
+            // applyProgress ted by bezel naprazdno; progres se aplikuje pri pristim
+            // pullu/openovani, best-effort importu to staci.
             return
         }
         if (chapterDao.countForManga(manga.id) == 0) return
