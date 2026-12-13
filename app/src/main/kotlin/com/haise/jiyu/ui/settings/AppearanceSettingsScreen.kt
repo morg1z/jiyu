@@ -75,6 +75,7 @@ fun AppearanceSettingsScreen(
     val theme             by viewModel.theme.collectAsStateWithLifecycle()
     val themeAccent       by viewModel.themeAccent.collectAsStateWithLifecycle()
     val uiFont            by viewModel.uiFont.collectAsStateWithLifecycle()
+    val uiFontScale       by viewModel.uiFontScale.collectAsStateWithLifecycle()
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
@@ -145,6 +146,41 @@ fun AppearanceSettingsScreen(
                                 selected = uiFont == font.key,
                                 onClick = { viewModel.setUiFont(font.key) },
                             )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        // JIYU-121: pristupnostni presety velikosti - nasobi systemovy
+                        // fontScale, hit targets v dp zustavaji. Vyber "Vychozi" je
+                        // zaroven reset. Kompaktini chips radek s nazevnou ukazkou.
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_title),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                0.85f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_small),
+                                1.0f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_default),
+                                1.15f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_large),
+                                1.3f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_xl),
+                            ).forEach { (value, label) ->
+                                val selected = kotlin.math.abs(uiFontScale - value) < 0.01f
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) Violet.copy(alpha = 0.25f) else Color.Transparent)
+                                        .border(1.dp, if (selected) Violet else CardBorder, RoundedCornerShape(10.dp))
+                                        .selectable(selected = selected, onClick = { viewModel.setUiFontScale(value) }, role = Role.RadioButton)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    )
+                                }
+                            }
                         }
                     }
                 }

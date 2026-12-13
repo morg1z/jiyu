@@ -30,6 +30,7 @@ fun JiyuTheme(
     mode: String = ThemeOption.SYSTEM,
     accentKey: String = AccentOption.VIOLET,
     fontKey: String = UiFont.DEFAULT.key,
+    fontScale: Float = 1.0f,
     content: @Composable () -> Unit,
 ) {
     val resolvedMode = if (mode == ThemeOption.SYSTEM) {
@@ -75,6 +76,15 @@ fun JiyuTheme(
         )
     }
 
+    // JIYU-121: uzivatelske skalovani pisma - nasobi systemovy fontScale pres
+    // LocalDensity, takze sp jednotky v cele appce skaluji konzistentne a hit
+    // targets (v dp) zustavaji netknute - rozmery layoutu se nemeni, jen text.
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = if (fontScale == 1.0f) baseDensity
+        else androidx.compose.ui.unit.Density(baseDensity.density, baseDensity.fontScale * fontScale)
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity,
+    ) {
     MaterialTheme(
         colorScheme = colorScheme,
         shapes = JiyuShapes,
@@ -84,4 +94,5 @@ fun JiyuTheme(
         typography = typographyFor(UiFont.fromKey(fontKey)) ?: JiyuTypography,
         content = content,
     )
+    }
 }

@@ -105,6 +105,11 @@
     <string name="settings_appearance_accent_title">Couleur de l’application</string>
     <string name="settings_appearance_font_title">Police de l’application</string>
     <string name="settings_appearance_font_desc">Chaque aperçu est rendu dans sa propre police – le changement s’applique instantanément à toute l’interface</string>
+    <string name="settings_appearance_font_scale_title">Taille de police</string>
+    <string name="settings_appearance_font_scale_small">Petite</string>
+    <string name="settings_appearance_font_scale_default">Par défaut</string>
+    <string name="settings_appearance_font_scale_large">Grande</string>
+    <string name="settings_appearance_font_scale_xl">Très grande</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Bleu</string>
     <string name="accent_teal">Turquoise</string>

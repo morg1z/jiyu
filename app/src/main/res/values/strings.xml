@@ -115,6 +115,11 @@
     <string name="settings_appearance_accent_title">Barva aplikace</string>
     <string name="settings_appearance_font_title">Písmo aplikace</string>
     <string name="settings_appearance_font_desc">Ukázka se zobrazuje v daném písmu – změna se aplikuje okamžitě na celé UI</string>
+    <string name="settings_appearance_font_scale_title">Velikost písma</string>
+    <string name="settings_appearance_font_scale_small">Malá</string>
+    <string name="settings_appearance_font_scale_default">Výchozí</string>
+    <string name="settings_appearance_font_scale_large">Velká</string>
+    <string name="settings_appearance_font_scale_xl">Největší</string>
     <string name="accent_violet">Fialová</string>
     <string name="accent_blue">Modrá</string>
     <string name="accent_teal">Tyrkysová</string>
