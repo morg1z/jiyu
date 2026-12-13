@@ -194,8 +194,9 @@ internal val hotlinkRefererSuffixes = mapOf(
     // MangaDoom servi obrazky na nahodne pojmenovanych subdomenach redirectto.cc
     // (napr. 9giiu0g54k8c.redirectto.cc) - suffix match pokryje vsechny varianty.
     "redirectto.cc" to "https://manga-doom.com/",
-    // comix.to CDN (static.comix.to apod.) - pokryje hlavni domenu i subdomeny.
-    "comix.to" to "https://comix.to/",
+    // comix CDN (static.comix.li apod.) - pokryje hlavni domenu i subdomeny.
+    // Domena se 2026-12 premistila z .to na .li (comix.to presmerovava na /user/domain-move).
+    "comix.li" to "https://comix.li/",
     // ComicKArt CDN (cdn1/cdn2/n1.comicknew.pictures) - obalky i stranky kapitol
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.

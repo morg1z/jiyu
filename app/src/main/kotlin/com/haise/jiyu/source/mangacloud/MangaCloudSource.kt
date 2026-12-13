@@ -164,6 +164,7 @@ class WebViewMangaCloudSession(
             lateinit var webView: WebView
             webView = WebView(context).apply {
                 com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
+                com.haise.jiyu.util.WebViewHardening.layoutOffscreen(this) // nulovy viewport = bot signal + lazy render nic nemountuje
                 com.haise.jiyu.util.WebViewHardening.blockThirdPartyCookies(this)
                 settings.apply {
                     javaScriptEnabled = true

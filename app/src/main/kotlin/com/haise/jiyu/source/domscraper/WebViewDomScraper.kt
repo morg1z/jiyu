@@ -118,6 +118,8 @@ class WebViewDomScraper @Inject constructor(
                         cont.resume(null)
                         return@suspendCancellableCoroutine
                     }
+                    // viz layoutOffscreen - nulovy viewport lame lazy/virtualizovany render
+                    com.haise.jiyu.util.WebViewHardening.layoutOffscreen(webView)
                     val handler = Handler(Looper.getMainLooper())
                     val captured = mutableListOf<String>()
                     // vse (WebView callbacky i handler polling) bezi na main threadu - volatile zbytecne

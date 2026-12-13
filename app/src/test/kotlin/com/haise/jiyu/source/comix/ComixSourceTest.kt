@@ -21,6 +21,8 @@ class ComixSourceTest {
             script: String,
             contentFilter: String?,
             timeoutMs: Long,
+            blockNetworkImages: Boolean,
+            tallViewport: Boolean,
         ): ComixCapture = throw ComixCaptureException("no webview in tests")
     })
 
