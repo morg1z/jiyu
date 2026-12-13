@@ -37,6 +37,7 @@ class MeowingToonsSource(
     override val name: String,
     private val baseUrl: String,
     private val client: OkHttpClient,
+    private val domScraper: com.haise.jiyu.source.domscraper.DomScraper? = null,
 ) : MangaSource {
     override val homepageUrl get() = baseUrl
     private val root get() = baseUrl.trimEnd('/')
@@ -61,6 +62,23 @@ class MeowingToonsSource(
                 ?.trim('\'', '"', ' ')?.ifBlank { null }
             SManga(sourceId = id, url = href, title = title, coverUrl = cover)
         }.distinctBy { it.url }
+    }
+
+    /**
+     * Adaptivni eskalace tieru (docs/scraping/TIERED_EXTRACTION.md): nejdriv levna
+     * statika (tier 1). Kdyz parser nenajde zadne series karty - typicky stav CSR
+     * shellu (audit 2026-12: asmotoon/timelesstoons migrovaly na HTMX app shell) -
+     * a je k dispozici DomScraper, eskaluje na tier 2: WebView stranku vyrenderuje,
+     * necha hydratovat a vrati jeji DOM. Stejne selektory pak funguji beze zmeny.
+     */
+    private suspend fun fetchCatalogHtml(path: String): String {
+        val staticHtml = get(path)
+        if (staticHtml.contains("/series/")) return staticHtml
+        val scraper = domScraper ?: return staticHtml
+        val rendered = try {
+            scraper.renderHtml(path, waitSelector = "a[href^='/series/']", timeoutMs = 30_000L)
+        } catch (e: Exception) { e.rethrowIfControl(); null } ?: return staticHtml
+        return if (rendered.html.contains("/series/")) rendered.html else staticHtml
     }
 
     // Karta v /library/ je <a href="/series/..."> vnorena v obalovem <button tags='[...]'>
@@ -92,7 +110,7 @@ class MeowingToonsSource(
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         cachedTags?.let { return@withContext it }
         try {
-            val tags = parseLibraryWithTags(get("$root/library/"))
+            val tags = parseLibraryWithTags(fetchCatalogHtml("$root/library/"))
                 .flatMap { it.second }
                 .distinct()
                 .sortedBy { it.lowercase() }
@@ -109,7 +127,7 @@ class MeowingToonsSource(
         if (filter.genres.isNotEmpty()) {
             if (page > 1) return@withContext emptyList()
             return@withContext try {
-                filterByGenres(parseLibraryWithTags(get("$root/library/")), filter.genres)
+                filterByGenres(parseLibraryWithTags(fetchCatalogHtml("$root/library/")), filter.genres)
             } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
         }
         if (page > 1) return@withContext emptyList()
@@ -118,7 +136,7 @@ class MeowingToonsSource(
         // posledni aktualizace, ne shodnem s "/library/" - take bez strankovani.
         val path = if (filter.sortBy == "latest") "$root/latest/" else "$root/library/"
         try {
-            parseLibrary(get(path))
+            parseLibrary(fetchCatalogHtml(path))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
@@ -126,14 +144,14 @@ class MeowingToonsSource(
         if (filter.genres.isNotEmpty()) {
             if (page > 1) return@withContext emptyList()
             val matched = try {
-                filterByGenres(parseLibraryWithTags(get("$root/library/")), filter.genres)
+                filterByGenres(parseLibraryWithTags(fetchCatalogHtml("$root/library/")), filter.genres)
             } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
             return@withContext if (query.isBlank()) matched else matched.filter { it.title.contains(query, ignoreCase = true) }
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
         try {
-            parseLibrary(get("$root/library/")).filter { it.title.contains(query, ignoreCase = true) }
+            parseLibrary(fetchCatalogHtml("$root/library/")).filter { it.title.contains(query, ignoreCase = true) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
