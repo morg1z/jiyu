@@ -7,7 +7,6 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.UpdateItem
 import com.haise.jiyu.data.repository.MangaRepository
-import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.source.SManga
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,20 +20,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 
 @HiltViewModel
 class UpdatesViewModel @Inject constructor(
     private val repository: MangaRepository,
-    private val settings: SettingsRepository,
     private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
+    private val chapterDao: ChapterDao,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     init {
-        viewModelScope.launch { settings.clearNewChapters() }
+        // JIYU-114: otevreni feedu = novinky zaregistrovane. Badge se odvozuje
+        // z seenAt, takze tahle jedina operace je konzistentni "seen" semantika -
+        // read (obsah cteny v ctece) zustava netknute.
+        viewModelScope.launch { chapterDao.markAllUpdatesSeen() }
     }
 
     // JIYU-105: nullable loading pattern jako u knihovny (JIYU-101) - null znamena

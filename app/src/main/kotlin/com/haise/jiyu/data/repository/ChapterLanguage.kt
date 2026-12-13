@@ -3,7 +3,7 @@ package com.haise.jiyu.data.repository
 import com.haise.jiyu.data.db.entity.ChapterEntity
 
 /** Jazykova rodina kodu - "en", "en-us" i "EN" spadaji do "en". null zustava null. */
-private fun languageFamily(lang: String?): String? =
+internal fun languageFamily(lang: String?): String? =
     lang?.substringBefore('-')?.lowercase()?.ifBlank { null }
 
 /**

@@ -22,6 +22,9 @@ const val CHANNEL_ID = "chapter_updates"
 
 /** Minimalni interval mezi refreshi kapitol Comick katalogovych titulu (24h) - viz runUpdate. */
 private const val COMICK_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000L
+/** Okno recovery sweepu pro ztracene notifikace (JIYU-114) - 48h kryje bezny
+ * periodicky cyklus i retry; starsi novinky zustanou dostupne ve feedu. */
+private const val NOTIFICATION_RECOVERY_WINDOW_MS = 48 * 60 * 60 * 1000L
 
 /** Sdílené per-title zámky proti souběhu hlavního a priority workera nad stejným titulem (viz doWork). */
 
@@ -32,6 +35,7 @@ class ChapterUpdateWorker @AssistedInject constructor(
     private val repository: MangaRepository,
     private val settings: SettingsRepository,
     private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
+    private val chapterDao: com.haise.jiyu.data.db.ChapterDao,
 ) : CoroutineWorker(context, params) {
 
     /** `latestChapterId` - nejnovejsi z nove objevenych kapitol, aby notifikace mohla vest
@@ -75,16 +79,48 @@ class ChapterUpdateWorker @AssistedInject constructor(
                 )
             }
             val results = refresher.refreshBatch(dueManga)
-            for (result in results) {
+
+            // JIYU-114: idempotentni evidence notifikaci. Kandidati nejsou jen "co se
+            // prave vlozilo", ale i nedavno objevene kapitoly bez evidence doruceni -
+            // pad workera mezi insertem a notifikaci se tak dozene v pristim behu
+            // (okno 48h kryje bezny periodicky cyklus; starsi zustanou jen ve feedu).
+            // Evidence se zapisuje az pri zpracovani davky, takze opakovany beh
+            // zadnou novinku neohlasi dvakrat - ani reupload, ani paralelni varianta.
+            val recoveryRows = chapterDao.getRecentlyDiscoveredChapters(now - NOTIFICATION_RECOVERY_WINDOW_MS)
+            val candidateMangaIds = buildSet {
+                results.forEach { if (it.uniqueNewChapters.isNotEmpty()) add(it.manga.id) }
+                recoveryRows.forEach { add(it.mangaId) }
+            }
+            val deliveredEvents = if (candidateMangaIds.isEmpty()) emptyList()
+                else chapterDao.getNotificationEvents(candidateMangaIds.toList())
+
+            // Per titul: kandidati = nove z behu ∪ recovery, minus jiz dorucene,
+            // dedup per cislo (cislovane) resp. per id (bezciselne - groupBy cisto
+            // per cislo by je sloucilo do jedne a ztratilo specialy).
+            val candidatesByManga = HashMap<String, MutableList<com.haise.jiyu.data.db.entity.ChapterEntity>>()
+            results.forEach { result ->
                 if (result.uniqueNewChapters.isNotEmpty()) {
-                    val latest = result.uniqueNewChapters.maxByOrNull { it.chapterNumber }
-                    updatedManga.add(UpdatedMangaInfo(result.manga.title, result.manga.id, result.uniqueNewChapters.size, latest?.id))
+                    candidatesByManga.getOrPut(result.manga.id) { mutableListOf() }.addAll(result.uniqueNewChapters)
                 }
             }
-
+            recoveryRows.forEach { row ->
+                candidatesByManga.getOrPut(row.mangaId) { mutableListOf() }.add(row)
+            }
+            val mangaById = library.associateBy { it.id }
+            val deliveredChapters = mutableListOf<com.haise.jiyu.data.db.entity.ChapterEntity>()
+            for ((mangaId, rows) in candidatesByManga) {
+                val manga = mangaById[mangaId] ?: continue
+                val plan = com.haise.jiyu.data.repository.NotificationEvidence.planDelivery(rows, deliveredEvents)
+                if (plan.uniqueForNotify.isEmpty()) continue
+                val latest = plan.uniqueForNotify.maxByOrNull { it.chapterNumber }
+                updatedManga.add(UpdatedMangaInfo(manga.title, manga.id, plan.uniqueForNotify.size, latest?.id))
+                deliveredChapters.addAll(plan.allForEvidence)
+            }
             if (updatedManga.isNotEmpty()) {
                 if (settings.notifyNewChapters.first()) notify(updatedManga)
-                settings.addNewChapters(updatedManga.sumOf { it.count })
+                chapterDao.insertNotificationEvents(
+                    deliveredChapters.map { com.haise.jiyu.data.repository.NotificationEvidence.toEvent(it, now) }
+                )
             }
             Result.success()
         } catch (e: Exception) {
