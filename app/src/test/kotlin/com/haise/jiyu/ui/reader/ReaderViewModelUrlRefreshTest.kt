@@ -157,6 +157,8 @@ class ReaderViewModelUrlRefreshTest {
                 Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
             )
         )
+        // JIYU-26: obsahova verifikace souseda prosla - donor fallback az po ni
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns true
 
         val vm = viewModel()
         vm.onPagePermanentlyFailed("ch1", 1)

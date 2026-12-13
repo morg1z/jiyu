@@ -115,6 +115,52 @@ object RowProfileMatcher {
     }
 
     /**
+     * JIYU-26: celostránková podobnost dvou profilů pro verifikaci same-index donor
+     * splicingu. [findStrip] hledá jehlu v seně (různě řezané zdroje) - tady naopak
+     * testujeme, že host[i] a donor[i] jsou TENTÝŽ řez stejného obsahu. Kdyby donor
+     * řezal jinak, splice donor[i] na pozici host[i] vložil do kapitoly cizí kus
+     * příběhu - a pořád ještě "úspěšně" (obrázek se zobrazí, čtenář nepozná podvod
+     * jinak než narrativním skokem).
+     *
+     * Postup:
+     * - počet řádků profilů se musí shodovat na [MIN_PAGE_ROW_RATIO] - po normalizaci
+     *   šířky nese počet řádků poměr stran ŘEZU, ne komprese; nesedí = jiné slicování
+     *   (rozhodné zamítnutí, skóre 0),
+     * - jinak se [b] proporcionálně převzorkuje na řádky [a] (absorbuje drobný
+     *   rozptyl výšek z rounding) a spočítá se MAD podobnost ve stejné škále jako
+     *   [findStrip] - shoda znamená stejný řez stejné stránky i přes jiný formát
+     *   (jpg vs webp) či vodoznak scanlace,
+     * - málo informativní stránka (holá/bílá - typicky titulka/endcard) vrací null =
+     *   neprůkazné; dvě bílé stránky by se "shodly" bez jakékoli evidence o řezu.
+     *   Volající má zkusit druhého souseda.
+     */
+    fun pageSimilarity(a: RowSignature, b: RowSignature): Float? {
+        if (a.rows < 8 || b.rows < 8) return null
+        val ratio = min(a.rows, b.rows).toFloat() / max(a.rows, b.rows)
+        if (ratio < MIN_PAGE_ROW_RATIO) return 0f
+        val aInfo = a.isInformative(0, a.rows)
+        val bInfo = b.isInformative(0, b.rows)
+        // Oboji hole = zadna evidence (null). Jen jedna hola = obsahovy mismatch
+        // (host ma bilou stranku, donor obsah - nebo obracene) = rozhodne zamitnuti.
+        if (!aInfo && !bInfo) return null
+        if (!aInfo || !bInfo) return 0f
+        var mad = 0f
+        for (r in 0 until a.rows) {
+            val br = ((r.toFloat() * b.rows) / a.rows).roundToInt().coerceAtMost(b.rows - 1)
+            for (c in 0 until 3) mad += abs(a.feature(r, c) - b.feature(br, c))
+        }
+        mad /= (a.rows * 3)
+        return max(0f, 1f - mad / 96f)
+    }
+
+    /** Minimální shoda poměru výšek profilů - pod ní jiné slicování, ne šum. */
+    const val MIN_PAGE_ROW_RATIO = 0.9f
+    /** Práh přijetí [pageSimilarity] - cizí stránky typicky skórují <0.5, rekompresovaný
+     *  tentýž řez >0.9; mezilehlé hodnoty (redraw/čištění scanlace) nejsou důvodem
+     *  k zamítnutí, proto práh zhruba uprostřed. */
+    const val MIN_PAGE_SIMILARITY = 0.72f
+
+    /**
      * Vezme [count] řádků od okraje [signature] (top = začátek, bottom = konec),
      * přeskočí [skipEdge] krajních řádků (rozmazané okraje řezu) a případně jehlu
      * prodlouží víc dovnitř, dokud není informativní (viz [RowSignature.isInformative])
