@@ -656,7 +656,13 @@ private fun BrowseFilterSheet(
                         androidx.compose.material3.FilterChip(
                             selected = selected,
                             onClick = {
-                                selectedDemographic = if (selected) selectedDemographic - tag.id else selectedDemographic + tag.id
+                                // JIYU-64: bez multi podpory radio-semantika - zdroj s firstOrNull
+                                // by jinak tise zahazoval vsechny vybrane krome prvni.
+                                selectedDemographic = when {
+                                    selected -> selectedDemographic - tag.id
+                                    source?.supportsMultiSelectFilters == true -> selectedDemographic + tag.id
+                                    else -> listOf(tag.id)
+                                }
                             },
                             label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else Color(0xFFB0BEC5)) },
                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
@@ -679,7 +685,11 @@ private fun BrowseFilterSheet(
                         androidx.compose.material3.FilterChip(
                             selected = selected,
                             onClick = {
-                                selectedTypes = if (selected) selectedTypes - tag.id else selectedTypes + tag.id
+                                selectedTypes = when {
+                                    selected -> selectedTypes - tag.id
+                                    source?.supportsMultiSelectFilters == true -> selectedTypes + tag.id
+                                    else -> listOf(tag.id)
+                                }
                             },
                             label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else Color(0xFFB0BEC5)) },
                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
@@ -863,6 +873,43 @@ private fun BrowseFilterSheet(
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
+/**
+ * JIYU-64: cyklus vyberu polozky v tag pickeru. Ciste rozhodovaci (testovatelne):
+ * - bez exclude podpory klasicky toggle; navic u zdroje bez multi-select podpory
+ *   (MangaSource.supportsMultiSelectFilters=false) plati radio-semantika v ramci
+ *   rozmeru - pridani polozky vyradi ostatni vybrane STEJNEHO rozmeru (kind).
+ *   Jinak by UI slibovalo kombinaci, kterou zdroj s `genres.firstOrNull()` tiše
+ *   zahodi krome prvni polozky,
+ * - s exclude podporou 3-stav: off -> zahrnout -> vyloucit -> off (vzor webu).
+ *   Exclude zdroje jsou v praxi vzdy multi, proto se replacement neaplikuje.
+ *
+ * @param dimensionOf rozmer polozky (FilterTag.kind); null kind = jeden plochy rozmer.
+ */
+internal fun cycleTagSelection(
+    selected: Set<String>,
+    excluded: Set<String>,
+    id: String,
+    dimensionOf: (String) -> String?,
+    canExclude: Boolean,
+    multiSelect: Boolean,
+): Pair<Set<String>, Set<String>> {
+    if (!canExclude) {
+        if (id in selected) return (selected - id) to excluded
+        val base = if (multiSelect) {
+            selected
+        } else {
+            val dim = dimensionOf(id)
+            selected.filterNot { dimensionOf(it) == dim }.toSet()
+        }
+        return (base + id) to excluded
+    }
+    return when {
+        id in selected -> (selected - id) to (excluded + id)
+        id in excluded -> selected to (excluded - id)
+        else -> (selected + id) to excluded
+    }
+}
+
 @Composable
 private fun TagPickerSheet(
     source: MangaSource,
@@ -942,15 +989,18 @@ private fun TagPickerSheet(
                     )
                 }
                 else -> {
-                    // off -> zahrnout -> vyloucit -> off (vzor webu); bez exclude
-                    // podpory klasicky jen toggle.
+                    // JIYU-64: rozmer (kind) zna az nacteny seznam - nezname id
+                    // spadaji do jednoho plochy rozmeru (zdroje bez kindu).
+                    val multiSelect = source.supportsMultiSelectFilters
                     fun cycle(id: String) {
-                        when {
-                            !canExclude -> selected = if (id in selected) selected - id else selected + id
-                            id in selected -> { selected -= id; excluded += id }
-                            id in excluded -> excluded -= id
-                            else -> selected += id
-                        }
+                        val byId = allTags.orEmpty().associateBy { it.id }
+                        val (sel, exc) = cycleTagSelection(
+                            selected, excluded, id,
+                            dimensionOf = { byId[it]?.kind },
+                            canExclude = canExclude,
+                            multiSelect = multiSelect,
+                        )
+                        selected = sel; excluded = exc
                     }
                     LazyColumn(modifier = Modifier.weight(1f)) {
                         if (genreTags.isNotEmpty() && freeTags.isNotEmpty()) {

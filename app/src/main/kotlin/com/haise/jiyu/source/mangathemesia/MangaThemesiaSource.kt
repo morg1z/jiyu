@@ -214,6 +214,9 @@ class MangaThemesiaSource(
         return if (params.isEmpty()) path else "$path?${params.joinToString("&")}"
     }
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = !genreArchive
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1 && !hasPagination) return@withContext emptyList()
         val url = filteredUrl(page, orderFor(filter), filter)

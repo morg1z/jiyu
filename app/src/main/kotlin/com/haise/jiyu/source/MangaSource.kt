@@ -184,6 +184,17 @@ interface MangaSource {
     val supportsExcludeTags: Boolean get() = false
 
     /**
+     * Zdroj aplikuje VÍCE vybraných položek v rámci jednoho filtračního rozměru
+     * (žánry, volné tagy, typy) najednou - typicky opakovanými query parametry
+     * (`genres[]`), bitmaskou nebo CSV. Výchozí FALSE: zdroje, co z [MangaFilter.genres]
+     * čtou jen `firstOrNull()`, by jinak při multi-výběru tiše zahazovaly všechny
+     * položky kromě první a UI by falešně slibovalo kombinaci (JIYU-64) - picker je
+     * proto u nich omezí na radio-chování (max 1 aktivní položka v rozměru).
+     * Příznak se vztahuje jen na ZAHRNUTÍ; vyloučení řídí [supportsExcludeTags] zvlášť.
+     */
+    val supportsMultiSelectFilters: Boolean get() = false
+
+    /**
      * Demografické kategorie pro filtrování (id = hodnota pro query param, label pro UI) -
      * např. ComicKArt: Shounen/Josei/Seinen/Shoujo/None → `demographic[]`. Prázdné =
      * zdroj nic takového nemá a UI sekci schová.

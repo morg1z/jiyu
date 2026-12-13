@@ -43,6 +43,9 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
      * vybrané sloty jako "ingenres=slug1,slug2" na /search - overeno zive, ze
      * filtruje spravne a lze kombinovat vice zanru najednou (AND).
      */
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         cachedTags?.let { return@withContext it }
         val tags = try {
