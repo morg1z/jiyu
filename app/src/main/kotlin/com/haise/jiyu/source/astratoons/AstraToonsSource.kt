@@ -91,6 +91,9 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
         return (0 until data.length()).mapNotNull { itemToSManga(data.getJSONObject(it)) }
     }
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty() || filter.status != null) {
             return@withContext try { parseComicsPageJson(get(comicsFilteredUrl(filter.genres, filter.status, filter.sortBy, page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }

@@ -77,6 +77,9 @@ class RinkoComicsSource @Inject constructor(private val client: OkHttpClient) : 
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get("$base/comic/"))

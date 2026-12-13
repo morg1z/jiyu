@@ -98,6 +98,9 @@ class ComicKArtSource(
 
     // ─── Browse / hledání ────────────────────────────────────────────────────
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             apiSearch(page, filter.copy(), query)
