@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -69,7 +70,8 @@ fun HistoryScreen(
     onOpenManga: (mangaId: String) -> Unit = {},
     viewModel: HistoryViewModel = hiltViewModel(),
 ) {
-    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val groupsNullable by viewModel.groups.collectAsStateWithLifecycle()
+    val groups = groupsNullable ?: emptyList()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
 
     Column(
@@ -143,7 +145,13 @@ fun HistoryScreen(
         }
         }
 
-        if (groups.isEmpty()) {
+        if (groupsNullable == null) {
+            // JIYU-105: Room jeste neemitoval - loading misto falesne prazdne historie.
+            header()
+            Box(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = GlowViolet)
+            }
+        } else if (groups.isEmpty()) {
             header()
             Box(modifier = Modifier.fillMaxSize().navigationBarsPadding(), contentAlignment = Alignment.Center) {
                 Column(
