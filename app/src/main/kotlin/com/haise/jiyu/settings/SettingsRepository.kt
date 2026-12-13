@@ -21,6 +21,7 @@ object SettingsKeys {
     val SOURCE_LANGUAGE        = stringPreferencesKey("source_language")
     val THEME                  = stringPreferencesKey("theme")
     val THEME_ACCENT           = stringPreferencesKey("theme_accent")
+    val UI_FONT                = stringPreferencesKey("ui_font")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -347,6 +348,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setThemeAccent(accent: String) =
         dataStore.edit { it[SettingsKeys.THEME_ACCENT] = accent }
+
+    /** UI font cele appky (JIYU-117) - klic z [com.haise.jiyu.ui.theme.UiFont],
+     * neznama/stara hodnota pada na vychozi pri cteni v UI vrstve. */
+    val uiFont: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.UI_FONT] ?: com.haise.jiyu.ui.theme.UiFont.DEFAULT.key }
+
+    suspend fun setUiFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.UI_FONT] = fontKey }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }
