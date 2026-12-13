@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -70,8 +71,14 @@ class ComicKChapterResolver @Inject constructor(
         val isDirectMirror: Boolean = false,
     )
 
-    /** Položka cache s časem vzniku - potřebné pro TTL negativních výsledků (SRC-4). */
-    private class CacheEntry(val candidates: List<CachedCandidate>, val createdAtMs: Long)
+    /**
+     * Položka cache s časem vzniku - potřebné pro TTL negativních výsledků (SRC-4).
+     * [complete] = sweep doběhl do konce (JIYU-14): částečný seznam z early-exit cancelu
+     * je sice reálný, ale NESMÍ platit session-long - později prohledané zdroje (v sweep
+     * pořadí) by se nikdy neobjevily, takže potenciálně kvalitnější zdroj zůstal navždy
+     * blokován. Částečný záznam má vlastní kratší TTL, po kterém se sweep zkusí znovu.
+     */
+    private class CacheEntry(val candidates: List<CachedCandidate>, val createdAtMs: Long, val complete: Boolean)
 
     // Ohranicena LRU cache - appka za dobu behu muze projit desitky/stovky ComicK titulu, bez
     // stropu by mapa rostla neomezene po celou dobu behu procesu (stejny audit nalez jako
@@ -86,6 +93,16 @@ class ComicKChapterResolver @Inject constructor(
                 size > MAX_CACHED_TITLES
         },
     )
+
+    /**
+     * JIYU-14: sdílení in-flight dotazů - dva souběžné resolve stejného titulu (např. auto-open
+     * + uživatel klikl na resolver) dřív spustily dva identické ~8-16 s sweepy paralelně a oba
+     * plnily síť. Striped locks: 16 zámků podle hashe klíče - kolize jen zřídka serializuje
+     * nesouvisející tituly, růst mapy mutexů je ohraničený konstantou. Čekající caller po
+     * uvolnění zámku znovu čte cache a typicky ji najde plnou - sweep se nespustí dvakrát.
+     */
+    private val inflightLocks = Array(16) { kotlinx.coroutines.sync.Mutex() }
+    private fun inflightLockFor(key: String) = inflightLocks[(key.hashCode() and Int.MAX_VALUE) % inflightLocks.size]
 
     /** Čas se v testech nahrazuje (simulace vypršení negativní cache). */
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
@@ -112,17 +129,39 @@ class ComicKChapterResolver @Inject constructor(
         priorityGroupTokens: List<String> = emptyList(),
     ): Flow<ResolvedCandidate> = channelFlow {
         val favorites = settings.favoriteSourceIds.first()
-        val cached = cache.get(comicKMangaId)
-        // Negativni vysledek (prazdny seznam) ma TTL - transientni vypadek site nebo
-        // docasne nedostupne zdroje nesmi navzdy (do restartu appky) zablokovat titul
-        // jako "zadny zdroj to nema" (audit SRC-4). Pozitivni vysledek je porad session-long.
-        if (cached != null && (cached.candidates.isNotEmpty() ||
-                nowMs() - cached.createdAtMs < NEGATIVE_CACHE_TTL_MS)
-        ) {
-            cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
-            return@channelFlow
+        cache.get(comicKMangaId)?.let { cached ->
+            // TTL podle stavu zaznamu (JIYU-14):
+            // - pozitivni COMPLETE: session-long (sweep dobehl, nic lepsiho se neziska),
+            // - pozitivni PARTIAL: kratsi TTL - zaznam vznikl early-exit cancelem, pozdeji
+            //   prohledane zdroje se nikdy nezviditelnily a mohou byt kvalitnejsi,
+            // - negativni (prazdny): nejkratsi TTL (SRC-4) - transientni vypadek nesmi
+            //   blokovat titul jako "zadny zdroj to nema".
+            val ttl = when {
+                cached.candidates.isEmpty() -> NEGATIVE_CACHE_TTL_MS
+                cached.complete -> Long.MAX_VALUE
+                else -> PARTIAL_CACHE_TTL_MS
+            }
+            if (nowMs() - cached.createdAtMs < ttl) {
+                cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
+                return@channelFlow
+            }
+            cache.remove(comicKMangaId)
         }
-        if (cached != null) cache.remove(comicKMangaId)
+        inflightLockFor(comicKMangaId).withLock {
+        // Re-check pod zámkem (JIYU-14 in-flight sdílení): souběžný caller, který čekal na
+        // zámek, tu typicky najde právě doplněnou cache a sweep se nespustí podruhé.
+        cache.get(comicKMangaId)?.let { cached ->
+            val ttl = when {
+                cached.candidates.isEmpty() -> NEGATIVE_CACHE_TTL_MS
+                cached.complete -> Long.MAX_VALUE
+                else -> PARTIAL_CACHE_TTL_MS
+            }
+            if (nowMs() - cached.createdAtMs < ttl) {
+                cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
+                return@channelFlow
+            }
+            cache.remove(comicKMangaId)
+        }
         val found = java.util.Collections.synchronizedList(mutableListOf<CachedCandidate>())
         try {
             searchAndFetchStreaming(comicKMangaUrl, comicKTitle, comicKContentType, priorityGroupTokens) { candidate ->
@@ -144,13 +183,14 @@ class ComicKChapterResolver @Inject constructor(
             // ~8-16 s sweep znovu (audit #14). Cachujeme jen NEPRAZDNY dilci vysledek:
             // overeni kandidati jsou realni; prazdny `found` pri cancelu neni dukazem
             // negativniho vysledku (sweep nemusel dobehnout ani k prvnimu zdroji).
-            if (found.isNotEmpty()) cache.put(comicKMangaId, CacheEntry(found.toList(), nowMs()))
+            if (found.isNotEmpty()) cache.put(comicKMangaId, CacheEntry(found.toList(), nowMs(), complete = false))
             throw e
         }
         // I prazdny vysledek se cachuje (negativni cache) - bez tohohle drahe cross-source
         // hledani přes VŠECHNY zdroje probíhalo znovu při každém otevření titulu bez shody,
         // ne jen jednou (audit nalez). Negativni polozka ale ma TTL, viz cteni vyse.
-        cache.put(comicKMangaId, CacheEntry(found.toList(), nowMs()))
+        cache.put(comicKMangaId, CacheEntry(found.toList(), nowMs(), complete = true))
+        }
     }
 
     private fun toResolvedCandidate(c: CachedCandidate, favorites: Set<String>, requestedChapterNumber: Float?): ResolvedCandidate {
@@ -375,6 +415,14 @@ class ComicKChapterResolver @Inject constructor(
         const val MAX_QUERY_TITLES = 4
         /** TTL negativniho (prazdneho) vysledku sweepu - po jejim vyprseni se titul zkusi znovu (SRC-4). */
         const val NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000L
+
+        /**
+         * TTL castecneho (early-exit cancelem vznikleho) pozitivniho zaznamu - viz JIYU-14.
+         * 30 minut: dost na to, aby se pri cteni serie v jedne session nepotupne resweepovalo
+         * (resoluce titulu si stejne pamatuje zdroj, viz RESOLUTION_FRESH_MS), ale dost kratke,
+         * aby se pozdeji prohledane zdroje mohly objevit pri pristim resolveni.
+         */
+        const val PARTIAL_CACHE_TTL_MS = 30 * 60 * 1000L
         /** Timeout fáze 0 (comick.art slug probe) - probe teď GATEuje start sweepu
          * (comick.art = vzdy prvni zdroj, viz searchAndFetchStreamingInternal), takze
          * jeho strop je zaroven nejhorsi zpozdeni zbytku hledani pri visicim mirroru.

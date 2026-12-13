@@ -9,7 +9,9 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import io.mockk.coEvery
 import io.mockk.mockk
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -598,6 +600,135 @@ class ComicKChapterResolverTest {
         resolver.findCandidates("comick-id-pos", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
 
         assertEquals(1, searchCalls)
+    }
+
+    @Test
+    fun `a partial result from a cancelled sweep expires after its TTL and re-sweeps`() = runTest {
+        // JIYU-14: early-exit cancel cachuje dilci seznam kandidatu. Ten nesmi platit
+        // session-long - pozdeji prohledane zdroje by se nikdy nezviditelnily a titul by
+        // trvale zustal u podrazeneho zdroje. Po PARTIAL_TTL se sweep spusti znovu.
+        var now = 1_000_000L
+        resolver.nowMs = { now }
+        val gateB = kotlinx.coroutines.CompletableDeferred<Unit>()
+        var searchCallsA = 0
+        var searchCallsB = 0
+        val fastSource = object : MangaSource {
+            override val id = "src-fast"
+            override val name = "Fast"
+            override val contentType = "MANHWA"
+            override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> {
+                searchCallsA++
+                return listOf(SManga(id, "u1", "Solo Leveling", null))
+            }
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga) = listOf(chapter(1f))
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        val slowSource = object : MangaSource {
+            override val id = "src-slow"
+            override val name = "Slow"
+            override val contentType = "MANHWA"
+            override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> {
+                searchCallsB++
+                gateB.await() // nikdy nedokonceno - simulace sweepu, ktery cancel prekusi
+                return emptyList()
+            }
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga) = emptyList<SChapter>()
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(fastSource, slowSource)
+        // Collect v samostatne korutine - po prvnim kandidatovi zrusit (early-exit simulace).
+        val collected = java.util.concurrent.CopyOnWriteArrayList<ResolvedCandidate>()
+        val job = launch {
+            resolver.findCandidatesFlow("comick-id-partial", "u1", "Solo Leveling", "MANHWA", null)
+                .collect { collected.add(it) }
+        }
+        // Pockej na prvniho kandidata (fast source), pak cancel - sweep slow source umre.
+        kotlinx.coroutines.withTimeout(5_000) {
+            while (collected.isEmpty()) kotlinx.coroutines.delay(10)
+        }
+        job.cancel(); job.join()
+        val firstCount = searchCallsA
+        assertTrue("fast source musi probehnout aspon jednou", firstCount >= 1)
+        // Nyni je v cache PARTIAL zaznam - v ramci TTL se servuje bez noveho sweepu.
+        val cached = resolver.findCandidates("comick-id-partial", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        assertTrue(cached.isNotEmpty())
+        assertEquals(firstCount, searchCallsA)
+        // Po PARTIAL_TTL (30 min) se sweep spusti znovu - titul dostane sanci na lepsi zdroj.
+        now += 30 * 60 * 1000L + 1
+        gateB.complete(Unit) // slow source tentokrat dobehl - sweep se dokonci
+        resolver.findCandidates("comick-id-partial", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        assertTrue("po TTL se musi resweepnout", searchCallsA > firstCount)
+    }
+
+    @Test
+    fun `a complete result does not expire past the partial TTL`() = runTest {
+        // Kompletni sweep znamena, ze nic lepsiho se dodatecne neziska - session-long cache
+        // je spravne a nesmi se resweepovat ani po PARTIAL_TTL.
+        var now = 1_000_000L
+        resolver.nowMs = { now }
+        var searchCalls = 0
+        val countingSource = object : MangaSource {
+            override val id = "src-a"
+            override val name = "Site A"
+            override val contentType = "MANHWA"
+            override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> {
+                searchCalls++
+                return listOf(SManga(id, "u1", "Solo Leveling", null))
+            }
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga) = listOf(chapter(1f))
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(countingSource)
+        resolver.findCandidates("comick-id-complete", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        assertEquals(1, searchCalls)
+        now += 30 * 60 * 1000L + 1 // za PARTIAL_TTL
+        resolver.findCandidates("comick-id-complete", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        assertEquals(1, searchCalls)
+    }
+
+    @Test
+    fun `concurrent resolves of the same title share one in-flight sweep`() = runTest {
+        // JIYU-14: dva soubezne sweepy tehoz titulu plnily sit duplicitne. Striped lock
+        // serializuje - druhy caller po uvolneni zamku najde cache a sweep neopakuje.
+        var searchCalls = 0
+        val enterGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val releaseGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slowSource = object : MangaSource {
+            override val id = "src-a"
+            override val name = "Site A"
+            override val contentType = "MANHWA"
+            override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> {
+                searchCalls++
+                enterGate.complete(Unit)
+                releaseGate.await()
+                return listOf(SManga(id, "u1", "Solo Leveling", null))
+            }
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga) = listOf(chapter(1f))
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(slowSource)
+        val first = async {
+            resolver.findCandidates("comick-id-inflight", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        }
+        enterGate.await() // prvni sweep je rozebehly a drzi lock
+        val second = async {
+            resolver.findCandidates("comick-id-inflight", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = null)
+        }
+        kotlinx.coroutines.delay(50) // druhy caller se stihne zablokovat na zamku
+        releaseGate.complete(Unit)
+        val r1 = first.await()
+        val r2 = second.await()
+        assertTrue(r1.isNotEmpty())
+        assertEquals(r1.map { it.source.id }, r2.map { it.source.id })
+        assertEquals("sweep smel probehnout jen jednou - druhy caller mel cekat na cache", 1, searchCalls)
     }
 
     private fun chapter(number: Float) = SChapter(
