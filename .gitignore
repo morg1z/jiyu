@@ -45,3 +45,6 @@ relnotes.tmp
 # Crash/recording artefakty a scratch DB z lokalniho ladeni (faze 9 auditu).
 /replay_pid*.log
 /work.db
+
+# Rust native-core cargo build artefakty (native/jiyu-core/target)
+**/target/
