@@ -55,6 +55,14 @@ android {
 
     }
 
+    // Rust native core (experimental/rust-native-core) - .so se sklada z cargo buildu
+    // (viz task buildRustCore) do build/rust/jniLibs, nic se nekomituje do gitu.
+    sourceSets {
+        named("main") {
+            jniLibs.srcDir("$buildDir/rust/jniLibs")
+        }
+    }
+
     // Vlastni release klic (od v1.2.29) - do tohoto data se release podepisoval defaultnim
     // DEBUG klicem (stejny na kazde instalaci Android Studia na svete), protoze prechod na
     // vlastni klic si vynuti jednorazovou rucni odinstalaci/instalaci appky. Ta cena uz byla
@@ -299,3 +307,80 @@ tasks.withType<Test>().configureEach {
     systemProperty("jiyu.live", System.getProperty("jiyu.live") ?: "false")
     systemProperty("jiyu.live.filter", System.getProperty("jiyu.live.filter") ?: "")
 }
+
+
+// ─── Rust native core (EXPERIMENTAL - docs/native-core/) ─────────────────────
+// Kdyz cargo nebo rustup targety chybi, task se preskoci a appka se zkompiluje
+// bez native knihovny - BubbleGeometryNative.available=false a vsechno bezi pres
+// Kotlin fallback (takze vyvojari/CI bez Rust toolchainu nejsou blokovani).
+val rustCoreDir = rootProject.file("native/jiyu-core")
+val rustJniLibsDir = file("$buildDir/rust/jniLibs")
+
+// abi -> (rust target triple, NDK clang linker) - minSdk 33 = api33 clang wrapper
+val rustAbiMap = mapOf(
+    "arm64-v8a" to ("aarch64-linux-android" to "aarch64-linux-android33-clang"),
+    "armeabi-v7a" to ("armv7-linux-androideabi" to "armv7a-linux-androideabi33-clang"),
+    "x86_64" to ("x86_64-linux-android" to "x86_64-linux-android33-clang"),
+)
+
+tasks.register("buildRustCore") {
+    group = "build"
+    description = "Sestavi Rust native core pro Android ABI pres cargo + NDK clang"
+    onlyIf {
+        val cargoAvailable = try {
+            ProcessBuilder("cargo", "--version").start().waitFor() == 0
+        } catch (_: Exception) { false }
+        if (!cargoAvailable) {
+            logger.warn("buildRustCore: cargo neni na PATH - native core se preskakuje (Kotlin fallback)")
+        }
+        cargoAvailable && rustCoreDir.exists()
+    }
+    doLast {
+        // AGP ndkDirectory selhava, kdyz NDK neni nainstalovany pres sdkmanager v jeho
+        // ocekavane verzi - resolvujeme sami: ANDROID_HOME/ndk/<nejvyssi verze>.
+        val sdkDir = System.getenv("ANDROID_HOME")?.let(::File)
+            ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f ->
+                Properties().apply { f.inputStream().use(::load) }
+                    .getProperty("sdk.dir")?.let(::File)
+            }
+        val ndkRoot = sdkDir?.let { File(it, "ndk") }
+        val ndkHome = ndkRoot?.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+        if (ndkHome == null) {
+            logger.warn("buildRustCore: NDK nenalezen pod ${ndkRoot} - native core se preskakuje")
+            return@doLast
+        }
+        val ndkBin = File(ndkHome, "toolchains/llvm/prebuilt/linux-x86_64/bin")
+        if (!ndkBin.isDirectory) {
+            logger.warn("buildRustCore: NDK llvm bin nenalezen: $ndkBin - preskakuji")
+            return@doLast
+        }
+        rustAbiMap.forEach { (abi, pair) ->
+            val (triple, linker) = pair
+            val linkerPath = File(ndkBin, linker)
+            if (!linkerPath.exists()) {
+                logger.warn("buildRustCore: linker $linker nenalezen - ABI $abi preskakuji")
+                return@forEach
+            }
+            val linkerEnv = "CARGO_TARGET_" + triple.uppercase().replace('-', '_') + "_LINKER"
+            project.exec {
+                workingDir = rustCoreDir
+                environment(linkerEnv, linkerPath.absolutePath)
+                // ar pro cross-targety musi byt llvm-ar z NDK, ne systemovy
+                environment("AR", File(ndkBin, "llvm-ar").absolutePath)
+                commandLine("cargo", "build", "--release", "--target", triple)
+            }
+            val so = file("$rustCoreDir/target/$triple/release/libjiyu_core.so")
+            check(so.exists()) { "cargo build neprodukoval $so" }
+            val outDir = file("$rustJniLibsDir/$abi")
+            outDir.mkdirs()
+            so.copyTo(file("$outDir/libjiyu_core.so"), overwrite = true)
+            println("buildRustCore: $abi -> $outDir/libjiyu_core.so")
+        }
+    }
+}
+
+// .so musi existovat pred zabalenim - jniLibs se mergeuji v process*Resources/merge*JniLibs
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibs") }.configureEach {
+    dependsOn("buildRustCore")
+}
+tasks.named("preBuild") { dependsOn("buildRustCore") }

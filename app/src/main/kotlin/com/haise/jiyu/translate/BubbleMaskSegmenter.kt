@@ -83,14 +83,16 @@ class BubbleMaskSegmenter @Inject constructor(
                     val detBatch = detOutput[0]
                     val numAnchors = detBatch[0].size
                     val flatDet = flattenChannelMajor(detBatch)
-                    val raw = decodeYoloSegOutput(
+                    // Native cesta (experimental, defaultne vypnuta) s Kotlin fallbackem
+                    // uvnitr bridge - docs/native-core/
+                    val kept = NativeSegmentationBridge.decodeAndNms(
                         flatDet,
                         numAnchors = numAnchors,
                         numClasses = NUM_CLASSES,
                         numMaskCoeffs = NUM_MASK_COEFFS,
                         confThreshold = confThreshold,
+                        iouThreshold = iouThreshold,
                     )
-                    val kept = nonMaxSuppressionSeg(raw, iouThreshold)
                     if (kept.isEmpty()) return@withContext null
 
                     val protoBatch = protoOutput[0]
@@ -149,7 +151,9 @@ class BubbleMaskSegmenter @Inject constructor(
         val best = page.detections.maxByOrNull { iou(it.box, targetInInputSpace) } ?: return null
         if (iou(best.box, targetInInputSpace) < minOverlapIou) return null
 
-        val mask = reconstructMask(best.maskCoeffs, page.protoFlat, page.protoH, page.protoW)
+        // Native cesta (experimental, defaultne vypnuta) s Kotlin fallbackem -
+        // docs/native-core/01_MIGRATION_SUITABILITY.md
+        val mask = com.haise.jiyu.nativecore.NativeBubbleGeometry.reconstructMask(best.maskCoeffs, page.protoFlat, page.protoH, page.protoW)
         val protoScale = (INPUT_SIZE / page.protoW).coerceAtLeast(1)
         val points = maskToShapePoints(
             mask = mask,
