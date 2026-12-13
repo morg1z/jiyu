@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import com.haise.jiyu.util.report
@@ -30,6 +31,9 @@ const val CHANNEL_ID = "chapter_updates"
 
 /** Minimalni interval mezi refreshi kapitol Comick katalogovych titulu (24h) - viz runUpdate. */
 private const val COMICK_REFRESH_INTERVAL_MS = 24 * 60 * 60 * 1000L
+
+/** Sdílené per-title zámky proti souběhu hlavního a priority workera nad stejným titulem (viz doWork). */
+private val refreshLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
 @HiltWorker
 class ChapterUpdateWorker @AssistedInject constructor(
@@ -50,6 +54,9 @@ class ChapterUpdateWorker @AssistedInject constructor(
     private suspend fun runUpdate(): Result {
         return try {
             val library = repository.getAllLibraryManga().filter { !it.excludeFromUpdates }
+            // Zakladni interval z nastaveni - adaptivni politika ho zkrati aktivnim titulum
+            // (viz UpdatePriorityPolicy), zdrojove podlahy ho naopak nikdy nepodejdou.
+            val baseIntervalMs = settings.updateIntervalHours.first() * 60 * 60 * 1000
             val semaphore = Semaphore(5)
             val updatedManga = java.util.Collections.synchronizedList(mutableListOf<UpdatedMangaInfo>())
             val now = System.currentTimeMillis()
@@ -58,15 +65,32 @@ class ChapterUpdateWorker @AssistedInject constructor(
                 library.map { manga ->
                     async {
                         semaphore.withPermit {
+                            // Dva unikátní work requesty (hlavní intervalový + častý priority,
+                            // viz ChapterUpdateScheduler.schedulePriority) MOHOU běžet souběžně -
+                            // bez zámku by titul na řadě v obou dostal dvojí refresh i dvojí
+                            // notifikaci/auto-download enqueue. tryLock + skip (ne čekání):
+                            // práci udělá ten první, druhý běh nemá smysl zdržovat.
+                            val mangaLock = refreshLocks.getOrPut(manga.id) { Mutex() }
+                            if (!mangaLock.tryLock()) return@withPermit
                             try {
-                                // ComicK katalogove tituly: kazdy refresh je 1+ strankovanych
-                                // callu na api.comick.dev (rate limit ~60 cteni/min) - u ~1100
-                                // importovanych titulu by 12h cyklus znamenal tisice requestu.
-                                // Metadatove kapitoly nepotrebuji takovou cerstvost; pull sync
-                                // stavu bezi pri startu a detail dotahne kapitoly lazy. Proto
-                                // comick tituly preskakujeme, dokud je refresh cerstvejsi nez 24h.
-                                if (manga.sourceId == "comick" &&
-                                    manga.lastChapterRefreshAt > now - COMICK_REFRESH_INTERVAL_MS
+                                // JIYU-108: adaptivni interval podle aktivity titulu - aktivne
+                                // ctene (do 3 dnu) kontroluje casty priority worker s 30min
+                                // freshness floorem, ostatni uzivatelskym zakladem. Bez podlahy
+                                // se kazdy beh prohanel cela knihovna bez ohledu na cerstvost.
+                                // ComicK podlaha (24h) zustava rate-limit ochranou zdroje:
+                                // kazdy refresh je 1+ strankovanych callu na api.comick.dev
+                                // (~60 cteni/min) - u ~1100 importovanych titulu by casty cyklus
+                                // znamenal tisice requestu. Metadatove kapitoly nepotrebuji
+                                // takovou cerstvost; pull sync stavu bezi pri startu a detail
+                                // dotahne kapitoly lazy.
+                                val sourceFloor = if (manga.sourceId == "comick") COMICK_REFRESH_INTERVAL_MS else 0L
+                                if (!com.haise.jiyu.work.UpdatePriorityPolicy.isDue(
+                                        lastReadAt = manga.lastReadAt,
+                                        lastChapterRefreshAt = manga.lastChapterRefreshAt,
+                                        now = now,
+                                        baseIntervalMs = baseIntervalMs,
+                                        sourceFloorMs = sourceFloor,
+                                    )
                                 ) return@withPermit
                                 val sManga = SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, contentType = manga.contentType)
                                 val newChapters = repository.refreshChapters(manga.id, sManga)
@@ -98,6 +122,8 @@ class ChapterUpdateWorker @AssistedInject constructor(
                             } catch (e: Exception) {
                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                 e.report("work:chapterUpdate:manga")
+                            } finally {
+                                mangaLock.unlock()
                             }
                         }
                     }

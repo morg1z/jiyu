@@ -315,6 +315,9 @@ class JiyuApp : Application(), Configuration.Provider {
         appScope.launch {
             val hours = runCatching { settings.updateIntervalHours.first() }.getOrDefault(ChapterUpdateScheduler.DEFAULT_INTERVAL_HOURS)
             ChapterUpdateScheduler.schedule(this@JiyuApp, hours.coerceAtLeast(1L))
+            // JIYU-108: casty beh pro aktivne ctene tituly - KEEP, periodika je fixni
+            // (uzivatelsky interval se uplatni az v adaptivni skip logice workera).
+            ChapterUpdateScheduler.schedulePriority(this@JiyuApp)
         }
     }
 }
