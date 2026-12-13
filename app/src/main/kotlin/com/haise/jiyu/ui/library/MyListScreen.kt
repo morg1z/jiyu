@@ -57,6 +57,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
@@ -159,6 +160,10 @@ fun MyListScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val library            by viewModel.library.collectAsStateWithLifecycle()
+    // JIYU-105: nullable count flow jako loading gate (stejny pattern jako dashboard
+    // v LibraryScreen) - dokud Room neemitoval, library je technicky prazdne a bez
+    // gate by se ukazal falesny prazdny stav misto spinneru.
+    val libraryCount       by viewModel.libraryCount.collectAsStateWithLifecycle()
     val categories         by viewModel.categories.collectAsStateWithLifecycle()
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
     val contentTypeFilter      by viewModel.contentTypeFilter.collectAsStateWithLifecycle()
@@ -467,10 +472,17 @@ fun MyListScreen(
             if (library.isEmpty()) {
                 Column {
                     header(0.dp)
-                    LibraryEmptyState(
-                        hasSearch = searchQuery.isNotEmpty(),
-                        onOpenBrowse = onOpenBrowse,
-                    )
+                    if (libraryCount == null && searchQuery.isEmpty()) {
+                        // Room jeste neemitoval - loading, ne falesne prazdny stav.
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = GlowViolet)
+                        }
+                    } else {
+                        LibraryEmptyState(
+                            hasSearch = searchQuery.isNotEmpty(),
+                            onOpenBrowse = onOpenBrowse,
+                        )
+                    }
                 }
             } else if (gridMode) {
                 LazyVerticalGrid(

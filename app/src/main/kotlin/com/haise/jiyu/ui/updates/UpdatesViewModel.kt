@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,8 +36,12 @@ class UpdatesViewModel @Inject constructor(
         viewModelScope.launch { settings.clearNewChapters() }
     }
 
-    val updates: StateFlow<List<UpdateItem>> = repository.observeUpdates()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    // JIYU-105: nullable loading pattern jako u knihovny (JIYU-101) - null znamena
+    // "Room jeste neemitoval", ne "zadne novinky". Bez toho uzivatel s novinkami vidi
+    // po startu kratce falesny prazdny stav, dokud DB nedodá prvni snapshot.
+    val updates: StateFlow<List<UpdateItem>?> = repository.observeUpdates()
+        .map { it as List<UpdateItem>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()

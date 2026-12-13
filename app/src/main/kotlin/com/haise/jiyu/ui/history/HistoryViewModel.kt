@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -36,7 +37,7 @@ class HistoryViewModel @Inject constructor(
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
     fun setSearchQuery(query: String) { _searchQuery.value = query }
 
-    val groups: StateFlow<List<HistoryGroup>> = combine(
+    val groups: StateFlow<List<HistoryGroup>?> = combine(
         historyRepository.observeRecent(),
         _searchQuery,
     ) { entries, query ->
@@ -46,7 +47,11 @@ class HistoryViewModel @Inject constructor(
             it.chapterName.contains(query, ignoreCase = true)
         }
         groupByDate(filtered)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+        // JIYU-105: nullable loading pattern - kombinace s _searchQuery (vzdy non-null)
+        // by emitovala prazdny seznam uz pri prazdne DB emisi; nullable zajisti, ze
+        // prvni hodnota je az realny snapshot z Room. null = nacita se.
+    }.map { it as List<HistoryGroup>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun deleteEntry(entry: ReadHistoryEntity) {
         viewModelScope.launch { historyRepository.delete(entry.chapterId) }
