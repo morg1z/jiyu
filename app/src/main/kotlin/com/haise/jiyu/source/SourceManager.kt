@@ -731,12 +731,13 @@ class SourceManager @Inject constructor(
             contentTypeOverride = "MANGA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
-        // Nyanu Kafe (nyanukafe.com) - stejna sdilena sablona jako Timeless Toons/Genz
-        // Toons (cdn.meowing.org, overeno zive primo v JS webu), maly katalog (6 serii).
+        // Nyanu Kafe (nyanukafe.com) - LEGACY generace meowing sablony (/library/,
+        // /series/{hash}/, img[uid] stranky v SSR u free kapitol; paid chapters zamcene).
+        // Maly katalog (6 serii). Detekce generace je automaticke v MeowingToonsSource.
         MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper),
-        // Asmodeus Scans / Asmotoon (asmotoon.com) - stejna sdilena sablona jako Timeless
-        // Toons/Genz Toons/Nyanu Kafe (cdn.meowing.org, overeno zive - tags atribut,
-        // #expand_content, img[uid] na kapitolach). Vetsi katalog (225 titulu).
+        // Asmodeus Scans / Asmotoon (asmotoon.com) - NEW generace meowing sablony
+        // (/recently-updated ru-card listing, /{slug} detail, chapters fragment endpoint).
+        // Vetsi katalog (225 titulu).
         MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client, webViewDomScraper),
         // Spider Scans (spiderscans.xyz) - bespoke web, vlastni trida. Maly katalog
         // (5 titulu, overeno zive), ale zanrovy filtr i fulltextove hledani funkcni.
@@ -947,7 +948,7 @@ class SourceManager @Inject constructor(
         // (rebranding potvrzen i mimo appku), skupina ted zije pod Utoon (utoon.us),
         // ktery uz appka ma.
         MeowingToonsSource("timelesstoons", "Timeless Toons", "https://timelesstoons.net", client, webViewDomScraper),
-        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.org", client, webViewDomScraper),
+        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.net", client, webViewDomScraper),
         // Dusk Scans (duskscans.com) VYNECHÁN - plne klientsky renderovana Next.js
         // App Router aplikace (React Server Components), zadny obsah ani API
         // endpoint viditelny ve staticky stazenem HTML (overeno zive) - vyzadovalo

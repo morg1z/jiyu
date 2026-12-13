@@ -36,6 +36,11 @@ import org.jsoup.Jsoup
  *
  * WebView eskalace (tier 2) zustava jako posledni zachrana pro pripad, ze web
  * fragment endpoint vypne - viz docs/scraping/TIERED_EXTRACTION.md.
+ *
+ * DOPLNENI 2026-12-13 (odpoledne): rodina je dvougeneracni - nyanukafe.com zustava
+ * na LEGACY sablone (/library/, /series/{hash}/, img[uid] stranky primo v SSR u
+ * free kapitol), zatimco timelesstoons/asmotoon/genztoons jedou NEW sablonu.
+ * Generace se detekuje pri prvnim listingu a cachuje - viz [TemplateGen].
  */
 class MeowingToonsSource(
     override val id: String,
@@ -52,6 +57,62 @@ class MeowingToonsSource(
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .build()
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+    }
+
+    // ---------- detekce generace sablony ----------
+
+    /**
+     * Rodina ma DVE generace sablon (overeno zive 2026-12-13):
+     * - NEW: timelesstoons.net, asmotoon.com, genztoons.net - HTMX `/recently-updated`
+     *   s `article.ru-card`, detail `/{slug}` s `#chapters-list[data-series-uid]`.
+     * - LEGACY: nyanukafe.com - `/library/` katalog na jedne strance, karty
+     *   `a[href^=/series/]`, detail `/series/{hash}/` s `#expand_content` a kapitoly
+     *   primo v detail HTML (`a[href^=/chapter/]`).
+     * Generace se detekuje jednou podle obsahu listing response a cachuje - vazy se
+     * na domenu, ta se za behu nemeni.
+     */
+    private enum class TemplateGen { UNKNOWN, NEW, LEGACY }
+    @Volatile private var templateGen = TemplateGen.UNKNOWN
+
+    // ---------- legacy generace (nyanukafe) ----------
+
+    private val coverStyleRegex = Regex("""url\(([^)]+)\)""")
+
+    /** Legacy karta `/library/` nebo `/latest/`: `a[href^=/series/]` s title/alt a cover ve style. */
+    private fun parseLegacyLibrary(html: String): List<SManga> {
+        val doc = Jsoup.parse(html, root)
+        return doc.select("a[href^=/series/]").mapNotNull { card ->
+            val href = card.absUrl("href").ifBlank { return@mapNotNull null }
+            if (!href.matches(Regex(""".*/series/[^/?]+/?$"""))) return@mapNotNull null
+            val title = card.attr("title").ifBlank { card.attr("alt") }.trim().ifBlank { return@mapNotNull null }
+            val styleHost = card.selectFirst("[style*=background-image]")
+            val cover = styleHost?.attr("style")?.let { coverStyleRegex.find(it)?.groupValues?.get(1) }
+                ?.trim('\'', '"', ' ')?.ifBlank { null }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
+        }.distinctBy { it.url }
+    }
+
+    /**
+     * Detekce generace: NEW pozname podle ru-card v /recently-updated, LEGACY podle
+     * /series/ karet v /library/. Probing se cachuje; pri totalnim vypadku (ani jedno)
+     * zustava UNKNOWN a dalsi pokusy probing zopakuji.
+     */
+    private suspend fun detectGen(): TemplateGen {
+        templateGen.let { if (it != TemplateGen.UNKNOWN) return it }
+        val recent = try {
+            get("$root/recently-updated?page=1")
+        } catch (e: Exception) { e.rethrowIfControl(); "" }
+        val gen = when {
+            recent.contains("ru-card") -> TemplateGen.NEW
+            else -> {
+                val library = try {
+                    get("$root/library/")
+                } catch (e: Exception) { e.rethrowIfControl(); "" }
+                if (library.contains("/series/")) TemplateGen.LEGACY else TemplateGen.UNKNOWN
+            }
+        }
+        if (gen != TemplateGen.UNKNOWN) templateGen = gen
+        return gen
     }
 
     // ---------- listing / search ----------
@@ -114,6 +175,12 @@ class MeowingToonsSource(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try {
+            if (detectGen() == TemplateGen.LEGACY) {
+                // legacy katalog je cely na jedne strance, bez strankovani (overeno zive)
+                if (page > 1) return@withContext emptyList()
+                val path = if (filter.sortBy == "latest") "$root/latest/" else "$root/library/"
+                return@withContext parseLegacyLibrary(get(path))
+            }
             fetchListingCards("$root/recently-updated?page=$page")
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
@@ -122,6 +189,12 @@ class MeowingToonsSource(
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList() // search nema strankovani (overeno)
         try {
+            if (detectGen() == TemplateGen.LEGACY) {
+                // legacy webovy "search" ve skutecnosti nefiltruje (overeno zive na
+                // puvodni template) - katalog je maly, hledame klientsky
+                return@withContext parseLegacyLibrary(get("$root/library/"))
+                    .filter { it.title.contains(query, ignoreCase = true) }
+            }
             parseSearchResults(get("$root/?q=" + java.net.URLEncoder.encode(query, "UTF-8")))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
@@ -131,14 +204,15 @@ class MeowingToonsSource(
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(manga.url), manga.url)
+            // NEW: #series-desc; LEGACY: #expand_content p
             val description = doc.selectFirst("#series-desc")?.text()?.trim()?.ifBlank { null }
+                ?: doc.selectFirst("#expand_content p")?.text()?.trim()?.ifBlank { null }
             // badge ve formatu "Ongoing series" / "Completed series" (overeno zive)
             val status = Regex("""(Ongoing|Completed|Hiatus)\s+series""", RegexOption.IGNORE_CASE)
                 .find(doc.text())?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
-            // genres jsou browse linky `/?browse&tag%5B%5D=xyz` s textem tagu
-            val genres = doc.select("a[href^=/?browse]").mapNotNull {
-                it.text().trim().ifBlank { null }
-            }.distinct()
+            // genres jsou browse linky `/?browse&tag%5B%5D=xyz` (NEW) nebo `?genre=` (LEGACY)
+            val genres = (doc.select("a[href^=/?browse]") + doc.select("""a[href*="?genre="]"""))
+                .mapNotNull { it.text().trim().ifBlank { null } }.distinct()
             manga.copy(
                 title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
                 description = description,
@@ -209,6 +283,20 @@ class MeowingToonsSource(
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(manga.url), manga.url)
+            // LEGACY generace: chapter linky jsou primo v detail HTML (zadna hydratace)
+            val legacyRows = doc.select("a[href^=/chapter/]")
+            if (legacyRows.isNotEmpty()) {
+                return@withContext legacyRows.mapNotNull { a ->
+                    val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+                    val label = a.attr("title").ifBlank { a.attr("alt") }.ifBlank { a.text() }.trim()
+                    val num = parseChapterNumber(label) ?: return@mapNotNull null
+                    SChapter(
+                        sourceId = id, mangaUrl = manga.url, url = href,
+                        name = label.ifBlank { "Chapter $num" },
+                        chapterNumber = num, dateUpload = System.currentTimeMillis(),
+                    )
+                }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
+            }
             val list = doc.selectFirst("#chapters-list") ?: return@withContext emptyList()
             val uid = list.attr("data-series-uid").trim()
             val slug = list.attr("data-series-slug").trim()
@@ -221,10 +309,37 @@ class MeowingToonsSource(
 
     // ---------- stranky ----------
 
+    /**
+     * LEGACY generace: stranky jsou lazy `img[uid]` placeholdery - skutecna URL se sklada
+     * jako `https://cdn.meowing.org/uploads/{uid}` (puvodni kontrakt, overeny zive na
+     * timelesstoons.org pred redesignem rodiny). Placeholdery hydratuje JS - ve statickem
+     * HTML nemusi byt, proto fallback na WebView render.
+     */
+    private fun parseLegacyPages(html: String, baseUrl: String): List<Page> {
+        val doc = Jsoup.parse(html, baseUrl)
+        return doc.select("img[uid]").mapIndexedNotNull { i, img ->
+            val uid = img.attr("uid").trim().ifBlank { return@mapIndexedNotNull null }
+            val url = "https://cdn.meowing.org/uploads/$uid"
+            Page(i, url, url)
+        }
+    }
+
     /** Chapter stranka je SSR: `img.reader-page[data-page=N]` s primou CDN URL. */
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(chapter.url), chapter.url)
+            val html = get(chapter.url)
+            // LEGACY: img[uid] placeholdery (staticke nebo hydratovane)
+            if (!html.contains("reader-page")) {
+                val staticPages = parseLegacyPages(html, chapter.url)
+                if (staticPages.isNotEmpty()) return@withContext staticPages
+                // legacy kapitoly hydratuji obsah az JS - tier 2 eskalace
+                val scraper = domScraper ?: return@withContext emptyList()
+                val rendered = try {
+                    scraper.renderHtml(chapter.url, waitSelector = "img[uid]", timeoutMs = 30_000L)
+                } catch (e: Exception) { e.rethrowIfControl(); null } ?: return@withContext emptyList()
+                return@withContext parseLegacyPages(rendered.html, chapter.url)
+            }
+            val doc = Jsoup.parse(html, chapter.url)
             doc.select("img.reader-page")
                 .mapNotNull { img ->
                     val url = img.attr("src").trim().ifBlank { return@mapNotNull null }
