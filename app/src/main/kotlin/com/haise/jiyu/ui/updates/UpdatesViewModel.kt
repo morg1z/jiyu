@@ -29,6 +29,7 @@ import javax.inject.Inject
 class UpdatesViewModel @Inject constructor(
     private val repository: MangaRepository,
     private val settings: SettingsRepository,
+    private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -56,38 +57,20 @@ class UpdatesViewModel @Inject constructor(
         viewModelScope.launch {
             _isRefreshing.value = true
             _refreshError.value = null
-            // Az 5 soubezne (stejny vzor jako ChapterUpdateWorker, ktery na pozadi dela to
-            // samy) - drivejsi sekvencni forEach cekalo na kazdou mangu/zdroj ZVLAST (jeden
-            // pomaly/Cloudflare-chraneny zdroj tak zdrzel VSECHNY ostatni po nem), uzivatel
-            // hlasil "aktualizace se stahuji nejak pomalu".
-            val semaphore = Semaphore(5)
-            val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
             try {
-                coroutineScope {
-                    // Stejný predikát jako ChapterUpdateWorker - titul vyřazený z aktualizací se ručně
-                    // neobnovuje taky.
-                    repository.getAllLibraryManga().filter { !it.excludeFromUpdates }.map { manga ->
-                        async {
-                            semaphore.withPermit {
-                                try {
-                                    val sManga = SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, manga.description, manga.status, contentType = manga.contentType)
-                                    repository.refreshChapters(manga.id, sManga)
-                                } catch (e: kotlinx.coroutines.CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    errors += manga.title
-                                }
-                            }
-                        }
-                    }.awaitAll()
-                }
+                // Sdilena pipeline (JIYU-113): titul prave refreshovany workerem se
+                // preskoci (Room flow vysledek doruci reaktivne), auto-download novinek
+                // se spusti i z teto cesty. Rucni refresh nema freshness floor -
+                // uzivatel si ho explicitni zadal. Notifikace/badge zustavaji workeru
+                // (tady je uzivatel pritomen u obrazovky).
+                val candidates = repository.getAllLibraryManga().filter { !it.excludeFromUpdates }
+                val results = refresher.refreshBatch(candidates)
+                val errors = results.filter { it.failed }.map { it.manga.title }
                 if (errors.isNotEmpty()) {
                     val suffix = if (errors.size > 3) appContext.getString(R.string.library_refresh_error_and_more) else ""
                     _refreshError.value = appContext.getString(R.string.updates_refresh_error, errors.take(3).joinToString(), suffix)
                 }
             } finally {
-                // finally: výjimka mimo per-manga catch (např. DB při getAllLibraryManga) jinak nechala
-                // indikátor točit navždy a další refresh se odmítl (guard nahoře).
                 _isRefreshing.value = false
             }
         }

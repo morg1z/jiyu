@@ -49,6 +49,7 @@ sealed interface LocalImportState {
 class LibraryViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: MangaRepository,
+    private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
     private val downloadQueue: DownloadQueue,
     private val localMangaImporter: LocalMangaImporter,
     private val settings: SettingsRepository,
@@ -260,40 +261,40 @@ class LibraryViewModel @Inject constructor(
             _isRefreshing.value = true
             _refreshError.value = null
             try {
-            // Az 5 soubezne (stejny vzor jako ChapterUpdateWorker/UpdatesViewModel.refresh) -
-            // drivejsi sekvencni forEach cekalo na kazdou mangu/zdroj ZVLAST, jeden pomaly/
-            // Cloudflare-chraneny zdroj tak zdrzel VSECHNY ostatni po nem (uzivatel hlasil
-            // "aktualizace se stahuji nejak pomalu").
-            val semaphore = Semaphore(5)
-            val errors = java.util.Collections.synchronizedList(mutableListOf<String>())
-            val allManga = repository.getAllLibraryManga()
-            coroutineScope {
-                allManga.map { manga ->
-                    async {
-                        semaphore.withPermit {
-                            try {
-                                val sManga = SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, manga.description, manga.status, contentType = manga.contentType)
-                                repository.refreshChapters(manga.id, sManga)
-                                repository.refreshMangaDetails(manga.id, sManga)
-                            } catch (e: Exception) {
-                                errors += manga.title
+                // Sdilena pipeline pro kapitoly (JIYU-113) - per-title zamky dedupuji
+                // proti workeru, auto-download novinek bezi konzistentne ze vsech cest.
+                val allManga = repository.getAllLibraryManga()
+                val results = refresher.refreshBatch(allManga)
+                // Detaily jedou az po kapitolach, omezene stejnym semaforem a jen pro
+                // tituly, jejichz kapitolovy refresh nebezel jinde (skippedLocked uz
+                // pravdepodobne obsluhuje worker). Jsou kosmeticke - chyba titul
+                // nezabiji a do error reportu se nepocitaji (kapitoly jsou obsah).
+                val semaphore = Semaphore(5)
+                coroutineScope {
+                    results.filter { !it.skippedLocked }.map { result ->
+                        async {
+                            semaphore.withPermit {
+                                try {
+                                    val manga = result.manga
+                                    val sManga = SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, manga.description, manga.status, contentType = manga.contentType)
+                                    repository.refreshMangaDetails(manga.id, sManga)
+                                } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException) throw e
+                                }
                             }
                         }
-                    }
-                }.awaitAll()
-            }
-            if (errors.isNotEmpty()) {
-                val suffix = if (errors.size > 3) context.getString(R.string.library_refresh_error_and_more) else ""
-                _refreshError.value = context.getString(R.string.library_refresh_error, errors.take(3).joinToString(), suffix)
-            }
+                    }.awaitAll()
+                }
+                val errors = results.filter { it.failed }.map { it.manga.title }
+                if (errors.isNotEmpty()) {
+                    val suffix = if (errors.size > 3) context.getString(R.string.library_refresh_error_and_more) else ""
+                    _refreshError.value = context.getString(R.string.library_refresh_error, errors.take(3).joinToString(), suffix)
+                }
             } finally {
-                // Pri zruseni mimo vnitrni catch by isRefreshing jinak zustal viset true.
                 _isRefreshing.value = false
             }
         }
     }
-
-    // ── Kategorie ─────────────────────────────────────────────────────────────
 
     fun selectCategory(id: String?) { _selectedCategoryId.value = id }
 

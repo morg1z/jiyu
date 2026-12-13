@@ -42,6 +42,7 @@ class LibraryDashboardLoadingTest {
     private fun viewModel(repository: MangaRepository): LibraryViewModel = LibraryViewModel(
         context = mockk(relaxed = true),
         repository = repository,
+        refresher = com.haise.jiyu.data.repository.LibraryRefresher(mockk(relaxed = true), mockk(relaxed = true)),
         downloadQueue = mockk(relaxed = true),
         localMangaImporter = mockk(relaxed = true),
         settings = mockk(relaxed = true),
