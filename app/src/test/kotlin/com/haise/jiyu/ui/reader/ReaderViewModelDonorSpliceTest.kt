@@ -130,6 +130,8 @@ class ReaderViewModelDonorSpliceTest {
                 Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
             )
         )
+        // JIYU-26: obsahova verifikace souseda prosla
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns true
 
         val vm = viewModel()
         vm.onPagePermanentlyFailed("ch1", 1)
@@ -176,6 +178,8 @@ class ReaderViewModelDonorSpliceTest {
             )
         )
 
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns true
+
         val vm = viewModel()
         vm.onPagePermanentlyFailed("ch1", 0)
         vm.onPagePermanentlyFailed("ch1", 2)
@@ -195,5 +199,91 @@ class ReaderViewModelDonorSpliceTest {
         vm.onPagePermanentlyFailed("ck1", 0)
 
         coVerify(exactly = 0) { pageGapFiller.donorPagesFor(any(), any(), any()) }
+    }
+
+    @Test
+    fun `donor zamitnuty obsahovou verifikaci se nesplices - mismatch souseda`() = runBlocking {
+        coEvery { pageGapFiller.donorPagesFor(hostSource, "/ch1", "/m1") } returns (
+            donorSource to listOf(
+                Page(0, "https://donor/d1.jpg", "https://donor/d1.jpg"),
+                Page(1, "https://donor/d2.jpg", "https://donor/d2.jpg"),
+                Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
+            )
+        )
+        // JIYU-26: donor reze jinak - sousedni stranky se NEshoduji
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns false
+
+        val vm = viewModel()
+        vm.onPagePermanentlyFailed("ch1", 1)
+
+        assertEquals("https://host/p2.jpg", vm.pages.value[1])
+    }
+
+    @Test
+    fun `donor zamitnuty jednou se znovu neoveruje - rejection cache`() = runBlocking {
+        coEvery { pageGapFiller.donorPagesFor(hostSource, "/ch1", "/m1") } returns (
+            donorSource to listOf(
+                Page(0, "https://donor/d1.jpg", "https://donor/d1.jpg"),
+                Page(1, "https://donor/d2.jpg", "https://donor/d2.jpg"),
+                Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
+            )
+        )
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns false
+
+        val vm = viewModel()
+        vm.onPagePermanentlyFailed("ch1", 1)
+        vm.onPagePermanentlyFailed("ch1", 2)
+
+        coVerify(exactly = 1) { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) }
+        assertEquals("https://host/p2.jpg", vm.pages.value[1])
+        assertEquals("https://host/p3.jpg", vm.pages.value[2])
+    }
+
+    @Test
+    fun `neprukazna verifikace u vsech sousedu splices neudela - konzervativne`() = runBlocking {
+        coEvery { pageGapFiller.donorPagesFor(hostSource, "/ch1", "/m1") } returns (
+            donorSource to listOf(
+                Page(0, "https://donor/d1.jpg", "https://donor/d1.jpg"),
+                Page(1, "https://donor/d2.jpg", "https://donor/d2.jpg"),
+                Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
+            )
+        )
+        // null = stahovani selhalo / hole stranky - nic se nedokazalo
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns null
+
+        val vm = viewModel()
+        vm.onPagePermanentlyFailed("ch1", 1)
+
+        assertEquals("https://host/p2.jpg", vm.pages.value[1])
+    }
+
+    @Test
+    fun `soused uz nahrazeny donorem se k verifikaci nepouzije`() = runBlocking {
+        coEvery { pageGapFiller.donorPagesFor(hostSource, "/ch1", "/m1") } returns (
+            donorSource to listOf(
+                Page(0, "https://donor/d1.jpg", "https://donor/d1.jpg"),
+                Page(1, "https://donor/d2.jpg", "https://donor/d2.jpg"),
+                Page(2, "https://donor/d3.jpg", "https://donor/d3.jpg"),
+            )
+        )
+        coEvery { pageGapFiller.verifyDonorNeighbor(any(), any(), any(), any()) } returns true
+
+        val vm = viewModel()
+        // nejdriv selze stranka 0 - splices se donorem (soused 1 je zivy host)
+        vm.onPagePermanentlyFailed("ch1", 0)
+        assertTrue(vm.pages.value[0].startsWith("https://donor/d1.jpg"))
+        // ted selze stranka 1 - soused 0 je donor splice (nedukazni), pouzije se 2
+        vm.onPagePermanentlyFailed("ch1", 1)
+
+        // verifikace musela probehnout s host strankou indexu 2, ne donor-spliced 0
+        coVerify {
+            pageGapFiller.verifyDonorNeighbor(
+                any(),
+                match { it.index == 2 },
+                any(),
+                match { it.index == 2 },
+            )
+        }
+        assertTrue(vm.pages.value[1].startsWith("https://donor/d2.jpg"))
     }
 }

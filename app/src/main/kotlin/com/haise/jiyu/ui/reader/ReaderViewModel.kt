@@ -39,6 +39,7 @@ import com.haise.jiyu.ui.resolver.normalizeGroupToken
 import com.haise.jiyu.ui.resolver.rankCandidates
 import com.haise.jiyu.util.toFriendlyMessage
 import com.haise.jiyu.data.repository.preferEnglishChapters
+import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.settings.ReadingDirection
 import com.haise.jiyu.settings.ReadingMode
@@ -2045,7 +2046,12 @@ class ReaderViewModel @Inject constructor(
     // donor lookup je drahý (cross-source sweep) - jednou na kapitolu, výsledek
     // (i negativní) se kešuje. Mutex serializuje souběžná selhání více stránek.
     private val donorMutex = kotlinx.coroutines.sync.Mutex()
-    private val donorCache = HashMap<String, Pair<String, List<Page>>?>()
+    private val donorCache = HashMap<String, Pair<MangaSource, List<Page>>?>()
+
+    // JIYU-26: donor zamítnutý obsahovou verifikací (sousední stránky nesedí =
+    // donor řeže jinak) - pro kapitolu se už nezkouší znova. Kapitola-id z viewModelScope,
+    // single-threaded, bez zámku. Klíč "chapterId|donorSourceId".
+    private val donorRejected = HashSet<String>()
 
     // Same-source refresh page listu (JIYU-24) - okno proti flakiness/offline masovému
     // selhání: pri vypadku site by jinak KAZDA selhavsi stranka spustila vlastni fetch.
@@ -2059,9 +2065,10 @@ class ReaderViewModel @Inject constructor(
         if (chapter.sourceId == "comick") return
         viewModelScope.launch {
             if (!refreshSameSourcePages(chapter, pageIndex)) {
-                val (donorSourceId, donorPages) = donorFor(chapter) ?: return@launch
+                val (donorSource, donorPages) = donorFor(chapter) ?: return@launch
                 val donorPage = donorPages.getOrNull(pageIndex) ?: return@launch
-                spliceDonorPage(chapterId, pageIndex, donorPage, donorSourceId)
+                if (!verifyDonorSplice(chapter, pageIndex, donorPages, donorSource)) return@launch
+                spliceDonorPage(chapterId, pageIndex, donorPage, donorSource.id)
             }
         }
     }
@@ -2153,14 +2160,73 @@ class ReaderViewModel @Inject constructor(
         return changed
     }
 
-    private suspend fun donorFor(chapter: ChapterEntity): Pair<String, List<Page>>? =
+    /**
+     * JIYU-26: ověří same-index donor splice porovnáním ŽIVÉ sousední stránky hosta
+     * s donor stranou na téže pozici (viz PageGapFiller.verifyDonorNeighbor). Zkouší
+     * postupně sousedy i±1, i±2, i±3 - první průkazný rozhodne:
+     * - shoda (true) = donor řeže stejně, splice povolen,
+     * - mismatch (false) = donor pro kapitolu zavržen (cache - neověřuje se znovu),
+     * - neprůkazno u všech = konzervativní zamítnutí BEZ cache (může být flaky síť).
+     */
+    private suspend fun verifyDonorSplice(
+        chapter: ChapterEntity,
+        pageIndex: Int,
+        donorPages: List<Page>,
+        donorSource: MangaSource,
+    ): Boolean {
+        val donorSourceId = donorSource.id
+        val rejectKey = "${chapter.id}|$donorSourceId"
+        if (rejectKey in donorRejected) return false
+        val hostSource = sourceManager.getById(chapter.sourceId) ?: return false
+        val hostPages: List<String> = if (_currentChapterId.value == chapter.id) {
+            _pages.value
+        } else {
+            _webtoonSegments.value.firstOrNull { it.chapterId == chapter.id }?.pages
+        } ?: return false
+
+        for (distance in 1..3) {
+            for (neighborIdx in listOf(pageIndex - distance, pageIndex + distance)) {
+                if (neighborIdx !in hostPages.indices) continue
+                val displayUrl = hostPages[neighborIdx]
+                if (displayUrl.isBlank()) continue
+                // Soused, co už je sám donor splajch (lazy marker cizího zdroje),
+                // nedokazuje nic o hostovi - donor-vs-donor shoda je prázdný důkaz.
+                val lazyMark = LazyPageUrl.decodeFragment(displayUrl.substringAfter('#', ""))
+                if (lazyMark != null && lazyMark.first != chapter.sourceId) continue
+                // Rekonstrukce Page: lazy zdroje potřebují url před '#' a imageUrl=null
+                // (profileOf zavolá getImageUrl), direct zdroje stáhnou imageUrl rovnou.
+                val hostPage = if (lazyMark != null) {
+                    Page(index = neighborIdx, url = displayUrl.substringBefore('#'))
+                } else {
+                    Page(index = neighborIdx, url = displayUrl, imageUrl = displayUrl)
+                }
+                val donorNeighbor = donorPages.getOrNull(neighborIdx) ?: continue
+                when (pageGapFiller.verifyDonorNeighbor(hostSource, hostPage, donorSource, donorNeighbor)) {
+                    true -> return true
+                    false -> {
+                        donorRejected += rejectKey
+                        if (com.haise.jiyu.BuildConfig.DEBUG) Log.i(TAG,
+                            "donor $donorSourceId pro ${chapter.id} zamitnut - soused $neighborIdx nesedi")
+                        return false
+                    }
+                    null -> Unit // neprukazne - zkusit dalsiho souseda
+                }
+            }
+        }
+        if (com.haise.jiyu.BuildConfig.DEBUG) Log.i(TAG,
+            "donor $donorSourceId pro ${chapter.id} neoveritelny - zadny pouzitelny soused")
+        return false
+    }
+
+    private suspend fun donorFor(chapter: ChapterEntity): Pair<MangaSource, List<Page>>? =
         donorMutex.withLock {
             if (donorCache.containsKey(chapter.id)) return donorCache[chapter.id]
             val manga = repository.getManga(chapter.mangaId)
             val source = sourceManager.getById(chapter.sourceId)
+            // MangaSource objekt se drzi cele - donor nemusi byt zaregistrovany v manageru
+            // (dynamicke zdroje) a relookup by byl zbytecny (JIYU-26 verifikace ho potrebuje).
             val result = if (manga != null && source != null) {
                 pageGapFiller.donorPagesFor(source, chapter.url, manga.url)
-                    ?.let { (src, pages) -> src.id to pages }
             } else null
             donorCache[chapter.id] = result
             result
