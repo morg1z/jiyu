@@ -58,6 +58,36 @@ class SettingsBackupManager @Inject constructor(
             "total_pages_read", "reading_streak_days", "last_read_date",
             "new_chapters_count",
         )
+
+        /**
+         * JIYU-15 whitelist: názvy klíčů odvozené přímo z deklarací v [com.haise.jiyu.settings.SettingsKeys]
+         * přes Java reflexi (žádný kotlin-reflect v závislostech). Nové nastavení se přidává
+         * do SettingsKeys, takže whitelist je bezúdržbový - ručně upravená/cizí záloha už ale
+         * nemůže zapsat libovolný neznámý klíč do DataStore (dřív blacklist-only kontrola
+         * propustila cokoli nezakázaného; neznámé klíče jsou většinou inertní, ale při
+         * kolizi s budoucím klíčem appky by tiše přednastavily jeho hodnotu).
+         */
+        internal val KNOWN_KEYS: Set<String> by lazy {
+            com.haise.jiyu.settings.SettingsKeys::class.java.declaredFields.mapNotNull { field ->
+                runCatching {
+                    field.isAccessible = true
+                    (field.get(com.haise.jiyu.settings.SettingsKeys) as? androidx.datastore.preferences.core.Preferences.Key<*>)?.name
+                }.getOrNull()
+            }.toSet()
+        }
+
+        /**
+         * Rozsahové validace pro numerická nastavení, jejichž hodnota mimo rozsah není jen
+         * inertní, ale rozbije funkci (záporný interval aktualizací, nulové škálování textu,
+         * záporná rychlost scrollu...). Klíče bez záznamu se validují jen typem - libovolná
+         * hodnota správného typu je legitimní (boolean flags, string volby).
+         */
+        internal val KEY_RANGES: Map<String, ClosedFloatingPointRange<Double>> = mapOf(
+            "update_interval_hours" to 1.0..720.0,
+            "reader_text_scale" to 0.5..3.0,
+            "webtoon_scroll_speed" to 0.1..20.0,
+            "auto_delete_delay_days" to 0.0..365.0,
+        )
     }
 
     suspend fun exportToUri(uri: Uri): Result<Unit> = runCatching {
@@ -82,7 +112,11 @@ class SettingsBackupManager @Inject constructor(
     suspend fun importFromUri(uri: Uri): Result<Int> = runCatching {
         val json = context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
             ?: error(context.getString(R.string.backup_error_open_input))
-        val entries = parseSettingsEntries(json, EXCLUDED_KEYS)
+        // JIYU-15: verze schématu - soubor bez "version" je legacy v1 (první exporty ho
+        // psaly od začátku), vyšší než podporovaná znamená zálohu z novější appky - import
+        // se nepřeruší (klíče se whitelistem filtrují tak jako tak), ale zapíše se jen to,
+        // co tahle verze zná - validované naplnění je bezpečné vždy.
+        val entries = parseSettingsEntries(json, EXCLUDED_KEYS, KNOWN_KEYS, KEY_RANGES)
         dataStore.edit { prefs ->
             entries.forEach { entry ->
                 when (entry.type) {
@@ -135,7 +169,12 @@ internal fun filterAndTagForExport(prefs: Map<String, Any>, excludedKeys: Set<St
  * bez [DataStore]. Neznámý "type" (poškozený/ručně upravený soubor zálohy) vrátí záznam
  * typu "unknown" místo pádu - stejné chování jako původní `when` bez `else` větve.
  */
-internal fun parseSettingsEntries(json: String, excludedKeys: Set<String>): List<SettingsEntry> {
+internal fun parseSettingsEntries(
+    json: String,
+    excludedKeys: Set<String>,
+    knownKeys: Set<String> = emptySet(),
+    keyRanges: Map<String, ClosedFloatingPointRange<Double>> = emptyMap(),
+): List<SettingsEntry> {
     val root = JSONObject(json)
     val entries = root.optJSONArray("settings") ?: JSONArray()
     val result = mutableListOf<SettingsEntry>()
@@ -148,6 +187,10 @@ internal fun parseSettingsEntries(json: String, excludedKeys: Set<String>): List
             val e = entries.getJSONObject(i)
             val name = e.getString("key")
             if (name in excludedKeys) continue
+            // JIYU-15 whitelist - neznámý klíč (cizí/ručně upravená záloha, nebo klíč
+            // z novější verze appky) se ignoruje místo zápisu. Prázdný knownKeys = validace
+            // vypnutá (testovací/legacy použití), produkce předává vždy SettingsKeys derivát.
+            if (knownKeys.isNotEmpty() && name !in knownKeys) continue
             val entry = when (e.getString("type")) {
                 "boolean" -> SettingsEntry(name, "boolean", e.getBoolean("value"))
                 "int" -> SettingsEntry(name, "int", e.getInt("value"))
@@ -160,6 +203,12 @@ internal fun parseSettingsEntries(json: String, excludedKeys: Set<String>): List
                 }
                 else -> SettingsEntry(name, "unknown", Unit)
             }
+            // JIYU-15 rozsahy: číselná hodnota mimo povolený rozsah pro známý klíč se
+            // zahodí (ne zapíše) - záloha s "update_interval_hours":-5 by jinak nastavila
+            // rozbitou hodnotu, kterou si UI nijak neohlídá (DataStore je type-safe,
+            // ne value-safe). Neznámý typ ani nečíselné záznamy rozsah neřeší.
+            val range = keyRanges[name]
+            if (range != null && entry.value is Number && entry.value.toDouble() !in range) continue
             result.add(entry)
         } catch (_: org.json.JSONException) {
             // Preskocit tenhle jeden zaznam, zbytek zalohy se obnovi normalne.
