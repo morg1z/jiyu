@@ -22,6 +22,7 @@ object SettingsKeys {
     val THEME                  = stringPreferencesKey("theme")
     val THEME_ACCENT           = stringPreferencesKey("theme_accent")
     val UI_FONT                = stringPreferencesKey("ui_font")
+    val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -356,6 +357,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setUiFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.UI_FONT] = fontKey }
+
+    /** Skalovani velikosti pisma celeho UI (JIYU-121) - nasobi systemovy fontScale,
+     * 1.0 = vychozí. Rozsah presetu 0.85-1.3 - pristupnostni volba, ne libovolny slider. */
+    val uiFontScale: Flow<Float> =
+        dataStore.data.map { it[SettingsKeys.UI_FONT_SCALE] ?: 1.0f }
+
+    suspend fun setUiFontScale(scale: Float) =
+        dataStore.edit { it[SettingsKeys.UI_FONT_SCALE] = scale }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }
