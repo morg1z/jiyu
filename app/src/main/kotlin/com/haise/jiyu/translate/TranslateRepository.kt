@@ -2658,7 +2658,13 @@ class TranslateRepository @Inject constructor(
         }
         val result = resultParagraphs.joinToString("\n") { it.toString() }
         if (cacheable) {
-            novelDao.upsert(TranslatedNovelEntity(id = novelCacheId(chapterId, sourceLanguage, targetLanguage), translatedText = result))
+            novelDao.upsert(TranslatedNovelEntity(
+                id = novelCacheId(chapterId, sourceLanguage, targetLanguage),
+                translatedText = result,
+                // JIYU-12: hash zdrojoveho textu pro kontrolu identity obsahu pri cteni -
+                // bez nej by editace kapitoly u zdroje znamenala servis stareho prekladu.
+                sourceHash = novelSourceHash(text),
+            ))
         }
         // Rucni opravy odstavcu (viz saveNovelParagraphEdit) se schvalne NEUKLADAJI do cache
         // vys - stejny duvod jako u manga bublin (ManualTranslationEntity dok. komentar):
@@ -2667,7 +2673,27 @@ class TranslateRepository @Inject constructor(
     }
 
     suspend fun getCachedNovel(chapterId: String, targetLanguage: String, sourceLanguage: String = "Auto", originalText: String? = null): String? {
-        val cached = novelDao.getById(novelCacheId(chapterId, sourceLanguage, targetLanguage))?.translatedText ?: return null
+        val row = novelDao.getById(novelCacheId(chapterId, sourceLanguage, targetLanguage)) ?: return null
+        // JIYU-12 validace identity obsahu: klic cache je pozicni (chapterId), takze bez
+        // kontroly by se po editaci kapitoly u zdroje nalepil preklad STARE verze na novy
+        // text - presne scenar, kteremu ma zabranit. Tri stavy:
+        // 1) radek nese hash a nesouhlasi s aktualnim textem -> cache MISS (prelozit znovu,
+        //    write cesta radu prepise upsertem podle stejneho klice),
+        // 2) radek nese hash a souhlasi -> plnohodnotny hit,
+        // 3) legacy radek bez hashe (vznikl pred zavedenim validace) -> duvera s backfill:
+        //    doplnime hash z aktualniho textu a cache servirujeme. Zamerne NEinvalidujeme -
+        //    novel preklad je nejdrazsi operace v appce (cele kapitoly pres LLM retezec na
+        //    uzivatelske kvote) a naprosta vetsina legacy radku je korektnich, takze hromadna
+        //    invalidace by byla presne to "zbytecne mazani spravnych prekladu", ktere JIYU-12
+        //    zakazuje. Pripadny uz precementovany stary zaznam resi uzivatel manualnim
+        //    "preloz znovu" - stejny escape jako u zaseklych chyb prekladu.
+        // Bez textu (probe z preloaderu) validovat nejde - hit se serviruje nevalidovany,
+        // ale write/reader cesta s textem ho pri nejhorsim znovu overi.
+        if (originalText != null && row.sourceHash.isNotEmpty() && row.sourceHash != novelSourceHash(originalText)) return null
+        if (originalText != null && row.sourceHash.isEmpty()) {
+            novelDao.upsert(row.copy(sourceHash = novelSourceHash(originalText)))
+        }
+        val cached = row.translatedText
         return if (originalText != null) cached.withNovelManualEdits(chapterId, targetLanguage, originalText) else cached
     }
 
@@ -2711,6 +2737,17 @@ class TranslateRepository @Inject constructor(
      */
     suspend fun saveNovelParagraphEdit(chapterId: String, originalParagraphText: String, text: String, targetLanguage: String, occurrenceOrdinal: Int? = null) {
         saveManualEdit(chapterId, NOVEL_MANUAL_EDIT_PAGE_INDEX, originalParagraphText, text, targetLanguage, occurrenceOrdinal = occurrenceOrdinal)
+    }
+
+    /**
+     * Stabilní hash zdrojového textu novel kapitoly pro kontrolu identity obsahu cache
+     * (JIYU-12). SHA-256 zkrácený na 16 hex znaků - kolize je v kontextu JEDNOHO chapterId
+     * prakticky vyloučená (utocna plocha je jen "zmenil se text od minule"), a plny hash
+     * by zbytecne nafukoval kazdy radek.
+     */
+    internal fun novelSourceHash(text: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(16)
     }
 
     /** Klíč cache přeložených novel - viz [novelCacheKey]. */
