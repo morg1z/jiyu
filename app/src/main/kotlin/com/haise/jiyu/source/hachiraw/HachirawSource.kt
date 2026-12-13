@@ -7,6 +7,7 @@ import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -54,10 +55,10 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
     // odkazy "/category/{id}/" jsou v hlavni navigaci homepage. Archiv strankuje
     // jako WordPress "/category/{id}/page/{n}/". Vice kategorii najednou web
     // nepodporuje - pri vice vybranych se pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             Jsoup.parse(get("$base/")).select("a[href*=/category/]").mapNotNull { a ->
                 val tagId = a.attr("href").substringAfter("/category/").trim('/')
@@ -65,8 +66,8 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = tagId, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

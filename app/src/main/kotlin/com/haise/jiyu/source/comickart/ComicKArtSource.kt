@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.comickart
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -94,7 +95,7 @@ class ComicKArtSource(
      *  stranku z jine sekvence. @Volatile staci - vzdy jde o atomicky swap reference. */
     @Volatile private var nextCursor: Pair<String, String>? = null
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     // ─── Browse / hledání ────────────────────────────────────────────────────
 
@@ -222,7 +223,7 @@ class ComicKArtSource(
      *  Web je taky odděluje - Genres multi-select vs. Tags fulltext; picker je routuje
      *  podle `kind` do [MangaFilter.genres]/[MangaFilter.tags]. */
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val json = getObject("$base/api/metadata")
         val out = mutableListOf<FilterTag>()
         for ((key, kind) in listOf("genres" to KIND_GENRE, "tags" to KIND_TAG)) {
@@ -234,9 +235,10 @@ class ComicKArtSource(
                 out.add(FilterTag(id = slug, label = name, kind = kind))
             }
         }
-        cachedTags = out.distinctBy { it.kind to it.id }.sortedWith(
+        val sorted = out.distinctBy { it.kind to it.id }.sortedWith(
             compareBy({ if (it.kind == KIND_GENRE) 0 else 1 }, { it.label }))
-        cachedTags!!
+        tagListCache.put(sorted)
+        sorted
     }
 
     // ─── Detail ──────────────────────────────────────────────────────────────

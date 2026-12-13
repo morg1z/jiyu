@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -131,7 +132,7 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
 
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     // Kompletni seznam tagu je take vlozeny primo v HTML `/comics` stranky jako
     // `allTags: JSON.parse('...')` - malý, staticky seznam (~36 zanru, overeno
@@ -147,7 +148,7 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
         runCatching { JSONTokener("\"$raw\"").nextValue() as String }.getOrNull()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val html = get("$base/comics")
             val raw = allTagsRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
@@ -159,9 +160,9 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
                 val label = o.optJSONObject("name")?.optString("pt_BR")?.ifBlank { null } ?: slug
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun parseComicsPageJson(html: String): List<SManga> {

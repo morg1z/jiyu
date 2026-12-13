@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -47,10 +48,10 @@ class Manhwa210Source @Inject constructor(private val client: OkHttpClient) : Ma
     override val supportsTagFilter = true
     private val base = "https://manhwa210.com"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val doc = Jsoup.parse(get("$base/"))
             doc.select("a[href^=/genre/]").mapNotNull { a ->
@@ -58,8 +59,8 @@ class Manhwa210Source @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

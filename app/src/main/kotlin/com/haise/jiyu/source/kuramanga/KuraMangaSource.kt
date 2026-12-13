@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -52,19 +53,19 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     // (genre=Action vrati jen tituly, ktere maji "Action" mezi svymi "genres").
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/search"))
             val tags = doc.select("div.genres-grid a[href*=\"/search?genre=\"]").mapNotNull { a ->
                 val name = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = name, label = name)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // /search?ajax=1 prijima status= (canceled|completed|hiatus|on_hold|ongoing,

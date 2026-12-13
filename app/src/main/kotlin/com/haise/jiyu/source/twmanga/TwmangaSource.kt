@@ -6,6 +6,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -60,10 +61,10 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     // page=1 a page=2 stejneho typu).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/classify"))
             val tags = doc.select("a[href*=/classify?type=]").mapNotNull { a ->
@@ -73,9 +74,9 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
                 val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun classifyUrl(type: String, page: Int): String =

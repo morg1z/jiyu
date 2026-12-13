@@ -3,6 +3,7 @@ package com.haise.jiyu.source.eahentai
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -49,7 +50,7 @@ class EAHentaiSource @Inject constructor(
 
     private val base = "https://eahentai.com"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     /**
      * "/tags" nema jeden endpoint se vsemi tagy najednou - je rozdeleny do
@@ -62,7 +63,7 @@ class EAHentaiSource @Inject constructor(
      * "/tag/{slug}" archiv web nema.
      */
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             ('A'..'Z').flatMap { letter ->
                 try {
@@ -74,10 +75,10 @@ class EAHentaiSource @Inject constructor(
                             ?.trim()?.ifBlank { null } ?: return@mapNotNull null
                         FilterTag(id = name, label = name)
                     }
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                } catch (e: Exception) { e.rethrowIfControl(); throw e }
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

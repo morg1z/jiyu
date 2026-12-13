@@ -3,6 +3,7 @@ package com.haise.jiyu.source.hentaipaw
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -71,10 +72,10 @@ class HentaiPawSource @Inject constructor(
     // ID tam je i specialni "/tags/popular" odkaz - ten se preskakuje. Archiv
     // "/tags/{id}?page=N" vraci stejne galerii karty jako homepage. Vice tagu
     // najednou web nepodporuje - pri vice vybranych se pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val out = mutableListOf<FilterTag>()
             var p = 1
@@ -90,8 +91,8 @@ class HentaiPawSource @Inject constructor(
                 p++
             }
             out.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

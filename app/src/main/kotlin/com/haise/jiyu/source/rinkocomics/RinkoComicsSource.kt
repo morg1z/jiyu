@@ -89,7 +89,7 @@ class RinkoComicsSource @Inject constructor(private val client: OkHttpClient) : 
                     ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun catalogUrl(page: Int, query: String, genres: List<String>): String {

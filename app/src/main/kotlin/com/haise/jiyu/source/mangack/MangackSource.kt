@@ -6,6 +6,7 @@ import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -63,12 +64,12 @@ class MangackSource @Inject constructor(private val client: OkHttpClient) : Mang
     // /genres/{slug}/page/{page}/. Na rozdil od parseCard() ale karta v tomto
     // archivu nema titul v atributu img[alt] (prazdny), titul je misto toho
     // v samostatnem odkazu ".wrap-text" ve stejnem radku - proto vlastni parser.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val json = JSONArray(get("$base/wp-json/wp/v2/Genres?per_page=100"))
             val tags = (0 until json.length()).mapNotNull { i ->
@@ -77,9 +78,9 @@ class MangackSource @Inject constructor(private val client: OkHttpClient) : Mang
                 val name = o.optString("name").ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun parseGenreList(doc: Document): List<SManga> {

@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.ifreedom
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -122,10 +123,10 @@ class IFreedomSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Filtr žánrů na /vse-knigi/ používá parametry genre[]={název} (cyrilice).
             val doc = Jsoup.parse(get("$root/vse-knigi/"))
@@ -135,9 +136,9 @@ class IFreedomSource(
                     .trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = value, label = el.text().trim().ifBlank { value })
             }.distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

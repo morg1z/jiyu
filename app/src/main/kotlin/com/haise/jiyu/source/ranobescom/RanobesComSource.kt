@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.ranobescom
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -104,10 +105,10 @@ class RanobesComSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Katalog žánrů /cloud/genre/ - odkazy /cloud/genre/{název}/ (id = název pro URL).
             val doc = Jsoup.parse(get("$root/cloud/genre/"))
@@ -120,9 +121,9 @@ class RanobesComSource(
                     ?: a.text().trim().ifBlank { slug }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     /** Slug novely z URL titulu - "/ranobe/640842-sevens.html" → "sevens". */

@@ -168,7 +168,7 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
             }.sortedBy { it.label }
             cachedGenres = tags
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     /**

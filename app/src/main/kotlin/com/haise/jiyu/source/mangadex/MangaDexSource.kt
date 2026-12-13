@@ -3,6 +3,7 @@ package com.haise.jiyu.source.mangadex
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.LanguageMap
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
@@ -59,10 +60,10 @@ class MangaDexSource @Inject constructor(
 
     // /manga/tag je staticky seznam (~90 polozek), ktery se pri behu appky nemeni -
     // stacit ho dotahnout jednou a v pameti sdilet mezi vsemi otevrenimi Filtru.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val json = get("$apiBase/manga/tag")
             val data = json.optJSONArray("data") ?: return@withContext emptyList()
@@ -72,9 +73,9 @@ class MangaDexSource @Inject constructor(
                 val name = attrs.optJSONObject("name")?.optString("en")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 FilterTag(id = tag.getString("id"), label = name)
             }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun StringBuilder.appendGenreFilter(filter: MangaFilter) {

@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -96,7 +97,7 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     // Mapa slug->zanry z "/api/series/{slug}" pro cely (maly, 8 titulu) katalog -
     // zaklad lokalniho tag-filtru i nabidky tagu. Cachuje se, protoze jeden
     // pruchod znamena N requestu (po jednom na serii).
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
     @Volatile private var genreMap: Map<String, List<String>>? = null
 
     private fun fetchGenreMap(): Map<String, List<String>> {
@@ -114,12 +115,12 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             fetchGenreMap().values.flatten().distinct().sorted()
                 .map { FilterTag(id = it, label = it) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

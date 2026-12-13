@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -118,10 +119,10 @@ class HitomiSource @Inject constructor(
     // index-all a cte se pres Range (overeno zive). FilterTag.id = dekodovane
     // jmeno tagu; do URL se znovu percent-enkoduje (mezera=%20, ne "+").
     // Vice tagu najednou index nepodporuje - pri vice vybranych se pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val letters = listOf("123") + ('a'..'z').map { it.toString() }
         val out = mutableListOf<FilterTag>()
         try {
@@ -142,7 +143,7 @@ class HitomiSource @Inject constructor(
             }
         } catch (e: Exception) { e.rethrowIfControl() }
         val tags = out.distinctBy { it.id }
-        if (tags.isNotEmpty()) cachedTags = tags
+        tagListCache.put(tags)
         tags
     }
 

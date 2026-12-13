@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -48,7 +49,7 @@ class WoopReadSource @Inject constructor(private val client: OkHttpClient) : Man
     override val supportsTagFilter: Boolean get() = true
     private val base = "https://woopread.com"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private fun getRaw(url: String): String {
         val req = Request.Builder().url(url)
@@ -85,16 +86,16 @@ class WoopReadSource @Inject constructor(private val client: OkHttpClient) : Man
     // ignoruje), proto se filtruje lokalne pres "/api/novels" - cely katalog
     // je ~83 titulu, takze se stahne par stranek JSONu.
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val arr = JSONArray(getRaw("$base/api/genres"))
             val tags = (0 until arr.length())
                 .mapNotNull { arr.optString(it).trim().ifBlank { null } }
                 .sorted()
                 .map { FilterTag(id = it, label = it) }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun novelFromJson(o: JSONObject): SManga? {
