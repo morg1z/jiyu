@@ -75,6 +75,7 @@ class MangaDetailViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val repository: MangaRepository,
+    private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
     private val downloadQueue: DownloadQueue,
     private val translateQueue: com.haise.jiyu.translate.TranslateQueue,
     private val networkMonitor: NetworkMonitor,
@@ -160,13 +161,14 @@ class MangaDetailViewModel @Inject constructor(
             }
             _isRefreshing.value = true
             try {
-                val sManga = SManga(entity.sourceId, entity.url, entity.title, entity.coverUrl, entity.description, entity.status, contentType = entity.contentType)
-                repository.refreshChapters(mangaId, sManga)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _errorMessage.value = appContext.getString(R.string.detail_error_refresh_failed, e.toFriendlyMessage())
-                _errorAction.value = e.toErrorAction()
+                // Sdilena pipeline (JIYU-113): zamky dedupuji proti workeru - kdyz titul
+                // zrovna resi background sweep, nebudeme tahat dvakrat; vysledek dorazi
+                // reaktivne pres Room.
+                val result = refresher.refreshTitle(entity)
+                result.error?.let { e ->
+                    _errorMessage.value = appContext.getString(R.string.detail_error_refresh_failed, e.toFriendlyMessage())
+                    _errorAction.value = e.toErrorAction()
+                }
             } finally {
                 _isRefreshing.value = false
             }
