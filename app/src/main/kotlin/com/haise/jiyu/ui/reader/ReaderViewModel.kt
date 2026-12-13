@@ -110,6 +110,25 @@ private const val PAGED_APPEND_PREFETCH_DISTANCE = 4
  *  spusti prependPreviousWebtoonSegment - viz [ReaderViewModel.onPagedFlatPageChanged]. */
 private const val PAGED_PREPEND_PREFETCH_DISTANCE = 4
 
+/**
+ * JIYU-27: TTL zamítnutí donoru obsahovou verifikací - zamítnutí je většinou trvalé
+ * (donor řeže jinak), ale host/donor zdroj se může změnit i uprostřed dlouhé čtecí session
+ * (scanlator doplní stránky, zdrojové přesměrování). 30min je kompromis: nekonečné retry
+ * by znamenalo donor sweep při každém selhání stránky, žádné TTL zase zamítnutí navěky.
+ */
+private const val DONOR_REJECT_TTL_MS = 30L * 60 * 1000
+
+/**
+ * JIYU-27: TTL donor-kandidát cache - pozitivní i negativní záznamy expirují. 15 minut:
+ * kratší než reject TTL, protože absence donoru je typicky přechodná (zdroj down, síť),
+ * zatímco obsahové zamítnutí je spíš trvalá vlastnost dvojice zdrojů.
+ */
+private const val DONOR_CACHE_TTL_MS = 15L * 60 * 1000
+
+/** Timestamped záznam donor-kandidát cache (JIYU-27) - null pages = negativní odpověď s vlastní expirací. */
+private data class DonorCacheEntry(val pages: Pair<com.haise.jiyu.source.MangaSource, List<com.haise.jiyu.source.Page>>?, val at: Long)
+
+
 /** Kolik stránek dopředu drží omezený (úsporný/zpoplatněná síť) prefetch - viz [ReaderViewModel.prefetchNextPage]. */
 private const val LIMITED_PREFETCH_AHEAD = 3
 
@@ -2049,12 +2068,20 @@ class ReaderViewModel @Inject constructor(
     // donor lookup je drahý (cross-source sweep) - jednou na kapitolu, výsledek
     // (i negativní) se kešuje. Mutex serializuje souběžná selhání více stránek.
     private val donorMutex = kotlinx.coroutines.sync.Mutex()
-    private val donorCache = HashMap<String, Pair<MangaSource, List<Page>>?>()
+    // JIYU-27: timestamped entries - negativní cache (null = donor nenalezen/zdroj nedostupný)
+    // dřív platila po celý život ViewModelu, takže přechodný výpadek donor zdroje znamenal
+    // žádnou další šanci po zbytek (potenciálně hodinové) čtecí session. TTL je kratší než
+    // u zamítnutí obsahem, protože absence donoru je typicky přechodný stav.
+    private val donorCache = HashMap<String, DonorCacheEntry>()
+
 
     // JIYU-26: donor zamítnutý obsahovou verifikací (sousední stránky nesedí =
     // donor řeže jinak) - pro kapitolu se už nezkouší znova. Kapitola-id z viewModelScope,
     // single-threaded, bez zámku. Klíč "chapterId|donorSourceId".
-    private val donorRejected = HashSet<String>()
+    // JIYU-27: hodnota je čas zamítnutí, ne pouhá přítomnost - TTL znamená, že zamítnutí
+    // neplatí po celý život ViewModelu (dlouhá čtecí session může trvat hodiny a donor
+    // se mezitím může změnit - scanlator doplní chybějící stránky, zdroj se uzdraví).
+    private val donorRejected = HashMap<String, Long>()
 
     // Same-source refresh page listu (JIYU-24) - okno proti flakiness/offline masovému
     // selhání: pri vypadku site by jinak KAZDA selhavsi stranka spustila vlastni fetch.
@@ -2179,7 +2206,14 @@ class ReaderViewModel @Inject constructor(
     ): Boolean {
         val donorSourceId = donorSource.id
         val rejectKey = "${chapter.id}|$donorSourceId"
+        // JIYU-27 TTL: expirované zamítnutí se smaže a donor dostane novou šanci -
+        // zdrojová strana se mezitím mohla změnit. Bez TTL by jedno zamítnutí platilo
+        // po celou (potenciálně hodinovou) čtecí session.
+        donorRejected[rejectKey]?.let { rejectedAt ->
+            if (System.currentTimeMillis() - rejectedAt > DONOR_REJECT_TTL_MS) donorRejected.remove(rejectKey)
+        }
         if (rejectKey in donorRejected) return false
+
         val hostSource = sourceManager.getById(chapter.sourceId) ?: return false
         val hostPages: List<String> = if (_currentChapterId.value == chapter.id) {
             _pages.value
@@ -2207,7 +2241,7 @@ class ReaderViewModel @Inject constructor(
                 when (pageGapFiller.verifyDonorNeighbor(hostSource, hostPage, donorSource, donorNeighbor)) {
                     true -> return true
                     false -> {
-                        donorRejected += rejectKey
+                        donorRejected[rejectKey] = System.currentTimeMillis()
                         if (com.haise.jiyu.BuildConfig.DEBUG) Log.i(TAG,
                             "donor $donorSourceId pro ${chapter.id} zamitnut - soused $neighborIdx nesedi")
                         return false
@@ -2223,7 +2257,10 @@ class ReaderViewModel @Inject constructor(
 
     private suspend fun donorFor(chapter: ChapterEntity): Pair<MangaSource, List<Page>>? =
         donorMutex.withLock {
-            if (donorCache.containsKey(chapter.id)) return donorCache[chapter.id]
+            donorCache[chapter.id]?.let { entry ->
+                if (System.currentTimeMillis() - entry.at <= DONOR_CACHE_TTL_MS) return@withLock entry.pages
+                donorCache.remove(chapter.id)
+            }
             val manga = repository.getManga(chapter.mangaId)
             val source = sourceManager.getById(chapter.sourceId)
             // MangaSource objekt se drzi cele - donor nemusi byt zaregistrovany v manageru
@@ -2231,7 +2268,7 @@ class ReaderViewModel @Inject constructor(
             val result = if (manga != null && source != null) {
                 pageGapFiller.donorPagesFor(source, chapter.url, manga.url)
             } else null
-            donorCache[chapter.id] = result
+            donorCache[chapter.id] = DonorCacheEntry(result, System.currentTimeMillis())
             result
         }
 
