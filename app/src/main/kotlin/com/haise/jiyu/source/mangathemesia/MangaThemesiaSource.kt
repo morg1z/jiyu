@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.mangathemesia
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -242,10 +243,10 @@ class MangaThemesiaSource(
 
     // ─── Žánry ───────────────────────────────────────────────────────────────
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val url = "$root/$listPath/"
         val doc = Jsoup.parse(get(url), root)
         val tags = if (genreArchive) {
@@ -268,7 +269,7 @@ class MangaThemesiaSource(
             }.distinctBy { it.id }
         }
         if (tags.isEmpty()) throw SourceParseException("Seznam žánrů nenalezen", url)
-        cachedTags = tags
+        tagListCache.put(tags)
         tags
     }
 

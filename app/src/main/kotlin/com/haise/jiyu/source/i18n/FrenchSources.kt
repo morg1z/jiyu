@@ -9,6 +9,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -146,19 +147,19 @@ class AnimeSamaSource @Inject constructor(private val client: OkHttpClient) : Ma
     // neumi (audit: latest == popular), prepinac v UI by nic nedelal.
     override val supportsSortOrder: Boolean get() = false
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/catalogue/?type=manga&sort=vues"))
             val tags = doc.select("input[name=genre[]]").mapNotNull { input ->
                 val value = input.attr("value").trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = value, label = value)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreQueryParam(filter: MangaFilter): String =
@@ -311,10 +312,10 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
     // takze appka pouziva numericke ID z tohodle sidebaru jako [FilterTag.id].
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/manga-list"))
             val tags = doc.select("ul.list-category a.category").mapNotNull { a ->
@@ -323,7 +324,7 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
                 val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = catId, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

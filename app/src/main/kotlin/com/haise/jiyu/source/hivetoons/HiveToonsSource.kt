@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -134,10 +135,10 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
     // odvozuje jako encodeURIComponent(name.toLowerCase()), stejny vzorec tady.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val arr = JSONArray(getBody("$apiBase/api/genres"))
             val tags = (0 until arr.length()).mapNotNull { i ->
@@ -145,9 +146,9 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
                     ?: return@mapNotNull null
                 FilterTag(id = name, label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreSlug(name: String): String =

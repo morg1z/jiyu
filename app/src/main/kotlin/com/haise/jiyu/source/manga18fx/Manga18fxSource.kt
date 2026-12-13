@@ -5,6 +5,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -74,10 +75,10 @@ class Manga18fxSource @Inject constructor(private val client: OkHttpClient) : Ma
     // /manga-genre/romance vs. /manga-genre/romance?page=2 vraci genuinne jine karty.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = fetchDocument(base)
             val tags = doc.select("div.sub-menu.genre-menu a[href*=manga-genre/]").mapNotNull { a ->
@@ -85,9 +86,9 @@ class Manga18fxSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreUrl(slug: String, page: Int) =

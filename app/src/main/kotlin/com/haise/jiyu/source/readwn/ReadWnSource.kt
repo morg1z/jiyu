@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.readwn
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -103,10 +104,10 @@ class ReadWnSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Žánry visí jako odkazy /list/{slug}/... na homepage i stránce /browsetags/.
             val tags = listOf("$root/browsetags/", root).asSequence().flatMap { url ->
@@ -119,9 +120,9 @@ class ReadWnSource(
                 if (slug == "all") return@mapNotNull null
                 FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
             }.distinctBy { it.id }.sortedBy { it.label }.toList()
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

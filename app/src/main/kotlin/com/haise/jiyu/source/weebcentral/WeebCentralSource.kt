@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -99,7 +100,7 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
     // skryte <input id="tag-{Name}-value" value="{Name}"> pro kazdy zanr, ktere se
     // pri behu appky nemeni. Overeno zive: parametr `included_tag` na /search/data
     // skutecne filtruje (a jde kombinovat opakovanim pro vice zanru najednou).
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
@@ -107,16 +108,16 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
     override val supportsMultiSelectFilters: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/search"))
             val tags = doc.select("input[type=hidden][id^=tag-][id$=-value]").mapNotNull { input ->
                 val name = input.attr("value").trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = name, label = name)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

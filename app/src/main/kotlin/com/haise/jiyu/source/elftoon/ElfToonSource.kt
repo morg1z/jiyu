@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.elftoon
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -60,7 +61,7 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     // media skladujeme rovnou na .net a setrime redirect na kazde strance/obalce.
     private val mediaBase = "https://elftoon.net"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
@@ -108,7 +109,7 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     // ── Tagy ─────────────────────────────────────────────────────────────────
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val arr = JSONObject(get("$base/api/genres")).optJSONArray("genres") ?: return@withContext emptyList()
             val tags = (0 until arr.length()).mapNotNull { i ->
@@ -116,9 +117,9 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
                 val slug = g.optString("slug").ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = g.optString("name").ifBlank { slug })
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // ── Detail (SSR HTML) ────────────────────────────────────────────────────

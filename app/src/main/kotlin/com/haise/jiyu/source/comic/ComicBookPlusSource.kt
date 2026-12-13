@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -81,12 +82,12 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
     // stranky 2 (overeno zive: `_l_s_1` vraci "We Could Not Find It",
     // `_l_n_1` spravne vrati stranku 2). Kombinace vice zanru najednou
     // neni podporovana - pouziva se jen prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/?cbplus=categories"))
             val tags = doc.select("h2.j > a.ya[href*=cbplus=]").mapNotNull { a ->
@@ -95,9 +96,9 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun parseGenreListing(doc: Document): List<SManga> =

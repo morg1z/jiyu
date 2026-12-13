@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -85,12 +86,12 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         .replace(Regex("""[^a-z0-9]+"""), "-")
         .trim('-')
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/search-adv"))
             val tags = doc.select("label.chk-item:has(input[name=\"categories[]\"])").mapNotNull { label ->
@@ -98,9 +99,9 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val slug = slugify(name).ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Web filtruje status dvema cestami: v zanrove ceste jako segment

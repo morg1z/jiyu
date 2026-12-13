@@ -180,7 +180,7 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
             }
             val url = if (page > 1) "$base/comix/page/$page/" else "$base/comix/"
             parseListing(Jsoup.parse(get(url)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

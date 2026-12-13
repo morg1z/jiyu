@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -102,10 +103,10 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
     // vybranych zanrech skenuje katalog a sbira tituly, co maji VSECHNY z nich
     // (AND - jako faceted filter), dokud nema dost pro pozadovanou stranku
     // (strop 40 serverovych stranek).
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val arr = JSONArray(get("$api/api/genres"))
             (0 until arr.length()).mapNotNull { i ->
@@ -113,8 +114,8 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
                 val name = o.optString("name").trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = name, label = name)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

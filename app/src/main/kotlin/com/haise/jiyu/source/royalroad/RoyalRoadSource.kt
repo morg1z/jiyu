@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -65,10 +66,10 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     // nefiltrovanemu "/fictions/best-rated" vypisu.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/fictions/search"), base)
             val tags = doc.select("button.search-tag[data-tag]").mapNotNull { btn ->
@@ -76,9 +77,9 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = btn.attr("data-label").trim().ifBlank { slug }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Filter formular na /fictions/search prijima status= (ONGOING|COMPLETED|

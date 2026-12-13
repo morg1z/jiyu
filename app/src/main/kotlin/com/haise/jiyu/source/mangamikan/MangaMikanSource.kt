@@ -6,6 +6,7 @@ import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -69,10 +70,10 @@ class MangaMikanSource @Inject constructor(private val client: OkHttpClient) : M
     // Select "genre" na /browse je server-rendered staticky seznam (~40 polozek),
     // ktery se pri behu appky nemeni - stacit ho dotahnout jednou a v pameti sdilet
     // mezi vsemi otevrenimi Filtru.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/browse"))
             val tags = doc.select("select[name=genre] option[value]").mapNotNull { opt ->
@@ -80,9 +81,9 @@ class MangaMikanSource @Inject constructor(private val client: OkHttpClient) : M
                 val label = opt.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = value, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Formular na /browse filtruje status= ongoing|completed|hiatus a sort=
