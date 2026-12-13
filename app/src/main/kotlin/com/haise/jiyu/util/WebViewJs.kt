@@ -38,6 +38,7 @@ class WebViewJsRunner @Inject constructor(
             withContext(Dispatchers.Main) {
                 suspendCancellableCoroutine { cont ->
                     val webView = try { WebView(context) } catch (_: Throwable) { cont.resume(null); return@suspendCancellableCoroutine }
+                    WebViewHardening.layoutOffscreen(webView) // nulovy viewport lame lazy render
                     fun finish(result: String?) {
                         if (cont.isActive) cont.resume(result)
                         webView.destroy()

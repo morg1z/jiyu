@@ -514,7 +514,15 @@ class ComixSource @Inject constructor(
                 ?.let { return@withContext it }
             // 3. WebView capture.
             val capture = runCatching {
-                runner.capture(chapter.url, html, ComixScripts.PAGES_CAPTURE)
+                runner.capture(
+                    chapter.url,
+                    html,
+                    ComixScripts.PAGES_CAPTURE,
+                    // reader mountuje stranky az po onload obrazku - blokovane by
+                    // pipeline zasekly; skutecne bajty nahradi 1x1 pixel interceptor
+                    blockNetworkImages = false,
+                    tallViewport = true,
+                )
             }.getOrElse { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 return@withContext emptyList()

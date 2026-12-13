@@ -263,6 +263,8 @@ $CLOUDFLARE_DETECT_JS
             let pos = 0;
             let stableRounds = 0;
             let lastSize = 0;
+            let settleTicks = 0;
+            let lastMountCount = -1;
             for (let i = 0; i < $POLL_TICKS; i++) {
                 if (isWebViewLoadError()) { window.__jiyuComixFail('neterror'); return; }
                 if (isCloudflareChallenge()) { window.__jiyuComixFail('CLOUDFLARE'); return; }
@@ -272,13 +274,32 @@ $CLOUDFLARE_DETECT_JS
                     document.documentElement ? document.documentElement.scrollHeight : 0
                 );
                 if (pos < docH) {
+                    // Posun az kdyz mountovani v aktualnim viewportu dobehnne - stranky
+                    // se desifruji v davkach a kdybychom poskocili driv, nez stihnou
+                    // namountovat, virtualizace je uz nikdy nevykresli a chybely by
+                    // v capture. Cekame 2 ticky bez rustu, pak teprve skaceme dal.
+                    if (collected.size !== lastMountCount) {
+                        lastMountCount = collected.size;
+                        settleTicks = 0;
+                        await sleep(110);
+                        continue;
+                    }
+                    settleTicks++;
+                    if (settleTicks < 2) { await sleep(110); continue; }
+                    settleTicks = 0;
+                    // krok mensi nez viewport - prekryv zaruci, ze zadna stranka
+                    // nezustane mimo viditelnou oblast (mountuje se jen v viewportu)
                     pos += Math.floor(viewport * 0.6);
-                    window.scrollTo(0, pos);
+                    // behavior:'instant' je KRYTICKE - stranka ma v CSS scroll-behavior:smooth
+                    // a smooth scroll animace se v headless WebView prerusi/neprovedou,
+                    // takze pozicovani scrollTo(0, pos) ani scrollTop assignment nic
+                    // nescrolluje (overeno sondou 2026-12-13). instant jump funguje.
+                    window.scrollTo({ top: pos, behavior: 'instant' });
                 } else if (collected.size === 0) {
                     // jeste nic - drzet se dole a cekat na lazy render (nebo scrollnout
                     // znovu od zacatku, kdyby se dokument mezitim natahl)
                     pos = 0;
-                    window.scrollTo(0, 0);
+                    window.scrollTo({ top: 0, behavior: 'instant' });
                 } else {
                     // jsme na konci - pokud se nic pridava, jsme hotovi; ale ne drive
                     // nez po ~100 ticich (SPA boot + worker decrypt trva sekundy) a
@@ -291,7 +312,7 @@ $CLOUDFLARE_DETECT_JS
                         lastSize = collected.size;
                         // zkusime jeste projet zpet nahoru a znovu dolu pro virtualizovane
                         pos = Math.max(0, docH - viewport * 2);
-                        window.scrollTo(0, pos);
+                        window.scrollTo({ top: pos, behavior: 'instant' });
                     }
                 }
                 await sleep(110);
@@ -447,9 +468,9 @@ $CLOUDFLARE_DETECT_JS
                 try {
                     if (scrollStep < 30 && (i % 5) === 0) {
                         scrollStep++;
-                        window.scrollTo(0, scrollStep * 700);
+                        window.scrollTo({ top: scrollStep * 700, behavior: 'instant' });
                         // po projeti zpet nahoru - nektere virtualizace se renderuji prubezne
-                        if (scrollStep === 30) window.scrollTo(0, 0);
+                        if (scrollStep === 30) window.scrollTo({ top: 0, behavior: 'instant' });
                     }
                     scrapeDomChapters();
                 } catch (e) {}

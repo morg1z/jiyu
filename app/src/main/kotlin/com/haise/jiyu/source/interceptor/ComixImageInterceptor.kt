@@ -35,7 +35,7 @@ class ComixImageInterceptor : Interceptor {
         if (!isComixHost(host) && !isComixCdnHost(host, request.url.encodedPath)) return chain.proceed(request)
 
         if (request.url.fragment == ComixScramble.LEGACY_FRAGMENT && request.header("Origin") == null) {
-            request = request.newBuilder().header("Origin", "https://comix.to").build()
+            request = request.newBuilder().header("Origin", "https://comix.li").build()
         }
 
         var response = chain.proceed(request)
@@ -78,7 +78,8 @@ class ComixImageInterceptor : Interceptor {
             .build()
     }
 
-    private fun isComixHost(host: String): Boolean = host == "comix.to" || host.endsWith(".comix.to")
+    // domena se 2026-12 premistila z .to na .li
+    private fun isComixHost(host: String): Boolean = host == "comix.li" || host.endsWith(".comix.li")
 
     /**
      * Nove CDN domeny cteciho retezce po redesignu 2026-12: rotujici `{prefix}.{jmeno}.site/hi/{token}`
