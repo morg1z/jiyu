@@ -17,11 +17,13 @@ import java.nio.FloatBuffer
 object BubbleGeometryNative {
 
     /**
-     * Master switch - default false (neověřené na zařízení). Runtime přepínač
-     * pro experimentální validaci; produkční zapnutí až s benchmarky na hw.
+     * Master switch - zapnuto po on-device verifikaci 2026-12-13 (SM-S948B, SDK 37,
+     * arm64): speedup decode+NMS 20,8x / masky 6,7x / pixely 45,6x, ARM parita
+     * bit-exact (0 mismatches/25600). Docs: docs/native-core/03_BENCHMARKS.md.
+     * Fallback zůstává - jakékoli native selhání (null/false) se vrátí na Kotlin.
      */
     @Volatile
-    var enabled: Boolean = false
+    var enabled: Boolean = true
 
     /** True, když se podařilo nahrát libjiyu_core.so - jinak všechno fallbackuje. */
     val available: Boolean by lazy {
