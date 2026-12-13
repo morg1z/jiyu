@@ -10,8 +10,15 @@ data class DayCount(val day: String, val count: Int)
 
 @Dao
 interface ReadHistoryDao {
-    @Upsert
+    /** JIYU-22: eventova historie - KAZDA session je novy radek (insert, ne upsert).
+     *  Zapisuje se jednou za session ctecky - viz ReaderViewModel. */
+    @androidx.room.Insert
     suspend fun record(entry: ReadHistoryEntity)
+
+    /** Pocet RUZNYCH kapitol, ktere kdy mely cteci session - statistika "skutecne
+     *  precteno v Jiyu" (na rozdil od read-flagu, ktery umi i import/manual mark). */
+    @Query("SELECT COUNT(DISTINCT chapterId) FROM read_history")
+    suspend fun countDistinctReadChapters(): Int
 
     // Obalka se necte primo ze snapshotu, ale zije pres join na manga tabulku:
     // historie si coverUrl zmrazuje v okamziku cteni a resolved ComicK kapitola
@@ -20,7 +27,7 @@ interface ReadHistoryDao {
     // rodic (resolvedMangaId ukazuje rodic -> tato entita), kde obalka katalogu
     // je skoro vzdy. Teprve kdyz oboji chybi, padne se na ulozeny snapshot.
     @Query("""
-        SELECT h.chapterId, h.mangaId, h.mangaTitle,
+        SELECT h.id, h.chapterId, h.mangaId, h.mangaTitle,
                COALESCE(
                    NULLIF(m.coverUrl, ''),
                    (SELECT p.coverUrl FROM manga p
@@ -69,6 +76,17 @@ interface ReadHistoryDao {
     @Query("SELECT * FROM read_history ORDER BY readAt DESC")
     suspend fun getAll(): List<ReadHistoryEntity>
 
-    @Upsert
-    suspend fun upsertAll(entries: List<ReadHistoryEntity>)
+    @androidx.room.Insert
+    suspend fun insertAll(entries: List<ReadHistoryEntity>)
+
+    /** Backup restore: autoincrement PK by pri reimportu teze zalohy zduplikoval eventy,
+     *  proto preskoci radky, ktere uz v tabulce jsou (chapterId+readAt je prakticky
+     *  unikatni podpis jedne session). */
+    @Query("SELECT COUNT(*) FROM read_history WHERE chapterId = :chapterId AND readAt = :readAt")
+    suspend fun countEvent(chapterId: String, readAt: Long): Int
+
+    suspend fun upsertAll(entries: List<ReadHistoryEntity>) {
+        val fresh = entries.filter { countEvent(it.chapterId, it.readAt) == 0 }
+        if (fresh.isNotEmpty()) insertAll(fresh)
+    }
 }
