@@ -630,14 +630,22 @@ class MangaRepository @Inject constructor(
      */
     suspend fun refreshChapters(mangaId: String, manga: SManga): List<ChapterEntity> {
         val source = sourceManager.getById(manga.sourceId) ?: return emptyList()
-        val previousMax = chapterDao.getMaxChapterNumber(mangaId)
+        // JIYU-112: detekce novinek podle mnoziny znamych dvojic (cislo, jazyk), ne jen
+        // maximalniho cisla. Scanlatori obcas doplni mezeru (143 az po 144) nebo vydaji
+        // novou jazykovou variantu znameho cisla - oboji je pro uzivatele skutecne novy
+        // obsah, zatimco reupload stejne dvojice novinka neni. Maximum samo o sobe by
+        // mezery pod nim navzdy umlcelo.
+        val knownKeys = chapterDao.getChapterKeys(mangaId)
+            .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+        val hadRows = knownKeys.isNotEmpty()
         val baselineTs = mangaDao.getById(mangaId)?.addedAt ?: 0L
         val chapters = source.getChapterList(manga)
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
         val now = System.currentTimeMillis()
         val entities = chapters.map { chapter ->
-            val isNew = previousMax != null && chapter.chapterNumber > previousMax
+            val key = chapter.chapterNumber to chapter.language?.lowercase()
+            val isNew = hadRows && key !in knownKeys
             ChapterEntity(
                 id = chapterId(chapter),
                 mangaId = mangaId,
@@ -676,12 +684,14 @@ class MangaRepository @Inject constructor(
         // preskocil). I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi
         // backfillovat donekonecna).
         mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
-        // NULL previousMax = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic se
-        // nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen cisla nad maximem,
-        // ktera navic vydal zdroj AZ PO pridani titulu (viz doc - 2023 archiv neni novinka).
-        if (previousMax == null) return emptyList()
+        // Zadne zname dvojice = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic
+        // se nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen dosud nezname
+        // dvojice (cislo, jazyk), ktere navic vydal zdroj AZ PO pridani titulu
+        // (viz doc - 2023 archiv neni novinka). Dvojicova detekce pokryva i mezery
+        // doplnene pod maximalnim cislem a nove jazykove varianty (JIYU-112).
+        if (!hadRows) return emptyList()
         return toInsert.filterIndexed { index, _ -> rowIds[index] != -1L }
-            .filter { it.chapterNumber > previousMax }
+            .filter { (it.chapterNumber to it.language?.lowercase()) !in knownKeys }
             .filter { it.dateUpload == 0L || it.dateUpload >= baselineTs - NEW_CHAPTER_UPLOAD_GRACE_MS }
     }
 
@@ -746,12 +756,13 @@ class MangaRepository @Inject constructor(
             applyChapterRelink(plan.relink)
             if (plan.newOnly.isNotEmpty()) {
                 val now = System.currentTimeMillis()
-                // Stejna baseline pravidla jako refreshChapters: jen kapitoly nad maximem
-                // dosavadniho archivu jsou novinky (Novinky filtruje discoveredAt > addedAt),
-                // zbytek je obsah, ktery uzivatel vlastne "mel" - recovery nesmi zaplavit
-                // Novinky celym archivem nove URL. Fallback radky do maxima nepocitat
-                // (stejny duvod jako u getMaxChapterNumber).
-                val previousMax = oldChapters.filter { !it.isFallbackSource }.maxOfOrNull { it.chapterNumber }
+                // Stejna baseline pravidla jako refreshChapters: jen dosud nezname dvojice
+                // (cislo, jazyk) jsou novinky (JIYU-112 - mezera doplnena pod maximem je
+                // novinka taky), zbytek je obsah, ktery uzivatel vlastne "mel" - recovery
+                // nesmi zaplavit Novinky celym archivem nove URL. Fallback radky do klicu
+                // nepocitat (stejny duvod jako u getMaxChapterNumber).
+                val knownKeys = oldChapters.filter { !it.isFallbackSource }
+                    .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
                 val entities = plan.newOnly.map { chapter ->
                     ChapterEntity(
                         id = chapterId(chapter),
@@ -765,7 +776,7 @@ class MangaRepository @Inject constructor(
                         volume = chapter.volume,
                         language = chapter.language,
                         groupsJson = serializeChapterGroups(chapter.groups),
-                        discoveredAt = if (previousMax != null && chapter.chapterNumber > previousMax) now else existing.addedAt,
+                        discoveredAt = if (knownKeys.isNotEmpty() && (chapter.chapterNumber to chapter.language?.lowercase()) !in knownKeys) now else existing.addedAt,
                     )
                 }
                 chapterDao.insertNewOnly(entities)
@@ -818,9 +829,10 @@ class MangaRepository @Inject constructor(
             if (plan.newOnly.isNotEmpty()) {
                 val now = System.currentTimeMillis()
                 // Stejna baseline pravidla jako refreshChapters: cilovy archiv je obsah,
-                // ktery uzivatel "mel" - jen kapitoly nad maximem puvodniho seznamu jsou
-                // novinky pro Novinky (discoveredAt > addedAt).
-                val previousMax = nonFallback.maxOfOrNull { it.chapterNumber }
+                // ktery uzivatel "mel" - jen dosud nezname dvojice (cislo, jazyk) jsou
+                // novinky pro Novinky (JIYU-112, discoveredAt > addedAt).
+                val knownKeys = nonFallback
+                    .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
                 val entities = plan.newOnly.map { chapter ->
                     ChapterEntity(
                         id = chapterId(chapter),
@@ -834,7 +846,7 @@ class MangaRepository @Inject constructor(
                         volume = chapter.volume,
                         language = chapter.language,
                         groupsJson = serializeChapterGroups(chapter.groups),
-                        discoveredAt = if (previousMax != null && chapter.chapterNumber > previousMax) now else existing.addedAt,
+                        discoveredAt = if (knownKeys.isNotEmpty() && (chapter.chapterNumber to chapter.language?.lowercase()) !in knownKeys) now else existing.addedAt,
                     )
                 }
                 chapterDao.insertNewOnly(entities)

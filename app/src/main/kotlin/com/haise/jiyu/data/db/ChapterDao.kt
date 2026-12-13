@@ -198,6 +198,13 @@ interface ChapterDao {
     @Query("SELECT MAX(chapterNumber) FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
     suspend fun getMaxChapterNumber(mangaId: String): Float?
 
+    /** Vsechny zname dvojice (cislo, jazyk) hostitelskych kapitol titulu - JIYU-112:
+     * detekce novinek podle mnoziny znamych cisel, ne jen maxima. Mezera doplnena
+     * pozdeji (143 az po 144) nebo nove jazykova varianta znameho cisla je skutecna
+     * novinka; reupload stejne dvojice nikoli. Fallback radky se opet vynechavaji. */
+    @Query("SELECT chapterNumber, language FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
+    suspend fun getChapterKeys(mangaId: String): List<ChapterKeyProjection>
+
     /** Batched varianta [countForManga] - pro seznam manga id vrátí počty jedním dotazem
      * místo N+1 (viz [com.haise.jiyu.data.repository.MangaRepository.findLibraryMatchesByTitle]). */
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE mangaId IN (:mangaIds) GROUP BY mangaId")
@@ -411,3 +418,9 @@ interface ChapterDao {
     @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
     suspend fun markReadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
 }
+
+/** Projekce pro [ChapterDao.getChapterKeys] - jen dva sloupce, zadne nacitani celych radku. */
+data class ChapterKeyProjection(
+    val chapterNumber: Float,
+    val language: String?,
+)
