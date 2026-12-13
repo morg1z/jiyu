@@ -112,6 +112,9 @@ private const val PAGED_PREPEND_PREFETCH_DISTANCE = 4
 /** Kolik stránek dopředu drží omezený (úsporný/zpoplatněná síť) prefetch - viz [ReaderViewModel.prefetchNextPage]. */
 private const val LIMITED_PREFETCH_AHEAD = 3
 
+/** Minimální odstup mezi force refreshi page listu jedné kapitoly - viz [ReaderViewModel.refreshSameSourcePages]. */
+private const val PAGES_REFRESH_WINDOW_MS = 120_000L
+
 private const val TAG = "ReaderPrefetch"
 
 @HiltViewModel
@@ -2034,15 +2037,110 @@ class ReaderViewModel @Inject constructor(
     private val donorMutex = kotlinx.coroutines.sync.Mutex()
     private val donorCache = HashMap<String, Pair<String, List<Page>>?>()
 
-    /** Stránka definitivně selhala (retries vyčerpány) - zkusit ji doplnit z jiného zdroje. */
+    // Same-source refresh page listu (JIYU-24) - okno proti flakiness/offline masovému
+    // selhání: pri vypadku site by jinak KAZDA selhavsi stranka spustila vlastni fetch.
+    private val pagesRefreshMutex = kotlinx.coroutines.sync.Mutex()
+    private val lastPagesRefreshAt = HashMap<String, Long>()
+
+    /** Stránka definitivně selhala (retries vyčerpány) - nejdřív obnovit URL ze stejného
+     *  zdroje (expirované signatury), teprve pak zkusit doplnit z jiného zdroje. */
     fun onPagePermanentlyFailed(chapterId: String, pageIndex: Int) {
         val chapter = allChapters.firstOrNull { it.id == chapterId } ?: return
         if (chapter.sourceId == "comick") return
         viewModelScope.launch {
-            val (donorSourceId, donorPages) = donorFor(chapter) ?: return@launch
-            val donorPage = donorPages.getOrNull(pageIndex) ?: return@launch
-            spliceDonorPage(chapterId, pageIndex, donorPage, donorSourceId)
+            if (!refreshSameSourcePages(chapter, pageIndex)) {
+                val (donorSourceId, donorPages) = donorFor(chapter) ?: return@launch
+                val donorPage = donorPages.getOrNull(pageIndex) ?: return@launch
+                spliceDonorPage(chapterId, pageIndex, donorPage, donorSourceId)
+            }
         }
+    }
+
+    /**
+     * JIYU-24: force-refetch page listu ze STEJNÉHO zdroje a splice všech změněných URL.
+     * Podepsané CDN URL (comix tokeny, expiring signatury) po čase umřou - retry stejné
+     * adresy je pak k ničemu, ale zdroj sám žije a čerstvý fetch vrací nové signatury.
+     * Same-source shoda je kvalitnější než donor (stejná scanlace/řez stránek), proto
+     * běží před donor fallbackem.
+     *
+     * Splícují se všechny změněné pozice najednou - preventivně se opraví i stránky,
+     * které by selhaly až za chvíli. Pozice už nahrazené DONOREM se zachovají (pozná se
+     * podle lazy markeru cizího zdroje) - donor je závaznější náhrada než zdroj, co už
+     * jednou stránku nedoručil.
+     *
+     * Bržděno oknem [PAGES_REFRESH_WINDOW_MS] na kapitolu - při výpadku sítě/zdroje by
+     * jinak každá selhávající stránka spustila vlastní (u WebView zdrojů drahý) fetch.
+     * V okně se čte obyčejná cache - po nedávném force refreshi už drží čerstvá data.
+     *
+     * @return true = URL na [failedIndex] se změnila (a splice proběhl) - donor netřeba.
+     */
+    private suspend fun refreshSameSourcePages(chapter: ChapterEntity, failedIndex: Int): Boolean {
+        val now = System.currentTimeMillis()
+        val force = pagesRefreshMutex.withLock {
+            val last = lastPagesRefreshAt[chapter.id] ?: 0L
+            if (now - last >= PAGES_REFRESH_WINDOW_MS) {
+                lastPagesRefreshAt[chapter.id] = now
+                true
+            } else {
+                false
+            }
+        }
+        val manga = repository.getManga(chapter.mangaId) ?: return false
+        val fresh = runCatching {
+            repository.getChapterPages(chapter.sourceId, chapter.url, manga.url, force)
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+
+        var indexFixed = false
+        for (i in fresh.indices) {
+            val freshDisplay = pageDisplayUrl(fresh[i], chapter.sourceId)
+            if (freshDisplay.isBlank()) continue
+            if (spliceFreshUrlIfChanged(chapter.id, i, freshDisplay, chapter.sourceId) && i == failedIndex) {
+                indexFixed = true
+            }
+        }
+        return indexFixed
+    }
+
+    /**
+     * Přepíše URL na pozici [pageIndex] za [freshDisplay] v `_pages` i webtoon segmentu
+     * kapitoly - ale jen když se liší od současné a současná není donor splice (lazy
+     * marker cizího zdroje). @return true = aspoň jeden kontejner se změnil.
+     */
+    private fun spliceFreshUrlIfChanged(
+        chapterId: String,
+        pageIndex: Int,
+        freshDisplay: String,
+        sourceId: String,
+    ): Boolean {
+        fun isDonorSplice(url: String): Boolean {
+            // substring misto android.net.Uri - ten je v JVM unit testech nedostupny
+            // (stejny duvod jako '#' string check v spliceDonorPage). '#' v query
+            // musi byt validne percent-encoded, prvni vyskyt je vzdy zacatek fragmentu.
+            val marked = LazyPageUrl.decodeFragment(url.substringAfter('#', "")) ?: return false
+            return marked.first != sourceId
+        }
+        var changed = false
+        if (_currentChapterId.value == chapterId && pageIndex in _pages.value.indices) {
+            val cur = _pages.value[pageIndex]
+            if (cur != freshDisplay && !isDonorSplice(cur)) {
+                _pages.value = _pages.value.toMutableList().also { it[pageIndex] = freshDisplay }
+                changed = true
+            }
+        }
+        _webtoonSegments.value = _webtoonSegments.value.map { seg ->
+            if (seg.chapterId != chapterId || pageIndex !in seg.pages.indices) {
+                seg
+            } else {
+                val cur = seg.pages[pageIndex]
+                if (cur != freshDisplay && !isDonorSplice(cur)) {
+                    changed = true
+                    seg.copy(pages = seg.pages.toMutableList().also { it[pageIndex] = freshDisplay })
+                } else {
+                    seg
+                }
+            }
+        }
+        return changed
     }
 
     private suspend fun donorFor(chapter: ChapterEntity): Pair<String, List<Page>>? =
