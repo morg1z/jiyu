@@ -5,6 +5,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
@@ -184,13 +185,13 @@ class MadaraSource(
     // /search/ stranka je soucast madara-core pluginu (ne motivu), takze genre[]
     // checkboxy tam maji napric weby stejny HTML tvar - lisi se jen skutecne
     // hodnoty/slugy, ktere se ale nacitaji zive primo z webu, ne natvrdo.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
     override val supportsMultiSelectFilters: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // /search/ na mnoha Madara webech vubec neexistuje (404) a
             // fetchDocument na ni haze IOException - ta by shodila i fallback
@@ -223,9 +224,9 @@ class MadaraSource(
                     FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
                 }.distinctBy { it.id }.toList()
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun search(query: String, page: Int, filter: com.haise.jiyu.source.MangaFilter): List<SManga> =

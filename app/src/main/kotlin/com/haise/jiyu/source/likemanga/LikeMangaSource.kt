@@ -6,6 +6,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -40,7 +41,7 @@ class LikeMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     override val supportsTagFilter = true
     private val base = "https://likemanga.ink"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     /**
      * "/genres/" ma odkazy na 68 zanrovych archivu ("/genres/{slug}/"). Overeno
@@ -51,7 +52,7 @@ class LikeMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
      * existujici vzor u Hachirumi/EAHentai pro stranky bez funkcni strankovace.
      */
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val doc = Jsoup.parse(get("$base/genres/"))
             doc.select("a.list-group-item-action-menu[href]").mapNotNull { a ->
@@ -59,8 +60,8 @@ class LikeMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

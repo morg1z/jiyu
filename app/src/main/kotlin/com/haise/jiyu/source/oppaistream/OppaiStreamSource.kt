@@ -3,6 +3,7 @@ package com.haise.jiyu.source.oppaistream
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -74,10 +75,10 @@ class OppaiStreamSource @Inject constructor(
     override val supportsStatusFilter: Boolean get() = true
     override val availableStatuses: List<String> get() = listOf("ongoing", "completed")
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = fetchDocument("$base/search?a=recent")
             val tags = doc.select("h5.search-tag-box[genre]").mapNotNull { el ->
@@ -85,9 +86,9 @@ class OppaiStreamSource @Inject constructor(
                 val label = el.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // api-search.php?status= - hodnoty z HTML status-blocku webu: all,

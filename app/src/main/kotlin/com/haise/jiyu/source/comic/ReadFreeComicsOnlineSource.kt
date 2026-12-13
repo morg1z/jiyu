@@ -5,6 +5,7 @@ import com.haise.jiyu.util.toSourcePath
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
@@ -47,10 +48,10 @@ class ReadFreeComicsOnlineSource @Inject constructor(client: OkHttpClient) : Com
     // neni potreba scrapovat/parsovat zadny navigacni widget.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/category-sitemap.xml"))
             val tags = doc.select("loc").mapNotNull { loc ->
@@ -62,9 +63,9 @@ class ReadFreeComicsOnlineSource @Inject constructor(client: OkHttpClient) : Com
                 }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Genre archiv ("/category/{slug}/[page/N/]") pouziva standardni WP theme

@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -51,14 +52,14 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
 
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private fun slugify(text: String): String = text.trim().lowercase()
         .replace(Regex("""[^a-z0-9]+"""), "-")
         .trim('-')
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/comics/"))
             val tags = doc.select("input.genre-item[name=\"genre[]\"]").mapNotNull { input ->
@@ -67,9 +68,9 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
                 val slug = slugify(label).ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Filtracni formular na /comics (Themesia layout) prijima status=

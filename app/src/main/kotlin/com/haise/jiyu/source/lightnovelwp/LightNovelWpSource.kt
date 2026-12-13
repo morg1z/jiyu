@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.lightnovelwp
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -101,10 +102,10 @@ class LightNovelWpSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Archivní stránka má filtrovací formulář s checkboxy input[name='genre[]']
             // (value = slug, popisek v labelu / vedlejším textu).
@@ -133,9 +134,9 @@ class LightNovelWpSource(
                     FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
                 }
             }).distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -8,6 +8,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -61,10 +62,10 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
     // najednou tahle jednoducha cesta nepodporuje (jen jeden slug v URL).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/genres"))
             val tags = doc.select("div.genres div.item").mapNotNull { item ->
@@ -73,9 +74,9 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
                 val label = item.selectFirst("span.name")?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreUrl(slug: String, page: Int): String =

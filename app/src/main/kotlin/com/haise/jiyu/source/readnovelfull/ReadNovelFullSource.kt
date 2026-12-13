@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.readnovelfull
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -87,10 +88,10 @@ class ReadNovelFullSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Žánrové dropdown menu je v navbaru každé stránky (a[href^="/genres/"]).
             val doc = Jsoup.parse(get(root))
@@ -100,9 +101,9 @@ class ReadNovelFullSource(
                 if (!slug.matches(Regex("[a-z0-9-]+"))) return@mapNotNull null
                 FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
             }.distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -4,6 +4,7 @@ import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -68,12 +69,12 @@ class AsmHentaiSource @Inject constructor(
     // jako homepage a stejnym zpusobem pagi­nuje (overeno zive: obsah stranky 1
     // i 2 archivu se lisi jak od sebe navzajem, tak od nefiltrovane homepage).
     // Kombinace vice tagu najednou neni podporovana - pouziva se jen prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/tags/"), base)
             val tags = doc.select("a.badge.tag[href^=/tag/]").mapNotNull { a ->
@@ -81,9 +82,9 @@ class AsmHentaiSource @Inject constructor(
                 val label = a.ownText().trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // "Nejnovější" = úvodní stránka (nejnovější galerie). "Populární" = parametr `sort=popular`, který web

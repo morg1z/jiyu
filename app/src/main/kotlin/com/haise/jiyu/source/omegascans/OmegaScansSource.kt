@@ -4,6 +4,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -80,12 +81,12 @@ class OmegaScansSource @Inject constructor(
     // AND zpusobem (kombinace vice tagu total dale zuzuje) - overeno zive:
     // tags_ids=[8] (Harem) total=65 vs bez filtru total=286, tags_ids=[8,3] total=28,
     // a polozka #2 vysledku se s/bez filtru lisi.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val arr = JSONArray(get("$apiBase/tags"))
             val tags = (0 until arr.length()).mapNotNull { i ->
@@ -94,9 +95,9 @@ class OmegaScansSource @Inject constructor(
                 val name = o.optString("name").ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = tagId.toString(), label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun tagsParam(ids: List<String>): String =

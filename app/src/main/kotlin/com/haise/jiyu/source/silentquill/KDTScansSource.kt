@@ -6,6 +6,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -65,10 +66,10 @@ class KDTScansSource @Inject constructor(private val client: OkHttpClient) : Man
     // (uplne odlisne tituly na strance 1 pro genre 8 "Action" vs bez filtru).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/manga/"))
             val tags = doc.select("input.genre-item[name=genre[]]").mapNotNull { input ->
@@ -77,9 +78,9 @@ class KDTScansSource @Inject constructor(private val client: OkHttpClient) : Man
                     ?: return@mapNotNull null
                 FilterTag(id = value, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Web filtruje status pres /search/?status=ongoing|completed (overeno zive -

@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -42,7 +43,7 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
     override val supportsTagFilter = true
     private val base = "https://kscans.xyz"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     /**
      * Web nema zadny server-side genre/tag endpoint ani query parametr (overeno
@@ -54,13 +55,13 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
      * zadny dodatecny pozadavek navic.
      */
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             parseNovelList(get("$base/popular")).flatMap { it.genres }
                 .distinct()
                 .map { FilterTag(id = it, label = it) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

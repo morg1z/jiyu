@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -235,10 +236,10 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
 
     // ─── Tagy (zanry) ────────────────────────────────────────────────────────
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> {
-        cachedTags?.let { return it }
+        tagListCache.get()?.let { return it }
         val tags = try {
             apiGet("/app/init").optJSONObject("payload")?.optJSONObject("results")
                 ?.optJSONArray("comic_genres")?.let { arr ->
@@ -249,8 +250,8 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
                         FilterTag(id = gid.toString(), label = label)
                     }
                 } ?: emptyList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         return tags
     }
 

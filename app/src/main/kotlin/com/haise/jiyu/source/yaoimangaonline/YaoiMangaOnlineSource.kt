@@ -3,6 +3,7 @@ package com.haise.jiyu.source.yaoimangaonline
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -112,10 +113,10 @@ class YaoiMangaOnlineSource @Inject constructor(
 
     // WP REST "/wp-json/wp/v2/tags" je (stejne jako posts endpoint) volne dostupny
     // a strankovany - FilterTag.id = numericke tag id, filtrovani pres "&tags={id}".
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val out = mutableListOf<FilterTag>()
             var p = 1
@@ -131,8 +132,8 @@ class YaoiMangaOnlineSource @Inject constructor(
                 p++
             }
             out.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

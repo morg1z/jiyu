@@ -7,6 +7,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -74,10 +75,10 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
     // (/category/{slug}/ vraci odlisne galerie nez / i nez jine kategorie).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = fetchDoc("$base/categories/")
             val tags = doc.select("div.tag_item a.tag_btn").mapNotNull { a ->
@@ -86,9 +87,9 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = a.selectFirst("h3.list_tag")?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Stranka 1 kategorie je na /category/{slug}/, dalsi stranky ale (na rozdil

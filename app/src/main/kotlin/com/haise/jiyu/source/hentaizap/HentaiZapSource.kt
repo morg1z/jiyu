@@ -3,6 +3,7 @@ package com.haise.jiyu.source.hentaizap
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -67,10 +68,10 @@ class HentaiZapSource @Inject constructor(
     // Nazev tagu je ve span.hz-legacy-taxonomy-item__name (vedlejsi span nese
     // pocet galerii, proto a.text() nestaci). Archiv "/tag/{slug}/?page=N".
     // Kombinace vice tagu web nepodporuje - pri vice vybranych se pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val out = mutableListOf<FilterTag>()
             var p = 1
@@ -86,8 +87,8 @@ class HentaiZapSource @Inject constructor(
                 p++
             }
             out.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 
