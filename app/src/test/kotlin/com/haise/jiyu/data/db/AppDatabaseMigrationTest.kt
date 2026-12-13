@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import com.haise.jiyu.data.db.entity.ManualTranslationEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -368,6 +369,59 @@ class AppDatabaseMigrationTest {
         // Novy sloupec je zapisovatelny - hashovy radek projde round-tripem.
         db.translatedNovelDao().upsert(row.copy(sourceHash = "abcdef0123456789"))
         assertEquals("abcdef0123456789", db.translatedNovelDao().getById("ch1::Auto::Czech::v44")!!.sourceHash)
+        db.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
+    fun `MIGRATION_53_54 seeds notification evidence and backfills seenAt for legacy rows`() = runTest {
+        val context = context()
+        val name = "v54-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 53, name)
+
+        // Legacy v53 stav: manga v knihovne + dve kapitoly objevene po pridani
+        // (update-eligible). Po migraci musi mit evidence (jinak by prvni beh
+        // po upgradu znovu notifikoval) a seenAt backfill (jinak badge flood).
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(53) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        val chCols = "('c1','m1','src','https://x/1','Ch 1',10.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,null,null,1000,null,0,null)"
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manga (id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, genres, autoDownload, contentType, contentTypeVerified, excludeFromUpdates, addedAt, libraryStateChangedAt, libraryStateWriterId, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles) " +
+                "VALUES ('m1','src','https://x/m','Manga',1,0,0,'',0,'MANGA',0,0,500,0,'',0,0,0,0,0,'')"
+        )
+        // dve update-eligible kapitoly - jedna EN, druha bezciselna
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, `read`, lastPageRead, lastReadAt, progressUpdatedAt, progressWriterId, lastScrollOffset, downloadStatus, localPath, pageCount, scanlationGroup, volume, language, groupsJson, discoveredAt, verifiedPageCount, isFallbackSource, fallbackChapterId) VALUES " +
+                "('c1','m1','src','https://x/1','Ch 10',10.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,'en',null,1000,null,0,null)," +
+                "('c2','m1','src','https://x/special','Special',0.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,null,null,2000,null,0,null)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        // evidence pre-seedovana pro obe - kontrola pres recovery sweep dotaz:
+        // kapitoly s evidenci by ve sweepu porad figurují (sweep evidenci nefiltruje),
+        // ale DAO evidence dotaz je musi najit
+        val events = db.chapterDao().getNotificationEvents(listOf("m1"))
+        org.junit.Assert.assertEquals(2, events.size)
+        // seenAt backfill - obe kapitoly povazovany za videne, badge zustane prazdne
+        val unseen = db.chapterDao().observeUnseenUpdatesCount().first()
+        org.junit.Assert.assertEquals(0, unseen)
+        // nove vlozena kapitola (jako by ji objevil beh po upgradu) evidence nema
+        // a je nevidena
+        db.chapterDao().upsertAll(listOf(com.haise.jiyu.data.db.entity.ChapterEntity(
+            id = "c3", mangaId = "m1", sourceId = "src", url = "https://x/11",
+            name = "Ch 11", chapterNumber = 11f, dateUpload = 0L, discoveredAt = 3000,
+        )))
+        val eventsAfter = db.chapterDao().getNotificationEvents(listOf("m1"))
+        org.junit.Assert.assertEquals(2, eventsAfter.size)
         db.close()
         context.deleteDatabase(name)
     }

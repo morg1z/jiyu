@@ -39,6 +39,7 @@ class Converters {
         MangaCategoryEntity::class,
         CustomSourceEntity::class,
         ReadHistoryEntity::class,
+        com.haise.jiyu.data.db.entity.NotificationEventEntity::class,
         MangaNoteEntity::class,
         MangaTagEntity::class,
         TranslatedNovelEntity::class,
@@ -46,7 +47,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 53,
+    version = 54,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -537,6 +538,40 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_53_54 = object : Migration(53, 54) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-114: idempotentni evidence dorucenych notifikaci. Pre-seed z
+                // existujicich kapitol - bez nej by prvni beh po upgradu znovu
+                // notifikoval novinky objevene v poslednich 48h pred updatetem.
+                // Language se u legacy radku uklada surove (COALESCE) - rodinna
+                // normalizace probehne az u nove vkladanych zaznamu; rozpor se
+                // projevi jen u pomlckovych variant ('en-us'), coz je akceptovatelna
+                // hrana zdokumentovana v trackeru.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `notification_event` (" +
+                        "`mangaId` TEXT NOT NULL, " +
+                        "`chapterNumber` REAL NOT NULL, " +
+                        "`language` TEXT NOT NULL, " +
+                        "`chapterUrl` TEXT NOT NULL, " +
+                        "`deliveredAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`mangaId`, `chapterNumber`, `language`, `chapterUrl`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_event_mangaId` ON `notification_event` (`mangaId`)")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `notification_event` (mangaId, chapterNumber, language, chapterUrl, deliveredAt) " +
+                        "SELECT mangaId, chapterNumber, COALESCE(language, ''), url, COALESCE(discoveredAt, 0) " +
+                        "FROM chapter WHERE discoveredAt > 0"
+                )
+                // Oddeleni stavu seen od read (JIYU-114): NULL = nevideno v feedu.
+                // Legacy radky se povazuji za videne (seenAt=discoveredAt) - jinak by se
+                // po upgradu badge zaplavil historickymi novinkami, ktere uzivatel v feedu
+                // davno videl (dosavadni pocitadlo se davno vynulovalo). Nove objeveni
+                // po upgradu vstupuji jako nevidene spravne.
+                db.execSQL("ALTER TABLE `chapter` ADD COLUMN `seenAt` INTEGER")
+                db.execSQL("UPDATE `chapter` SET `seenAt` = `discoveredAt` WHERE `discoveredAt` > 0")
+            }
+        }
+
         val MIGRATION_50_51 = object : Migration(50, 51) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
@@ -605,6 +640,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_51_52,
             MIGRATION_50_51,
             MIGRATION_52_53,
+            MIGRATION_53_54,
         )
     }
 }

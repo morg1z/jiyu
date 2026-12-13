@@ -417,6 +417,49 @@ interface ChapterDao {
 
     @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
     suspend fun markReadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
+
+    // ---- JIYU-114: evidence doruceni notifikaci + oddeleni seen od read ----
+
+    @Query("SELECT * FROM notification_event WHERE mangaId IN (:mangaIds)")
+    suspend fun getNotificationEvents(mangaIds: List<String>): List<com.haise.jiyu.data.db.entity.NotificationEventEntity>
+
+    /** Evidence se vklada az v okamziku zpracovani notifikacni davky. Duplicitni
+     * radky jsou neškodne (lookup je EXISTS), ale IGNORE je stejne cistsi. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNotificationEvents(events: List<com.haise.jiyu.data.db.entity.NotificationEventEntity>)
+
+    /** Recovery sweep (JIYU-114): nedavno objevene kapitoly v knihovne, bez ohledu
+     * na evidenci - filtr evidence se aplikuje az v Kotlinu, kde je languageFamily
+     * normalizace. Slouzi k dohnani notifikaci ztracenych padnutim workera mezi
+     * insertem kapitol a odeslanim notifikace. */
+    @Query(
+        """SELECT c.* FROM chapter c INNER JOIN manga m ON m.id = c.mangaId
+           WHERE m.inLibrary = 1 AND c.isFallbackSource = 0
+             AND c.discoveredAt > m.addedAt AND c.discoveredAt >= :since"""
+    )
+    suspend fun getRecentlyDiscoveredChapters(since: Long): List<ChapterEntity>
+
+    /** Oznaci vsechny dosud nevidene novinky za videne - vola se pri otevreni
+     * feedu Novinky (badge se ukldizi skrze seenAt, ne pres pocitadlo). */
+    @Query(
+        """UPDATE chapter SET seenAt = :nowAt
+           WHERE seenAt IS NULL AND isFallbackSource = 0
+             AND discoveredAt > (SELECT addedAt FROM manga WHERE manga.id = chapter.mangaId)"""
+    )
+    suspend fun markAllUpdatesSeen(nowAt: Long = System.currentTimeMillis())
+
+    /** Badge novinek - pocet neviděnych update-eligible kapitol s dedupem per
+     * (mangaId, cislo) pro cislovane a per id pro bezciselne, konzistentni
+     * se zobrazenim feedu. */
+    @Query(
+        """SELECT COUNT(DISTINCT CASE WHEN c.chapterNumber > 0
+             THEN c.mangaId || '#' || c.chapterNumber
+             ELSE c.mangaId || '@' || c.id END)
+           FROM chapter c INNER JOIN manga m ON m.id = c.mangaId
+           WHERE m.inLibrary = 1 AND c.isFallbackSource = 0 AND c.seenAt IS NULL
+             AND c.discoveredAt > m.addedAt AND c.discoveredAt > 0"""
+    )
+    fun observeUnseenUpdatesCount(): kotlinx.coroutines.flow.Flow<Int>
 }
 
 /** Projekce pro [ChapterDao.getChapterKeys] - jen dva sloupce, zadne nacitani celych radku. */
