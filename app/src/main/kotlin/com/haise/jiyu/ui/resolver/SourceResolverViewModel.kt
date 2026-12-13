@@ -159,6 +159,21 @@ internal const val RESOLUTION_FRESH_MS = 3L * 24 * 60 * 60 * 1000
  * selhalo/prazdne) jsou taky podezrele. */
 internal fun isSuspiciouslyShort(pageCount: Int): Boolean = pageCount < SUSPICIOUSLY_SHORT_PAGE_FLOOR
 
+/**
+ * JIYU-37: fallback/redirect nesmi vest na jinou volume jen proto, ze cislo kapitoly sedi.
+ * Serie s per-volume numeraci (restart cislovani v kazdem svazku) maji vice kapitol tehoz
+ * cisla - bez volume kontroly by redirect zapsany na volume 1/kap.5 mohl otevrit volume 2/kap.5.
+ * Pravidlo: konflikt jen kdyz OBE volume jsou zname (non-null) a lisi se; chybejici volume
+ * metadata znamenaji absenci dukazu, ne dukaz nekompatibility (scanlatory volume casto neuvadeji).
+ * Normalizace: trim + lowercase, prazdny retezec = null.
+ */
+internal fun volumesCompatible(hostVolume: String?, candidateVolume: String?): Boolean {
+    fun norm(v: String?): String? = v?.trim()?.lowercase()?.ifBlank { null }
+    val h = norm(hostVolume)
+    val c = norm(candidateVolume)
+    return h == null || c == null || h == c
+}
+
 /** Ze seznamu uz OVERENYCH alternativ (kandidat, pocet stranek) vybere tu s nejvic strankami,
  * pokud prekonava jak puvodni pocet, tak minimalni prah - jinak null (puvodni kapitola je porad
  * nejlepsi dostupna moznost, i kdyz je kratka - napr. MangaK/kap.19, kde zadna alternativa
@@ -772,7 +787,7 @@ class SourceResolverViewModel @Inject constructor(
                 // kapitolu jineho cisla by se vracel navzdy, i kdyz skutecna cilova
                 // kapitola existuje (audit #20). Spatny link smazat, dal bestMatch.
                 repository.getChapter(redirectId)
-                    ?.takeIf { abs(it.chapterNumber - target) < 0.01f }
+                    ?.takeIf { abs(it.chapterNumber - target) < 0.01f && volumesCompatible(bestMatch.volume, it.volume) }
                     ?.let { return it }
                 repository.setChapterFallbackTarget(bestMatch.id, null)
             }
@@ -805,7 +820,8 @@ class SourceResolverViewModel @Inject constructor(
                     val altMangaId = repository.openPreview(alt.manga)
                     val altChapters = repository.getAllChapters(altMangaId)
                     val altChapter = altChapters.firstOrNull {
-                        abs(it.chapterNumber - target) < 0.01f && isEnglishChapterLanguage(it.language)
+                        abs(it.chapterNumber - target) < 0.01f && isEnglishChapterLanguage(it.language) &&
+                            volumesCompatible(bestMatch.volume, it.volume)
                     } ?: return@withTimeoutOrNull null
                     val altPages = repository.getChapterPages(altChapter.sourceId, altChapter.url, alt.manga.url)
                     altChapter to altPages.size
