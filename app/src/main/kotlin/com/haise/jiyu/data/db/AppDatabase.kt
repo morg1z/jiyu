@@ -46,7 +46,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 51,
+    version = 52,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -500,6 +500,34 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_51_52 = object : Migration(51, 52) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-22: eventova historie - PK chapterId (upsert prepisoval re-reads)
+                // meni se na autoincrement id, chapterId zustava indexovany sloupec.
+                // SQLite neda zmenit PK jinak nez recreate+copy; data se zachovavaji.
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `read_history_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chapterId` TEXT NOT NULL,
+                        `mangaId` TEXT NOT NULL,
+                        `mangaTitle` TEXT NOT NULL,
+                        `coverUrl` TEXT,
+                        `chapterName` TEXT NOT NULL,
+                        `readAt` INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL(
+                    """INSERT INTO `read_history_new` (chapterId, mangaId, mangaTitle, coverUrl, chapterName, readAt)
+                       SELECT chapterId, mangaId, mangaTitle, coverUrl, chapterName, readAt FROM `read_history`"""
+                )
+                db.execSQL("DROP TABLE `read_history`")
+                db.execSQL("ALTER TABLE `read_history_new` RENAME TO `read_history`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_mangaId` ON `read_history` (`mangaId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_readAt` ON `read_history` (`readAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_chapterId` ON `read_history` (`chapterId`)")
+            }
+        }
+
         val MIGRATION_50_51 = object : Migration(50, 51) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
@@ -565,6 +593,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_47_48,
             MIGRATION_48_49,
             MIGRATION_49_50,
+            MIGRATION_51_52,
             MIGRATION_50_51,
         )
     }

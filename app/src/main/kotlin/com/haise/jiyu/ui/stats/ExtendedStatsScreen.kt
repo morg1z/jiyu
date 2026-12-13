@@ -81,6 +81,11 @@ fun ExtendedStatsScreen(
 ) {
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    // JIYU-22: reaktivita - ViewModel prezije backstack, takze bez reloadu by po navratu
+    // z ctecky statistiky ukazovaly stara data (novy cas/prectene kapitoly by chybely).
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.loadStats()
+    }
     var exportMenuExpanded by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
