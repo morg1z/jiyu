@@ -80,10 +80,19 @@ class TranslateRepository @Inject constructor(
     private val languageIdentifier by lazy { LanguageIdentification.getClient() }
 
     /** Suspend obal nad ML Kit `LanguageIdentification` - stejný vzor jako [OnDeviceTranslator.identifyLanguage]. */
-    private suspend fun identifyLanguageCode(text: String): String? = suspendCancellableCoroutine { cont ->
-        languageIdentifier.identifyLanguage(text)
-            .addOnSuccessListener { code -> cont.resume(if (code == "und") null else code) }
-            .addOnFailureListener { cont.resume(null) }
+    private suspend fun identifyLanguageCode(text: String): String? {
+        // getClient() HODÍ výjimku na zařízení bez Play services (degooglované ROMy) i v
+        // JVM unit testech - bez runCatching by samotná inicializace klienta shodila celou
+        // jazykovou pojistku i s překladovou dávkou, kterou hlídá (a to ve všech větvích -
+        // Gemini, Groq/Byok i novel). Selhání detekce = null = "nejde rozhodnout" =
+        // isWrongTargetLanguage vrátí false a dávka projde bez retry, což je bezpečný
+        // degradovaný režim (stejná semantika jako addOnFailureListener níž).
+        val client = runCatching { languageIdentifier }.getOrNull() ?: return null
+        return suspendCancellableCoroutine { cont ->
+            client.identifyLanguage(text)
+                .addOnSuccessListener { code -> cont.resume(if (code == "und") null else code) }
+                .addOnFailureListener { cont.resume(null) }
+        }
     }
 
     private suspend fun glossaryFor(mangaId: String, targetLanguage: String): Map<String, String> {
@@ -281,8 +290,12 @@ class TranslateRepository @Inject constructor(
      * ("__g8__") odchytává [fillUntranslatedBlocks] samo, tady řešíme jen český lint.
      */
     private fun isRetryResultSuspicious(translated: String, source: String, targetLanguage: String): Boolean =
-        targetLanguage == "Czech" &&
-            isSuspiciousCzechOutput(translated, source, csWordlist(), enOcrDictionary(), csCoreWordlist())
+        // Zacyklený repair výsledek je špatný v JAKÉMKOLI cílovém jazyce - bez kontroly
+        // by se zdegenerovaná smyčka z repair retry přijala jako oprava a vrátila se do
+        // výsledku, před kterým původní loop právě utíkáme (JIYU-95 uniformita).
+        isRepetitionLoop(translated) ||
+            (targetLanguage == "Czech" &&
+                isSuspiciousCzechOutput(translated, source, csWordlist(), enOcrDictionary(), csCoreWordlist()))
 
     /**
      * Self-review pass (WP11): stejný free proxy řetězec nechá model zkontrolovat vlastní
@@ -1645,15 +1658,13 @@ class TranslateRepository @Inject constructor(
         // opakující se/zaseknutý výstup se tiše přijal jako hotový překlad (nahlášeno: "MANY OF
         // THE USERS WERE HOSPITALIZED AND WERE HOSPITALIZED", "TODAY'S LAND'S LAND...TODAY!").
         if (translations.isNotEmpty()) {
-            val badIndices = translations.indices.filter { i ->
-                val t = translations[i]
-                val src = substitution.classified.getOrNull(i)?.raw?.text.orEmpty()
-                t.isBlank() || t == GeminiUltraPrompt.UNTRANSLATED_MARKER || isSuspiciousVerbatimCopy(src, t) || isRepetitionLoop(t)
-            }
+            val badIndices = badPositionalTranslationIndices(
+                originals = substitution.classified.map { it.raw.text },
+                translations = translations,
+            )
             if (badIndices.isNotEmpty()) {
-                val retryTexts = badIndices.map { substitution.classified[it].raw.text }
                 val retryTranslations = groqClient.translateBatch(
-                    texts = retryTexts,
+                    texts = badIndices.map { substitution.classified[it].raw.text },
                     targetLanguage = targetLanguage,
                     sourceLanguage = sourceLanguage,
                     glossary = glossary,
@@ -1662,13 +1673,35 @@ class TranslateRepository @Inject constructor(
                     previousLines = previousLines,
                     onModel = reportModel,
                 )
-                // Jiný počet položek než se poslalo = nedůvěryhodná odpověď, tiše zahodit a
-                // nechat původní - bezpečný fallback, žádný pád na chybějícím indexu.
-                if (retryTranslations.size == retryTexts.size) {
-                    val merged = translations.toMutableList()
-                    badIndices.forEachIndexed { j, idx -> merged[idx] = retryTranslations[j] }
-                    translations = merged
-                }
+                translations = mergePositionalRetry(translations, badIndices, retryTranslations)
+            }
+        }
+        // Poslední pojistka NA CELOU DÁVKU - stejná jako v translateWithGemini: per-bublina
+        // kontroly výš nemusí odchytit dávku, která je CELOU DOBROU ve špatném jazyce
+        // (krátké bubliny - jména, citoslovce - samy detekci nespustí). Jedna celodávková
+        // oprava, ne smyčka; ani ta nemusí pomoct (accept-best-available), ale finální
+        // cache guard v translatePage/translateChapter takový výsledek neuloží natrvalo.
+        // JIYU-95: Groq/OpenRouter/Mistral větev tu kontrolu dřív neměla vůbec - anglická
+        // dávka se rovnou použila, i když druhý pokus o pár sekund později běžně vyjde česky.
+        if (translations.isNotEmpty()) {
+            // Kontrola na RESTOROVANÉM textu (bez glosářových tokenů) - opakovaný
+            // neprůhledný token by jinak zahuštěl krátké dávky a zmatek v detekci jazyka.
+            val combinedText = translations.map { substitution.restoreTranslatedOnly(it) }.filter {
+                it.isNotBlank() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER
+            }.joinToString(" ")
+            if (isWrongTargetLanguage(combinedText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
+                val wholeBatchRetry = groqClient.translateBatch(
+                    texts = substitution.classified.map { it.raw.text },
+                    targetLanguage = targetLanguage,
+                    sourceLanguage = sourceLanguage,
+                    glossary = glossary,
+                    provider = provider,
+                    mangaContext = mangaContext,
+                    previousLines = previousLines,
+                    onModel = reportModel,
+                )
+                // Stejná disciplína jako TR-7 guard výš - jiný počet = nedůvěryhodné, nechat původní.
+                if (wholeBatchRetry.size == toTranslate.size) translations = wholeBatchRetry
             }
         }
 
@@ -1686,8 +1719,12 @@ class TranslateRepository @Inject constructor(
                 // isSuspiciousVerbatimCopy) je stejná třída selhání - bez tyhle kontroly appka
                 // klidně vykreslila anglickou větu jako hotový český překlad (nahlášeno: "HOW WE
                 // MAKE A LIVING."/"ABOUT WHAT?").
+                // isRepetitionLoop v usable-gatu - stejná uniformita jako isUsableTranslation
+                // v Gemini větvi (JIYU-95): neopravitelná smyčka se vykreslí jako čitelný
+                // originál s isUntranslated flagem a cache-read retry dostane další šanci,
+                // místo aby se nesmysl natrvalo vykresloval i ukládal.
                 val usable = raw?.takeIf {
-                    it.isNotEmpty() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER && !isSuspiciousVerbatimCopy(c.raw.text, it)
+                    it.isNotEmpty() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER && !isSuspiciousVerbatimCopy(c.raw.text, it) && !isRepetitionLoop(it)
                 }
                 val isUntranslated = usable == null
                 val translated = usable ?: c.raw.text
@@ -1758,14 +1795,14 @@ class TranslateRepository @Inject constructor(
             stream.toByteArray()
         }
 
-    private suspend fun translateWithByok(
+    internal suspend fun translateWithByok(
         classified: List<ClassifiedBubble>,
         glossary: Map<String, String>,
         targetLanguage: String,
         sourceLanguage: String,
     ): List<TranslatedBlock>? {
         val toTranslate = classified.filter { !it.isSfx }
-        val translations = if (toTranslate.isEmpty()) emptyList() else byokClient.translateBatch(
+        var translations = if (toTranslate.isEmpty()) emptyList() else byokClient.translateBatch(
             texts = toTranslate.map { it.raw.text },
             targetLanguage = targetLanguage,
             sourceLanguage = sourceLanguage,
@@ -1775,6 +1812,42 @@ class TranslateRepository @Inject constructor(
         // překlady na cizí bubliny (viz translateWithGroq). Celá dávka se zahodí.
         if (translations.size != toTranslate.size) return null
 
+        // JIYU-95 uniformizace: stejná jednorázová kvalitativní oprava jako Groq/Gemini
+        // větve - Byok ji dřív neměl VŮBEC, takže zacyklený výstup/ztracená věta/doslovná
+        // kopie z uživatelského endpointu prošly jako hotový překlad (je to poslední
+        // cloudová záloha, chyba v ní se nikde jinde nechytila). Jedna dávka navíc, ne
+        // smyčka - stejný rozpočet jako translateWithGroq.
+        if (translations.isNotEmpty()) {
+            var mutableTranslations = translations
+            val originals = toTranslate.map { it.raw.text }
+            val badIndices = badPositionalTranslationIndices(originals, mutableTranslations)
+            if (badIndices.isNotEmpty()) {
+                val retryTranslations = byokClient.translateBatch(
+                    texts = badIndices.map { originals[it] },
+                    targetLanguage = targetLanguage,
+                    sourceLanguage = sourceLanguage,
+                    glossary = glossary,
+                )
+                mutableTranslations = mergePositionalRetry(mutableTranslations, badIndices, retryTranslations)
+            }
+            // Celodávková jazyková pojistka - stejná semantika jako v translateWithGroq
+            // (viz komentář tam): jedna oprava, accept-best-available, cache guard ji
+            // případně neuloží.
+            val combinedText = mutableTranslations.filter {
+                it.isNotBlank() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER
+            }.joinToString(" ")
+            if (isWrongTargetLanguage(combinedText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
+                val wholeBatchRetry = byokClient.translateBatch(
+                    texts = originals,
+                    targetLanguage = targetLanguage,
+                    sourceLanguage = sourceLanguage,
+                    glossary = glossary,
+                )
+                if (wholeBatchRetry.size == toTranslate.size) mutableTranslations = wholeBatchRetry
+            }
+            translations = mutableTranslations
+        }
+
         var ti = 0
         return classified.map { c ->
             if (c.isSfx) {
@@ -1783,7 +1856,7 @@ class TranslateRepository @Inject constructor(
                 val raw = translations.getOrNull(ti)?.trim()
                 ti++
                 val usable = raw?.takeIf {
-                    it.isNotEmpty() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER && !isSuspiciousVerbatimCopy(c.raw.text, it)
+                    it.isNotEmpty() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER && !isSuspiciousVerbatimCopy(c.raw.text, it) && !isRepetitionLoop(it)
                 }
                 val isUntranslated = usable == null
                 val translated = usable ?: c.raw.text
@@ -2528,8 +2601,15 @@ class TranslateRepository @Inject constructor(
             // uz svuj vysledek prijme i pri spatnem jazyce (accept-best-available), aby jedna
             // systematicky spatna odpoved nezahodila celou kapitolu; strukturalni selhani
             // (nespravny pocet odstavcu) porad kapitolu necachuje, viz return null nize.
+            // JIYU-95: vedle počtu odstavců a cílového jazyka je dávka špatná i když je
+            // KTERÝKOLI odstavec zacyklený výstup (isRepetitionLoop) - dřív prošel tiše
+            // jako hotový překlad (počet sedí, jazyk smyčky bývá cílový, takže ani jedna
+            // pojistka nechytala). Poslední provider v řetězci ji přijme accept-best-available
+            // stejně jako u jazyka - zdegenerovaný chunk se pak necachuje, viz cacheable níž.
             suspend fun isBadBatch(candidate: List<String>) =
-                candidate.size != chunk.size || isWrongTargetLanguage(candidate.joinToString(" "), targetLanguage, identifyLanguage = ::identifyLanguageCode)
+                candidate.size != chunk.size ||
+                    candidate.any { isRepetitionLoop(it) } ||
+                    isWrongTargetLanguage(candidate.joinToString(" "), targetLanguage, identifyLanguage = ::identifyLanguageCode)
 
             var translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "groq", mangaContext = mangaContext, previousLines = previousLines)
             if (isBadBatch(translated)) {
@@ -2553,6 +2633,12 @@ class TranslateRepository @Inject constructor(
                 texts
             }
             if (isWrongTargetLanguage(effectiveTranslated.joinToString(" "), targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
+                cacheable = false
+            }
+            // Accept-best-available akceptuje i zacyklený odstavec z posledního providera
+            // (viz isBadBatch) - zobrazit se smí (čtenář aspoň vidí, že tu text je), ale
+            // natrvalo se neukládá, stejná filozofie jako u špatného jazyka výš.
+            if (effectiveTranslated.any { isRepetitionLoop(it) }) {
                 cacheable = false
             }
             translatedUnits += effectiveTranslated
