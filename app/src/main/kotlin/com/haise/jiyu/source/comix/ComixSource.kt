@@ -62,7 +62,6 @@ class ComixSource @Inject constructor(
 
     /** env-*.js bundle se mÄ›nĂ­ jen pĹ™i redeployi webu - reuk pouĹľitĂ­ ĹˇetĹ™Ă­ staĹľenĂ­
      * celĂ©ho main bundlu pĹ™i kaĹľdĂ©m naÄŤtenĂ­ kapitol. */
-    @Volatile private var cachedEnvUrl: String? = null
 
     // ---------- HTTP ----------
 
@@ -123,7 +122,7 @@ class ComixSource @Inject constructor(
     // ---------- listing ----------
 
     internal fun browseUrl(page: Int, filter: MangaFilter, query: String?): String =
-        "https://comix.to".toHttpUrlOrNull()!!.newBuilder()
+        BASE.toHttpUrlOrNull()!!.newBuilder()
             .addPathSegment("browse")
             .apply {
                 if (query.isNullOrBlank()) {
@@ -361,21 +360,34 @@ class ComixSource @Inject constructor(
             }
             val titleUrl = "$BASE/title/$hid"
             val html = runCatching { get(titleUrl) }.getOrNull() ?: return@withContext emptyList()
-            val capture = runCatching {
-                runner.capture(
-                    titleUrl, html,
-                    ComixScripts.chapterFetch(hid, cachedEnvUrl),
-                    timeoutMs = CHAPTER_TIMEOUT_MS,
-                )
-            }.getOrElse { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                return@withContext emptyList()
-            }
-            adoptMaterial(capture.material)
-            val payload = JSONObject(capture.payload)
-            payload.optString("env").takeIf { it.isNotBlank() }?.let { cachedEnvUrl = it }
-            parseChaptersCompact(payload, hid, manga.url)
+            // Pasivni capture (docs puvodni chapterFetch importoval env bundle, ktery
+            // web zrusil): SPA si kapitoly dotahne samo, my je jen zachytime z hooku.
+            runnerCaptureChapters(titleUrl, html, hid, manga.url)
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    }
+
+    /**
+     * Capture kapitol pres `ComixScripts.chapterCapture` - payload `{items:[...]}` s
+     * plnymi chapter objekty, ktere parsuje primo [chapterToSChapter].
+     */
+    private suspend fun runnerCaptureChapters(titleUrl: String, html: String, hid: String, mangaUrl: String): List<SChapter> {
+        val capture = runCatching {
+            runner.capture(
+                titleUrl, html,
+                ComixScripts.chapterCapture(hid),
+                timeoutMs = CHAPTER_TIMEOUT_MS,
+            )
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return emptyList()
+        }
+        adoptMaterial(capture.material)
+        val items = runCatching { JSONObject(capture.payload).optJSONArray("items") }.getOrNull()
+            ?: return emptyList()
+        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .mapNotNull { chapterToSChapter(it, hid, mangaUrl) }
+            .distinctBy { it.url }
+            .sortedByDescending { it.chapterNumber }
     }
 
     private fun chapterParams(page: Int) = mapOf(
@@ -450,7 +462,6 @@ class ComixSource @Inject constructor(
         )
     }
 
-    /** Kompaktni format z [ComixScripts.chapterFetch]: {prefix, groups, items:[{i,n,u,g,v,t,c,d}]}. */
     internal fun parseChaptersCompact(payload: JSONObject, hid: String, mangaUrl: String): List<SChapter> {
         val items = payload.optJSONArray("items") ?: return emptyList()
         val prefix = payload.optString("prefix")
