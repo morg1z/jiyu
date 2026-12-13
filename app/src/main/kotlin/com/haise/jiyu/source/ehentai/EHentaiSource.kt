@@ -82,6 +82,9 @@ class EHentaiSource @Inject constructor(
 
     override val supportsTagFilter: Boolean get() = true
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         cachedTags?.let { return@withContext it }
         try {

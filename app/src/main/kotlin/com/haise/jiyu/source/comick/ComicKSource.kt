@@ -84,6 +84,9 @@ class ComicKSource @Inject constructor(
      * "Theme", ne "Genre") - `&genres[]=` proto stačí použít pro všechny vybrané
      * hodnoty, samostatný `&tags=` param navíc nepotřebujeme.
      */
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> =
         getGenreList().map { FilterTag(id = it.slug, label = it.name) }.sortedBy { it.label }
 
