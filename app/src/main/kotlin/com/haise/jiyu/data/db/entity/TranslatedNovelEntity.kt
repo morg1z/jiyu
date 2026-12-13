@@ -10,4 +10,13 @@ data class TranslatedNovelEntity(
     @PrimaryKey val id: String,
     val translatedText: String,
     val createdAt: Long = System.currentTimeMillis(),
+    /**
+     * Hash zdrojového textu, ze kterého překlad vznikl (JIYU-12 - viz
+     * TranslateRepository.novelSourceHash). Kapitola novel je u zdroje EDITABLE obsah
+     * (autor opraví překlep/zkompletuje rozdělanou kapitolu pod stejnou URL) - bez
+     * kontroly identity by se po změně textu servíroval překlad STARÉ verze navždy
+     * (klíč je poziční chapterId, obsah v něm není). Prázdný řetězec = řádek vznikl
+     * před zavedením validace - viz politika důvěry v getCachedNovel.
+     */
+    val sourceHash: String = "",
 )

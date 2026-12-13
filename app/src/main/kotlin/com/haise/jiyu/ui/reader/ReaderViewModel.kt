@@ -725,7 +725,10 @@ class ReaderViewModel @Inject constructor(
         if (text.isBlank()) return
 
         novelTranslationJob = viewModelScope.launch {
-            val cached = translateRepository.getCachedNovel(chapterId, _targetLanguage.value, _sourceLanguage.value)
+            // Text se předává i do cache probe - JIYU-12 validace identity obsahu: bez ní
+            // by se po editaci kapitoly u zdroje servíroval překlad staré verze, přitom
+            // čtečka má čerstvý text přímo v ruce (viz getCachedNovel dokumentace).
+            val cached = translateRepository.getCachedNovel(chapterId, _targetLanguage.value, _sourceLanguage.value, text)
             if (cached != null) {
                 _novelTranslatedText.value = cached
                 preloadNextNovelChapter()

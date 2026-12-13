@@ -339,6 +339,40 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(name)
     }
     @Test
+    fun `MIGRATION_52_53 adds sourceHash to translated_novel preserving legacy rows`() = runTest {
+        val context = context()
+        val name = "v52-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 52, name)
+        // Legacy radek z v52 - bez sourceHash sloupce. Migrace ho musi zachovat s prazdnym
+        // hashem (politika duvery s backfill - viz getCachedNovel), ne ho zahodit.
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(52) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO translated_novel (id, translatedText, createdAt) " +
+                "VALUES ('ch1::Auto::Czech::v44', 'prelozeny text', 123456)"
+        )
+        helper.close()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+        val row = db.translatedNovelDao().getById("ch1::Auto::Czech::v44")!!
+        assertEquals("prelozeny text", row.translatedText)
+        assertEquals("", row.sourceHash)
+        // Novy sloupec je zapisovatelny - hashovy radek projde round-tripem.
+        db.translatedNovelDao().upsert(row.copy(sourceHash = "abcdef0123456789"))
+        assertEquals("abcdef0123456789", db.translatedNovelDao().getById("ch1::Auto::Czech::v44")!!.sourceHash)
+        db.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
     fun `MIGRATION_50_51 adds identity columns as NULL without touching legacy manual edits`() = runTest {
         val context = context()
         val name = "v51-migration-test.db"

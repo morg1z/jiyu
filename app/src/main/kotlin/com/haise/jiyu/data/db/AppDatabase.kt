@@ -46,7 +46,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 52,
+    version = 53,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -528,6 +528,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_52_53 = object : Migration(52, 53) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-12: identita obsahu v cache prekladu novel - bez ni se po editaci
+                // kapitoly u zdroje serviroval preklad stare verze (klic je pozicni).
+                // Prázdna hodnota = legacy radek, politika duvery viz getCachedNovel.
+                db.execSQL("ALTER TABLE `translated_novel` ADD COLUMN `sourceHash` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         val MIGRATION_50_51 = object : Migration(50, 51) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
@@ -595,6 +604,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_49_50,
             MIGRATION_51_52,
             MIGRATION_50_51,
+            MIGRATION_52_53,
         )
     }
 }
