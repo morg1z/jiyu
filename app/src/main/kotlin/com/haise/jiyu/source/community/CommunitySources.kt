@@ -107,7 +107,7 @@ object CommunitySources {
         m("ext:s2manga", "S2Read", "https://s2read.com", "en", tag = "manga-genre", date = "MMMM dd, yyyy", broken = "Domena s2read.com je mrtva (NXDOMAIN, audit 2026-12)"),
         // SamuraiScan - archivni strankovani i razeni web ignoruje (page=N i m_orderby
         // vraci identicky obsah - audit DUP + latest==popular).
-        m("ext:samuraiscan", "SamuraiScan", "https://samuraiscan.com", "es", list = "read", tag = "manga-genre", tags = false, pagination = false, sorts = false),
+        m("ext:samuraiscan", "SamuraiScan", "https://samuraiscan.com", "es", list = "read", tag = "manga-genre", tags = false, pagination = false, sorts = false, broken = "Sluzba ukoncena - samuraiscan.com presmerovava na facebook.com (inventura JIYU-61 2026-07)"),
         m("ext:tankouhentai", "TankouHentai", "https://tankouhentai.com", "pt", adult = true, tag = "manga-genre", date = "dd 'de' MMMMM 'de' yyyy", tags = false),
         m("ext:toonizy", "Toonizy", "https://toonizy.com", "en", adult = true, list = "webtoon", tag = "manga-genre", date = "MMM d, yy"),
         m("ext:topmanhua", "ManhuaTop", "https://manhuatop.org", "en", list = "manhua", tag = "manhua-genre", date = "MM/dd/yyyy"),
@@ -120,7 +120,7 @@ object CommunitySources {
         // ElfToon presunut do vlastni tridy ElfToonSource (CSR web s internim JSON API,
         // Themesia template nefunguje) - id "ext:elftoon" zustava kvuli knihovne.
         t("ext:gaiatoon", "GaiaToon", "https://gaiatoon.com", "tr"),
-        t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar"),
+        t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar", broken = "Sluzba ukoncena - hijala.com presmerovava na discord.com (inventura JIYU-61 2026-07)"),
         t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id"),
         t("ext:kanzenin", "Kanzenin", "https://kanzenin.info", "id", adult = true),
         // KofiScans - isekaikomik.com 301 presmerovava vsechno na

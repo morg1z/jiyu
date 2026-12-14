@@ -981,6 +981,11 @@ class SourceManager @Inject constructor(
             languageOverride = "es", // obsah je spanelsky (overeno zive - html lang="es")
             popularUrl = { root, page, orderby -> "$root/son/page/$page/?m_orderby=$orderby" },
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            // Docasna domena j5z.xyz prestala zit - presmerovava na facebook.com
+            // (service shutdown, inventura JIYU-61 2026-07). Zdroj zustava registrovan
+            // kvuli existujicim knihovnim zaznamum, ale je oznacen jako mrtvy.
+            isBroken = true,
+            brokenReason = "Sluzba ukoncena - samurai.j5z.xyz presmerovava na facebook.com (inventura JIYU-61 2026-07)",
         ),
         // mangademon.com i mangademon.org VYNECHANY - oba stejny skodlivy ad-fraud
         // "Redirecting..." vzor jako drivejsi nalezy (mangayabu.top, kaiscans.org):

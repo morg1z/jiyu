@@ -41,6 +41,8 @@ class LightNovelWpSource(
     private val isAdultOverride: Boolean = false,
     private val dateLocale: Locale = Locale.ENGLISH,
     private val inGlobalSearch: Boolean = false,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     private val root get() = baseUrl.trimEnd('/')

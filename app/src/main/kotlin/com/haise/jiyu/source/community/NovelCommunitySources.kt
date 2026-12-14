@@ -55,10 +55,11 @@ object NovelCommunitySources {
         // ── LightNovelWP (LNReader rodina "lightnovelwp") ───────────────────
         fun lnwp(
             id: String, name: String, url: String, lang: String,
-            archive: String = "series", dateLocale: Locale = Locale.ENGLISH,
+            archive: String = "series", dateLocale: Locale = Locale.ENGLISH, broken: String? = null,
         ) = LightNovelWpSource(
             id = id, name = name, baseUrl = url, client = client,
             archivePath = archive, languageOverride = lang, dateLocale = dateLocale,
+            isBroken = broken != null, brokenReason = broken,
         )
 
         // ── WordPress REST (kategorie = série, posty = kapitoly) ────────────
@@ -128,7 +129,8 @@ object NovelCommunitySources {
             lnwp("ext:lazygirltranslations", "Lazy Girl Translations", "https://lazygirltranslations.com", "en"),
             lnwp("ext:transweaver", "Translation Weaver", "https://transweaver.com", "en"),
             lnwp("ext:teamchman", "TC & Sega", "https://teamchmantranslations.com", "es",
-                dateLocale = Locale.forLanguageTag("es")),
+                dateLocale = Locale.forLanguageTag("es"),
+                broken = "Domena teamchmantranslations.com je mrtva (NXDOMAIN, inventura JIYU-61 2026-07)"),
             lnwp("ext:namevt", "Namevt", "https://namevt.com", "tr", archive = "seri",
                 dateLocale = Locale.forLanguageTag("tr")),
 
