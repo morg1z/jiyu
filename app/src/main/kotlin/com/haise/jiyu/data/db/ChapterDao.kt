@@ -340,41 +340,56 @@ interface ChapterDao {
     //    novejsich timestampoch = pocet DISTINCT chapterNumber, a baseline radky do nej
     //    nikdy nepatri (nejstarsi mozny timestamp), takze vysledek je ekvivalentni
     //    originalnimu COUNT(DISTINCT ...).
+    //
+    // JIYU-41 prepis na exaktne ekvivalentni pipeline s pushdownem (V4): puvodni window-CTE
+    // scanovalo CELOU tabulku kapitol (570 ms pri 290k radcich na SM-S948B). Ted baselines
+    // = MIN per manga (covering index v55), candidates = partitions s post-baseline radky,
+    // relevant = vsechny radky tech partitions - reprezentant se musi vybrat mezi VSEMI
+    // variantami vcetne baseline (baseline varianta rep ukradne a reupload existujici
+    // kapitoly zustane skryty - zamerna konzistence s necitlivosti na reuploady z JIYU-114).
+    // On-device zmereno bitove identicky vystup, median 114 ms (5x zrychleni).
+    // Merici infrastruktura: androidTest perf/FeedQueryVariantsTest.
     @Query("""
-        WITH first_rows AS (
-            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt,
+        WITH baselines AS (
+            SELECT c.mangaId, MIN(c.discoveredAt) as minDisc
+            FROM chapter c
+            INNER JOIN manga m0 ON c.mangaId = m0.id AND m0.inLibrary = 1
+            GROUP BY c.mangaId
+        ), candidates AS (
+            SELECT DISTINCT c.mangaId, c.chapterNumber
+            FROM chapter c
+            INNER JOIN manga m0 ON c.mangaId = m0.id AND m0.inLibrary = 1
+            INNER JOIN baselines b ON b.mangaId = c.mangaId
+            WHERE c.discoveredAt > b.minDisc AND c.discoveredAt > m0.addedAt
+        ), relevant AS (
+            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt, c.language
+            FROM chapter c
+            INNER JOIN candidates ca ON ca.mangaId = c.mangaId AND ca.chapterNumber = c.chapterNumber
+        ), ranked AS (
+            SELECT r.*,
                    ROW_NUMBER() OVER (
-                       PARTITION BY c.mangaId, c.chapterNumber
+                       PARTITION BY r.mangaId, r.chapterNumber
                        ORDER BY
-                           -- JIYU-111: jazykove aware poradi reprezentanta. Feed driv bral
-                           -- slepe nejdriv objeveny radek, zatimco worker/detail preferuji
-                           -- EN - uzivatel tak videl ve feedu indonesky nazev kapitoly,
-                           -- kterou by strict EN gate vubec neotevrel. Poradi zrcadli
-                           -- languageOpenRank v ChapterLanguage.kt: explicitni EN (0),
-                           -- neznamy jazyk null/blank (1 - prochazi strict gate, zdroj
-                           -- jazyk nerozlisuje), teprve pak explicitni ne-EN (2). Uvnitr
-                           -- stejne ranku rozhoduje nejdriv objeveny radek jako drive.
                            CASE
-                               WHEN LOWER(CASE WHEN INSTR(c.language, '-') > 0
-                                               THEN SUBSTR(c.language, 1, INSTR(c.language, '-') - 1)
-                                               ELSE IFNULL(c.language, '') END) = 'en' THEN 0
-                               WHEN c.language IS NULL OR TRIM(c.language) = '' THEN 1
+                               WHEN LOWER(CASE WHEN INSTR(r.language, '-') > 0
+                                               THEN SUBSTR(r.language, 1, INSTR(r.language, '-') - 1)
+                                               ELSE IFNULL(r.language, '') END) = 'en' THEN 0
+                               WHEN r.language IS NULL OR TRIM(r.language) = '' THEN 1
                                ELSE 2
                            END ASC,
-                           c.discoveredAt ASC, c.id ASC
-                   ) AS chapterRowNumber,
-                   MIN(c.discoveredAt) OVER (PARTITION BY c.mangaId) AS minDiscoveredAt
-            FROM chapter c
+                           r.discoveredAt ASC, r.id ASC
+                   ) AS chapterRowNumber
+            FROM relevant r
         ), eligible AS (
-            SELECT f.id as chapterId, f.name as chapterName, f.chapterNumber, f.dateUpload,
-                   f.mangaId, f.sourceId, f.read, f.discoveredAt,
+            SELECT rk.id as chapterId, rk.name as chapterName, rk.chapterNumber, rk.dateUpload,
+                   rk.mangaId, rk.sourceId, rk.read, rk.discoveredAt,
                    m.title as mangaTitle, m.coverUrl
-            FROM first_rows f
-            INNER JOIN manga m ON f.mangaId = m.id
-            WHERE m.inLibrary = 1
-              AND f.chapterRowNumber = 1
-              AND f.discoveredAt > m.addedAt
-              AND f.discoveredAt > f.minDiscoveredAt
+            FROM ranked rk
+            INNER JOIN manga m ON rk.mangaId = m.id
+            INNER JOIN baselines b2 ON b2.mangaId = rk.mangaId
+            WHERE rk.chapterRowNumber = 1
+              AND rk.discoveredAt > m.addedAt
+              AND rk.discoveredAt > b2.minDisc
         ), newer_counts AS (
             SELECT mangaId, discoveredAt,
                    SUM(rowsAtTimestamp) OVER (
