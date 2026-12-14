@@ -85,6 +85,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun AccountScreen(
@@ -319,7 +320,7 @@ private fun SignedOutContent(
         )
         Text(
             stringResource(R.string.account_cloud_title),
-            style = TextStyle(brush = titleGradient, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold),
+            style = screenTitleStyle(fontSize = 26.sp),
         )
         Text(
             stringResource(R.string.account_sync_subtitle),

@@ -71,6 +71,9 @@ fun fontFamilyFor(font: UiFont): FontFamily? = when (font) {
         staticFont(R.font.comic_neue_regular, FontWeight.Normal),
         staticFont(R.font.comic_neue_bold, FontWeight.Bold),
     )
+    // Doto: bundlovany soubor je offline instantace upstream dvouoseho variable fontu
+    // s ROND osou pripnutou na 0 - ostrejsi body jsou v UI ctenarsky lepsi a soubor
+    // je o 45% mensi (245 KB vs 457 KB). Regenerace: fonttools varLib.instancer ROND=0.
     UiFont.DOTO -> FontFamily(
         variableFont(R.font.doto_variable, 400),
         variableFont(R.font.doto_variable, 500),

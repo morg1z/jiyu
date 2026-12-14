@@ -127,6 +127,7 @@ import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /**
  * "Vykrvácí" přes horizontální contentPadding rodičovské LazyVerticalGrid/LazyColumn -
@@ -295,7 +296,7 @@ fun MyListScreen(
                         // vypadajici nez na ostatnich obrazovkach (nahlaseno uzivatelem).
                         Text(
                             text = stringResource(R.string.mylist_title),
-                            style = TextStyle(brush = titleGradient, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp),
+                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             maxLines = 1,
                         )
                         Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)

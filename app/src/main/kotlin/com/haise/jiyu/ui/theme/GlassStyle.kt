@@ -10,9 +10,41 @@ import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Barva nadpisů (dřív duotone gradient, teď jednotná akcentní barva - klidnější, čitelnější) */
 val titleGradient get() = Brush.linearGradient(colors = listOf(TextPrimary, TextPrimary))
+
+/**
+ * Nadpis obrazovky/sekce s gradient brushem. POZOR: ad-hoc `TextStyle(...)` v Compose
+ * NESPAJUJE fontFamily z LocalTextStyle/theme - parametr style se bere jako hotovy,
+ * takze nadpisy postavene na holy TextStyle ignoruji uzivateluv vyber fontu a renderuji
+ * se systemovym (regrese JIYU-119 odchycena na SM-S948B: vsechny gradient titulky
+ * zustavaly v Roboto pri kazdem fontu). Proto helper vychazi z theme typografie
+ * a meni jen vizualni parametry.
+ */
+@androidx.compose.runtime.Composable
+fun screenTitleStyle(
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    letterSpacing: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+    lineHeight: androidx.compose.ui.unit.TextUnit = androidx.compose.ui.unit.TextUnit.Unspecified,
+): androidx.compose.ui.text.TextStyle =
+    androidx.compose.material3.MaterialTheme.typography.headlineMedium.copy(
+        brush = titleGradient,
+        fontSize = fontSize,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+        letterSpacing = letterSpacing,
+        lineHeight = lineHeight,
+    )
+
+/** Sekcni titulky (NovelHome/ComicKHome) - stejny problem, mensi role. */
+@androidx.compose.runtime.Composable
+fun sectionTitleTextStyle(brush: androidx.compose.ui.graphics.Brush): androidx.compose.ui.text.TextStyle =
+    androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
+        brush = brush,
+        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+        fontSize = 16.sp,
+    )
 
 /** Gradient pozadí pro celou obrazovku - jemný, téměř neznatelný přechod */
 val screenGradient get() = Brush.verticalGradient(

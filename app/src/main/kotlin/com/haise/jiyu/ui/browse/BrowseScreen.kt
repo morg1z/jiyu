@@ -100,6 +100,7 @@ import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Hlavní obrazovka Procházet - mřížka zdrojů. Obsah konkrétního zdroje viz [SourceBrowseScreen]. */
 @Composable
@@ -184,7 +185,7 @@ fun BrowseScreen(
                     Box(modifier = Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
                         Text(
                             text = stringResource(R.string.browse_title),
-                            style = TextStyle(brush = titleGradient, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp),
+                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             modifier = Modifier.padding(start = 8.dp),
                         )
                     }
