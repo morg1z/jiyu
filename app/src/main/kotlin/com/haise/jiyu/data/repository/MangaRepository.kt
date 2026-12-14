@@ -116,9 +116,10 @@ class MangaRepository @Inject constructor(
         chapterDao.observeUpdates().debounce(AGGREGATE_DEBOUNCE_MS)
     suspend fun markEverythingRead() = chapterDao.markAllRead()
     fun observeRecentlyRead(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyRead()
-    fun observeContinueReading(): Flow<List<com.haise.jiyu.data.db.ContinueReadingItem>> = mangaDao.observeContinueReading()
-    fun observeRecentlyAdded(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyAdded()
-    fun observeCompleted(): Flow<List<MangaEntity>> = mangaDao.observeCompleted()
+    // Apply the type before limiting the shelf; the full section uses SQLite's LIMIT -1.
+    fun observeContinueReading(type: String = "ALL", limit: Int = 20) = mangaDao.observeContinueReading(type, limit)
+    fun observeRecentlyAdded(type: String = "ALL", limit: Int = 20) = mangaDao.observeRecentlyAdded(type, limit)
+    fun observeCompleted(type: String = "ALL", limit: Int = 20) = mangaDao.observeCompleted(type, limit)
 
     // ── Chapters ─────────────────────────────────────────────────────────────
 

@@ -2,9 +2,11 @@ package com.haise.jiyu.ui.library
 
 import android.content.Context
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.R
+import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.data.db.entity.CATEGORY_COLORS
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
@@ -20,11 +22,13 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -37,6 +41,21 @@ import javax.inject.Inject
 import kotlin.random.Random
 
 enum class LibrarySortOption { TITLE, LAST_UPDATED, UNREAD_COUNT, DATE_ADDED, RANDOM }
+
+internal data class LibraryShelves(
+    val type: String,
+    val recent: List<ContinueReadingItem>,
+    val added: List<MangaEntity>,
+    val completed: List<MangaEntity>,
+)
+
+internal data class LibraryDashboard(
+    val current: ContinueReadingItem?,
+    val libraryCount: Int,
+    val favoriteCount: Int,
+    val minutes: Int,
+    val shelves: LibraryShelves,
+)
 
 sealed interface LocalImportState {
     data object Idle      : LocalImportState
@@ -53,6 +72,7 @@ class LibraryViewModel @Inject constructor(
     private val downloadQueue: DownloadQueue,
     private val localMangaImporter: LocalMangaImporter,
     private val settings: SettingsRepository,
+    private val savedState: SavedStateHandle,
 ) : ViewModel() {
 
     val categories: StateFlow<List<CategoryEntity>> = repository.observeCategories()
@@ -61,16 +81,14 @@ class LibraryViewModel @Inject constructor(
     private val _selectedCategoryId = MutableStateFlow<String?>(null)
     val selectedCategoryId: StateFlow<String?> = _selectedCategoryId.asStateFlow()
 
-    private val _contentTypeFilter = MutableStateFlow("ALL")
-    val contentTypeFilter: StateFlow<String> = _contentTypeFilter.asStateFlow()
-    fun setContentTypeFilter(type: String) { _contentTypeFilter.value = type }
+    val contentTypeFilter = savedState.getStateFlow("libraryType", "ALL")
+    fun setContentTypeFilter(type: String) { savedState["libraryType"] = type }
 
     private val _readingStatusFilter = MutableStateFlow("ALL")
     val readingStatusFilter: StateFlow<String> = _readingStatusFilter.asStateFlow()
     fun setReadingStatusFilter(status: String) { _readingStatusFilter.value = status }
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+    val searchQuery = savedState.getStateFlow("libraryQuery", "")
 
     private val _sortOption = MutableStateFlow(LibrarySortOption.TITLE)
     val sortOption: StateFlow<LibrarySortOption> = _sortOption.asStateFlow()
@@ -91,20 +109,20 @@ class LibraryViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val library: StateFlow<List<MangaEntity>> = combine(
+    internal val libraryResults: Flow<List<MangaEntity>> = combine(
         combine(
             _selectedCategoryId.flatMapLatest { categoryId ->
                 if (categoryId == null) repository.observeLibrary()
                 else repository.observeLibraryInCategory(categoryId)
             },
-            _contentTypeFilter,
+            contentTypeFilter,
             _readingStatusFilter,
         ) { list, typeFilter, statusFilter ->
             var result = if (typeFilter == "ALL") list else list.filter { it.contentType == typeFilter }
             if (statusFilter != "ALL") result = result.filter { it.readingStatus == statusFilter }
             result
         },
-        _searchQuery,
+        searchQuery,
         chapterCounts,
         combine(_sortOption, _sortAscending, ::Pair),
     ) { list, query, counts, (sort, ascending) ->
@@ -124,7 +142,9 @@ class LibraryViewModel @Inject constructor(
             LibrarySortOption.RANDOM       -> filtered.shuffled(Random(randomSeed))
         }
         if (ascending) sorted else sorted.reversed()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }
+
+    val library = libraryResults.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── Historie čtení ───────────────────────────────────────────────────────
     val recentlyRead: StateFlow<List<MangaEntity>> = repository.observeRecentlyRead()
@@ -136,16 +156,13 @@ class LibraryViewModel @Inject constructor(
     // plnou knihovnou vidi po startu falesny prazdny stav "Tva knihovna ceka",
     // dokud Room neemituje (u 1 115 titulu je to viditelne okno). Prazdny stav
     // se smi vykreslit az po potvrzeni, ze knihovna je opravdu prazdna.
-    val continueReading: StateFlow<List<com.haise.jiyu.data.db.ContinueReadingItem>?> = repository.observeContinueReading()
-        .map { it as List<com.haise.jiyu.data.db.ContinueReadingItem>? }
+    val continueReading: StateFlow<List<ContinueReadingItem>?> = repository.observeContinueReading()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val recentlyAdded: StateFlow<List<MangaEntity>?> = repository.observeRecentlyAdded()
-        .map { it as List<MangaEntity>? }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val completed: StateFlow<List<MangaEntity>?> = repository.observeCompleted()
-        .map { it as List<MangaEntity>? }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val downloadedPerManga: StateFlow<Map<String, Int>> = repository.observeDownloadedCountPerManga()
@@ -163,9 +180,33 @@ class LibraryViewModel @Inject constructor(
         .map { it as Int? }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val todayReadingMinutes: StateFlow<Int> = settings.todayReadingTimeMs
-        .map { ms -> (ms / 60_000L).toInt() }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    // Keep the hero and totals global. Replace all three shelves together so a
+    // quick series of taps cannot mix books from different filters.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val shelves = contentTypeFilter.flatMapLatest { type ->
+        val all = type == "ALL"
+        combine(
+            if (all) continueReading.filterNotNull() else repository.observeContinueReading(type),
+            if (all) recentlyAdded.filterNotNull() else repository.observeRecentlyAdded(type),
+            if (all) completed.filterNotNull() else repository.observeCompleted(type),
+        ) { reading, added, finished -> LibraryShelves(type, reading, added, finished) }
+    }
+
+    internal val dashboard: StateFlow<LibraryDashboard?> = combine(
+        continueReading.filterNotNull(), libraryCount.filterNotNull(), favoriteCount.filterNotNull(),
+        settings.todayReadingTimeMs, shelves,
+    ) { reading, count, favorites, ms, rows ->
+        LibraryDashboard(reading.firstOrNull(), count, favorites, (ms / 60_000L).toInt(), rows)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    internal fun sectionItems(section: LibrarySection, type: String): Flow<List<LibrarySectionItem>> = when (section) {
+        LibrarySection.CONTINUE_READING -> repository.observeContinueReading(type, limit = -1)
+            .map { rows -> rows.map { LibrarySectionItem(it.manga, it) } }
+        LibrarySection.RECENTLY_ADDED -> repository.observeRecentlyAdded(type, limit = -1)
+            .map { rows -> rows.map { LibrarySectionItem(it) } }
+        LibrarySection.COMPLETED -> repository.observeCompleted(type, limit = -1)
+            .map { rows -> rows.map { LibrarySectionItem(it) } }
+    }
 
     fun toggleFavorite(mangaId: String, current: Boolean) = viewModelScope.launch {
         repository.setFavorite(mangaId, !current)
@@ -298,7 +339,7 @@ class LibraryViewModel @Inject constructor(
 
     fun selectCategory(id: String?) { _selectedCategoryId.value = id }
 
-    fun setSearchQuery(query: String) { _searchQuery.value = query }
+    fun setSearchQuery(query: String) { savedState["libraryQuery"] = query }
 
     fun setSortOption(option: LibrarySortOption) {
         if (option == LibrarySortOption.RANDOM) randomSeed = System.currentTimeMillis()
