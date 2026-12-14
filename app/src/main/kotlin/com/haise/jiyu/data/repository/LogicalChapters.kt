@@ -37,14 +37,14 @@ object LogicalChapters {
         val pageCount: Int? = null,
         val dateUpload: Long = 0L,
         /** Identita edice (mangaId) - krytí se reportuje per edice. */
-        val editionId: Long,
+        val editionId: String,
     )
 
     /** Krytí jedné logické kapitoly. */
     data class Coverage(
         val logicalNumber: Int,
         /** Edice, které logickou kapitolu mají (celočíselně nebo díly). */
-        val editionIds: Set<Long>,
+        val editionIds: Set<String>,
         /** true = krytá jen desetinnými díly (x.1/x.2), ne celočíselnou kapitolou -
          *  parciální krytí, konvence dílení je scanlačně nestabilní. */
         val partialOnly: Boolean,
@@ -55,16 +55,16 @@ object LogicalChapters {
         val logicalNumber: Int,
         /** Edice, ve kterých je mezera reálně vyplnitelná - prázdné = kapitola
          *  skutečně není dostupná na žádné známé edici (stav pro uživatele). */
-        val fillableFromEditions: Set<Long>,
+        val fillableFromEditions: Set<String>,
     )
 
     /** Kandidát obsahové duplicity pod jiným číslem (JIYU-36) - jen detekce
      *  s nejistotou, nikdy automatická akce. */
     data class DuplicationCandidate(
         val firstNumber: Float,
-        val firstEditionId: Long,
+        val firstEditionId: String,
         val secondNumber: Float,
-        val secondEditionId: Long,
+        val secondEditionId: String,
         /** Signály, které kandidáta zdůvodňují (pro zobrazení uživateli). */
         val evidence: List<String>,
         /** false = signály slabé/konfliktní, označit jako nejistý a progress
@@ -103,7 +103,7 @@ object LogicalChapters {
     /** Stejné celé číslo pod různými neprázdnými volume tagy v jedné edici =
      *  číslování se restartuje per svazek. */
     internal fun detectVolumeScopedNumbering(chapters: List<ChapterFact>): Boolean {
-        val seen = mutableMapOf<Pair<Long, Int>, MutableSet<String>>()
+        val seen = mutableMapOf<Pair<String, Int>, MutableSet<String>>()
         for (ch in chapters) {
             val vol = ch.volume?.trim().orEmpty()
             if (vol.isEmpty()) continue
@@ -116,8 +116,8 @@ object LogicalChapters {
 
     internal fun computeCoverage(chapters: List<ChapterFact>): List<Coverage> {
         // logicalNumber -> (edice s celočíselnou, edice jen s díly)
-        val exact = mutableMapOf<Int, MutableSet<Long>>()
-        val partial = mutableMapOf<Int, MutableSet<Long>>()
+        val exact = mutableMapOf<Int, MutableSet<String>>()
+        val partial = mutableMapOf<Int, MutableSet<String>>()
         for (ch in chapters) {
             val logical = floor(ch.number).toInt()
             val fraction = ch.number - logical
@@ -168,7 +168,7 @@ object LogicalChapters {
         // Per (editionId, volume) vlastní celočíselný běh; mezera se hlásí jen když
         // chybí i globálně (jiná edice/svazek ji může pokrýt - pak není mezerou
         // kanonického titulu, jen absence v edici, což je normální stav).
-        val runs = mutableMapOf<Pair<Long, String>, MutableList<Int>>()
+        val runs = mutableMapOf<Pair<String, String>, MutableList<Int>>()
         for (ch in chapters) {
             val fraction = ch.number - floor(ch.number)
             if (fraction >= 0.001f && fraction <= 0.999f) continue
