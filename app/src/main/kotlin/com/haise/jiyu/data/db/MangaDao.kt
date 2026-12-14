@@ -235,7 +235,11 @@ interface MangaDao {
     @Query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1 AND isFavorite = 1")
     fun observeFavoriteCount(): Flow<Int>
 
-    @Query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1")
+    // JIYU-35: pocita kanonicka dila, ne zdrojove zaznamy - duplicitni edice tehoz
+    // titulu (uzivatelem potvrzene grupovani) se pocitaji jednou. Defenzivne: radek
+    // bez canonicalId (jeste neopraveny import) se pocita jako samostatne dilo,
+    // aby se prazdna skupina neslipla do jedne.
+    @Query("SELECT COUNT(DISTINCT CASE WHEN canonicalId = '' THEN id ELSE canonicalId END) FROM manga WHERE inLibrary = 1")
     fun observeLibraryCount(): Flow<Int>
 
     // ── Statistiky (obrazovka ExtendedStatsScreen) ────────────────────────────

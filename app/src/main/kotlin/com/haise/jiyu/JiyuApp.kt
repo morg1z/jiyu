@@ -187,6 +187,12 @@ class JiyuApp : Application(), Configuration.Provider {
         // na CF hostech vzdycky selhaly.
         cloudflareWarmup.start()
         backfillComickChapters()
+        // JIYU-32: invariant canonicalId u vsech zaznamu (legacy/import cesty, co
+        // ho nevyplni). Levny no-op, kdyz je databaze konzistentni.
+        appScope.launch {
+            runCatching { mangaRepository.repairCanonicalIntegrity() }
+                .onFailure { it.report("db:repairCanonical") }
+        }
     }
 
     /**
