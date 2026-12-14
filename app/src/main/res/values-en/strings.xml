@@ -113,6 +113,9 @@
     <string name="settings_appearance_font_scale_default">Default</string>
     <string name="settings_appearance_font_scale_large">Large</string>
     <string name="settings_appearance_font_scale_xl">Largest</string>
+    <string name="settings_novel_font_title">Novel reading font</string>
+    <string name="settings_novel_font_desc">Independent of app font – changing UI font does not affect reading font</string>
+    <string name="settings_novel_font_inherit">Inherit from app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_teal">Teal</string>
