@@ -52,6 +52,12 @@ data class ClassifiedBubble(
     val bubbleType: BubbleType,
     val isSfx: Boolean,
     val lineCount: Int,
+    /**
+     * Rozlišení skutečného zvukového efektu ([SfxKind.SOUND_EFFECT]) od technického/dekorativního
+     * šumu ([SfxKind.DECORATIVE_NOISE] — vodoznak, číslo stránky, OCR útržek, TOC) pro JIYU-94.
+     * Výchozí hodnota z [isSfx] zachovává kompatibilitu pro ručně sestavené testovací bloky.
+     */
+    val sfxKind: SfxKind = if (isSfx) SfxKind.SOUND_EFFECT else SfxKind.NONE,
 )
 
 /**

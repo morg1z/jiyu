@@ -53,7 +53,10 @@ data class PositionedTranslationBlock(
  * nebo starý cache záznam ještě nedoběhl migrací) projdou beze změny starou heuristikou
  * ([layoutHeuristic]) - viz spec docs/superpowers/specs/2026-07-24-bubble-shape-and-font-design.md.
  */
-fun layoutTranslationBlocks(blocks: List<TranslatedBlock>): List<PositionedTranslationBlock> {
+fun layoutTranslationBlocks(
+    blocks: List<TranslatedBlock>,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+): List<PositionedTranslationBlock> {
     // isUntranslated sourozenec ve STEJNÉ bublině jako přeložený blok - rozšířit sourozence
     // přes jeho glyfy (audit Vagabondu: "MATA-HACHI'S BEEN" zůstalo EN vedle přeloženého
     // "PTÁM SE TĚ." v jedné bublině). Vrací seznam STEJNÉ délky - indexy v positioned
@@ -86,7 +89,7 @@ fun layoutTranslationBlocks(blocks: List<TranslatedBlock>): List<PositionedTrans
     // pres midpoint mezer zustava, protoze ta nikdy kolizi nevyrobi.
     val denseList = isDenseListPage(heuristicBased.map { it.value }.filter { !it.isSfx })
 
-    return shapePositioned + layoutHeuristic(heuristicBased, shapePositioned, denseList)
+    return shapePositioned + layoutHeuristic(heuristicBased, shapePositioned, denseList, sfxMode)
 }
 
 /** Kolik procent užšího z obou rectů se musí vodorovně překrývat, aby šlo o jednu bublinu. */
@@ -196,9 +199,9 @@ internal fun isDegenerateShapeForText(shape: List<BubbleShapePoint>, b: Translat
         if (kotlin.math.abs(textMid - shapeMid) > shapeH * SHAPE_LEAK_OFFCENTER_F) return true
     }
     // Řádkové obsažení i edge-band kontrola jen pro bloky, které se opravdu vykreslují - u
-    // seamCover/SFX/nepřeložených/art se tvar na čtenáře neprojeví a jeho zahození by
+    // seamCover/ponechaných SFX/nepřeložených/art se tvar na čtenáře neprojeví a jeho zahození by
     // zbytečně měnilo layout/clip krytí fragmentů na řezu.
-    if (!b.seamCover && !b.isSfx && !b.isUntranslated && !b.isArtText) {
+    if (!b.seamCover && !b.isPreservedSfx() && !b.isUntranslated && !b.isArtText) {
         if (!shapeRowsContainText(shape, b)) return true
         if (shapeIsEdgeSpanningBand(shape)) return true
     }
@@ -237,7 +240,7 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
         // seamCover fragment se NIKDY neabsorbuje - jeho území kryje vlastní záplata
         // (coverOnly režim) a absorpcí by se maska souseda natáhla přes šev navíc,
         // takže by se tentýž řez překryl dvakrát (audit F13).
-        !seamCover && (isUntranslated || (isSfx && shape == null && originalText.count { it.isLetter() } in 1..2))
+        !seamCover && (isUntranslated || (isPreservedSfx() && shape == null && originalText.count { it.isLetter() } in 1..2))
     if (blocks.none { it.isAbsorbableFragment() }) return blocks
 
     val absorbedInto = mutableMapOf<Int, Int>()
@@ -432,6 +435,7 @@ private fun layoutHeuristic(
     blocks: List<IndexedValue<TranslatedBlock>>,
     shapeObstacles: List<PositionedTranslationBlock> = emptyList(),
     denseList: Boolean = false,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
 ): List<PositionedTranslationBlock> {
     fun verticallyOverlaps(a: NeighborRect, b: NeighborRect) =
         a.topF < b.bottomF + NEARBY_PROXIMITY_F && a.bottomF > b.topF - NEARBY_PROXIMITY_F
@@ -444,10 +448,11 @@ private fun layoutHeuristic(
         // (identity bloků), ne přes `!==` na IndexedValue obálky.
         val peerRects = blocks.filter { it.index != sourceIndex }.map { it.value.toRect() } + obstacleRects
 
-        // SFX blok se sam nevykresluje - nema smysl mu expandovat (nevyditelny box by jen
-        // zbytecne tiskl sousedni dialogove boxy na stranu). Drzi vlastni OCR rect a slouzi
-        // ciste jako prekazka v peerRects ostatnich.
-        if (b.isSfx) {
+        // Ponechaný nebo anotovaný SFX blok se sám v obraze nepřepisuje - nemá smysl mu
+        // expandovat (neviditelný box by jen zbytečně tiskl sousední dialogové boxy na stranu;
+        // anotace se kotví přesně na originální OCR rect). Expanduje jen přeložený SFX
+        // kreslený přímo v obraze ([SfxTranslationMode.TRANSLATE]).
+        if (b.isSfx && (sfxMode != SfxTranslationMode.TRANSLATE || !b.sfxTranslated)) {
             return@map PositionedTranslationBlock(
                 block = b,
                 leftF = b.leftF,

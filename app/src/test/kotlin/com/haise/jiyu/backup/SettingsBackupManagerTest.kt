@@ -48,6 +48,7 @@ class SettingsBackupManagerTest {
         val mustBeExported = setOf(
             "theme", "theme_accent", "reading_mode", "reading_direction",
             "target_language", "source_language", "mangadex_chapter_language",
+            "sfx_translation_mode", "art_text_translation_mode",
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
             "favorite_source_ids", "saved_searches", "custom_css_inject",
             "proxy_host", "proxy_port", "proxy_type",

@@ -70,11 +70,12 @@ internal object TranslationDiagnostics {
                 put("ocrRaw", ocrRawCount)
                 put("detected", classified.size)
                 put("output", blocks.size)
-                put("translated", blocks.count { !it.isSfx && !it.isArtText && !it.isUntranslated })
+                put("translated", blocks.count { it.countsTowardTranslationStats() && !it.isArtText && !it.isUntranslated })
                 put("sfx", blocks.count { it.isSfx })
+                put("sfxTranslated", blocks.count { it.isSfx && it.sfxTranslated && !it.isUntranslated })
                 put("artText", blocks.count { it.isArtText })
-                put("untranslated", blocks.count { it.isUntranslated })
-                put("noLetters", blocks.count { !it.isSfx && !it.isArtText && !it.isUntranslated && !hasTranslatableLetters(it.displayText) })
+                put("untranslated", blocks.count { it.countsTowardTranslationStats() && it.isUntranslated })
+                put("noLetters", blocks.count { it.countsTowardTranslationStats() && !it.isArtText && !it.isUntranslated && !hasTranslatableLetters(it.displayText) })
                 // OCR regiony, ze kterých vubec zadny blok nevysel (dropnuto pred
                 // klasifikaci / slouceno bez zbytku) - hlavni "ztraceny obsah" metrika.
                 put("dropped", (ocrRawCount - blocks.size).coerceAtLeast(0))
@@ -87,6 +88,7 @@ internal object TranslationDiagnostics {
                         put("translated", block.translatedText)
                         put("untranslated", block.isUntranslated)
                         put("sfx", block.isSfx)
+                        if (block.sfxTranslated) put("sfxTranslated", true)
                         // Proc se bublina nevykresli (sfx/untranslated/no_letters) - stejny
                         // predikat jako BubbleOverlayLayer, takze "chybejici bublina" se z
                         // logu pozna rovnou bez dohadovani (viz audit - vynechane repliky).
@@ -94,7 +96,7 @@ internal object TranslationDiagnostics {
                         // (viz recoverBubble) a záplatu pozadí - blok se vykreslí, když
                         // jedno z nich vyjde; skip znamená jen "bez obou je mimo hru".
                         // Tenhle záznam je o statických flag bloku, ne o výsledku recovery.
-                        bubbleSkipReason(block.isSfx, block.isUntranslated, hasTranslatableLetters(block.displayText), block.isArtText, artLettering = block.shape == null && !block.bgUniform)
+                        bubbleSkipReason(block.isPreservedSfx(), block.isUntranslated, hasTranslatableLetters(block.displayText), block.isArtText, artLettering = block.shape == null && !block.bgUniform)
                             ?.let { put("skip", it) }
                         put("box", JSONArray(listOf(block.leftF, block.topF, block.rightF, block.bottomF)))
                         put("hasShape", block.shape != null)
@@ -135,26 +137,32 @@ internal object TranslationDiagnostics {
         pageIndex: Int,
         positioned: List<PositionedTranslationBlock>,
         fixes: Map<Int, BubbleOverlayFix>,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+        artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
     ) {
-        // Klíč = URL + obsah bloků. String.hashCode() tady NE - dvě různé bubliny
+        // Klíč = URL + režimy + obsah bloků. String.hashCode() tady NE - dvě různé bubliny
         // se stejným hashem by se sloučily a druhá stránka by se do logu
         // nedostala (není to hypotetické - dedupe key má jen ~32 bitů entropie).
-        val dedupeKey = pageUrl + "#" + positioned.joinToString("|") {
-            "${it.block.originalText}:${it.block.bgUniform}:${it.block.shape != null}"
+        val dedupeKey = "$pageUrl#${sfxMode.key}:${artTextMode.key}#" + positioned.joinToString("|") {
+            "${it.block.originalText}:${it.block.bgUniform}:${it.block.shape != null}:${it.block.sfxTranslated}"
         }
         synchronized(lock) {
             if (!recentRenderKeys.add(dedupeKey)) return
             while (recentRenderKeys.size > 64) recentRenderKeys.remove(recentRenderKeys.first())
         }
+        val decisions = positioned.indices.map { i ->
+            renderDecision(positioned[i].block, fixes[i], sfxMode, artTextMode)
+        }
         write(context, JSONObject().apply {
             put("kind", "render_page")
             put("pageIndex", pageIndex)
             put("pageUrl", pageUrl)
+            put("sfxMode", sfxMode.key)
+            put("artTextMode", artTextMode.key)
             put("coverage", JSONObject().apply {
-                // Pozor: iterace přes indexy, ne indexOf - dva shodné bloky by vrátily
-                // stejný index (dataclass rovnost) a druhý by počítal s cizím fixem.
-                put("rendered", positioned.indices.count { renderSkipReason(positioned[it].block, fixes[it]) == null })
-                put("skipped", positioned.indices.count { renderSkipReason(positioned[it].block, fixes[it]) != null })
+                put("rendered", decisions.count { it !is BlockRenderDecision.Skip })
+                put("annotated", decisions.count { it is BlockRenderDecision.RenderAnnotation })
+                put("skipped", decisions.count { it is BlockRenderDecision.Skip })
                 put("patchesBuilt", fixes.values.count { it.patchState == PatchState.BUILT })
                 put("patchesPlanned", fixes.values.count { it.patchState != PatchState.NOT_PLANNED })
                 put("recoveryAttempted", fixes.values.count { it.recoveryState != RecoveryState.NOT_CANDIDATE })
@@ -164,21 +172,26 @@ internal object TranslationDiagnostics {
                 positioned.forEachIndexed { i, pos ->
                     val b = pos.block
                     val fix = fixes[i]
-                    val skip = renderSkipReason(b, fix)
+                    val decision = decisions[i]
                     put(JSONObject().apply {
                         put("i", i)
                         put("original", b.originalText)
                         put("display", b.displayText)
-                        if (skip != null) put("skip", skip) else put(
-                            "mode",
-                            bubbleRenderMode(
-                                hasShape = b.shape != null,
-                                bgUniform = b.bgUniform,
-                                hasPatch = fix?.patch != null,
-                                hasRecoveredShape = fix?.recovered != null,
-                                recoveredPatch = fix?.patch != null,
-                            ),
-                        )
+                        when (decision) {
+                            is BlockRenderDecision.Skip -> put("skip", decision.reason)
+                            BlockRenderDecision.SeamCover -> put("mode", "seam_cover")
+                            BlockRenderDecision.RenderAnnotation -> put("mode", "annotation")
+                            BlockRenderDecision.RenderInPlace -> put(
+                                "mode",
+                                bubbleRenderMode(
+                                    hasShape = b.shape != null,
+                                    bgUniform = b.bgUniform,
+                                    hasPatch = fix?.patch != null,
+                                    hasRecoveredShape = fix?.recovered != null,
+                                    recoveredPatch = fix?.patch != null,
+                                ),
+                            )
+                        }
                         put("hasShape", b.shape != null)
                         put("bgUniform", b.bgUniform)
                         if (fix != null) {
@@ -196,22 +209,24 @@ internal object TranslationDiagnostics {
     }
 
     /**
-     * Skutečný skip důvod PŘI VYKRESLOVÁNÍ - na rozdíl od aproximace v "page" záznamu zná
-     * výsledek záplaty i recovery, takže art_lettering hlásí jen blok, co doopravdy
-     * zůstal nepřekreslený (bez záplaty i bez obnoveného obrysu).
+     * Skutečný render verdikt PŘI VYKRESLOVÁNÍ - sdílí jedinou politiku
+     * [decideBlockPresentation] s `BubbleOverlayLayer`, takže logy a obrazovka
+     * nemohou nikdy říkat dvě různé věci.
      */
-    private fun renderSkipReason(block: TranslatedBlock, fix: BubbleOverlayFix?): String? {
-        val artLettering = block.shape == null && !block.bgUniform &&
-            fix?.recovered == null && fix?.patch == null
-        return bubbleSkipReason(
-            isSfx = block.isSfx,
-            isUntranslated = block.isUntranslated,
-            hasTranslatableLetters = hasTranslatableLetters(block.displayText),
-            isArtText = block.isArtText,
-            leakedToken = hasLeakedToken(block.displayText),
-            artLettering = artLettering,
-        )
-    }
+    private fun renderDecision(
+        block: TranslatedBlock,
+        fix: BubbleOverlayFix?,
+        sfxMode: SfxTranslationMode,
+        artTextMode: ArtTextTranslationMode,
+    ): BlockRenderDecision = decideBlockPresentation(
+        block = block,
+        sfxMode = sfxMode,
+        artTextMode = artTextMode,
+        hasRecoveredShape = fix?.recovered != null,
+        hasPatch = fix?.patch != null,
+        patchAttemptFailed = fix?.patchState?.isFailedPatchAttempt() == true,
+        awaitingRecoveryCheck = false,
+    )
 
     /** Klíče nedávno zaznamenaných render stránek - dedup scroll tam-zpět (viz recordRender). */
     private val recentRenderKeys = LinkedHashSet<String>()

@@ -238,7 +238,7 @@ class TranslateRepository @Inject constructor(
      * nevolá API pri kazdem zobrazeni.
      */
     internal fun hasDegradedBlocks(blocks: List<TranslatedBlock>): Boolean =
-        blocks.any { it.degraded && !it.isSfx && !it.isArtText }
+        blocks.any { it.degraded && it.countsTowardTranslationStats() && !it.isArtText }
 
     private fun degradedRetriedAdd(cacheId: String): Boolean {
         if (degradedRetriedPages.size > MAX_SINGLETON_CACHE_ENTRIES) degradedRetriedPages.clear()
@@ -251,7 +251,7 @@ class TranslateRepository @Inject constructor(
 
     internal fun hasRetryableUntrans(blocks: List<TranslatedBlock>): Boolean =
         blocks.any {
-            it.isUntranslated && !it.isSfx && !it.isArtText && !it.seamCover &&
+            it.isUntranslated && it.countsTowardTranslationStats() && !it.isArtText && !it.seamCover &&
                 // TR-13: stejný práh jako fillUntranslatedBlocks (>=2 písmena) - blok
                 // s jedním písmenem by stránku držel "retryable" donekonečna, ale
                 // repair cesta ho nikdy neopraví, takže retry bylo jen mrhání API.
@@ -505,6 +505,7 @@ class TranslateRepository @Inject constructor(
         targetLanguage: String = "Czech",
         sourceLanguage: String = "Auto",
         forceRefresh: Boolean = false,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
         onAdjacentPageRewritten: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit = { _, _ -> },
     ): List<TranslatedBlock> =
         // TR-6: celá read-modify-write sekvence pod per-chapter mutexem - viz
@@ -513,7 +514,7 @@ class TranslateRepository @Inject constructor(
         chapterMutex(chapterId).withLock {
             translatePageSerialized(
                 pageUrl, chapterId, mangaId, pageIndex,
-                targetLanguage, sourceLanguage, forceRefresh, onAdjacentPageRewritten,
+                targetLanguage, sourceLanguage, forceRefresh, sfxMode, onAdjacentPageRewritten,
             )
         }
 
@@ -530,6 +531,7 @@ class TranslateRepository @Inject constructor(
         // jako pri normalnim cache-miss, takze existujici radek proste prepise (upsert =
         // REPLACE podle primarniho klice cacheId). Zadny novy zapis navic netreba.
         forceRefresh: Boolean = false,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
         /**
          * Ozve se, když dedup přešité bubliny přepíše cache PŘEDCHOZÍ stránky
          * (poražený fragment dostane seamCover - viz dropSliceBoundaryDuplicates). Bez
@@ -539,13 +541,14 @@ class TranslateRepository @Inject constructor(
          */
         onAdjacentPageRewritten: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit = { _, _ -> },
     ): List<TranslatedBlock> {
-        if (!forceRefresh) getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pageUrl)?.let { cached ->
+        val translateSfx = sfxMode.translatesSfx
+        if (!forceRefresh) getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pageUrl, sfxMode)?.let { cached ->
             // Echo retry: cache stránky s isUntranslated bloky (model vrátil echo) se
             // považuje za hotovou jen po první retry v session - jinak by taková
             // bublina zůstala EN napořád (audit RWS ch.215 p91: "HUMANS, DON'T" drželo
             // EN přes všechna další otevření). Set.add -> true jen při prvním pokusu;
             // trvale nepřeložitelný text tak nevolá API při každém zobrazení stránky.
-            val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage)
+            val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx)
             if (!hasRetryableUntrans(cached) || !untransRetriedAdd(key)) {
                 // Degraded retry (JIYU-98): stránka ze záložního modelu se přepočítá
                 // jednou za session, když už je primární řetězec zase obslužný - bez
@@ -636,7 +639,7 @@ class TranslateRepository @Inject constructor(
         // něj může fragment odebrat a přepsat; psát napařené opravy zpátky do strojové
         // cache by posuny/editace zdvojilo (naparují se znovu při každém čtení).
         val previousRaw = if (pageIndex > 0) {
-            dao.getById(cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage))?.deserialize().orEmpty()
+            dao.getById(cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx))?.deserialize().orEmpty()
         } else {
             emptyList()
         }
@@ -657,7 +660,7 @@ class TranslateRepository @Inject constructor(
         val usedModels = mutableListOf<String>()
         val onModel: (String?) -> Unit = { m -> if (m != null) usedModels += m }
         val chainBlocks = if (!groqClient.isConfigured) {
-            translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId) ?: emptyList()
+            translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) ?: emptyList()
         } else if (targetLanguage == "Czech") {
             // 1) Gemini. 2) Stejný "ultra" prompt (komprese/sylabické dělení), ale přes OpenRouter
             //    free-tier model (provider="openrouter") - zachytí Gemini-specifické selhání
@@ -687,14 +690,15 @@ class TranslateRepository @Inject constructor(
                 // z prvního Gemini kroku odmítnout, když je zdravá alternativa.
                 { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
                     acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
+                    translateSfx = translateSfx,
                     onModel = onModel) },
-                { translateWithGemini(classified, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, onModel = onModel) },
-                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage) },
-                { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, onModel = onModel) },
-                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId) },
+                { translateWithGemini(classified, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
         } else {
             // GeminiUltraPrompt je psaný natvrdo pro češtinu, takže pro jiné cílové jazyky
@@ -703,11 +707,11 @@ class TranslateRepository @Inject constructor(
             // "manga"/"novel" prompt parametrizovaný cílovým jazykem, viz translate-proxy
             // systemPromptFor).
             translateChain(
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, onModel = onModel) },
-                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage) },
-                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
         }
         if (chainBlocks.isEmpty()) return emptyList()
@@ -717,8 +721,9 @@ class TranslateRepository @Inject constructor(
         val linted = flagSuspiciousCzechOutput(chainBlocks, classified, targetLanguage)
         val filled = fillUntranslatedBlocks(
             linted, classified,
-            gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, onModel = onModel),
+            gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel),
             qualityGate = { b, c -> isRetryResultSuspicious(b.translatedText, c.raw.text, targetLanguage) },
+            translateSfx = translateSfx,
         )
         // Degradovaný upstream model (vyčerpaná kvóta primárního - viz DEGRADED_MODELS)
         // se propíše na bloky, ať UI i při znovuotevření z cache pozná, že kvalita byla
@@ -764,7 +769,7 @@ class TranslateRepository @Inject constructor(
         if (marked != previousRaw) {
             dao.upsert(
                 TranslatedPageEntity(
-                    id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage),
+                    id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
                     blocksJson = marked.serialize(),
                 ),
             )
@@ -779,7 +784,7 @@ class TranslateRepository @Inject constructor(
         // Voláme dropSliceBoundaryDuplicates s prohozenými rolemi: "current"=next stránka
         // (její horní fragmenty), "previous"=tahle (její spodní fragmenty).
         val nextRaw = dao.getById(
-            cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage),
+            cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
         )?.deserialize().orEmpty()
         if (nextRaw.isNotEmpty()) {
             // Dedup nad RAW záznamem (ne nad withManualEdits) - ruční opravy nemění
@@ -807,7 +812,7 @@ class TranslateRepository @Inject constructor(
             if (nextDedup.kept != nextRaw) {
                 dao.upsert(
                     TranslatedPageEntity(
-                        id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage),
+                        id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
                         blocksJson = nextDedup.kept.serialize(),
                     ),
                 )
@@ -837,7 +842,7 @@ class TranslateRepository @Inject constructor(
         // TEĎ, jen se takový výsledek neuloží natrvalo - příští (nevynucené) otevření
         // stejné stránky tak dostane novou šanci na správný překlad, místo aby zůstalo
         // navždy zamrzlé na jednou vadné odpovědi.
-        val cacheableText = dedupedBlocks.filter { !it.isSfx }.joinToString(" ") { it.translatedText }
+        val cacheableText = dedupedBlocks.filter { it.countsTowardTranslationStats() }.joinToString(" ") { it.translatedText }
         // Degradovaný model (viz DEGRADED_MODELS) se ULOŽÍ stejně - dřív se výsledek z
         // záložního modelu zahazoval, aby příští otevření zkusilo lepší model. V praxi ale
         // proxy při vyčerpané denní kvótě jede degradovaně celý den, takže se každé otevření
@@ -845,7 +850,7 @@ class TranslateRepository @Inject constructor(
         // degradaci držela dál). Kvalitu už hlídají per-blok gaty výše (lint, self-review,
         // safety gate) a refresh existuje přes manuální "přeložit znovu" na stránce.
         if (!isWrongTargetLanguage(cacheableText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
-            dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage), blocksJson = dedupedBlocks.serialize()))
+            dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx), blocksJson = dedupedBlocks.serialize()))
         }
         // Ručně opravené bubliny se napařují AŽ TEĎ, na čerstvý strojový překlad, a do cache
         // se schválně neukládají - cache se při zvednutí PIPELINE_VERSION zahodí, kdežto oprava
@@ -1018,6 +1023,7 @@ class TranslateRepository @Inject constructor(
         mangaId: String,
         targetLanguage: String = "Czech",
         sourceLanguage: String = "Auto",
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
         onOcrProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> },
         onPageFailed: suspend (pageIndex: Int) -> Unit = {},
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
@@ -1027,7 +1033,7 @@ class TranslateRepository @Inject constructor(
         // jinou kapitolu běží paralelně dál; pro stejnou se počká - výsledek pak
         // dostane z cache, kterou první běh právě zaplnil.
         chapterMutex(chapterId).withLock {
-            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, onOcrProgress, onPageFailed, onPageReady)
+            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, sfxMode, onOcrProgress, onPageFailed, onPageReady)
         }
     }
 
@@ -1038,13 +1044,15 @@ class TranslateRepository @Inject constructor(
         mangaId: String,
         targetLanguage: String,
         sourceLanguage: String,
+        sfxMode: SfxTranslationMode,
         onOcrProgress: suspend (done: Int, total: Int) -> Unit,
         onPageFailed: suspend (pageIndex: Int) -> Unit,
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
     ) {
+        val translateSfx = sfxMode.translatesSfx
         val uncached = mutableListOf<Int>()
         for (pageIndex in pages.indices) {
-            val cached = getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pages[pageIndex])
+            val cached = getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pages[pageIndex], sfxMode)
             if (cached != null) {
                 onPageReady(pageIndex, cached)
                 // Echo retry - viz translatePage: stránka s untrans bloky se do fronty
@@ -1052,7 +1060,7 @@ class TranslateRepository @Inject constructor(
                 // takže čtenář mezitím vidí stávající originál místo čekání na nic).
                 // Jednou za session - trvale nepřeložitelný text tak nežere volání
                 // při každém spuštění překladu kapitoly.
-                val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage)
+                val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx)
                 if (hasRetryableUntrans(cached) && untransRetriedAdd(key)) {
                     uncached += pageIndex
                 } else if (hasDegradedBlocks(cached) && anyPrimaryAvailable() && degradedRetriedAdd(key)) {
@@ -1266,7 +1274,7 @@ class TranslateRepository @Inject constructor(
             val chunkModels = mutableListOf<String>()
             val onModel: (String?) -> Unit = { m -> if (m != null) chunkModels += m }
             val chainBlocks = if (!groqClient.isConfigured) {
-                translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId) ?: emptyList()
+                translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) ?: emptyList()
             } else if (targetLanguage == "Czech") {
                 translateChain(
                     // První Gemini krok degradovaný model ODMÍTNE, když je po cestě
@@ -1275,25 +1283,26 @@ class TranslateRepository @Inject constructor(
                     // zdravý (hlášené "po jedné kapitole omezená kvalita").
                     { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
                         acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
+                        translateSfx = translateSfx,
                         onModel = onModel) },
-                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage) },
+                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
                     // Poslední pojistka před on-device: degradovaný překlad je pořád
                     // lepší než žádný - skipHealthCheck, protože první krok providera
                     // za degradaci mohl odstavit.
-                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, onModel = onModel) },
-                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId) },
+                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
             } else {
                 translateChain(
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, onModel = onModel) },
-                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage) },
-                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
             }
 
@@ -1316,8 +1325,9 @@ class TranslateRepository @Inject constructor(
             val linted = flagSuspiciousCzechOutput(chainBlocks, flatBubbles, targetLanguage)
             val filled = fillUntranslatedBlocks(
                 linted, flatBubbles,
-                gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, onModel = onModel),
+                gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel),
                 qualityGate = { b, c -> isRetryResultSuspicious(b.translatedText, c.raw.text, targetLanguage) },
+                translateSfx = translateSfx,
             )
             // Degradace platí pro celou dávku najednou - bubliny z ní se rozdělují po
             // stránkách až dodatečně, takže slabý model zasáhl i stránky, kde se nic
@@ -1344,7 +1354,7 @@ class TranslateRepository @Inject constructor(
                 // pošleme opravený seznam (putTranslatedPage jen přepíše mapu; progress
                 // se přitom nesmí navyšovat - viz emittedPages v ReaderViewModel).
                 val previousRaw = dao.getById(
-                    cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage),
+                    cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
                 )?.deserialize().orEmpty()
                 val dedup = dropSliceBoundaryDuplicates(untrimmedPageBlocks, previousRaw)
                 var pageBlocks = dedup.kept
@@ -1361,7 +1371,7 @@ class TranslateRepository @Inject constructor(
                     }
                     dao.upsert(
                         TranslatedPageEntity(
-                            id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage),
+                            id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
                             blocksJson = marked.serialize(),
                         ),
                     )
@@ -1372,7 +1382,7 @@ class TranslateRepository @Inject constructor(
                 // nestahla -> zadny cache zaznam). Bez kontroly by se dvojice fragmentu
                 // na rezu N/N+1 vykreslila obema smery (viz translatePage vyse).
                 val nextRaw = dao.getById(
-                    cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage),
+                    cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
                 )?.deserialize().orEmpty()
                 if (nextRaw.isNotEmpty()) {
                     val nextDedup = dropSliceBoundaryDuplicates(nextRaw, pageBlocks)
@@ -1392,7 +1402,7 @@ class TranslateRepository @Inject constructor(
                     if (nextDedup.kept != nextRaw) {
                         dao.upsert(
                             TranslatedPageEntity(
-                                id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage),
+                                id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
                                 blocksJson = nextDedup.kept.serialize(),
                             ),
                         )
@@ -1410,32 +1420,31 @@ class TranslateRepository @Inject constructor(
                     ocrRawCount = ocrRawCounts[pageIndex] ?: 0,
                 )
                 chapterBlocks += pageBlocks.size
-                chapterTranslated += pageBlocks.count { !it.isSfx && !it.isUntranslated }
+                chapterTranslated += pageBlocks.count { it.countsTowardTranslationStats() && !it.isUntranslated }
                 chapterSfx += pageBlocks.count { it.isSfx }
-                chapterUntranslated += pageBlocks.count { it.isUntranslated }
+                chapterUntranslated += pageBlocks.count { it.countsTowardTranslationStats() && it.isUntranslated }
                 if (pageBlocks.isNotEmpty()) {
                     // Stejný důvod jako u translatePage výš - accept-best-available výsledek se
                     // pořád zobrazí (onPageReady níž), jen se neuloží natrvalo do cache.
                     // Degradovaný model se ukládá taky - viz komentář u translatePage: jinak se
                     // při celodenně vyčerpané kvótě každé otevření kapitoly překládalo znovu.
-                    val cacheableText = pageBlocks.filter { !it.isSfx }.joinToString(" ") { it.translatedText }
+                    val cacheableText = pageBlocks.filter { it.countsTowardTranslationStats() }.joinToString(" ") { it.translatedText }
                     if (!isWrongTargetLanguage(cacheableText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
-                        dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage), blocksJson = pageBlocks.serialize()))
+                        dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx), blocksJson = pageBlocks.serialize()))
                     }
                 }
                 onPageReady(pageIndex, pageBlocks)
-                // Tichá per-page ztráta UVNITŘ úspěšné dávky: stránka měla ne-SFX
-                // bubliny (dialog/titulek), ale výsledek pro ni nemá žádný
-                // přeložený blok - model je zahodil (nedodržel počet řádků,
-                // zabalil ji jako SFX...). chain_empty výš chytá jen dávku, co
-                // nevrátila NIC - sem propadne stránka, jejíž chunk přeložil
-                // sousedy a ji vynechal. Bez flagu byla k nerozeznání od stránky
-                // bez textu (hlášená str. 13 Vagabond ch7 - "ARRGH!! YOU
-                // BASTARD!" dvakrát tiše zmizel). Vykreslí se retry chip.
+                // Tichá per-page ztráta UVNITŘ úspěšné dávky: stránka měla překladatelné
+                // bubliny (dialog/titulek, případně SFX při zapnutém překladu SFX), ale
+                // výsledek pro ni nemá žádný přeložený blok - model je zahodil (nedodržel
+                // počet řádků, zabalil ji jako SFX...). chain_empty výš chytá jen dávku, co
+                // nevrátila NIC - sem propadne stránka, jejíž chunk přeložil sousedy a ji
+                // vynechal. Bez flagu byla k nerozeznání od stránky bez textu (hlášená str. 13
+                // Vagabond ch7 - "ARRGH!! YOU BASTARD!" dvakrát tiše zmizel). Vykreslí se retry chip.
                 // POZOR až PO onPageReady - putTranslatedPage u neprázdného
                 // emitu fail flag hned smaže (řeší "samovolný" repair retry).
-                if (pageBlocks.none { !it.isSfx && !it.isUntranslated } &&
-                    bubblesByPage[pageIndex].orEmpty().any { !it.isSfx }
+                if (pageBlocks.none { it.countsTowardTranslationStats() && !it.isUntranslated } &&
+                    bubblesByPage[pageIndex].orEmpty().any { shouldTranslateBubble(it, translateSfx) }
                 ) {
                     onPageFailed(pageIndex)
                 }
@@ -1500,6 +1509,8 @@ class TranslateRepository @Inject constructor(
         // Přeskočit ProviderHealth odstavení - jen pro pojistný krok na konci řetězce
         // (viz komentář u parametru v GeminiTranslateClient.translateBubbles).
         skipHealthCheck: Boolean = false,
+        /** Zda do překladové dávky zahrnout i skutečné zvukové efekty (JIYU-94). */
+        translateSfx: Boolean = false,
         // Zpětná volba pro hlášení upstream modelu, který doopravdy odpověděl (viz
         // GeminiTranslationResponse.model) - volající podle něj pozná degradaci na
         // slabší záložní model a takový výsledek necachuje (viz translatePage).
@@ -1516,7 +1527,7 @@ class TranslateRepository @Inject constructor(
         val substitution = GlossaryPlaceholders.substitute(classified, glossaryRepository.getProtectedEntries(mangaId, targetLanguage))
         // Poslední nahlášený model - pro diagnostiku provider záznamu (viz níže).
         var lastModel: String? = null
-        val response = geminiClient.translateBubbles(substitution.classified, glossary, provider, mangaContext, previousLines, skipHealthCheck)
+        val response = geminiClient.translateBubbles(substitution.classified, glossary, provider, mangaContext, previousLines, skipHealthCheck, translateSfx = translateSfx)
             ?.let(substitution::restoreResponse) ?: return null
         lastModel = response.model
         if (!acceptDegradedModel && response.model in DEGRADED_MODELS) {
@@ -1536,7 +1547,7 @@ class TranslateRepository @Inject constructor(
         // navíc, a bez něj by se místo překladu vykreslil anglický originál, prázdná bublina,
         // nebo zacyklený nesmysl (viz [TranslationMerge] a uživatelské screenshoty s
         // "THE FIRST PLACE.").
-        val missing = retryIndicesWithQualityChecks(classified, response.bubbles.associateBy { it.id })
+        val missing = retryIndicesWithQualityChecks(classified, response.bubbles.associateBy { it.id }, translateSfx = translateSfx)
         var byId = if (missing.isEmpty()) {
             response.bubbles.associateBy { it.id }
         } else {
@@ -1547,6 +1558,7 @@ class TranslateRepository @Inject constructor(
                 mangaContext = mangaContext,
                 previousLines = previousLines,
                 skipHealthCheck = skipHealthCheck,
+                translateSfx = translateSfx,
             )?.let(substitution::restoreResponse)
                 ?.also { lastModel = it.model; onModel(it.model) }
             mergeRetry(response.bubbles.associateBy { it.id }, missing, retryResponse, classified)
@@ -1560,11 +1572,11 @@ class TranslateRepository @Inject constructor(
         // ani druhy pokus neni ve spravnem jazyce, pouzije se stejne (accept-best-available,
         // ne úplné selhání celé stránky).
         val combinedText = classified.indices
-            .filter { i -> !classified[i].isSfx }
+            .filter { i -> shouldTranslateBubble(classified[i], translateSfx) }
             .mapNotNull { i -> byId[i]?.translated?.trim()?.takeIf { it.isNotEmpty() && it != GeminiUltraPrompt.UNTRANSLATED_MARKER } }
             .joinToString(" ")
         if (isWrongTargetLanguage(combinedText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
-            val wholeBatchRetry = geminiClient.translateBubbles(substitution.classified, glossary, provider, mangaContext, previousLines, skipHealthCheck)
+            val wholeBatchRetry = geminiClient.translateBubbles(substitution.classified, glossary, provider, mangaContext, previousLines, skipHealthCheck, translateSfx = translateSfx)
                 ?.let(substitution::restoreResponse)
                 ?.also { lastModel = it.model; onModel(it.model) }
             if (wholeBatchRetry != null) byId = wholeBatchRetry.bubbles.associateBy { it.id }
@@ -1590,7 +1602,7 @@ class TranslateRepository @Inject constructor(
         // bublin v seznamu, na které translateChapter spoléhá při rozdělování jedné dávky
         // (víc stránek najednou) zpátky po stránkách podle počtu bublin.
         val result = classified.mapIndexed { i, c ->
-            if (c.isSfx) return@mapIndexed sfxBlock(c)
+            if (!shouldTranslateBubble(c, translateSfx)) return@mapIndexed sfxBlock(c)
             val t = byId[i]
             // Bublina je "nepřeložená" ve čtyřech případech: model vrátil UNTRANSLATED_MARKER
             // (OCR nedává smysl, viz prompt), vrátil prázdný řetězec, vynechal ji v odpovědi
@@ -1630,8 +1642,11 @@ class TranslateRepository @Inject constructor(
                 displayText = if (isUntranslated) c.raw.text else ensureFallbackHyphens(validatedDisplay),
                 bgColorArgb = c.raw.bgColorTopArgb,
                 bgColorBottomArgb = c.raw.bgColorBottomArgb,
-                isSfx = false,
-                isArtText = !isUntranslated && isArtTextEcho(c.raw.text, translatedText),
+                isSfx = c.isSfx,
+                sfxTranslated = c.isSfx,
+                // isArtTextEcho hlídá logo/titul (Vagakond->Vagabond); na krátká přeložená SFX
+                // se nesmí použít (jinak by např. PING->CINK lev<=2 označil jako echo a zahodil).
+                isArtText = !c.isSfx && !isUntranslated && isArtTextEcho(c.raw.text, translatedText),
                 lineCount = c.lineCount,
                 shape = c.raw.shape,
                 bubbleType = c.bubbleType,
@@ -1640,7 +1655,7 @@ class TranslateRepository @Inject constructor(
                 nativeLineHeightF = c.raw.nativeLineHeightF,
             )
         }
-        TranslationDiagnostics.recordProvider(context, provider, result.count { !it.isSfx }, result.count { !it.isSfx && it.isUntranslated }, targetLanguage, model = lastModel)
+        TranslationDiagnostics.recordProvider(context, provider, result.count { it.countsTowardTranslationStats() }, result.count { it.countsTowardTranslationStats() && it.isUntranslated }, targetLanguage, model = lastModel)
         return result.ifEmpty { null }
     }
 
@@ -1660,10 +1675,11 @@ class TranslateRepository @Inject constructor(
         provider: String = "groq",
         mangaContext: String = "",
         previousLines: List<String> = emptyList(),
+        translateSfx: Boolean = false,
         // Viz translateWithGemini - hlášení upstream modelu, který doopravdy odpověděl.
         onModel: (String?) -> Unit = {},
     ): List<TranslatedBlock>? {
-        val toTranslate = classified.filter { !it.isSfx }
+        val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
         // Stejná substituce jako v translateWithGemini (viz [GlossaryPlaceholders]), ale
         // jednodušší obnova - Groq cesta nemá echo "original" k porovnání (viz níže, výsledek
         // se páruje POZICÍ, ne id), takže stačí vrátit tokeny zpátky přímo v odpovědi.
@@ -1743,7 +1759,7 @@ class TranslateRepository @Inject constructor(
 
         var ti = 0
         val groqBlocks = classified.map { c ->
-            if (c.isSfx) {
+            if (!shouldTranslateBubble(c, translateSfx)) {
                 sfxBlock(c)
             } else {
                 val raw = translations.getOrNull(ti)?.trim()?.let { substitution.restoreTranslatedOnly(it) }
@@ -1782,8 +1798,9 @@ class TranslateRepository @Inject constructor(
                     displayText = if (isUntranslated) translated else ensureFallbackHyphens(translated),
                     bgColorArgb = c.raw.bgColorTopArgb,
                     bgColorBottomArgb = c.raw.bgColorBottomArgb,
-                    isSfx = false,
-                    isArtText = !isUntranslated && isArtTextEcho(c.raw.text, translated),
+                    isSfx = c.isSfx,
+                    sfxTranslated = c.isSfx,
+                    isArtText = !c.isSfx && !isUntranslated && isArtTextEcho(c.raw.text, translated),
                     lineCount = c.lineCount,
                     shape = c.raw.shape,
                     bubbleType = c.bubbleType,
@@ -1793,7 +1810,7 @@ class TranslateRepository @Inject constructor(
                 )
             }
         }
-        TranslationDiagnostics.recordProvider(context, "$provider-bare", groqBlocks.count { !it.isSfx }, groqBlocks.count { !it.isSfx && it.isUntranslated }, targetLanguage, model = lastModel)
+        TranslationDiagnostics.recordProvider(context, "$provider-bare", groqBlocks.count { it.countsTowardTranslationStats() }, groqBlocks.count { it.countsTowardTranslationStats() && it.isUntranslated }, targetLanguage, model = lastModel)
         return groqBlocks
     }
 
@@ -1836,8 +1853,9 @@ class TranslateRepository @Inject constructor(
         glossary: Map<String, String>,
         targetLanguage: String,
         sourceLanguage: String,
+        translateSfx: Boolean = false,
     ): List<TranslatedBlock>? {
-        val toTranslate = classified.filter { !it.isSfx }
+        val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
         var translations = if (toTranslate.isEmpty()) emptyList() else byokClient.translateBatch(
             texts = toTranslate.map { it.raw.text },
             targetLanguage = targetLanguage,
@@ -1886,7 +1904,7 @@ class TranslateRepository @Inject constructor(
 
         var ti = 0
         return classified.map { c ->
-            if (c.isSfx) {
+            if (!shouldTranslateBubble(c, translateSfx)) {
                 sfxBlock(c)
             } else {
                 val raw = translations.getOrNull(ti)?.trim()
@@ -1914,8 +1932,9 @@ class TranslateRepository @Inject constructor(
                     displayText = if (isUntranslated) translated else ensureFallbackHyphens(translated),
                     bgColorArgb = c.raw.bgColorTopArgb,
                     bgColorBottomArgb = c.raw.bgColorBottomArgb,
-                    isSfx = false,
-                    isArtText = !isUntranslated && isArtTextEcho(c.raw.text, translated),
+                    isSfx = c.isSfx,
+                    sfxTranslated = c.isSfx,
+                    isArtText = !c.isSfx && !isUntranslated && isArtTextEcho(c.raw.text, translated),
                     lineCount = c.lineCount,
                     shape = c.raw.shape,
                     bubbleType = c.bubbleType,
@@ -1962,11 +1981,12 @@ class TranslateRepository @Inject constructor(
         mangaId: String,
         mangaContext: String,
         recentLines: List<String>,
+        translateSfx: Boolean = false,
         onModel: (String?) -> Unit = {},
     ): List<suspend (List<ClassifiedBubble>) -> List<TranslatedBlock>?> = listOf(
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, onModel = onModel) },
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, onModel = onModel) },
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, onModel = onModel) },
+        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
     )
 
     /**
@@ -1979,8 +1999,9 @@ class TranslateRepository @Inject constructor(
         targetLanguage: String,
         sourceLanguage: String,
         mangaId: String,
+        translateSfx: Boolean = false,
     ): List<TranslatedBlock>? {
-        val toTranslate = classified.filter { !it.isSfx }
+        val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
         if (toTranslate.isEmpty()) return classified.map { sfxBlock(it) }
 
         val translations = try {
@@ -2006,7 +2027,7 @@ class TranslateRepository @Inject constructor(
 
         var ti = 0
         return classified.map { c ->
-            if (c.isSfx) {
+            if (!shouldTranslateBubble(c, translateSfx)) {
                 sfxBlock(c)
             } else {
                 val raw = translations.getOrNull(ti)?.trim()
@@ -2023,8 +2044,9 @@ class TranslateRepository @Inject constructor(
                     displayText = if (isUntranslated) translated else ensureFallbackHyphens(translated),
                     bgColorArgb = c.raw.bgColorTopArgb,
                     bgColorBottomArgb = c.raw.bgColorBottomArgb,
-                    isSfx = false,
-                    isArtText = !isUntranslated && isArtTextEcho(c.raw.text, translated),
+                    isSfx = c.isSfx,
+                    sfxTranslated = c.isSfx,
+                    isArtText = !c.isSfx && !isUntranslated && isArtTextEcho(c.raw.text, translated),
                     lineCount = c.lineCount,
                     shape = c.raw.shape,
                     bubbleType = c.bubbleType,
@@ -2051,8 +2073,9 @@ class TranslateRepository @Inject constructor(
         targetLanguage: String,
         sourceLanguage: String = "Auto",
         pageUrl: String? = null,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
     ): List<TranslatedBlock>? {
-        val id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage)
+        val id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, sfxMode.translatesSfx)
         // TR-3: migrace tvarů i její upsert MUSÍ běžet nad SUROVÝM cache záznamem.
         // Dřív se detectShapesOnly volalo nad bloky s napařenými manual edity a
         // výsledek se zapsal zpátky do strojové cache - uživatelova oprava se tak
@@ -2062,7 +2085,7 @@ class TranslateRepository @Inject constructor(
         val raw = rawEntity.deserialize() ?: return null
         if (pageUrl == null) return raw.withManualEdits(chapterId, pageIndex, targetLanguage)
 
-        val needsShapeMigration = raw.any { !it.isSfx && it.shape == null }
+        val needsShapeMigration = raw.any { !it.isPreservedSfx() && it.shape == null }
         if (!needsShapeMigration) return raw.withManualEdits(chapterId, pageIndex, targetLanguage)
 
         // translateChapter volá getCachedPage SEKVENČNĚ pro každou stránku (viz cache-check
@@ -2086,8 +2109,13 @@ class TranslateRepository @Inject constructor(
         return (migrated ?: raw).withManualEdits(chapterId, pageIndex, targetLanguage)
     }
 
-    private fun cacheId(chapterId: String, pageIndex: Int, targetLanguage: String, sourceLanguage: String) =
-        pageCacheKey(chapterId, pageIndex, targetLanguage, sourceLanguage)
+    private fun cacheId(
+        chapterId: String,
+        pageIndex: Int,
+        targetLanguage: String,
+        sourceLanguage: String,
+        includeSfx: Boolean = false,
+    ) = pageCacheKey(chapterId, pageIndex, targetLanguage, sourceLanguage, includeSfx)
 
     companion object {
         /**
@@ -2891,10 +2919,11 @@ internal suspend fun fillUntranslatedBlocks(
      * lint [isSuspiciousCzechOutput].
      */
     qualityGate: (TranslatedBlock, ClassifiedBubble) -> Boolean = { _, _ -> false },
+    translateSfx: Boolean = false,
 ): List<TranslatedBlock> {
     if (blocks.size != classified.size) return blocks
     var remaining = classified.indices.filter { i ->
-        !classified[i].isSfx && blocks[i].isUntranslated && classified[i].raw.text.count { it.isLetter() } >= 2
+        shouldTranslateBubble(classified[i], translateSfx) && blocks[i].isUntranslated && classified[i].raw.text.count { it.isLetter() } >= 2
     }
     if (remaining.isEmpty()) return blocks
     val result = blocks.toMutableList()

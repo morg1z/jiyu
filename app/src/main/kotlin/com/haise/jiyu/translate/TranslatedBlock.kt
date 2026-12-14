@@ -54,6 +54,17 @@ data class TranslatedBlock(
     val bgColorBottomArgb: Int = bgColorArgb,
     val isSfx: Boolean = false,
     /**
+     * Zda tento SFX blok prošel překladem (uživatelský režim [SfxTranslationMode.TRANSLATE]
+     * nebo [SfxTranslationMode.ANNOTATE], JIYU-94).
+     *
+     * - `false` (výchozí): záměrně nepřeložený SFX (režim `KEEP_ORIGINAL`, dekorativní šum/
+     *   vodoznak nebo starší cache záznam) — nikdy se nezapočítává do statistik ani jako
+     *   neúspěšná replika.
+     * - `true`: SFX šel na překlad a jeho výsledek ([translatedText] / [isUntranslated]) se
+     *   započítává do statistik a opravného cyklu normálně.
+     */
+    val sfxTranslated: Boolean = false,
+    /**
      * Titulkový/logo art-text: model vrátil text skoro totožný s OCR originálem (liší se
      * jen poškozením/diakritikou) - audit Vagabondu: "Vagakond" → "Vagabond" renderoval
      * obyčejný box přes ručně kreslené logo. Taková bublina se překladem nezískala nic

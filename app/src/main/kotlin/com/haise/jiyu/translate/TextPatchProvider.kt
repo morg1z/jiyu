@@ -129,26 +129,32 @@ class TextPatchProvider @Inject constructor(
         pageUrl: String,
         positioned: List<PositionedTranslationBlock>,
         crop: CropFractions? = null,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+        artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
     ): Map<Int, BubbleOverlayFix> {
-        val plan = patchPlan(positioned)
+        val plan = patchPlan(positioned, sfxMode, artTextMode)
         // Kandidáti na obnovu obrysu: bloky, které se vykreslí a tvar nemají - u nich hrozí
         // heuristický box přetékající přes okraj bubliny (viz [recoverBubble]). Bloky s
-        // obrysem z OCR i SFX/nepřeložené/art-text (ty se nekreslí vůbec) se přeskočí.
-        // Text-na-kresbě (bgUniform=false) se sem nevyřazuje: recovery je právě ten
-        // mechanismus, který pozná, jestli jde o skutečnou bublinu (viz art_lettering
-        // v BubbleOverlayLayer) - u lettering v malbě vrátí null a blok se pak vykreslí
-        // jen přes záplatu, jinak zůstane originál nedotčený.
+        // obrysem z OCR i ponechané/anotované SFX / nepřeložené / dekorativní art-text se
+        // přeskočí. Text-na-kresbě (bgUniform=false) u ne-SFX se sem nevyřazuje ani v
+        // režimech KEEP_ORIGINAL/ANNOTATE: recovery je právě ten mechanismus, který odliší
+        // skutečnou bublinu (obrys se najde -> běžná bublina) od skutečného nápisu v kresbě
+        // (obrys null -> řídí se `artTextMode`).
         val recoverable = positioned.withIndex()
-            .filter { (_, pos) -> pos.block.shape == null && !pos.block.isSfx && !pos.block.isUntranslated && !pos.block.isArtText }
+            .filter { (_, pos) ->
+                val b = pos.block
+                b.shape == null && !b.isUntranslated && !b.isArtText &&
+                    (!b.isSfx || (sfxMode == SfxTranslationMode.TRANSLATE && b.sfxTranslated))
+            }
             .map { it.index }
         if (plan.isEmpty() && recoverable.isEmpty()) return emptyMap()
 
-        // Klíč pokrývá VŠECHNY bloky - obrys souseda (přes clampShapeToOwnLobe) i heuristické
-        // boxy ovlivňují, kam recovery/layout dosáhne, takže změna libovolného z nich musí
-        // cache zneplatnit.
+        // Klíč pokrývá VŠECHNY bloky i aktivní režimy (JIYU-94) - obrys souseda (přes
+        // clampShapeToOwnLobe), heuristické boxy i volba záplat ovlivňují výsledek, takže
+        // změna libovolného z nich musí cache zneplatnit.
         // crop je součást klíče: fixy se počítají nad souřadnicemi zobrazeného obrázku
         // (viz parametr crop), takže po přepnutí ořezu nesmí sedět stará položka.
-        val key = "$pageUrl#crop=${crop?.let { "${it.leftF},${it.topF},${it.rightF},${it.bottomF}" } ?: "none"}#" +
+        val key = "$pageUrl#sfx=${sfxMode.key}#art=${artTextMode.key}#crop=${crop?.let { "${it.leftF},${it.topF},${it.rightF},${it.bottomF}" } ?: "none"}#" +
             positioned.withIndex().joinToString(",") { (i, pos) ->
                 val b = pos.block
                 "$i:${pos.leftF},${pos.minTopF},${pos.rightF},${pos.maxBottomF},${b.leftF},${b.topF},${b.rightF},${b.bottomF}"
