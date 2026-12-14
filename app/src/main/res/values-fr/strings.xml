@@ -110,6 +110,9 @@
     <string name="settings_appearance_font_scale_default">Par défaut</string>
     <string name="settings_appearance_font_scale_large">Grande</string>
     <string name="settings_appearance_font_scale_xl">Très grande</string>
+    <string name="settings_novel_font_title">Police de lecture des romans</string>
+    <string name="settings_novel_font_desc">Indépendante de la police de l’app – changer la police UI n’affecte pas la lecture</string>
+    <string name="settings_novel_font_inherit">Hériter de l’app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Bleu</string>
     <string name="accent_teal">Turquoise</string>

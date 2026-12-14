@@ -110,6 +110,9 @@
     <string name="settings_appearance_font_scale_default">Predeterminada</string>
     <string name="settings_appearance_font_scale_large">Grande</string>
     <string name="settings_appearance_font_scale_xl">Máxima</string>
+    <string name="settings_novel_font_title">Fuente de lectura de novelas</string>
+    <string name="settings_novel_font_desc">Independiente de la fuente de la app – cambiar la fuente de UI no afecta la de lectura</string>
+    <string name="settings_novel_font_inherit">Heredar de la app</string>
     <string name="accent_violet">Violeta</string>
     <string name="accent_blue">Azul</string>
     <string name="accent_teal">Turquesa</string>

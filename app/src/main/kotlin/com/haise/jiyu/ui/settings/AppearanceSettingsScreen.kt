@@ -76,6 +76,7 @@ fun AppearanceSettingsScreen(
     val themeAccent       by viewModel.themeAccent.collectAsStateWithLifecycle()
     val uiFont            by viewModel.uiFont.collectAsStateWithLifecycle()
     val uiFontScale       by viewModel.uiFontScale.collectAsStateWithLifecycle()
+    val novelFont         by viewModel.novelFont.collectAsStateWithLifecycle()
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
@@ -183,6 +184,87 @@ fun AppearanceSettingsScreen(
                             }
                         }
                     }
+                }
+                Spacer(Modifier.height(12.dp))
+                // JIYU-123: nezavisle pismo noveloveho cteni - kompaktni radek + dialog
+                // (druhych 14 radku pickeru by sekci zdvojilo); zmena UI pisma ho nikdy
+                // neprepisuje, klice jsou oddelene v DataStore.
+                var showNovelFontDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_novel_font_title)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_novel_font_desc),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val novelFontObj = UiFont.fromKey(novelFont)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .selectable(selected = false, onClick = { showNovelFontDialog = true }, role = Role.Button)
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            val currentLabel = if (novelFontObj == UiFont.SYSTEM) {
+                                stringResource(com.haise.jiyu.R.string.settings_novel_font_inherit)
+                            } else novelFontObj.displayName
+                            Text(
+                                text = currentLabel,
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = fontFamilyFor(novelFontObj),
+                            )
+                        }
+                    }
+                }
+                if (showNovelFontDialog) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showNovelFontDialog = false },
+                        confirmButton = {},
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showNovelFontDialog = false }) {
+                                Text(stringResource(com.haise.jiyu.R.string.common_close))
+                            }
+                        },
+                        title = { Text(stringResource(com.haise.jiyu.R.string.settings_novel_font_title)) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                UiFont.entries.forEach { font ->
+                                    val label = if (font == UiFont.SYSTEM) {
+                                        stringResource(com.haise.jiyu.R.string.settings_novel_font_inherit)
+                                    } else font.displayName
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .selectable(
+                                                selected = novelFont == font.key,
+                                                onClick = { viewModel.setNovelFont(font.key); showNovelFontDialog = false },
+                                                role = Role.RadioButton,
+                                            )
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    ) {
+                                        androidx.compose.material3.RadioButton(
+                                            selected = novelFont == font.key,
+                                            onClick = null,
+                                        )
+                                        Spacer(Modifier.size(8.dp))
+                                        Column {
+                                            Text(text = label, fontFamily = fontFamilyFor(font), color = TextPrimary)
+                                            Text(
+                                                text = font.sampleText,
+                                                fontFamily = fontFamilyFor(font),
+                                                color = TextSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_accent_title)) {

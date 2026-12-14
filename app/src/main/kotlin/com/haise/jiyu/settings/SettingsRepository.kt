@@ -23,6 +23,7 @@ object SettingsKeys {
     val THEME_ACCENT           = stringPreferencesKey("theme_accent")
     val UI_FONT                = stringPreferencesKey("ui_font")
     val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
+    val NOVEL_FONT               = stringPreferencesKey("novel_font")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -365,6 +366,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setUiFontScale(scale: Float) =
         dataStore.edit { it[SettingsKeys.UI_FONT_SCALE] = scale }
+
+    /** Font noveloveho cteni (JIYU-123) - NEZAVISLY na UI fontu. Vyber Dota pro UI
+     * nesmi prepsat citelnost dlouheho textu; "system" = dedicnost theme (vychozi). */
+    val novelFont: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.NOVEL_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
+
+    suspend fun setNovelFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }

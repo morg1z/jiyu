@@ -86,6 +86,9 @@ fun NovelContent(
     pageCurlEnabled: Boolean = false,
     curlStyle: String = com.haise.jiyu.settings.CurlStyleSetting.CLASSIC,
     autoNextChapter: Boolean = false,
+    /** JIYU-123: nezavisly font noveloveho cteni - null = dedicnost theme.
+     *  Aplikuje se jen na telo textu (odstavce), chrome zustava v UI fontu. */
+    fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
     // Audit RD-6: pozice v novele = (index odstavce, pixel offset v nem) - obnovi se
     // z chapter.lastPageRead/lastScrollOffset a hlasi se zpet do VM
     // (onNovelProgressChanged), jinak novela nikdy nezapisuje postup/historii.
@@ -324,6 +327,7 @@ fun NovelContent(
                     Text(
                         text = paragraph,
                         color = textColor,
+                        fontFamily = fontFamily,
                         fontSize = fontSize.sp,
                         lineHeight = (fontSize * lineSpacing).sp,
                         modifier = Modifier

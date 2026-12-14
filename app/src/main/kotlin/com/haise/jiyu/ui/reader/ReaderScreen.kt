@@ -118,6 +118,7 @@ fun ReaderScreen(
     val panelMode            by viewModel.panelMode.collectAsStateWithLifecycle()
     val oledMode             by viewModel.oledMode.collectAsStateWithLifecycle()
     val pageCurlEnabled      by viewModel.pageCurlEnabled.collectAsStateWithLifecycle()
+    val novelFontKey         by viewModel.novelFont.collectAsStateWithLifecycle()
     val curlStyle            by viewModel.curlStyle.collectAsStateWithLifecycle()
     val incognitoMode        by viewModel.incognitoMode.collectAsStateWithLifecycle()
     val sessionElapsed       by viewModel.sessionElapsed.collectAsStateWithLifecycle()
@@ -273,6 +274,12 @@ fun ReaderScreen(
         when {
             loading      -> JiyuLoadingIndicator()
             isNovelSource -> NovelContent(
+                // JIYU-123: nezavisly font noveloveho cteni - SYSTEM null = dedicnost
+                // theme (chovani pred zmenou); vlastni volba se aplikuje jen na text
+                // tela, chrome (titulky, tlacitka) zustava v UI fontu.
+                fontFamily = remember(novelFontKey) {
+                    com.haise.jiyu.ui.theme.fontFamilyFor(com.haise.jiyu.ui.theme.UiFont.fromKey(novelFontKey))
+                },
                 text = novelText,
                 chapterTitle = chapterTitle,
                 hasPrev = hasPrevChapter,
