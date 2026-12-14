@@ -29,6 +29,15 @@ enum class UiFont(
     EXO2(key = "exo2", displayName = "Exo 2"),
     COMIC_NEUE(key = "comic_neue", displayName = "Comic Neue"),
     DOTO(key = "doto", displayName = "Doto"),
+    GEIST(key = "geist", displayName = "Geist"),
+    GEIST_MONO(key = "geist_mono", displayName = "Geist Mono"),
+    IBM_PLEX(key = "ibm_plex", displayName = "IBM Plex Sans"),
+    JETBRAINS_MONO(key = "jetbrains_mono", displayName = "JetBrains Mono"),
+    MANROPE(key = "manrope", displayName = "Manrope"),
+    OUTFIT(key = "outfit", displayName = "Outfit"),
+    PLUS_JAKARTA(key = "plus_jakarta", displayName = "Plus Jakarta Sans"),
+    SPACE_GROTESK(key = "space_grotesk", displayName = "Space Grotesk"),
+    ATKINSON(key = "atkinson", displayName = "Atkinson Hyperlegible"),
     ;
 
     companion object {
@@ -45,6 +54,18 @@ private fun variableFont(resId: Int, weight: Int) = Font(
 )
 
 private fun staticFont(resId: Int, weight: FontWeight) = Font(resId = resId, weight = weight)
+
+/** Variable font family pres osu weight 400-800 - sdileny pattern pro single-axis
+ * variable fonty (JIYU-118). U fontu s nizsim maximem osy se vaha clampne, coz je
+ * typograficky bezpecne (zadna synteticka bold napodobenina navrchu). */
+@OptIn(ExperimentalTextApi::class)
+private fun variableFamily(resId: Int) = FontFamily(
+    variableFont(resId, 400),
+    variableFont(resId, 500),
+    variableFont(resId, 600),
+    variableFont(resId, 700),
+    variableFont(resId, 800),
+)
 
 /** FontFamily pro katalogovou položku - nevariable fonty mají separátní soubory
  * per váha, variabilní jedou přes osu. Weights 400/500/600/700/800 pokrývají
@@ -80,6 +101,24 @@ fun fontFamilyFor(font: UiFont): FontFamily? = when (font) {
         variableFont(R.font.doto_variable, 600),
         variableFont(R.font.doto_variable, 700),
         variableFont(R.font.doto_variable, 800),
+    )
+    UiFont.GEIST -> variableFamily(R.font.geist_variable)
+    UiFont.GEIST_MONO -> variableFamily(R.font.geist_mono_variable)
+    // IBM Plex Sans: bundlovany soubor je offline instantace dvouoseho [wdth,wght]
+    // fontu s wdth osou pripnutou na 100 (normal) - stejny duvod jako u Dota,
+    // dvouose fonty se na Androidu instantuji nespolehlive. Regenerace:
+    // fonttools varLib.instancer wdth=100.
+    UiFont.IBM_PLEX -> variableFamily(R.font.ibm_plex_variable)
+    UiFont.JETBRAINS_MONO -> variableFamily(R.font.jetbrains_mono_variable)
+    UiFont.MANROPE -> variableFamily(R.font.manrope_variable)
+    UiFont.OUTFIT -> variableFamily(R.font.outfit_variable)
+    UiFont.PLUS_JAKARTA -> variableFamily(R.font.plus_jakarta_variable)
+    UiFont.SPACE_GROTESK -> variableFamily(R.font.space_grotesk_variable)
+    // Atkinson Hyperlegible: pristupnostni font (maximalni rozlisitelnost glyfu),
+    // upstream je jen staticke vahy - Regular+Bold staci pro UI role appky.
+    UiFont.ATKINSON -> FontFamily(
+        staticFont(R.font.atkinson_regular, FontWeight.Normal),
+        staticFont(R.font.atkinson_bold, FontWeight.Bold),
     )
 }
 
