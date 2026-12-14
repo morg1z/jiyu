@@ -341,6 +341,10 @@ class ReaderViewModel @Inject constructor(
     val autoNextChapter: StateFlow<Boolean> = settings.autoNextChapter
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    /** JIYU-123: nezavisly font noveloveho cteni - klic z UiFont katalogu. */
+    val novelFont: StateFlow<String> = settings.novelFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+
     val infiniteScrollEnabled: StateFlow<Boolean> = settings.infiniteScrollEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

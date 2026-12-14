@@ -120,6 +120,9 @@
     <string name="settings_appearance_font_scale_default">Výchozí</string>
     <string name="settings_appearance_font_scale_large">Velká</string>
     <string name="settings_appearance_font_scale_xl">Největší</string>
+    <string name="settings_novel_font_title">Písmo novelového čtení</string>
+    <string name="settings_novel_font_desc">Nezávislé na písmu aplikace – výběr písma UI nemění čtecí písmo</string>
+    <string name="settings_novel_font_inherit">Dědit z aplikace</string>
     <string name="accent_violet">Fialová</string>
     <string name="accent_blue">Modrá</string>
     <string name="accent_teal">Tyrkysová</string>
