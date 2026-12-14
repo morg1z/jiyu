@@ -1345,4 +1345,13 @@
     <string name="browse_filter_language_all">All languages</string>
     <string name="browse_filters_clear_all">Clear all</string>
     <string name="browse_filter_remove">Remove filter</string>
+    <string name="duplicates_group_action">Group as one work</string>
+    <string name="duplicates_ungroup_action">Remove from group</string>
+    <string name="duplicates_grouped_badge">Grouped</string>
+    <string name="duplicates_confirm_title">Group duplicates?</string>
+    <string name="duplicates_confirm_body">Records stay intact with chapters and files – they will just share a canonical title and count as one work. Fully reversible by ungrouping.</string>
+    <string name="duplicates_evidence_label">Match evidence:</string>
+    <string name="duplicates_confidence_certain">certain match</string>
+    <string name="duplicates_confidence_likely">likely match</string>
+    <string name="duplicates_confidence_uncertain">uncertain – verify</string>
 </resources>

@@ -276,6 +276,7 @@ class MangaRepository @Inject constructor(
             mangaDao.upsert(
                 MangaEntity(
                     id = id,
+                    canonicalId = "ct-$id",
                     sourceId = manga.sourceId,
                     url = manga.url,
                     title = manga.title,
@@ -290,6 +291,13 @@ class MangaRepository @Inject constructor(
                     contentType = manga.contentType,
                     addedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
                     libraryStateChangedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
+                )
+            )
+            db.canonicalTitleDao().insertIgnore(
+                com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                    id = "ct-$id",
+                    displayTitle = manga.title,
+                    createdAt = System.currentTimeMillis(),
                 )
             )
         }
@@ -324,6 +332,102 @@ class MangaRepository @Inject constructor(
     suspend fun previewChapterCount(manga: SManga): Int {
         val source = sourceManager.getById(manga.sourceId) ?: return 0
         return try { source.getChapterList(manga).size } catch (_: Exception) { 0 }
+    }
+
+    // ── Kanonické tituly (JIYU-32/34) ────────────────────────────────────────
+
+    /**
+     * Sdruží zdrojové záznamy pod jeden kanonický titul. Nedestruktivní - záznamy
+     * zůstávají se svými kapitolami/soubory/trackery, jen sdílejí canonicalId.
+     * Atomické (jedna transakce); zvolený canonicalId je ten prvního člena, pokud
+     * už grupu má (jinak se založí nový). Recovery = [ungroupFromCanonical].
+     *
+     * NIKDY nevolat automaticky - JIYU-34 zakazuje auto-merge; jen z potvrzeného
+     * dry-run dialogu uživatele.
+     */
+    suspend fun groupIntoCanonical(mangaIds: List<String>, displayTitle: String): String {
+        require(mangaIds.size >= 2) { "grupovat je potřeba aspoň 2 záznamy" }
+        val canonicalDao = db.canonicalTitleDao()
+        return db.withTransaction {
+            val members = mangaDao.getByIds(mangaIds)
+            require(members.size == mangaIds.size) { "některý záznam mezitím zmizel" }
+            // Vzdy cerstvy grupovy canonical - jednoznacne oddeluje "osobni" canonicaly
+            // (ct-<mangaId>) od grupovych, cimz je recovery v [ungroupFromCanonical] ciste.
+            // Existujici grupa se rozsiri jen tehdy, kdyz nektery clen uz v ni je -
+            // bez toho by opakovane grupovani podskupin vytvarelo vnorene zbytecne id.
+            val memberCanonicals = members.map { it.canonicalId }.distinct()
+            val target = memberCanonicals.firstOrNull { it.startsWith("ct-group-") }
+                ?: "ct-group-${java.util.UUID.randomUUID()}"
+            if (canonicalDao.getById(target) == null) {
+                canonicalDao.insertIgnore(
+                    com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                        id = target,
+                        displayTitle = displayTitle,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                )
+            } else {
+                canonicalDao.rename(target, displayTitle)
+            }
+            canonicalDao.assignMangas(mangaIds, target)
+            // uklidit osobni canonicaly, co po prerazeni zbyly bez clenu
+            for (prev in memberCanonicals) {
+                if (prev != target) canonicalDao.deleteIfUnused(prev)
+            }
+            target
+        }
+    }
+
+    /**
+     * Vyčlení záznam z kanonické grupy zpět k vlastnímu kanonickému titulu
+     * `ct-<mangaId>` (recovery z JIYU-34 - grupování je plně vratné, protože nic
+     * nemigruje mimo canonicalId). Nepoužitý grupový canonical se uklidí.
+     */
+    suspend fun ungroupFromCanonical(mangaId: String) {
+        val canonicalDao = db.canonicalTitleDao()
+        db.withTransaction {
+            val manga = mangaDao.getById(mangaId) ?: return@withTransaction
+            val previous = manga.canonicalId
+            val own = "ct-$mangaId"
+            if (canonicalDao.getById(own) == null) {
+                canonicalDao.insertIgnore(
+                    com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                        id = own,
+                        displayTitle = manga.title,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                )
+            }
+            canonicalDao.assignManga(mangaId, own)
+            if (previous.isNotBlank() && previous != own) canonicalDao.deleteIfUnused(previous)
+        }
+    }
+
+    /**
+     * Udržovací invariant: každý záznam mangy musí mít canonicalId a jemu odpovídající
+     * řádek v canonical_title. Importní/legacy cesty, co canonicalId nevyplní, se tím
+     * opraví - voláno při startu appky (levný no-op, když je vše konzistentní).
+     */
+    suspend fun repairCanonicalIntegrity() {
+        db.withTransaction {
+            db.openHelper.writableDatabase.execSQL("UPDATE manga SET canonicalId = 'ct-' || id WHERE canonicalId = ''")
+            // osobni canonicaly ct-<mangaId>
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO canonical_title (id, displayTitle, createdAt) " +
+                    "SELECT 'ct-' || id, title, COALESCE(addedAt, 0) FROM manga " +
+                    "WHERE NOT EXISTS (SELECT 1 FROM canonical_title WHERE canonical_title.id = 'ct-' || manga.id)"
+            )
+            // grupove canonicaly odkazene z manga, ktere v tabulce chybi - scenar restore
+            // ze zalohy na cistem zarizeni (backup nese canonicalId, ale samotnou tabulku
+            // ne; nazev grupy vezmeme od nejlepsiho clena).
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO canonical_title (id, displayTitle, createdAt) " +
+                    "SELECT canonicalId, MIN(title), MAX(COALESCE(addedAt, 0)) FROM manga " +
+                    "WHERE canonicalId != '' AND canonicalId != 'ct-' || id " +
+                    "AND NOT EXISTS (SELECT 1 FROM canonical_title WHERE canonical_title.id = manga.canonicalId) " +
+                    "GROUP BY canonicalId"
+            )
+        }
     }
 
     suspend fun setMangaReaderDirection(mangaId: String, direction: String?) =

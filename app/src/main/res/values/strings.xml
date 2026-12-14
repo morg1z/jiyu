@@ -1360,4 +1360,13 @@
     <string name="browse_filter_language_all">Všechny jazyky</string>
     <string name="browse_filters_clear_all">Vymazat vše</string>
     <string name="browse_filter_remove">Odebrat filtr</string>
+    <string name="duplicates_group_action">Sgrupovat jako jedno dílo</string>
+    <string name="duplicates_ungroup_action">Vyčlenit z grupy</string>
+    <string name="duplicates_grouped_badge">Sgrupováno</string>
+    <string name="duplicates_confirm_title">Sgrupovat duplicity?</string>
+    <string name="duplicates_confirm_body">Záznamy zůstanou zachované včetně kapitol a souborů – jen budou sdílet kanonický titul a počítat se jako jedno dílo. Akce je plně vratná vyčleněním.</string>
+    <string name="duplicates_evidence_label">Důkazy shody:</string>
+    <string name="duplicates_confidence_certain">jistá shoda</string>
+    <string name="duplicates_confidence_likely">pravděpodobná</string>
+    <string name="duplicates_confidence_uncertain">nejistá – ověř</string>
 </resources>

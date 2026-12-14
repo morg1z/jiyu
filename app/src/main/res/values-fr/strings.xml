@@ -1364,4 +1364,13 @@
     <string name="browse_filter_language_all">Toutes les langues</string>
     <string name="browse_filters_clear_all">Tout effacer</string>
     <string name="browse_filter_remove">Retirer le filtre</string>
+    <string name="duplicates_group_action">Regrouper en une œuvre</string>
+    <string name="duplicates_ungroup_action">Retirer du groupe</string>
+    <string name="duplicates_grouped_badge">Regroupé</string>
+    <string name="duplicates_confirm_title">Regrouper les doublons ?</string>
+    <string name="duplicates_confirm_body">Les entrées restent intactes avec chapitres et fichiers – elles partageront simplement un titre canonique et compteront comme une seule œuvre. Totalement réversible.</string>
+    <string name="duplicates_evidence_label">Preuves de correspondance :</string>
+    <string name="duplicates_confidence_certain">correspondance certaine</string>
+    <string name="duplicates_confidence_likely">correspondance probable</string>
+    <string name="duplicates_confidence_uncertain">incertaine – vérifier</string>
 </resources>

@@ -22,6 +22,7 @@ import androidx.room.PrimaryKey
         Index("url"),
         Index("comickHid"),
         Index("resolvedMangaId"),
+        Index("canonicalId"),
     ],
 )
 data class MangaEntity(
@@ -53,6 +54,13 @@ data class MangaEntity(
     val malScore: Float? = null,
     val malStatus: String? = null,
     val addedAt: Long = 0,
+    /**
+     * Kanonický titul díla (JIYU-32) - sdílená identita napříč zdrojovými záznamy
+     * tehoz díla. Po migraci v56 1:1 (`ct-<id>`); grupovani meni az detektor duplicit
+     * po potvrzeni uzivatele. Viz [com.haise.jiyu.data.db.entity.CanonicalTitleEntity].
+     */
+    @androidx.room.ColumnInfo(defaultValue = "")
+    val canonicalId: String = "",
     /** Čas poslední změny stavu `inLibrary` (přidání/odebrání z knihovny) - pro last-write-wins
      * synchronizaci náhrobků. Na rozdíl od [addedAt] se přepisuje i při RE-přidání existujícího
      * řádku (addedAt zůstává od prvního přidání/prohlížení). 0 = neznámé (řádek nikdy v knihovně
