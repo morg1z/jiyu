@@ -91,6 +91,25 @@ interface MangaDao {
     """)
     fun observeContinueReading(type: String, limit: Int): Flow<List<ContinueReadingItem>>
 
+    /** Jednorázová varianta [observeContinueReading] pro home-screen widgety - widget
+     * rekomponuje mimo appkové Flow kolekce a potřebuje jeden snapshot. */
+    @Query("""
+        SELECT * FROM (
+            SELECT m.*, c.name as lastChapterName, c.chapterNumber as lastChapterNumber,
+                   c.read as lastChapterRead, c.lastPageRead as lastPageRead,
+                   COALESCE(c.verifiedPageCount, NULLIF(c.pageCount, 0)) as lastPageCount,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY CASE WHEN m.canonicalId = '' THEN m.id ELSE m.canonicalId END
+                       ORDER BY m.lastReadAt DESC, m.id
+                   ) AS rn
+            FROM manga m
+            LEFT JOIN chapter c ON c.id = m.lastReadChapterId
+            WHERE m.inLibrary = 1 AND m.lastReadAt > 0
+        ) WHERE rn = 1
+        ORDER BY lastReadAt DESC, id LIMIT :limit
+    """)
+    suspend fun getContinueReadingSnapshot(limit: Int): List<ContinueReadingItem>
+
     /** Jednorázový dotaz na jeden titul se stejným tvarem jako [observeContinueReading] -
      * pro widget s obálkou (CoverWidget), kde je titul předem vybraný v konfiguraci. */
     @Query("""

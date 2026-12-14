@@ -1420,4 +1420,10 @@
     <string name="reader_gap_skip_to">Passer à %1$s</string>
     <string name="reader_gap_skip_other_edition_hint">Passer ouvrira l’édition : %1$s</string>
     <string name="reader_gap_stay">Rester</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Continuer la lecture</string>
+    <string name="widget_no_reading_yet">Rien en cours — touchez pour ouvrir la bibliothèque</string>
+    <string name="widget_load_error">Échec du chargement du widget — touchez pour ouvrir l\'app</string>
+    <string name="widget_chapter_progress">Ch. %1$s%2$s</string>
 </resources>

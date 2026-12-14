@@ -213,4 +213,48 @@ class CanonicalCountingTest {
         assertEquals(2, rows.size)
         assertEquals("m2", rows[0].manga.id)
     }
+// ── Widget snapshot: dedup edici + razeni podle lastReadAt ──
+
+    @Test
+    fun `widget snapshot dedupuje edice a vraci reprezentanta s nejnovejsim ctenim`() = runTest {
+        db.mangaDao().upsert(manga("ed-a", canonicalId = "ct-group-1", lastReadAt = 100L, lastReadChapterId = "a-23"))
+        db.mangaDao().upsert(manga("ed-b", canonicalId = "ct-group-1", lastReadAt = 200L, lastReadChapterId = "b-23"))
+        db.mangaDao().upsert(manga("solo", canonicalId = "", lastReadAt = 150L, lastReadChapterId = "s-1"))
+        db.chapterDao().upsertAll(listOf(
+            chapter("a-23", "ed-a", 23f),
+            chapter("b-23", "ed-b", 23f),
+            chapter("s-1", "solo", 1f),
+        ))
+        val items = db.mangaDao().getContinueReadingSnapshot(4)
+        // 2 radky (ne 3): kanonicka grupa je jedna polozka + solo titul
+        assertEquals(2, items.size)
+        // reprezentant grupy = ed-b (lastReadAt 200), razeni: ed-b(200), solo(150)
+        assertEquals("ed-b", items[0].manga.id)
+        assertEquals("solo", items[1].manga.id)
+        // chapter metadata z LEFT JOINu nalezena
+        assertEquals(23f, items[0].lastChapterNumber)
+    }
+
+    @Test
+    fun `widget snapshot ignoruje tituly bez progressu a mimo knihovnu`() = runTest {
+        db.mangaDao().upsert(manga("no-progress", lastReadAt = 0L))
+        db.mangaDao().upsert(manga("not-in-lib", inLibrary = false, lastReadAt = 100L, lastReadChapterId = "x-1"))
+        db.mangaDao().upsert(manga("reading", lastReadAt = 50L, lastReadChapterId = "r-1"))
+        db.chapterDao().upsertAll(listOf(chapter("r-1", "reading", 5f), chapter("x-1", "not-in-lib", 1f)))
+        val items = db.mangaDao().getContinueReadingSnapshot(4)
+        assertEquals(1, items.size)
+        assertEquals("reading", items[0].manga.id)
+    }
+
+    @Test
+    fun `widget snapshot respektuje limit`() = runTest {
+        for (i in 1..5) {
+            db.mangaDao().upsert(manga("m-$i", lastReadAt = i * 10L, lastReadChapterId = "c-$i"))
+            db.chapterDao().upsertAll(listOf(chapter("c-$i", "m-$i", 1f)))
+        }
+        val items = db.mangaDao().getContinueReadingSnapshot(3)
+        assertEquals(3, items.size)
+        assertEquals("m-5", items[0].manga.id)
+    }
+
 }

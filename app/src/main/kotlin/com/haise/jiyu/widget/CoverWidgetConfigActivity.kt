@@ -116,7 +116,7 @@ class CoverWidgetConfigActivity : ComponentActivity() {
 @Composable
 private fun ConfigScreen(mangaDao: MangaDao, onBack: () -> Unit, onPick: (String) -> Unit) {
     var library by remember { mutableStateOf<List<MangaEntity>?>(null) }
-    LaunchedEffect(Unit) { library = mangaDao.getAllLibrary() }
+    LaunchedEffect(Unit) { library = mangaDao.getAllLibrary().sortedBy { it.title.lowercase() } }
 
     Scaffold(
         containerColor = Color(0xFF070B14),
