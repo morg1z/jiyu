@@ -106,7 +106,11 @@ class JiyuApp : Application(), Configuration.Provider {
     }
 
     override fun onCreate() {
+        com.haise.jiyu.util.StartupTrace.mark("app:onCreate-entry")
         super.onCreate()
+        // Hilt field injection (vcetne zamerne eager supabaseClient) probehla
+        // v super.onCreate - tento milnik meritkuje cenu celeho grafu.
+        com.haise.jiyu.util.StartupTrace.mark("app:hilt-injected")
 
         // Cache jako sdilené INSTANCE pro oba loadery (viz PageDisplayImageLoader) -
         // disk cache je pres Coil SingletonDiskCache na stejnem adresari automaticky
@@ -156,6 +160,7 @@ class JiyuApp : Application(), Configuration.Provider {
             })
             .build()
         com.haise.jiyu.util.PageDisplayImageLoader.install(buildImageLoader(displayClient))
+        com.haise.jiyu.util.StartupTrace.mark("app:coil-ready")
 
         proxyRepository.bind(appScope)
 
@@ -193,6 +198,7 @@ class JiyuApp : Application(), Configuration.Provider {
             runCatching { mangaRepository.repairCanonicalIntegrity() }
                 .onFailure { it.report("db:repairCanonical") }
         }
+        com.haise.jiyu.util.StartupTrace.mark("app:onCreate-done")
     }
 
     /**
