@@ -77,6 +77,7 @@ fun AppearanceSettingsScreen(
     val uiFont            by viewModel.uiFont.collectAsStateWithLifecycle()
     val uiFontScale       by viewModel.uiFontScale.collectAsStateWithLifecycle()
     val novelFont         by viewModel.novelFont.collectAsStateWithLifecycle()
+    val headingFont       by viewModel.headingFont.collectAsStateWithLifecycle()
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
@@ -248,6 +249,85 @@ fun AppearanceSettingsScreen(
                                     ) {
                                         androidx.compose.material3.RadioButton(
                                             selected = novelFont == font.key,
+                                            onClick = null,
+                                        )
+                                        Spacer(Modifier.size(8.dp))
+                                        Column {
+                                            Text(text = label, fontFamily = fontFamilyFor(font), color = TextPrimary)
+                                            Text(
+                                                text = font.sampleText,
+                                                fontFamily = fontFamilyFor(font),
+                                                color = TextSecondary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+                // JIYU-123: nezavisly font nadpisu - display font (Doto) pro titulky,
+                // citelny font pro telo. Stejny kompaktni radek + dialog jako novel font.
+                var showHeadingFontDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_heading_font_title)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_heading_font_desc),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val headingFontObj = UiFont.fromKey(headingFont)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .selectable(selected = false, onClick = { showHeadingFontDialog = true }, role = Role.Button)
+                                .padding(vertical = 8.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        ) {
+                            val currentLabel = if (headingFontObj == UiFont.SYSTEM) {
+                                stringResource(com.haise.jiyu.R.string.settings_heading_font_shared)
+                            } else headingFontObj.displayName
+                            Text(
+                                text = currentLabel,
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontFamily = fontFamilyFor(headingFontObj),
+                            )
+                        }
+                    }
+                }
+                if (showHeadingFontDialog) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showHeadingFontDialog = false },
+                        confirmButton = {},
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showHeadingFontDialog = false }) {
+                                Text(stringResource(com.haise.jiyu.R.string.common_close))
+                            }
+                        },
+                        title = { Text(stringResource(com.haise.jiyu.R.string.settings_heading_font_title)) },
+                        text = {
+                            Column(Modifier.verticalScroll(rememberScrollState())) {
+                                UiFont.entries.forEach { font ->
+                                    val label = if (font == UiFont.SYSTEM) {
+                                        stringResource(com.haise.jiyu.R.string.settings_heading_font_shared)
+                                    } else font.displayName
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .selectable(
+                                                selected = headingFont == font.key,
+                                                onClick = { viewModel.setHeadingFont(font.key); showHeadingFontDialog = false },
+                                                role = Role.RadioButton,
+                                            )
+                                            .padding(vertical = 10.dp),
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                                    ) {
+                                        androidx.compose.material3.RadioButton(
+                                            selected = headingFont == font.key,
                                             onClick = null,
                                         )
                                         Spacer(Modifier.size(8.dp))

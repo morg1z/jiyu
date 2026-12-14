@@ -24,6 +24,7 @@ object SettingsKeys {
     val UI_FONT                = stringPreferencesKey("ui_font")
     val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
     val NOVEL_FONT               = stringPreferencesKey("novel_font")
+    val HEADING_FONT             = stringPreferencesKey("heading_font")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -374,6 +375,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setNovelFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
+
+    /** Font nadpisu (JIYU-123) - nezavisly na UI fontu tela. Use-case: display
+     * font (Doto) pro titulky + citelny font pro text. SYSTEM = sdili UI font. */
+    val headingFont: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.HEADING_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
+
+    suspend fun setHeadingFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.HEADING_FONT] = fontKey }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }

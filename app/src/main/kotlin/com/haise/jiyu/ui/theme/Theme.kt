@@ -31,6 +31,7 @@ fun JiyuTheme(
     accentKey: String = AccentOption.VIOLET,
     fontKey: String = UiFont.DEFAULT.key,
     fontScale: Float = 1.0f,
+    headingFontKey: String = UiFont.SYSTEM.key,
     content: @Composable () -> Unit,
 ) {
     val resolvedMode = if (mode == ThemeOption.SYSTEM) {
@@ -91,7 +92,23 @@ fun JiyuTheme(
         // JIYU-117/119: centralni font celeho UI - vymena fontu v nastaveni se
         // projevi okamzite rekomposici (flow v MainActivity), bez restartu a bez
         // zasahu do jednotlivych obrazovek. SYSTEM/unknown = vychozi Inter jako driv.
-        typography = typographyFor(UiFont.fromKey(fontKey)) ?: JiyuTypography,
+        typography = run {
+            val base = typographyFor(UiFont.fromKey(fontKey)) ?: JiyuTypography
+            // JIYU-123: nezavisly font nadpisu - SYSTEM znamena sdilet UI font (no-op).
+            // Merge jen title/headline rodin; body/label zustavaji v UI fontu.
+            val headingFamily = fontFamilyFor(UiFont.fromKey(headingFontKey))
+            if (headingFamily == null) base else base.copy(
+                displayLarge = base.displayLarge.copy(fontFamily = headingFamily),
+                displayMedium = base.displayMedium.copy(fontFamily = headingFamily),
+                displaySmall = base.displaySmall.copy(fontFamily = headingFamily),
+                headlineLarge = base.headlineLarge.copy(fontFamily = headingFamily),
+                headlineMedium = base.headlineMedium.copy(fontFamily = headingFamily),
+                headlineSmall = base.headlineSmall.copy(fontFamily = headingFamily),
+                titleLarge = base.titleLarge.copy(fontFamily = headingFamily),
+                titleMedium = base.titleMedium.copy(fontFamily = headingFamily),
+                titleSmall = base.titleSmall.copy(fontFamily = headingFamily),
+            )
+        },
         content = content,
     )
     }
