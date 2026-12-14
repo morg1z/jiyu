@@ -338,6 +338,17 @@ class MangaRepository @Inject constructor(
     // ── Kanonické tituly (JIYU-32/34) ────────────────────────────────────────
 
     /**
+     * Všechny edice kanonické grupy titulu VČETNĚ jeho samotného. Titul bez
+     * grupy (osobní canonical ct-<id> z backfillu, nebo prázdné) = jednoedicní.
+     * Read-only pohled pro detail (JIYU-30/35) - sam o sobě nic nemění.
+     */
+    suspend fun getCanonicalEditions(mangaId: String): List<MangaEntity> {
+        val manga = mangaDao.getById(mangaId) ?: return emptyList()
+        if (manga.canonicalId.isBlank()) return listOf(manga)
+        return mangaDao.getByCanonicalId(manga.canonicalId).ifEmpty { listOf(manga) }
+    }
+
+    /**
      * Sdruží zdrojové záznamy pod jeden kanonický titul. Nedestruktivní - záznamy
      * zůstávají se svými kapitolami/soubory/trackery, jen sdílejí canonicalId.
      * Atomické (jedna transakce); zvolený canonicalId je ten prvního člena, pokud

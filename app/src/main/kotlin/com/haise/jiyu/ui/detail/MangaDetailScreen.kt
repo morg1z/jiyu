@@ -157,6 +157,8 @@ fun MangaDetailScreen(
     val selectedScanlator   by viewModel.selectedScanlator.collectAsStateWithLifecycle()
     val availableScanlators by viewModel.availableScanlators.collectAsStateWithLifecycle()
     val sourceName         by viewModel.sourceName.collectAsStateWithLifecycle()
+    val chapterAnalysis    by viewModel.chapterAnalysis.collectAsStateWithLifecycle()
+    val otherEditions      by viewModel.otherEditions.collectAsStateWithLifecycle()
     val context             = androidx.compose.ui.platform.LocalContext.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -207,6 +209,27 @@ fun MangaDetailScreen(
     // uzivatel v galerii klepne na jinou obalku.
     var selectedCoverUrl by remember { mutableStateOf<String?>(null) }
     var statusDropdownExpanded by remember { mutableStateOf(false) }
+
+    // ── Logické mezery a duplicity (JIYU-30/36) ─────────────────────────────
+    // Mezery se vkládají jen v nefiltrovaném seznamu - u aktivního text/status/
+    // scanlator filtru pozice v sekvenci nedávají smysl. Volume-scoped série
+    // engine sám vyloučí. Grid a volume-grouped režim zůstávají bez řádků mezer
+    // (zdokumentovaná degradace - grid nemá prostor pro stavový text, volume
+    // režim nemá jednoznačnou pozici).
+    val filtersActive = chapterFilter.isNotBlank() || statusFilter != "ALL" || selectedScanlator != null
+    val chapterRows = remember(chapters, chapterAnalysis, manga?.id, sortAscending, filtersActive) {
+        if (filtersActive) chapters.map { DetailChapterRow.Chapter(it) }
+        else insertGapRows(chapters, chapterAnalysis, manga?.id.orEmpty(), sortAscending)
+    }
+    val dupMarks = remember(chapterAnalysis, manga?.id) {
+        duplicationMarksForEdition(chapterAnalysis?.duplicationCandidates.orEmpty(), manga?.id.orEmpty())
+    }
+    var gapDialog by remember { mutableStateOf<DetailChapterRow.Gap?>(null) }
+    var dupDialog by remember { mutableStateOf<List<com.haise.jiyu.data.repository.LogicalChapters.DuplicationCandidate>?>(null) }
+    fun editionTitle(editionId: String): String = when {
+        editionId == manga?.id -> manga?.title ?: editionId
+        else -> otherEditions.firstOrNull { it.id == editionId }?.title ?: editionId
+    }
 
     // Koordinace pull-to-refresh se stavem ViewModelu řeší od Material3 1.3 přímo
     // PullToRefreshBox (viz níž) - dvojice LaunchedEffect, která si stav posílala tam a zpět,
@@ -619,6 +642,50 @@ fun MangaDetailScreen(
                                     fontSize = 10.sp,
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // ── Další vydání v kanonické grupě (JIYU-35) - přístup k edicím
+                // sdílejícím canonicalId. Tap otevře detail dané edice; záznamy se
+                // nikdy nemigrují, jen se mezi nimi přepíná pohled.
+                if (otherEditions.isNotEmpty()) {
+                    item(key = "other_editions") {
+                        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            Text(
+                                text = stringResource(R.string.detail_other_editions),
+                                color = Violet,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(bottom = 2.dp),
+                            )
+                            otherEditions.forEach { edition ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenManga(edition.id) }
+                                        .padding(horizontal = 6.dp, vertical = 7.dp),
+                                ) {
+                                    Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        text = edition.title,
+                                        color = TextPrimary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                                    )
+                                    Text(
+                                        text = viewModel.sourceDisplayName(edition.sourceId),
+                                        color = TextSecondary.copy(alpha = 0.6f),
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                    )
+                                    Icon(TablerIcons.ChevronRight, contentDescription = null, tint = TextSecondary.copy(alpha = 0.5f), modifier = Modifier.size(14.dp))
+                                }
                             }
                         }
                     }
@@ -1136,26 +1203,48 @@ fun MangaDetailScreen(
                                 onMarkAllNewerUnread = { viewModel.markAllNewerAsUnread(chapter) },
                                 onToggleRead = { viewModel.markChapterRead(chapter.id, !chapter.read) },
                                 onGroupClick = { group -> group.slug?.let { onOpenGroup(it, group.name) } },
+                                dupMarker = dupMarks[chapter.chapterNumber]?.let { candidates -> { dupDialog = candidates } },
                             )
                         }
                     }
                 } else {
                     // ComicK ma misto nekonecneho scrollu stránkovani po pár desítkách
                     // kapitol - tady stejny princip, jen bez vlajky a poctu hlasu se sipkou.
-                    val totalPages = ((chapters.size + CHAPTERS_PER_PAGE - 1) / CHAPTERS_PER_PAGE).coerceAtLeast(1)
+                    // Stránkování běží nad řádky VČETNĚ vložených mezer - pozice
+                    // mezery je součást sekvence, takže stránky musí počítat s ní.
+                    val totalPages = ((chapterRows.size + CHAPTERS_PER_PAGE - 1) / CHAPTERS_PER_PAGE).coerceAtLeast(1)
                     val safePage = chapterPage.coerceIn(0, totalPages - 1)
-                    val pageChapters = chapters.drop(safePage * CHAPTERS_PER_PAGE).take(CHAPTERS_PER_PAGE)
-                    items(pageChapters, key = { it.id }) { chapter ->
-                        GlassChapterRow(
-                            chapter = chapter,
-                            onOpen = { openChapter(chapter) },
-                            onDownload = { viewModel.downloadChapter(chapter) },
-                            onMarkReadUpTo = { viewModel.markReadUpTo(chapter.id) },
-                            onMarkAllOlderRead = { viewModel.markAllOlderAsRead(chapter) },
-                            onMarkAllNewerUnread = { viewModel.markAllNewerAsUnread(chapter) },
-                            onToggleRead = { viewModel.markChapterRead(chapter.id, !chapter.read) },
-                            onGroupClick = { group -> group.slug?.let { onOpenGroup(it, group.name) } },
-                        )
+                    val pageRows = chapterRows.drop(safePage * CHAPTERS_PER_PAGE).take(CHAPTERS_PER_PAGE)
+                    items(pageRows, key = {
+                        when (it) {
+                            is DetailChapterRow.Chapter -> it.entity.id
+                            is DetailChapterRow.Gap -> "gap-${it.logicalNumber}"
+                        }
+                    }) { row ->
+                        when (row) {
+                            is DetailChapterRow.Chapter -> {
+                                val chapter = row.entity
+                                GlassChapterRow(
+                                    chapter = chapter,
+                                    onOpen = { openChapter(chapter) },
+                                    onDownload = { viewModel.downloadChapter(chapter) },
+                                    onMarkReadUpTo = { viewModel.markReadUpTo(chapter.id) },
+                                    onMarkAllOlderRead = { viewModel.markAllOlderAsRead(chapter) },
+                                    onMarkAllNewerUnread = { viewModel.markAllNewerAsUnread(chapter) },
+                                    onToggleRead = { viewModel.markChapterRead(chapter.id, !chapter.read) },
+                                    onGroupClick = { group -> group.slug?.let { onOpenGroup(it, group.name) } },
+                                    dupMarker = dupMarks[chapter.chapterNumber]?.let { candidates -> { dupDialog = candidates } },
+                                )
+                            }
+                            is DetailChapterRow.Gap -> GlassGapRow(
+                                gap = row,
+                                onOpen = if (row.fillEditionIds.isNotEmpty()) {
+                                    { gapDialog = row }
+                                } else {
+                                    null
+                                },
+                            )
+                        }
                     }
                     if (totalPages > 1) {
                         item(key = "chapter_pagination") {
@@ -1350,6 +1439,108 @@ fun MangaDetailScreen(
             mangaTitle = manga?.title.orEmpty(),
             onConfirm = { viewModel.removeFromLibrary() },
             onDismiss = { showRemoveConfirm = false },
+        )
+    }
+
+    // Dialog výběru edice pro vyplnitelnou mezeru (JIYU-30) - uživatel vědomě
+    // volí, odkud logickou kapitolu otevřít. Čtení se pak zapisuje do edice,
+    // ve které se čte - záznamy se nikdy nemigrují (grupový model JIYU-32).
+    gapDialog?.let { gap ->
+        AlertDialog(
+            onDismissRequest = { gapDialog = null },
+            containerColor = Color(0xFF111B35),
+            title = { Text(stringResource(R.string.detail_gap_dialog_title, gap.logicalNumber), color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    gap.fillEditionIds.forEach { editionId ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable {
+                                    gapDialog = null
+                                    coroutineScope.launch {
+                                        viewModel.resolveGapChapter(editionId, gap.logicalNumber)?.let { openChapter(it) }
+                                    }
+                                }
+                                .padding(horizontal = 8.dp, vertical = 10.dp),
+                        ) {
+                            Icon(TablerIcons.Book, contentDescription = null, tint = Violet, modifier = Modifier.size(16.dp))
+                            Text(
+                                text = editionTitle(editionId),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                            )
+                            val src = otherEditions.firstOrNull { it.id == editionId }?.sourceId
+                            if (src != null) {
+                                Text(
+                                    text = viewModel.sourceDisplayName(src),
+                                    color = Color(0xFFB0BEC5),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { gapDialog = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    // Dialog evidence duplicity (JIYU-36) - čistá detekce s odůvodněním, žádná
+    // akce s progressem. Nejisté případy nesou explicitní poznámku.
+    dupDialog?.let { candidates ->
+        AlertDialog(
+            onDismissRequest = { dupDialog = null },
+            containerColor = Color(0xFF111B35),
+            title = { Text(stringResource(R.string.detail_dup_dialog_title), color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Column {
+                    candidates.forEach { candidate ->
+                        val inCurrentFirst = candidate.firstEditionId == manga?.id
+                        val otherNumber = if (inCurrentFirst) candidate.secondNumber else candidate.firstNumber
+                        val otherEdition = if (inCurrentFirst) candidate.secondEditionId else candidate.firstEditionId
+                        val formatted = otherNumber.let { if (it == it.toLong().toFloat()) it.toLong().toString() else it.toString() }
+                        Text(
+                            text = stringResource(R.string.detail_dup_other_edition, formatted, editionTitle(otherEdition)),
+                            color = Color.White,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
+                        candidate.evidence.forEach { ev ->
+                            Text(
+                                text = "• " + dupEvidenceText(ev),
+                                color = Color(0xFFB0BEC5),
+                                fontSize = 12.sp,
+                            )
+                        }
+                        if (!candidate.confident) {
+                            Text(
+                                text = stringResource(R.string.detail_dup_uncertain_note),
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+                            )
+                        }
+                        HorizontalDivider(color = TextSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 6.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { dupDialog = null }) {
+                    Text(stringResource(R.string.common_close))
+                }
+            },
         )
     }
 
@@ -1608,6 +1799,9 @@ internal fun GlassChapterRow(
     onMarkAllNewerUnread: () -> Unit = {},
     onToggleRead: () -> Unit = {},
     onGroupClick: (SGroup) -> Unit = {},
+    // Non-null = kapitola je kandidátem obsahové duplicity (JIYU-36); ikona
+    // otevře dialog s evidence. Nikdy se z ní nespouští žádná akce s progressem.
+    dupMarker: (() -> Unit)? = null,
 ) {
     val isRead = chapter.read
     var showMenu by remember { mutableStateOf(false) }
@@ -1659,6 +1853,17 @@ internal fun GlassChapterRow(
                             .then(
                                 groups.firstOrNull()?.slug?.let { Modifier.clickable { onGroupClick(groups.first()) } } ?: Modifier,
                             ),
+                    )
+                }
+                if (dupMarker != null) {
+                    Icon(
+                        TablerIcons.AlertTriangle,
+                        contentDescription = stringResource(R.string.detail_dup_marker),
+                        tint = Color(0xFFE5B567),
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(16.dp)
+                            .clickable { dupMarker() },
                     )
                 }
                 // ComicK je jen katalog/metadata (viz design doc) - stahovani dava smysl
@@ -1907,3 +2112,82 @@ internal fun formatReadingTime(ms: Long): String {
         else  -> "<1m"
     }
 }
+
+
+// ── Gap row (JIYU-30) ─────────────────────────────────────────────────────────
+
+/**
+ * Řádek logické mezery v seznamu kapitol. Dva jasné stavy podle spec:
+ * - vyplnitelná z jiné edice → interaktivní, otevře výběr vydání,
+ * - nedostupná nikde → neinteraktivní informace "není veřejně dostupná".
+ * Vizuelně utlumená proti kapitolám - není to čitelný obsah, jen stav sekvence.
+ */
+@Composable
+private fun GlassGapRow(
+    gap: DetailChapterRow.Gap,
+    onOpen: (() -> Unit)?,
+) {
+    val fillable = gap.fillEditionIds.isNotEmpty()
+    Column {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onOpen != null) {
+                        Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onOpen() }) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 16.dp, vertical = 7.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                // Dutá tečka proti plné u kapitol - mezera nemá obsah.
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .border(1.dp, TextSecondary.copy(alpha = 0.5f), RoundedCornerShape(50)),
+                )
+                Text(
+                    text = stringResource(R.string.detail_gap_missing, gap.logicalNumber),
+                    color = TextSecondary.copy(alpha = 0.75f),
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+                )
+                Text(
+                    text = stringResource(
+                        if (fillable) R.string.detail_gap_fillable else R.string.detail_gap_unavailable,
+                    ),
+                    color = if (fillable) Violet else TextSecondary.copy(alpha = 0.5f),
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                )
+                if (fillable) {
+                    Icon(
+                        TablerIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = Violet.copy(alpha = 0.7f),
+                        modifier = Modifier.size(13.dp).padding(start = 2.dp),
+                    )
+                }
+            }
+        }
+        HorizontalDivider(color = TextSecondary.copy(alpha = 0.05f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+}
+
+/** Lokalizovaný popis důkazního signálu duplicity - engine nese jen typy. */
+@Composable
+private fun dupEvidenceText(ev: com.haise.jiyu.data.repository.LogicalChapters.DupEvidence): String =
+    when (ev) {
+        is com.haise.jiyu.data.repository.LogicalChapters.DupEvidence.SameName ->
+            stringResource(R.string.dup_evidence_same_name, ev.name)
+        com.haise.jiyu.data.repository.LogicalChapters.DupEvidence.SameScanlator ->
+            stringResource(R.string.dup_evidence_same_scanlator)
+        is com.haise.jiyu.data.repository.LogicalChapters.DupEvidence.ClosePageCount ->
+            stringResource(R.string.dup_evidence_close_pages, ev.first, ev.second)
+        com.haise.jiyu.data.repository.LogicalChapters.DupEvidence.SameUploadWindow ->
+            stringResource(R.string.dup_evidence_same_window)
+    }
