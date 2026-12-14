@@ -33,6 +33,7 @@ class Converters {
 @Database(
     entities = [
         MangaEntity::class,
+        com.haise.jiyu.data.db.entity.CanonicalTitleEntity::class,
         ChapterEntity::class,
         TranslatedPageEntity::class,
         CategoryEntity::class,
@@ -47,12 +48,13 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 55,
+    version = 56,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun mangaDao(): MangaDao
+    abstract fun canonicalTitleDao(): CanonicalTitleDao
     abstract fun chapterDao(): ChapterDao
     abstract fun translatedPageDao(): TranslatedPageDao
     abstract fun translatedNovelDao(): TranslatedNovelDao
@@ -538,6 +540,27 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** JIYU-32: kanonicke tituly - identita dila oddelena od zdrojovych zaznamu.
+         * Backfill 1:1: kazdy existujici zaznam dostane vlastni kanonicky titul
+         * (id ct-<mangaId>), grupovani az uzivatelskym potvrzenim v detektoru duplicit. */
+        val MIGRATION_55_56 = object : Migration(55, 56) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `canonical_title` (" +
+                        "`id` TEXT NOT NULL PRIMARY KEY, " +
+                        "`displayTitle` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("ALTER TABLE `manga` ADD COLUMN `canonicalId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `canonical_title` (id, displayTitle, createdAt) " +
+                        "SELECT 'ct-' || id, title, COALESCE(addedAt, 0) FROM manga"
+                )
+                db.execSQL("UPDATE `manga` SET `canonicalId` = 'ct-' || id")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_manga_canonicalId` ON `manga` (`canonicalId`)")
+            }
+        }
+
         /** JIYU-41: covering index pro feed novinek - baseline scan (MIN discoveredAt
          * per manga) jede index-only misto full scanu tabulky. Zmereno na SM-S948B
          * pri 290k kapitolach: feed dotaz 570 ms -> 114 ms (V4 rewrite + tento index). */
@@ -651,6 +674,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_52_53,
             MIGRATION_53_54,
             MIGRATION_54_55,
+            MIGRATION_55_56,
         )
     }
 }

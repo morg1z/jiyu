@@ -1364,4 +1364,13 @@
     <string name="browse_filter_language_all">Todos los idiomas</string>
     <string name="browse_filters_clear_all">Borrar todo</string>
     <string name="browse_filter_remove">Quitar filtro</string>
+    <string name="duplicates_group_action">Agrupar como una obra</string>
+    <string name="duplicates_ungroup_action">Separar del grupo</string>
+    <string name="duplicates_grouped_badge">Agrupado</string>
+    <string name="duplicates_confirm_title">¿Agrupar duplicados?</string>
+    <string name="duplicates_confirm_body">Los registros se conservan con capítulos y archivos; solo compartirán el título canónico y contarán como una obra. Totalmente reversible.</string>
+    <string name="duplicates_evidence_label">Evidencia de coincidencia:</string>
+    <string name="duplicates_confidence_certain">coincidencia cierta</string>
+    <string name="duplicates_confidence_likely">coincidencia probable</string>
+    <string name="duplicates_confidence_uncertain">incierta – verifica</string>
 </resources>
