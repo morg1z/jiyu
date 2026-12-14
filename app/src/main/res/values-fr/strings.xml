@@ -214,6 +214,16 @@
     <string name="settings_reader_theme_sepia">Sépia</string>
     <string name="settings_reader_theme_paper">Papier</string>
     <string name="settings_reader_translate_section_title">Traduction</string>
+    <string name="settings_reader_sfx_mode_title">Effets sonores (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Onomatopées et sons dessinés (les filigranes et le bruit restent toujours intacts)</string>
+    <string name="settings_reader_sfx_mode_keep">Conserver l\'original (par défaut)</string>
+    <string name="settings_reader_sfx_mode_annotate">Note à côté de l\'original</string>
+    <string name="settings_reader_sfx_mode_translate">Traduire dans l\'image</string>
+    <string name="settings_reader_art_text_mode_title">Texte dans le dessin et panneaux</string>
+    <string name="settings_reader_art_text_mode_desc">Panneaux et titres peints directement sur le dessin hors bulles (les logos restent intacts)</string>
+    <string name="settings_reader_art_text_mode_keep">Conserver l\'original</string>
+    <string name="settings_reader_art_text_mode_annotate">Note à côté du dessin</string>
+    <string name="settings_reader_art_text_mode_translate">Traduire dans l\'image (retouche)</string>
     <string name="settings_reader_custom_font_title">Police personnalisée</string>
     <string name="settings_reader_custom_font_desc">Importez votre propre .ttf/.otf via un lien direct (https) - remplace la police de bande dessinée intégrée dans toutes les bulles.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>

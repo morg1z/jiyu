@@ -33,6 +33,36 @@ class SettingsRepositoryRoundTripTest {
         assertEquals("Japanese", s.sourceLanguage.first())
     }
 
+    @Test
+    fun `sfx and art-text translation modes are independent and round-trip with safe fallback`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.KEEP_ORIGINAL, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.TRANSLATE, s.artTextTranslationMode.first())
+
+        // Změna SFX nesmí ovlivnit art-text a naopak
+        s.setSfxTranslationMode(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.TRANSLATE, s.artTextTranslationMode.first())
+
+        s.setArtTextTranslationMode(com.haise.jiyu.translate.ArtTextTranslationMode.KEEP_ORIGINAL)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.KEEP_ORIGINAL, s.artTextTranslationMode.first())
+
+        s.setSfxTranslationMode(com.haise.jiyu.translate.SfxTranslationMode.TRANSLATE)
+        s.setArtTextTranslationMode(com.haise.jiyu.translate.ArtTextTranslationMode.ANNOTATE)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.TRANSLATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.ANNOTATE, s.artTextTranslationMode.first())
+
+        // Neznámá/poškozená hodnota v DataStore bezpečně spadne na výchozí
+        store.edit {
+            it[SettingsKeys.SFX_TRANSLATION_MODE] = "corrupt"
+            it[SettingsKeys.ART_TEXT_TRANSLATION_MODE] = "corrupt"
+        }
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.DEFAULT, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT, s.artTextTranslationMode.first())
+    }
+
     // ── Fontové oblasti (JIYU-123) ───────────────────────────────────────────
 
     @Test

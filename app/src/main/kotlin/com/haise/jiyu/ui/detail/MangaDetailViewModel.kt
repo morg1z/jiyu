@@ -1129,6 +1129,7 @@ class MangaDetailViewModel @Inject constructor(
                 ids,
                 settings.targetLanguage.first(),
                 settings.sourceLanguage.first(),
+                settings.sfxTranslationMode.first(),
             )
         }
     }

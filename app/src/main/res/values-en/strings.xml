@@ -217,6 +217,16 @@
     <string name="settings_reader_theme_sepia">Sepia</string>
     <string name="settings_reader_theme_paper">Paper</string>
     <string name="settings_reader_translate_section_title">Translation</string>
+    <string name="settings_reader_sfx_mode_title">Sound effects (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Onomatopoeia and sound lettering (watermarks and noise always stay untouched)</string>
+    <string name="settings_reader_sfx_mode_keep">Keep original (default)</string>
+    <string name="settings_reader_sfx_mode_annotate">Note beside original</string>
+    <string name="settings_reader_sfx_mode_translate">Translate in place</string>
+    <string name="settings_reader_art_text_mode_title">Text in artwork &amp; signs</string>
+    <string name="settings_reader_art_text_mode_desc">Signs and captions painted directly on artwork outside bubbles (logos stay untouched)</string>
+    <string name="settings_reader_art_text_mode_keep">Keep original</string>
+    <string name="settings_reader_art_text_mode_annotate">Note beside artwork</string>
+    <string name="settings_reader_art_text_mode_translate">Translate in place (patch)</string>
     <string name="settings_reader_custom_font_title">Custom font</string>
     <string name="settings_reader_custom_font_desc">Upload your own .ttf/.otf via a direct link (https) - replaces the built-in comic font in every bubble.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>

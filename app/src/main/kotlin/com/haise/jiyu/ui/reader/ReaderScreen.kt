@@ -157,6 +157,8 @@ fun ReaderScreen(
     val readingDirection     by viewModel.readingDirection.collectAsStateWithLifecycle()
     val mangaDirectionOverride by viewModel.mangaDirectionOverride.collectAsStateWithLifecycle()
     val skipReadChapters     by viewModel.skipReadChapters.collectAsStateWithLifecycle()
+    val sfxTranslationMode   by viewModel.sfxTranslationMode.collectAsStateWithLifecycle()
+    val artTextTranslationMode by viewModel.artTextTranslationMode.collectAsStateWithLifecycle()
 
     var showSleepTimerDialog by rememberSaveable { mutableStateOf(false) }
     var showReaderSettingsSheet by rememberSaveable { mutableStateOf(false) }
@@ -523,6 +525,10 @@ fun ReaderScreen(
                 onReaderThemeChange = { viewModel.setReaderTheme(it) },
                 textScale = readerTextScale,
                 onTextScaleChange = { viewModel.setReaderTextScale(it) },
+                sfxMode = sfxTranslationMode,
+                onSfxModeChange = { viewModel.setSfxTranslationMode(it) },
+                artTextMode = artTextTranslationMode,
+                onArtTextModeChange = { viewModel.setArtTextTranslationMode(it) },
                 onDismiss = { showReaderSettingsSheet = false },
             )
         }

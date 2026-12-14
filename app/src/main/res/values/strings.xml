@@ -248,6 +248,16 @@
     <string name="settings_reader_theme_sepia">Sépia</string>
     <string name="settings_reader_theme_paper">Papír</string>
     <string name="settings_reader_translate_section_title">Překlad</string>
+    <string name="settings_reader_sfx_mode_title">Zvukové efekty (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Citoslovce a zvuky v kresbě (vodoznaky a šum zůstávají vždy nedotčené)</string>
+    <string name="settings_reader_sfx_mode_keep">Ponechat originál (výchozí)</string>
+    <string name="settings_reader_sfx_mode_annotate">Poznámka u originálu</string>
+    <string name="settings_reader_sfx_mode_translate">Přeložit v obraze</string>
+    <string name="settings_reader_art_text_mode_title">Text v kresbě a nápisy</string>
+    <string name="settings_reader_art_text_mode_desc">Cedule a titulky psané přímo přes kresbu mimo bubliny (loga zůstávají v originále)</string>
+    <string name="settings_reader_art_text_mode_keep">Ponechat originál</string>
+    <string name="settings_reader_art_text_mode_annotate">Poznámka u kresby</string>
+    <string name="settings_reader_art_text_mode_translate">Přeložit v obraze (záplata)</string>
     <string name="settings_reader_custom_font_title">Vlastní font</string>
     <string name="settings_reader_custom_font_desc">Nahraj vlastní .ttf/.otf soubor přes přímý odkaz (https) - nahradí vestavěný komiksový font ve všech bublinách.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>

@@ -317,6 +317,14 @@ class ReaderViewModel @Inject constructor(
     val readerTextScale: StateFlow<Float> = settings.readerTextScale
         .stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
 
+    /** JIYU-94: uživatelská volba chování zvukových efektů (SFX) při AI překladu. */
+    val sfxTranslationMode: StateFlow<com.haise.jiyu.translate.SfxTranslationMode> = settings.sfxTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.SfxTranslationMode.DEFAULT)
+
+    /** JIYU-94: uživatelská volba chování textu přímo v kresbě / nápisů při AI překladu. */
+    val artTextTranslationMode: StateFlow<com.haise.jiyu.translate.ArtTextTranslationMode> = settings.artTextTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT)
+
     val doublePageSpread: StateFlow<Boolean> = settings.doublePageSpread
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -1049,6 +1057,7 @@ class ReaderViewModel @Inject constructor(
                 targetLanguage = _targetLanguage.value,
                 sourceLanguage = _sourceLanguage.value,
                 forceRefresh = true,
+                sfxMode = sfxTranslationMode.value,
                 // Dedup přešité bubliny může přepsat i PŘEDCHOZÍ stránku (poražený
                 // fragment -> seamCover) - bez re-emise by čtečka držela starý overlay
                 // a vykreslila duplicitní text (viz TranslateRepository.translatePage).
@@ -2035,9 +2044,10 @@ class ReaderViewModel @Inject constructor(
     private suspend fun preloadCachedTranslations(chapterId: String, pages: List<String>) {
         val target = _targetLanguage.value
         val source = _sourceLanguage.value
+        val sfxMode = sfxTranslationMode.value
         for ((index, url) in pages.withIndex()) {
             if (_webtoonSegments.value.none { it.chapterId == chapterId }) return
-            translateRepository.getCachedPage(chapterId, index, target, source, pageUrl = url)
+            translateRepository.getCachedPage(chapterId, index, target, source, pageUrl = url, sfxMode = sfxMode)
                 ?.let { putTranslatedPage(chapterId, index, it) }
         }
     }
@@ -2541,6 +2551,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = nextChapter.mangaId,
                     targetLanguage = targetLanguage,
                     sourceLanguage = sourceLanguage,
+                    sfxMode = sfxTranslationMode.value,
                 ) { _, _ -> } // jen zápis do cache, žádný viditelný UI stav pro tuhle kapitolu
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2747,6 +2758,40 @@ class ReaderViewModel @Inject constructor(
         _translateMode.value = false
     }
 
+    /**
+     * Změna uživatelského režimu SFX (JIYU-94).
+     *
+     * Přepnutí mezi `ANNOTATE` a `TRANSLATE` sdílí tentýž `::sfx` cache prostor a mění
+     * jen vizuální prezentaci v `BubbleOverlayLayer` (žádné nové API volání ani mazání
+     * paměti). Přechod `KEEP_ORIGINAL` -> `ANNOTATE`/`TRANSLATE` potřebuje data z `::sfx`
+     * cache / nový překlad, takže při zapnutém překladu čistě reloaduje kapitolu.
+     */
+    fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) {
+        val previous = sfxTranslationMode.value
+        viewModelScope.launch { settings.setSfxTranslationMode(mode) }
+        if (previous.translatesSfx != mode.translatesSfx) {
+            val wasActive = _translateMode.value
+            val hadRunningJob = translationJob?.isActive == true
+            if (mode.translatesSfx) {
+                cancelActiveTranslation()
+                _translatedPages.value = emptyMap()
+                _translatedPagesByChapter.value = emptyMap()
+                if (wasActive) {
+                    _translateMode.value = true
+                    startChapterTranslation(sfxModeOverride = mode)
+                }
+            } else if (hadRunningJob) {
+                cancelActiveTranslation()
+                if (wasActive) startChapterTranslation(sfxModeOverride = mode)
+            }
+        }
+    }
+
+    /** Změna režimu textu v kresbě / nápisů (JIYU-94) — čistě render-time, okamžitý efekt bez API. */
+    fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) {
+        viewModelScope.launch { settings.setArtTextTranslationMode(mode) }
+    }
+
     fun toggleTranslate() {
         when {
             translationJob?.isActive == true -> {
@@ -2770,7 +2815,9 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    private fun startChapterTranslation() {
+    private fun startChapterTranslation(
+        sfxModeOverride: com.haise.jiyu.translate.SfxTranslationMode? = null,
+    ) {
         // Stejná kapitola může být zařazená v TranslateQueue (handoff po ON_STOP, nebo
         // "přeložit dalších N" z detailu) - přebíráme ji do interaktivního režimu,
         // jinak by worker i tento job překládali zbylé stránky dvakrát.
@@ -2778,6 +2825,7 @@ class ReaderViewModel @Inject constructor(
         // Nastavit synchronně PŘED launch - coroutine by to vyzvedla až později a
         // handoff při okamžitém ON_STOP by kapitolu přehlédl.
         translationJobChapterId = currentChapter?.id
+        val effectiveSfxMode = sfxModeOverride ?: sfxTranslationMode.value
         translationJob = viewModelScope.launch {
             val pages = _pages.value
             val lang = _targetLanguage.value
@@ -2801,6 +2849,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = mangaId,
                     targetLanguage = lang,
                     sourceLanguage = _sourceLanguage.value,
+                    sfxMode = effectiveSfxMode,
                     onOcrProgress = { ocrDone, ocrTotal ->
                         // Úvodní OCR fáze - counter teď počítá rozpoznané stránky,
                         // ne přeložené (jinak progress "zmrzl" celou dobu OCR).
@@ -2885,6 +2934,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = mangaId,
                     targetLanguage = lang,
                     sourceLanguage = _sourceLanguage.value,
+                    sfxMode = sfxTranslationMode.value,
                     onOcrProgress = { ocrDone, ocrTotal ->
                         if (chapterId == _currentChapterId.value) {
                             _batchProgress.value = TranslationProgress(ocrDone, ocrTotal, ocrStage = true)
@@ -2946,7 +2996,9 @@ class ReaderViewModel @Inject constructor(
                 // mohl preklopit _translateMode/_translationError pro kontext, ktereho
                 // se uz netyka (obsah plochy mapy se hodi k jeho chapterId, ne k novemu).
                 if (chapterId == _currentChapterId.value) {
-                    val hasAnyTranslation = _translatedPages.value.values.any { blocks -> blocks.any { !it.isSfx } }
+                    val hasAnyTranslation = _translatedPages.value.values.any { blocks ->
+                        blocks.any { !it.isSfx || it.sfxTranslated }
+                    }
                     if (hasAnyTranslation) {
                         _translateMode.value = true
                     } else if (_translationError.value == null) {
@@ -2996,7 +3048,7 @@ class ReaderViewModel @Inject constructor(
         handedOffPageJob = translationJob?.isActive == true
         handedOffBatchJob = batchJob?.isActive == true || pendingBatchChapterIds.isNotEmpty()
         handedOffChapterIds = ids
-        translateQueue.enqueue(ids, _targetLanguage.value, _sourceLanguage.value)
+        translateQueue.enqueue(ids, _targetLanguage.value, _sourceLanguage.value, sfxTranslationMode.value)
         translationJob?.cancel()
         translationJob = null
         translationJobChapterId = null

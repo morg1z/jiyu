@@ -214,6 +214,16 @@
     <string name="settings_reader_theme_sepia">Sepia</string>
     <string name="settings_reader_theme_paper">Papel</string>
     <string name="settings_reader_translate_section_title">Traducción</string>
+    <string name="settings_reader_sfx_mode_title">Efectos de sonido (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Onomatopeyas y sonidos en el dibujo (marcas de agua y ruido siempre se conservan)</string>
+    <string name="settings_reader_sfx_mode_keep">Mantener original (por defecto)</string>
+    <string name="settings_reader_sfx_mode_annotate">Nota junto al original</string>
+    <string name="settings_reader_sfx_mode_translate">Traducir sobre la imagen</string>
+    <string name="settings_reader_art_text_mode_title">Texto en el dibujo y carteles</string>
+    <string name="settings_reader_art_text_mode_desc">Carteles y títulos pintados directamente sobre el arte fuera de los globos (los logotipos se conservan)</string>
+    <string name="settings_reader_art_text_mode_keep">Mantener original</string>
+    <string name="settings_reader_art_text_mode_annotate">Nota junto al dibujo</string>
+    <string name="settings_reader_art_text_mode_translate">Traducir sobre la imagen (parche)</string>
     <string name="settings_reader_custom_font_title">Fuente personalizada</string>
     <string name="settings_reader_custom_font_desc">Sube tu propio .ttf/.otf mediante un enlace directo (https) - sustituye la fuente de cómic integrada en todas las burbujas.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>

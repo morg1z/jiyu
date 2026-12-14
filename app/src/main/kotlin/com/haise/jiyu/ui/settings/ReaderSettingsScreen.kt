@@ -40,6 +40,8 @@ import com.haise.jiyu.R
 import com.haise.jiyu.settings.CurlStyleSetting
 import com.haise.jiyu.settings.ReadingDirection
 import com.haise.jiyu.settings.ReadingMode
+import com.haise.jiyu.translate.ArtTextTranslationMode
+import com.haise.jiyu.translate.SfxTranslationMode
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -62,6 +64,8 @@ fun ReaderSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val language           by viewModel.targetLanguage.collectAsStateWithLifecycle()
+    val sfxMode            by viewModel.sfxTranslationMode.collectAsStateWithLifecycle()
+    val artTextMode        by viewModel.artTextTranslationMode.collectAsStateWithLifecycle()
     val direction          by viewModel.readingDirection.collectAsStateWithLifecycle()
     val readingMode        by viewModel.readingMode.collectAsStateWithLifecycle()
     val tapZonesEnabled    by viewModel.tapZonesEnabled.collectAsStateWithLifecycle()
@@ -352,6 +356,31 @@ fun ReaderSettingsScreen(
                     }
                     TRANSLATE_LANGUAGES.forEach { (value, label) ->
                         GlassRadioRow(label = label, selected = language == value, onClick = { viewModel.setTargetLanguage(value) })
+                    }
+
+                    // JIYU-94: samostatné uživatelské volby pro SFX a text přímo v kresbě/nápisy.
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(stringResource(R.string.settings_reader_sfx_mode_title), color = TextPrimary, fontSize = 14.sp)
+                        Text(stringResource(R.string.settings_reader_sfx_mode_desc), color = TextSecondary, fontSize = 12.sp)
+                    }
+                    listOf(
+                        SfxTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_sfx_mode_keep),
+                        SfxTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_sfx_mode_annotate),
+                        SfxTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_sfx_mode_translate),
+                    ).forEach { (mode, label) ->
+                        GlassRadioRow(label = label, selected = sfxMode == mode, onClick = { viewModel.setSfxTranslationMode(mode) })
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Text(stringResource(R.string.settings_reader_art_text_mode_title), color = TextPrimary, fontSize = 14.sp)
+                        Text(stringResource(R.string.settings_reader_art_text_mode_desc), color = TextSecondary, fontSize = 12.sp)
+                    }
+                    listOf(
+                        ArtTextTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_art_text_mode_keep),
+                        ArtTextTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_art_text_mode_annotate),
+                        ArtTextTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_art_text_mode_translate),
+                    ).forEach { (mode, label) ->
+                        GlassRadioRow(label = label, selected = artTextMode == mode, onClick = { viewModel.setArtTextTranslationMode(mode) })
                     }
                 }
 
