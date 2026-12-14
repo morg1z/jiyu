@@ -14,7 +14,7 @@ class LogicalChaptersTest {
 
     private fun ch(
         number: Float,
-        edition: Long = 1L,
+        edition: String = "1",
         volume: String? = null,
         scanlator: String? = null,
         name: String = "",
@@ -31,21 +31,21 @@ class LogicalChaptersTest {
     fun `spec example - cross-edition union covers the gap`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(23f, edition = 1), ch(25f, edition = 1),
-                ch(24f, edition = 2),
+                ch(23f, edition = "1"), ch(25f, edition = "1"),
+                ch(24f, edition = "2"),
             ),
         )
         // Kanonický titul má 23,24,25 pokryté sjednocením - žádná mezera.
         assertTrue(analysis.gaps.isEmpty())
         val cov24 = analysis.coverage.first { it.logicalNumber == 24 }
-        assertEquals(setOf(2L), cov24.editionIds)
+        assertEquals(setOf("2"), cov24.editionIds)
         assertFalse(cov24.partialOnly)
     }
 
     @Test
     fun `true gap when no edition has the chapter`() {
         val analysis = LogicalChapters.analyze(
-            listOf(ch(23f, edition = 1), ch(25f, edition = 1), ch(26f, edition = 1)),
+            listOf(ch(23f, edition = "1"), ch(25f, edition = "1"), ch(26f, edition = "1")),
         )
         assertEquals(1, analysis.gaps.size)
         val gap = analysis.gaps.first()
@@ -60,9 +60,9 @@ class LogicalChaptersTest {
     fun `decimal parts cover the logical chapter partially`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(85f, edition = 1),
-                ch(86.1f, edition = 1), ch(86.2f, edition = 1),
-                ch(87f, edition = 1),
+                ch(85f, edition = "1"),
+                ch(86.1f, edition = "1"), ch(86.2f, edition = "1"),
+                ch(87f, edition = "1"),
             ),
         )
         assertTrue("86 je pokrytá díly - žádná mezera", analysis.gaps.isEmpty())
@@ -74,8 +74,8 @@ class LogicalChaptersTest {
     fun `bonus x5 never covers and never gaps`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(10f, edition = 1), ch(10.5f, edition = 1),
-                ch(12f, edition = 1),
+                ch(10f, edition = "1"), ch(10.5f, edition = "1"),
+                ch(12f, edition = "1"),
             ),
         )
         // 10.5 je bonus - 11 zůstává mezerou, 10.5 sama mezerou není.
@@ -85,7 +85,7 @@ class LogicalChaptersTest {
     @Test
     fun `bonus does not fill missing integer`() {
         val analysis = LogicalChapters.analyze(
-            listOf(ch(10f, edition = 1), ch(11.5f, edition = 1), ch(13f, edition = 1)),
+            listOf(ch(10f, edition = "1"), ch(11.5f, edition = "1"), ch(13f, edition = "1")),
         )
         // 11.5 je bonus/omake - nepokrývá logickou 11.
         assertTrue(11 in analysis.gaps.map { it.logicalNumber })
@@ -96,7 +96,7 @@ class LogicalChaptersTest {
     @Test
     fun `no gaps before first or after last chapter`() {
         val analysis = LogicalChapters.analyze(
-            listOf(ch(5f, edition = 1), ch(8f, edition = 1)),
+            listOf(ch(5f, edition = "1"), ch(8f, edition = "1")),
         )
         // Jen 6,7 jsou mezery - 1..4 před začátkem se nehlásí.
         assertEquals(listOf(6, 7), analysis.gaps.map { it.logicalNumber })
@@ -105,14 +105,14 @@ class LogicalChaptersTest {
     @Test
     fun `zero and negative numbers are excluded`() {
         val analysis = LogicalChapters.analyze(
-            listOf(ch(0f, edition = 1), ch(-1f, edition = 1), ch(1f, edition = 1), ch(3f, edition = 1)),
+            listOf(ch(0f, edition = "1"), ch(-1f, edition = "1"), ch(1f, edition = "1"), ch(3f, edition = "1")),
         )
         assertEquals(listOf(2), analysis.gaps.map { it.logicalNumber })
     }
 
     @Test
     fun `single chapter produces no gaps`() {
-        assertTrue(LogicalChapters.analyze(listOf(ch(7f, edition = 1))).gaps.isEmpty())
+        assertTrue(LogicalChapters.analyze(listOf(ch(7f, edition = "1"))).gaps.isEmpty())
         assertTrue(LogicalChapters.analyze(emptyList()).gaps.isEmpty())
     }
 
@@ -121,8 +121,8 @@ class LogicalChaptersTest {
     @Test
     fun `volume restart numbering is detected`() {
         val chapters = listOf(
-            ch(1f, edition = 1, volume = "1"), ch(2f, edition = 1, volume = "1"), ch(3f, edition = 1, volume = "1"),
-            ch(1f, edition = 1, volume = "2"), ch(2f, edition = 1, volume = "2"), ch(3f, edition = 1, volume = "2"),
+            ch(1f, edition = "1", volume = "1"), ch(2f, edition = "1", volume = "1"), ch(3f, edition = "1", volume = "1"),
+            ch(1f, edition = "1", volume = "2"), ch(2f, edition = "1", volume = "2"), ch(3f, edition = "1", volume = "2"),
         )
         val analysis = LogicalChapters.analyze(chapters)
         assertTrue(analysis.volumeScoped)
@@ -133,8 +133,8 @@ class LogicalChaptersTest {
     @Test
     fun `volume scoped gap inside one volume run`() {
         val chapters = listOf(
-            ch(1f, edition = 1, volume = "1"), ch(2f, edition = 1, volume = "1"), ch(4f, edition = 1, volume = "1"),
-            ch(1f, edition = 1, volume = "2"), ch(2f, edition = 1, volume = "2"), ch(3f, edition = 1, volume = "2"),
+            ch(1f, edition = "1", volume = "1"), ch(2f, edition = "1", volume = "1"), ch(4f, edition = "1", volume = "1"),
+            ch(1f, edition = "1", volume = "2"), ch(2f, edition = "1", volume = "2"), ch(3f, edition = "1", volume = "2"),
         )
         val analysis = LogicalChapters.analyze(chapters)
         assertTrue(analysis.volumeScoped)
@@ -150,8 +150,8 @@ class LogicalChaptersTest {
     fun `same name same scanlator close pages is confident duplication`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(24f, edition = 1, scanlator = "x-scan", name = "The Tower", pages = 32, uploaded = 1_000_000L),
-                ch(25f, edition = 2, scanlator = "x-scan", name = "The Tower", pages = 33, uploaded = 1_500_000L),
+                ch(24f, edition = "1", scanlator = "x-scan", name = "The Tower", pages = 32, uploaded = 1_000_000L),
+                ch(25f, edition = "2", scanlator = "x-scan", name = "The Tower", pages = 33, uploaded = 1_500_000L),
             ),
         )
         assertEquals(1, analysis.duplicationCandidates.size)
@@ -164,8 +164,8 @@ class LogicalChaptersTest {
     fun `conflicting scanlator marks candidate uncertain`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(24f, edition = 1, scanlator = "alpha", name = "The Tower", pages = 32, uploaded = 1_000_000L),
-                ch(25f, edition = 2, scanlator = "beta", name = "The Tower", pages = 32, uploaded = 1_200_000L),
+                ch(24f, edition = "1", scanlator = "alpha", name = "The Tower", pages = 32, uploaded = 1_000_000L),
+                ch(25f, edition = "2", scanlator = "beta", name = "The Tower", pages = 32, uploaded = 1_200_000L),
             ),
         )
         val cand = analysis.duplicationCandidates.first()
@@ -176,8 +176,8 @@ class LogicalChaptersTest {
     fun `generic chapter names prove nothing`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(24f, edition = 1, name = "Chapter 24", pages = 32, uploaded = 1_000_000L),
-                ch(25f, edition = 2, name = "Chapter 25", pages = 32, uploaded = 1_100_000L),
+                ch(24f, edition = "1", name = "Chapter 24", pages = 32, uploaded = 1_000_000L),
+                ch(25f, edition = "2", name = "Chapter 25", pages = 32, uploaded = 1_100_000L),
             ),
         )
         // Bez silného signálu (jméno je generické, scanlator chybí) žádný kandidát.
@@ -188,8 +188,8 @@ class LogicalChaptersTest {
     fun `page count far apart is negative signal`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(24f, edition = 1, scanlator = "x-scan", name = "Tower", pages = 15, uploaded = 1_000_000L),
-                ch(25f, edition = 2, scanlator = "x-scan", name = "Tower", pages = 40, uploaded = 1_100_000L),
+                ch(24f, edition = "1", scanlator = "x-scan", name = "Tower", pages = 15, uploaded = 1_000_000L),
+                ch(25f, edition = "2", scanlator = "x-scan", name = "Tower", pages = 40, uploaded = 1_100_000L),
             ),
         )
         val cand = analysis.duplicationCandidates.first()
@@ -200,8 +200,8 @@ class LogicalChaptersTest {
     fun `parts of same logical chapter are never duplication`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(86.1f, edition = 1, scanlator = "x", name = "Tower", pages = 20, uploaded = 1_000_000L),
-                ch(86.2f, edition = 1, scanlator = "x", name = "Tower", pages = 21, uploaded = 1_100_000L),
+                ch(86.1f, edition = "1", scanlator = "x", name = "Tower", pages = 20, uploaded = 1_000_000L),
+                ch(86.2f, edition = "1", scanlator = "x", name = "Tower", pages = 21, uploaded = 1_100_000L),
             ),
         )
         assertTrue(analysis.duplicationCandidates.isEmpty())
@@ -211,9 +211,9 @@ class LogicalChaptersTest {
     fun `float representation tolerance - 24 dot 000001 counts as exact`() {
         val analysis = LogicalChapters.analyze(
             listOf(
-                ch(23f, edition = 1),
-                ch(24.000001f, edition = 1),
-                ch(25f, edition = 1),
+                ch(23f, edition = "1"),
+                ch(24.000001f, edition = "1"),
+                ch(25f, edition = "1"),
             ),
         )
         assertTrue(analysis.gaps.isEmpty())
