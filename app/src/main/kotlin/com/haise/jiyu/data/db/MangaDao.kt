@@ -57,17 +57,37 @@ interface MangaDao {
     @Upsert
     suspend fun upsertAll(manga: List<MangaEntity>)
 
-    @Query("SELECT * FROM manga WHERE inLibrary = 1 AND lastReadAt > 0 ORDER BY lastReadAt DESC LIMIT 20")
+    // JIYU-35: cte se vzdy jedna edice najednou - stejny titul (kanonicka grupa) se
+    // v "nedavno ctem" nesmi objevit dvakrat; reprezentant = naposledy ctena edice
+    // (prvni v serazeni). rn sloupec Room ignoruje.
+    @Query("""
+        SELECT * FROM (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY CASE WHEN canonicalId = '' THEN id ELSE canonicalId END
+                ORDER BY lastReadAt DESC, id
+            ) AS rn
+            FROM manga WHERE inLibrary = 1 AND lastReadAt > 0
+        ) WHERE rn = 1 ORDER BY lastReadAt DESC LIMIT 20
+    """)
     fun observeRecentlyRead(): Flow<List<MangaEntity>>
 
+    // JIYU-35: pokracovani v cteni ukazuje kanonicky titul jednou - reprezentant
+    // je edice, kterou uzivatel naposledy cetl (jeji progress se zobrazi; cte se
+    // vzdy jen jedna edice najednou). rn sloupec Room ignoruje.
     @Query("""
-        SELECT m.*, c.name as lastChapterName, c.chapterNumber as lastChapterNumber,
-               c.read as lastChapterRead, c.lastPageRead as lastPageRead,
-               COALESCE(c.verifiedPageCount, NULLIF(c.pageCount, 0)) as lastPageCount
-        FROM manga m
-        LEFT JOIN chapter c ON c.id = m.lastReadChapterId
-        WHERE m.inLibrary = 1 AND m.lastReadAt > 0 AND (:type = 'ALL' OR m.contentType = :type)
-        ORDER BY m.lastReadAt DESC, m.id LIMIT :limit
+        SELECT * FROM (
+            SELECT m.*, c.name as lastChapterName, c.chapterNumber as lastChapterNumber,
+                   c.read as lastChapterRead, c.lastPageRead as lastPageRead,
+                   COALESCE(c.verifiedPageCount, NULLIF(c.pageCount, 0)) as lastPageCount,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY CASE WHEN m.canonicalId = '' THEN m.id ELSE m.canonicalId END
+                       ORDER BY m.lastReadAt DESC, m.id
+                   ) AS rn
+            FROM manga m
+            LEFT JOIN chapter c ON c.id = m.lastReadChapterId
+            WHERE m.inLibrary = 1 AND m.lastReadAt > 0 AND (:type = 'ALL' OR m.contentType = :type)
+        ) WHERE rn = 1
+        ORDER BY lastReadAt DESC, id LIMIT :limit
     """)
     fun observeContinueReading(type: String, limit: Int): Flow<List<ContinueReadingItem>>
 
@@ -83,7 +103,19 @@ interface MangaDao {
     """)
     suspend fun getContinueReadingForManga(mangaId: String): ContinueReadingItem?
 
-    @Query("SELECT * FROM manga WHERE inLibrary = 1 AND (:type = 'ALL' OR contentType = :type) ORDER BY addedAt DESC, id LIMIT :limit")
+    // JIYU-35: kanonicky titul v "nedavno pridanych" jednou - reprezentantem skupiny
+    // je naposledy pridana edice (uzivatel ji prave pridal, tu ceka). Pristup k ostatnim
+    // edicim zustava pres detail (agregace edici), grid knihovny se nemeni.
+    // rn sloupec vysledku Room ignoruje (mapuje jen zname sloupce entity).
+    @Query("""
+        SELECT * FROM (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY CASE WHEN canonicalId = '' THEN id ELSE canonicalId END
+                ORDER BY addedAt DESC, id
+            ) AS rn
+            FROM manga WHERE inLibrary = 1 AND (:type = 'ALL' OR contentType = :type)
+        ) WHERE rn = 1 ORDER BY addedAt DESC, id LIMIT :limit
+    """)
     fun observeRecentlyAdded(type: String, limit: Int): Flow<List<MangaEntity>>
 
     @Query("""
@@ -241,7 +273,9 @@ interface MangaDao {
     @Query("UPDATE manga SET isFavorite = :favorite WHERE id = :id")
     suspend fun setFavorite(id: String, favorite: Boolean)
 
-    @Query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1 AND isFavorite = 1")
+    // JIYU-35: kanonicka dila jako observeLibraryCount - oblibeni titulu je vlastnost
+    // dila, ne edice; dve oblibene edice tehoz titulu pocitaji jednou.
+    @Query("SELECT COUNT(DISTINCT CASE WHEN canonicalId = '' THEN id ELSE canonicalId END) FROM manga WHERE inLibrary = 1 AND isFavorite = 1")
     fun observeFavoriteCount(): Flow<Int>
 
     // JIYU-35: pocita kanonicka dila, ne zdrojove zaznamy - duplicitni edice tehoz
@@ -253,7 +287,9 @@ interface MangaDao {
 
     // ── Statistiky (obrazovka ExtendedStatsScreen) ────────────────────────────
 
-    @Query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1 AND userRating IS NOT NULL AND userRating > 0")
+    // JIYU-35: hodnoceni se vaze na dilo - ohodnocena edice zpusobi, ze se kanonicky
+    // titul pocita jako ohodnoceny jednou (at ma hodnoceni jedna nebo vsechny edice).
+    @Query("SELECT COUNT(DISTINCT CASE WHEN canonicalId = '' THEN id ELSE canonicalId END) FROM manga WHERE inLibrary = 1 AND userRating IS NOT NULL AND userRating > 0")
     suspend fun countRatedInLibrary(): Int
 
     /** Nejstarší přidání titulu do knihovny - obdoba "member since" ze souhrnu účtu

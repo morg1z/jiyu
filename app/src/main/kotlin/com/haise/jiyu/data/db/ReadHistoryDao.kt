@@ -17,7 +17,20 @@ interface ReadHistoryDao {
 
     /** Pocet RUZNYCH kapitol, ktere kdy mely cteci session - statistika "skutecne
      *  precteno v Jiyu" (na rozdil od read-flagu, ktery umi i import/manual mark). */
-    @Query("SELECT COUNT(DISTINCT chapterId) FROM read_history")
+    // JIYU-35: kanonicky+logicky dedup - tatoz kapitola prectena ve dvou edicich
+    // (jine chapterId per edice) se pocita jednou. LEFT JOIN fallbacky: smazana
+    // kapitola/manga (refresh, uklid) se pocita podle historickych id jako driv,
+    // at statistika zahodne mazanim radku neubiva.
+    @Query("""
+        SELECT COUNT(*) FROM (
+            SELECT DISTINCT
+                COALESCE(NULLIF(m.canonicalId, ''), h.mangaId) AS canonKey,
+                (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE h.chapterId END) AS chapterKey
+            FROM read_history h
+            LEFT JOIN chapter c ON c.id = h.chapterId
+            LEFT JOIN manga m ON m.id = h.mangaId
+        )
+    """)
     suspend fun countDistinctReadChapters(): Int
 
     // Obalka se necte primo ze snapshotu, ale zije pres join na manga tabulku:

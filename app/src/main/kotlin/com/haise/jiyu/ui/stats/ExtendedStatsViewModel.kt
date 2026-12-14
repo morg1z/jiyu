@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.R
 import com.haise.jiyu.data.repository.MangaRepository
+import com.haise.jiyu.ui.library.dedupeCanonicalLibrary
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.util.report
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -112,7 +113,11 @@ class ExtendedStatsViewModel @Inject constructor(
         }
         val topGenres = genreMap.entries.sortedByDescending { it.value }.take(12).map { it.key to it.value }
 
-        val library = repository.getAllLibraryManga()
+        // JIYU-35: rozpadove statistiky a celkovy pocet pocitaji kanonicka dila,
+        // ne edicni radky - dve edice tehoz titulu jsou v rozpadu jeden titul
+        // (reprezentant = ctena edice, viz dedupeCanonicalLibrary), jinak by
+        // "celkem v knihovne" nesedelo s canonical-aware pocitadlem v knihovne.
+        val library = dedupeCanonicalLibrary(repository.getAllLibraryManga())
         val statusBreakdown = library
             .groupBy { it.readingStatus ?: "UNSET" }
             .mapValues { it.value.size }
