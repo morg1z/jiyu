@@ -104,6 +104,7 @@ import compose.icons.tablericons.X
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
 @Composable
 fun ComicKHomeScreen(
@@ -563,7 +564,7 @@ private fun SectionHeader(title: String, style: SectionTitleStyle, onViewAll: ()
         }
         Text(
             title,
-            style = TextStyle(brush = style.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+            style = sectionTitleTextStyle(style.brush),
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -605,7 +606,7 @@ private fun ToggleSection(
                 if (!rightSelected) {
                     Text(
                         leftLabel,
-                        style = TextStyle(brush = LatestTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
                     )
                 } else {
@@ -619,7 +620,7 @@ private fun ToggleSection(
                 if (rightSelected) {
                     Text(
                         rightLabel,
-                        style = TextStyle(brush = CompletedTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(CompletedTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
                     )
                 } else {
@@ -723,7 +724,7 @@ private fun UpdatesFeedHeader(order: String, onOrderChange: (String) -> Unit, on
             Icon(TablerIcons.Bolt, contentDescription = null, tint = UpdatesTitleStyle.iconTint, modifier = Modifier.size(16.dp))
             Text(
                 stringResource(R.string.comick_home_tab_updates),
-                style = TextStyle(brush = UpdatesTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                style = sectionTitleTextStyle(UpdatesTitleStyle.brush),
             )
         }
         Row(

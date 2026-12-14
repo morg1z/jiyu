@@ -101,6 +101,7 @@ import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Refresh
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.X
+import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
 // Gradientni nadpisy sekci jsou sdilene pres ui/theme/SectionHeading.kt
 // (vizualni vzor ComicK webu) - stejna paleta pro Novel/Komiks/ComicK Domu.
@@ -443,7 +444,7 @@ private fun NovelHomeFeed(
                 Icon(TablerIcons.Bolt, contentDescription = null, tint = UpdatesTitleStyle.iconTint, modifier = Modifier.size(16.dp))
                 Text(
                     stringResource(R.string.comick_home_tab_updates),
-                    style = TextStyle(brush = UpdatesTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                    style = sectionTitleTextStyle(UpdatesTitleStyle.brush),
                 )
             }
         }
@@ -524,7 +525,7 @@ private fun NovelToggleSection(
                 if (!rightSelected) {
                     Text(
                         leftLabel,
-                        style = TextStyle(brush = PopularTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(PopularTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
                     )
                 } else {
@@ -538,7 +539,7 @@ private fun NovelToggleSection(
                 if (rightSelected) {
                     Text(
                         rightLabel,
-                        style = TextStyle(brush = LatestTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
                     )
                 } else {
@@ -596,7 +597,7 @@ private fun NovelDerivedSection(
             }
             Text(
                 title,
-                style = TextStyle(brush = titleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                style = sectionTitleTextStyle(titleStyle.brush),
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (onShowAll != null) {

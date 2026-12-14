@@ -89,6 +89,7 @@ import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.violetGlow
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Dashboard "Knihovna" - karusely (Pokračovat/Nedávno přidané/Dokončené). Celá filtrovaná knihovna viz [MyListScreen]. */
 @Composable
@@ -133,7 +134,7 @@ fun LibraryScreen(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "JIYU",
-                    style = TextStyle(brush = titleGradient, fontSize = 28.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 6.sp),
+                    style = screenTitleStyle(fontSize = 28.sp, letterSpacing = 6.sp),
                     maxLines = 1,
                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                 )

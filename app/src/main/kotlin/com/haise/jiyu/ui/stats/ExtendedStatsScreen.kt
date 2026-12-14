@@ -70,6 +70,7 @@ import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Jeden řádek breakdownu ve statistikách - popisek, počet, barva tečky/segmentu. */
 private data class BreakdownItem(val label: String, val count: Int, val color: Color)
@@ -124,7 +125,7 @@ fun ExtendedStatsScreen(
             }
             Text(
                 text = stringResource(R.string.stats_title),
-                style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             Box {

@@ -62,6 +62,7 @@ import compose.icons.tablericons.Eye
 import compose.icons.tablericons.EyeOff
 import compose.icons.tablericons.Lock
 import kotlinx.coroutines.delay
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /**
  * Cíl odkazu z resetovacího e-mailu (jiyu://auth#access_token=…&type=recovery).
@@ -118,7 +119,7 @@ fun ResetPasswordScreen(
                 )
                 Text(
                     stringResource(R.string.account_reset_title),
-                    style = TextStyle(brush = titleGradient, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold),
+                    style = screenTitleStyle(fontSize = 26.sp),
                 )
 
                 when {
