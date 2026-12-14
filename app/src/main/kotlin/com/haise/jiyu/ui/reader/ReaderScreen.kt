@@ -278,7 +278,7 @@ fun ReaderScreen(
                 // theme (chovani pred zmenou); vlastni volba se aplikuje jen na text
                 // tela, chrome (titulky, tlacitka) zustava v UI fontu.
                 fontFamily = remember(novelFontKey) {
-                    com.haise.jiyu.ui.theme.fontFamilyFor(com.haise.jiyu.ui.theme.UiFont.fromKey(novelFontKey))
+                    com.haise.jiyu.ui.theme.fontFamilyForKey(context, novelFontKey)
                 },
                 text = novelText,
                 chapterTitle = chapterTitle,

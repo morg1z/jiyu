@@ -123,6 +123,72 @@ fun fontFamilyFor(font: UiFont): FontFamily? = when (font) {
 }
 
 /**
+ * JIYU-122: centralni resolution klice fontu na FontFamily - zvladne jak katalogove
+ * klice (UiFont enum), tak "imported:<id>" klice SAF importu. Null = fallback na
+ * systemovy vychozi (typo v theme / dedicnost). Importovany font bez existujiciho
+ * souboru (smazana data, restore bez souboru) bezpecne pada na null = vychozi font,
+ * presne fallback pozadovany specem.
+ *
+ * File-based Font s FontVariation osou weight - u statickeho fontu platforma variace
+ * ignoruje a tazi vahy synteticky (stejne chovani jako katalogove staticke fonty),
+ * u variable fontu interpoluje nativne.
+ */
+@OptIn(ExperimentalTextApi::class)
+fun fontFamilyForKey(context: android.content.Context, key: String): FontFamily? {
+    if (!key.startsWith("imported:")) return fontFamilyFor(UiFont.fromKey(key))
+    val id = key.removePrefix("imported:")
+    // path sanitizace - id je hex hash z importu, ale defensive proti rucne upravenym preferencim
+    if (!id.all { it.isDigit() || it in 'a'..'f' }) return null
+    val file = java.io.File(context.filesDir, "${ImportedFontStore.IMPORT_DIR}/imported_$id.ttf")
+    if (!file.exists()) return null
+    // cache: Font objekt je nativni typeface alokace - vytvaret pri kazde rekomposici
+    // (picker ukazky, theme) by churnovalo pamet. Klic obsahuje mtime, takze prepsany
+    // soubor (reimport) se nacte znovu a stale klicy umrou s mapou.
+    val cacheKey = file.absolutePath + ":" + file.lastModified()
+    return importedFamilyCache.getOrPut(cacheKey) {
+        FontFamily(
+            Font(file = file, weight = FontWeight(400), variationSettings = FontVariation.Settings(FontVariation.weight(400))),
+            Font(file = file, weight = FontWeight(500), variationSettings = FontVariation.Settings(FontVariation.weight(500))),
+            Font(file = file, weight = FontWeight(600), variationSettings = FontVariation.Settings(FontVariation.weight(600))),
+            Font(file = file, weight = FontWeight(700), variationSettings = FontVariation.Settings(FontVariation.weight(700))),
+            Font(file = file, weight = FontWeight(800), variationSettings = FontVariation.Settings(FontVariation.weight(800))),
+        )
+    }
+}
+
+// JIYU-122: cache nativnich FontFamily pro importovane fonty - bounded (malo importu,
+// klic obsahuje mtime tzn. pri reimportu vznikne max 1 zaznam navic)
+private val importedFamilyCache = java.util.concurrent.ConcurrentHashMap<String, FontFamily>()
+
+/**
+ * JIYU-122: typografie pro libovolny klic fontu vcetne "imported:<id>" - delegat
+ * [typographyFor] pro katalog, rucni konstrukce pro import. Null = vychozi.
+ */
+fun typographyForKey(context: android.content.Context, key: String): Typography? {
+    if (!key.startsWith("imported:")) return typographyFor(UiFont.fromKey(key))
+    val family = fontFamilyForKey(context, key) ?: return null
+    return Typography().run {
+        copy(
+            displayLarge = displayLarge.copy(fontFamily = family),
+            displayMedium = displayMedium.copy(fontFamily = family),
+            displaySmall = displaySmall.copy(fontFamily = family),
+            headlineLarge = headlineLarge.copy(fontFamily = family),
+            headlineMedium = headlineMedium.copy(fontFamily = family),
+            headlineSmall = headlineSmall.copy(fontFamily = family),
+            titleLarge = titleLarge.copy(fontFamily = family),
+            titleMedium = titleMedium.copy(fontFamily = family),
+            titleSmall = titleSmall.copy(fontFamily = family),
+            bodyLarge = bodyLarge.copy(fontFamily = family),
+            bodyMedium = bodyMedium.copy(fontFamily = family),
+            bodySmall = bodySmall.copy(fontFamily = family),
+            labelLarge = labelLarge.copy(fontFamily = family),
+            labelMedium = labelMedium.copy(fontFamily = family),
+            labelSmall = labelSmall.copy(fontFamily = family),
+        )
+    }
+}
+
+/**
  * Material3 typografie s aplikovaným fontem na VŠECHNY styly - appka volá temer vsude
  * `Text(fontSize=..., fontWeight=...)` bez explicitniho fontFamily, Compose ho doplni
  * sloučenim s LocalTextStyle (= MaterialTheme.typography.bodyLarge), takže tohle jedno

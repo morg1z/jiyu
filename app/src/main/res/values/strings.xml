@@ -126,6 +126,10 @@
     <string name="settings_heading_font_title">Písmo nadpisů</string>
     <string name="settings_heading_font_desc">Nezávislé na písmu aplikace – např. display písmo pro titulky a čitelné pro text</string>
     <string name="settings_heading_font_shared">Sdílet s aplikací</string>
+    <string name="settings_font_import_button">Importovat vlastní font (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Odebrat</string>
+    <string name="settings_font_import_success">Font „%1$s“ byl importován</string>
+    <string name="settings_font_import_error">Import selhal: %1$s</string>
     <string name="accent_violet">Fialová</string>
     <string name="accent_blue">Modrá</string>
     <string name="accent_teal">Tyrkysová</string>

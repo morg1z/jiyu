@@ -58,6 +58,15 @@ class SettingsRepositoryRoundTripTest {
         assertEquals("exo2", s.headingFont.first())
         assertEquals("doto", s.uiFont.first())
     }
+    @Test
+    fun `imported fonts json round-trip`() = runTest {
+        val s = repository()
+        assertEquals("", s.importedFontsJson.first())
+        val json = """[{"id":"ab12","name":"Test","file":"imported_ab12.ttf","size":100}]"""
+        s.setImportedFontsJson(json)
+        assertEquals(json, s.importedFontsJson.first())
+    }
+
     // ── Vzhled ───────────────────────────────────────────────────────────────
 
     @Test

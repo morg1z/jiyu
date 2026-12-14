@@ -25,6 +25,7 @@ object SettingsKeys {
     val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
     val NOVEL_FONT               = stringPreferencesKey("novel_font")
     val HEADING_FONT             = stringPreferencesKey("heading_font")
+    val IMPORTED_FONTS           = stringPreferencesKey("imported_fonts_json")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -383,6 +384,14 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setHeadingFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.HEADING_FONT] = fontKey }
+
+    /** Metadata importovanych UI fontu jako JSON pole (JIYU-122) - vlastni je
+     *  ImportedFontStore, zde jen perzistence. */
+    val importedFontsJson: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.IMPORTED_FONTS] ?: "" }
+
+    suspend fun setImportedFontsJson(json: String) =
+        dataStore.edit { it[SettingsKeys.IMPORTED_FONTS] = json }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }
