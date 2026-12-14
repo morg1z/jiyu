@@ -1386,4 +1386,18 @@
     <string name="duplicates_confidence_certain">correspondance certaine</string>
     <string name="duplicates_confidence_likely">correspondance probable</string>
     <string name="duplicates_confidence_uncertain">incertaine – vérifier</string>
+    <!-- JIYU-30/36: trous logiques, éditions, doublons dans le détail -->
+    <string name="detail_other_editions">Autres éditions</string>
+    <string name="detail_gap_missing">Le chapitre %1$d manque</string>
+    <string name="detail_gap_unavailable">Pas encore disponible publiquement</string>
+    <string name="detail_gap_fillable">Disponible dans une autre édition</string>
+    <string name="detail_gap_dialog_title">Chapitre %1$d – choisir l’édition</string>
+    <string name="detail_dup_marker">Doublon possible</string>
+    <string name="detail_dup_dialog_title">Possible chapitre en double</string>
+    <string name="detail_dup_uncertain_note">Correspondance incertaine – la progression n’est jamais déplacée automatiquement.</string>
+    <string name="detail_dup_other_edition">Le même contenu peut apparaître comme chapitre %1$s dans l’édition %2$s</string>
+    <string name="dup_evidence_same_name">Même nom « %1$s »</string>
+    <string name="dup_evidence_same_scanlator">Même scanlator</string>
+    <string name="dup_evidence_close_pages">Nombre de pages similaire (%1$d contre %2$d)</string>
+    <string name="dup_evidence_same_window">Téléversé dans la même fenêtre</string>
 </resources>
