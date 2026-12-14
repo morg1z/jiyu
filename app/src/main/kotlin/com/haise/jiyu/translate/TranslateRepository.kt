@@ -169,6 +169,7 @@ class TranslateRepository @Inject constructor(
      * nebo každém spuštění batch překladu.
      */
     private val untransRetriedPages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val degradedRetriedPages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
      * Strop velikosti per-chapter/per-page singleton map ([untransRetriedPages],
@@ -228,6 +229,26 @@ class TranslateRepository @Inject constructor(
      * je untrans). Blok bez jediného písmene (samotná interpunkce) taky ne - ten by
      * jen znovu proběhl a znovu skončil untrans.
      */
+    /**
+     * JIYU-98: degraded cache nesmi zmrznout jako finalni kvalita. Stranka prelozena
+     * zaloznim modelem (viz DEGRADED_MODELS) se pri cache hitu prelozi znovu JEDNOU
+     * za session - ale jen kdyz je primarni provider zase dostupny (jinak by retry
+     * vyrobil zase jen degraded vysledek a spalil kvotu). Zrcadli echo-retry pattern
+     * z [hasRetryableUntrans]: trvale degraded stranka pri nedostupnych primarnich
+     * nevolá API pri kazdem zobrazeni.
+     */
+    internal fun hasDegradedBlocks(blocks: List<TranslatedBlock>): Boolean =
+        blocks.any { it.degraded && !it.isSfx && !it.isArtText }
+
+    private fun degradedRetriedAdd(cacheId: String): Boolean {
+        if (degradedRetriedPages.size > MAX_SINGLETON_CACHE_ENTRIES) degradedRetriedPages.clear()
+        return degradedRetriedPages.add(cacheId)
+    }
+
+    /** true = aspon jeden primarni provider je obsluzny - podminka pro retry degraded cache. */
+    private fun anyPrimaryAvailable(): Boolean =
+        providerHealth.isAvailable("groq") || providerHealth.isAvailable("openrouter") || providerHealth.isAvailable("mistral")
+
     internal fun hasRetryableUntrans(blocks: List<TranslatedBlock>): Boolean =
         blocks.any {
             it.isUntranslated && !it.isSfx && !it.isArtText && !it.seamCover &&
@@ -525,7 +546,15 @@ class TranslateRepository @Inject constructor(
             // EN přes všechna další otevření). Set.add -> true jen při prvním pokusu;
             // trvale nepřeložitelný text tak nevolá API při každém zobrazení stránky.
             val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage)
-            if (!hasRetryableUntrans(cached) || !untransRetriedAdd(key)) return cached
+            if (!hasRetryableUntrans(cached) || !untransRetriedAdd(key)) {
+                // Degraded retry (JIYU-98): stránka ze záložního modelu se přepočítá
+                // jednou za session, když už je primární řetězec zase obslužný - bez
+                // toho by slabší překlad z doby vyčerpané kvóty zůstal zamrzlý jako
+                // finální kvalita. Primárně nedostupný řetězec = vrať cache (retry by
+                // stejně vyrobilo jen další degraded výstup).
+                val degradedRetry = hasDegradedBlocks(cached) && anyPrimaryAvailable() && degradedRetriedAdd(key)
+                if (!degradedRetry) return cached
+            }
         }
         // Když jsou odstavení všichni cloud provideři, nemá smysl volat jejich řetězec,
         // ale on-device překlad (ML Kit) se zkusí jako poslední možnost, když je k dispozici.
@@ -1024,7 +1053,14 @@ class TranslateRepository @Inject constructor(
                 // Jednou za session - trvale nepřeložitelný text tak nežere volání
                 // při každém spuštění překladu kapitoly.
                 val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage)
-                if (hasRetryableUntrans(cached) && untransRetriedAdd(key)) uncached += pageIndex
+                if (hasRetryableUntrans(cached) && untransRetriedAdd(key)) {
+                    uncached += pageIndex
+                } else if (hasDegradedBlocks(cached) && anyPrimaryAvailable() && degradedRetriedAdd(key)) {
+                    // Degraded retry (JIYU-98) - stejny pattern jako echo retry: ctenar
+                    // mezitim vidi degradovanou cache, lepsi preklad se dopocita na pozadi
+                    // a preplacne se az pri dokonceni stranky.
+                    uncached += pageIndex
+                }
             } else uncached += pageIndex
         }
         if (uncached.isEmpty()) return
