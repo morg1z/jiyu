@@ -47,6 +47,9 @@ fun JiyuTheme(
     // snímku ještě četl staré barvy).
     applyPaletteMode(resolvedMode, accentKey)
 
+    // JIYU-122: context pro file-based resolution importovanych fontu (no-op pro katalog).
+    val fontContext = androidx.compose.ui.platform.LocalContext.current
+
     val colorScheme = if (isLight) {
         lightColorScheme(
             primary = Accent, onPrimary = Color.White,
@@ -93,10 +96,10 @@ fun JiyuTheme(
         // projevi okamzite rekomposici (flow v MainActivity), bez restartu a bez
         // zasahu do jednotlivych obrazovek. SYSTEM/unknown = vychozi Inter jako driv.
         typography = run {
-            val base = typographyFor(UiFont.fromKey(fontKey)) ?: JiyuTypography
+            val base = typographyForKey(fontContext, fontKey) ?: JiyuTypography
             // JIYU-123: nezavisly font nadpisu - SYSTEM znamena sdilet UI font (no-op).
             // Merge jen title/headline rodin; body/label zustavaji v UI fontu.
-            val headingFamily = fontFamilyFor(UiFont.fromKey(headingFontKey))
+            val headingFamily = fontFamilyForKey(fontContext, headingFontKey)
             if (headingFamily == null) base else base.copy(
                 displayLarge = base.displayLarge.copy(fontFamily = headingFamily),
                 displayMedium = base.displayMedium.copy(fontFamily = headingFamily),

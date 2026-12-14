@@ -116,6 +116,10 @@
     <string name="settings_heading_font_title">Fuente de títulos</string>
     <string name="settings_heading_font_desc">Independiente de la fuente de la app – p. ej. display para títulos, legible para texto</string>
     <string name="settings_heading_font_shared">Compartir con la app</string>
+    <string name="settings_font_import_button">Importar fuente propia (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Eliminar</string>
+    <string name="settings_font_import_success">Fuente «%1$s» importada</string>
+    <string name="settings_font_import_error">Importación fallida: %1$s</string>
     <string name="accent_violet">Violeta</string>
     <string name="accent_blue">Azul</string>
     <string name="accent_teal">Turquesa</string>

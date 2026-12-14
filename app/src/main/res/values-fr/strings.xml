@@ -116,6 +116,10 @@
     <string name="settings_heading_font_title">Police des titres</string>
     <string name="settings_heading_font_desc">Indépendante de la police de l’app – p. ex. display pour titres, lisible pour texte</string>
     <string name="settings_heading_font_shared">Partager avec l’app</string>
+    <string name="settings_font_import_button">Importer une police (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Supprimer</string>
+    <string name="settings_font_import_success">Police « %1$s » importée</string>
+    <string name="settings_font_import_error">Échec de l’import : %1$s</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Bleu</string>
     <string name="accent_teal">Turquoise</string>
