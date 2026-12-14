@@ -1401,4 +1401,10 @@
     <string name="reader_gap_skip_to">Skip to %1$s</string>
     <string name="reader_gap_skip_other_edition_hint">Skipping will open edition: %1$s</string>
     <string name="reader_gap_stay">Stay</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Continue reading</string>
+    <string name="widget_no_reading_yet">Nothing in progress — tap to open library</string>
+    <string name="widget_load_error">Widget failed to load — tap to open the app</string>
+    <string name="widget_chapter_progress">Ch. %1$s%2$s</string>
 </resources>

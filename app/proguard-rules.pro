@@ -112,3 +112,14 @@
     public static int v(...);
     public static int i(...);
 }
+
+# --- Glance home-screen widgety ---
+# Receiver tridy jsou z manifestu rooty, ale widget kompozice generuji tridy,
+# ktere R8 beztechto pravidel ume odstripnout (prazdny widget v release buildu).
+-keep class com.haise.jiyu.widget.** { *; }
+-keepclassmembers class * extends androidx.glance.appwidget.GlanceAppWidget {
+    <init>();
+}
+-keepclassmembers class * extends androidx.glance.appwidget.GlanceAppWidgetReceiver {
+    <init>();
+}

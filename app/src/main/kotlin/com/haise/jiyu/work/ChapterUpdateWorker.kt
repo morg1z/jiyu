@@ -121,6 +121,9 @@ class ChapterUpdateWorker @AssistedInject constructor(
                 chapterDao.insertNotificationEvents(
                     deliveredChapters.map { com.haise.jiyu.data.repository.NotificationEvidence.toEvent(it, now) }
                 )
+                // Nove kapitoly meni obsah widgetu (pokracovani ve cteni / police) -
+                // systemovy periodicky update je na OEM optimalizacich nespolehlivy.
+                runCatching { com.haise.jiyu.widget.refreshAllWidgets(applicationContext) }
             }
             Result.success()
         } catch (e: Exception) {

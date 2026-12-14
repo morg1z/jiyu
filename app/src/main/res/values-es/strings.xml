@@ -1420,4 +1420,10 @@
     <string name="reader_gap_skip_to">Saltar a %1$s</string>
     <string name="reader_gap_skip_other_edition_hint">Saltar abrirá la edición: %1$s</string>
     <string name="reader_gap_stay">Quedarse</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Seguir leyendo</string>
+    <string name="widget_no_reading_yet">Nada en curso — toca para abrir la biblioteca</string>
+    <string name="widget_load_error">El widget no se pudo cargar — toca para abrir la app</string>
+    <string name="widget_chapter_progress">Cap. %1$s%2$s</string>
 </resources>

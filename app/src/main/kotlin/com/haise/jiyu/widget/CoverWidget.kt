@@ -126,13 +126,13 @@ private fun formatChapterNumber(number: Float): String =
 
 @androidx.compose.runtime.Composable
 private fun CoverWidgetContent(mangaId: String?, data: CoverWidgetData?, configureLabel: String) {
-    val bgColor = ColorProvider(Color(0xFF0D0D1A))
-    val textColor = ColorProvider(Color.White)
-    val secondaryColor = ColorProvider(Color(0xFF94A3B8))
-    val scrimColor = ColorProvider(Color.Black.copy(alpha = 0.55f))
+    val bgColor = WidgetColors.background
+    val textColor = WidgetColors.text
+    val secondaryColor = WidgetColors.textSecondary
+    val scrimColor = WidgetColors.scrim
 
     Box(
-        modifier = GlanceModifier.fillMaxSize().background(bgColor).cornerRadius(16.dp),
+        modifier = GlanceModifier.fillMaxSize().background(bgColor).cornerRadius(20.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
         if (mangaId == null || data == null) {
@@ -152,11 +152,9 @@ private fun CoverWidgetContent(mangaId: String?, data: CoverWidgetData?, configu
             // (titul jeste nema zadny cteni progress). Nahlaseno v auditu - dosud vedlo vzdy
             // jen na detail, i kdyz appka uz vedela, kterou kapitolu ma uzivatel rozectenou.
             val readerChapterId = data.item.manga.lastReadChapterId
-            val openIntent = Intent(
-                Intent.ACTION_VIEW,
-                if (readerChapterId != null) Uri.parse("jiyu://reader?chapterId=${Uri.encode(readerChapterId)}")
-                else Uri.parse("jiyu://manga?mangaId=${Uri.encode(mangaId)}"),
-            )
+            val context = androidx.glance.LocalContext.current
+            val openIntent = if (readerChapterId != null) readerDeepLinkIntent(context, readerChapterId)
+                else mangaDeepLinkIntent(context, mangaId)
             if (data.coverBitmap != null) {
                 Image(
                     provider = ImageProvider(data.coverBitmap),
