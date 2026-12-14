@@ -603,7 +603,7 @@ private fun BrowseFilterSheet(
         ) {
             Text(
                 stringResource(R.string.source_browse_filters),
-                style = TextStyle(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                 modifier = Modifier.padding(bottom = 16.dp),
             )
 
