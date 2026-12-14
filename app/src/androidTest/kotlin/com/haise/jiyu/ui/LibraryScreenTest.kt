@@ -1,11 +1,18 @@
 package com.haise.jiyu.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.haise.jiyu.MainActivity
@@ -69,19 +76,52 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun bottomNavigation_tabsExist() {
+    fun bottomNavigation_showsFiveDestinations_andSettingsInHeader() {
         composeRule.awaitText(text(R.string.library_search_placeholder))
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_library)).assertIsSelected()
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_list)).assertIsDisplayed()
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_updates)).assertIsDisplayed()
         composeRule.onAllNodesWithText(text(R.string.main_screen_tab_browse)).onFirst().assertExists()
         composeRule.onAllNodesWithText(text(R.string.main_screen_tab_history)).onFirst().assertExists()
-        composeRule.onAllNodesWithText(text(R.string.settings_title)).onFirst().assertExists()
+        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).assertIsDisplayed()
     }
 
-    // Oba testy níž dřív klikly na položku dolní lišty a pak ověřily, že je vidět text se
-    // STEJNÝM názvem - jenže ten je v liště pořád, i kdyby se navigace vůbec nepovedla. Navíc
-    // po přechodu existují uzly dva (lišta + nadpis obrazovky), na což `onNodeWithText` hlásí
-    // "Expected at most 1 node but found 2". Nikdo si toho nevšiml, protože instrumentované
-    // testy se roky nespouštěly (chyběl testInstrumentationRunner, viz HiltTestRunner).
-    // Teď se klikne na položku lišty a ověří se prvek, který je JEN na cílové obrazovce.
+    @Test
+    fun typingAndClearing_keepsTheSameFocusedSearchField() {
+        val placeholder = text(R.string.library_search_placeholder)
+        composeRule.awaitText(placeholder)
+        val input = composeRule.onNode(hasSetTextAction())
+        input.performClick()
+        input.performTextInput("a")
+        input.assertIsFocused()
+        input.performTextInput("bc")
+        composeRule.onNodeWithContentDescription(text(R.string.common_clear)).performClick()
+        composeRule.onNodeWithText(placeholder).assertIsDisplayed()
+        input.assertIsFocused()
+    }
+
+    @Test
+    fun holdingBrowse_opensTheModePicker() {
+        composeRule.awaitText(text(R.string.library_search_placeholder))
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_browse)).performTouchInput { longClick() }
+        val title = text(R.string.browse_mode_sheet_title)
+        composeRule.awaitText(title)
+        composeRule.onNodeWithText(title).assertIsDisplayed()
+    }
+
+    // Check content specific to the destination; tab labels are always visible.
+    @Test
+    fun returningFromList_showsLibraryContentAndSelectsTheRightTab() {
+        val search = text(R.string.library_search_placeholder)
+        composeRule.awaitText(search)
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_list)).performClick()
+        composeRule.awaitText(text(R.string.mylist_title))
+        val library = composeRule.onNodeWithText(text(R.string.main_screen_tab_library))
+        library.performClick()
+        composeRule.awaitText(search)
+        composeRule.onNodeWithText(search).assertIsDisplayed()
+        library.assertIsSelected()
+    }
 
     @Test
     fun navigateToBrowse_works() {
@@ -95,7 +135,7 @@ class LibraryScreenTest {
     @Test
     fun navigateToSettings_works() {
         composeRule.awaitText(text(R.string.library_search_placeholder))
-        composeRule.onAllNodesWithText(text(R.string.settings_title)).onFirst().performClick()
+        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
         val sources = text(R.string.settings_main_sources_title)
         composeRule.awaitText(sources)
         composeRule.onNodeWithText(sources).assertIsDisplayed()

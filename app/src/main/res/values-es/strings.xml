@@ -702,9 +702,11 @@
     <string name="library_empty_title">Tu biblioteca te espera</string>
     <string name="library_empty_subtitle">Añade tu primer manga y empieza a leer</string>
     <string name="library_browse_manga_button">Explorar manga</string>
-    <string name="library_continue_reading">CONTINUAR LEYENDO</string>
-    <string name="library_recently_added">AÑADIDOS RECIENTEMENTE</string>
-    <string name="library_completed">COMPLETADOS</string>
+    <string name="library_continue_reading">Continuar leyendo</string>
+    <string name="library_recently_read">Lecturas recientes</string>
+    <string name="library_recently_added">Añadidos recientemente</string>
+    <string name="library_completed">Completados</string>
+    <string name="library_type_empty">Aún no hay títulos de este tipo en tu biblioteca</string>
     <string name="library_section_empty">Todavía no hay nada aquí</string>
     <string name="library_section_chapter_number">Capítulo %1$s</string>
     <string name="library_show_all">Ver todo</string>
@@ -1104,6 +1106,7 @@
     <string name="detail_remove_favorite">Quitar de favoritos</string>
 
     <string name="library_stats_books">Libros en la biblioteca</string>
+    <string name="library_stats_books_short">Títulos</string>
     <string name="library_stats_favorites">Favoritos</string>
     <string name="library_stats_read_today">Leído hoy</string>
     <string name="library_minutes_short">min</string>
