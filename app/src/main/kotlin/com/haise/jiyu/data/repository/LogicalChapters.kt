@@ -96,6 +96,28 @@ object LogicalChapters {
         val duplicationCandidates: List<DuplicationCandidate>,
     )
 
+    /** Zda má číslo kapitoly celočíselnou hodnotu (toleranční pás pro float 24.000001). */
+    fun isExactLogicalNumber(number: Float): Boolean {
+        if (number < 1f) return false
+        val fraction = number - floor(number)
+        return fraction < 0.001f || fraction > 0.999f
+    }
+
+    /** Zda kapitola pokrývá svou logickou jednotku (celočíselná nebo díl x.1–x.4;
+     *  bonusy x.5+ a čísla < 1 logickou kapitolu nepokrývají). */
+    fun coversLogicalChapter(number: Float): Boolean {
+        if (number < 1f) return false
+        val fraction = number - floor(number)
+        return fraction < 0.45f || fraction > 0.999f || fraction < 0.001f
+    }
+
+    /** Zda jde o bonus/extra (x.5+ při čísle >= 1) - nepokrývá logickou x a není mezerou. */
+    fun isBonusChapterNumber(number: Float): Boolean {
+        if (number < 1f) return false
+        val fraction = number - floor(number)
+        return fraction >= 0.45f && fraction <= 0.999f
+    }
+
     fun analyze(chapters: List<ChapterFact>): Analysis {
         val meaningful = chapters.filter { it.number > 0f }
         val volumeScoped = detectVolumeScopedNumbering(meaningful)

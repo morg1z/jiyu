@@ -119,6 +119,7 @@ class ReaderViewModelDonorSpliceTest {
         sourceManager = sourceManager,
         pageGapFiller = pageGapFiller,
         comicKResolver = mockk(relaxed = true),
+        canonicalChapterAnalyzer = mockk(relaxed = true),
     )
 
     @Test

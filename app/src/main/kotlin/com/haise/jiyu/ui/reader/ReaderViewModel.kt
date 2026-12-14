@@ -154,6 +154,7 @@ class ReaderViewModel @Inject constructor(
     private val sourceManager: com.haise.jiyu.source.SourceManager,
     private val pageGapFiller: com.haise.jiyu.source.PageGapFiller,
     private val comicKResolver: com.haise.jiyu.source.comick.ComicKChapterResolver,
+    private val canonicalChapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
 ) : ViewModel() {
 
     private val chapterEntityId: String = checkNotNull(savedStateHandle["chapterId"])
@@ -456,7 +457,46 @@ class ReaderViewModel @Inject constructor(
 
     private var rescanJob: Job? = null
 
-    private fun launchLoadChapter(id: String) {
+    // ── Cross-edition navigace v kanonické grupě (JIYU-30) ───────────────────
+    // Deklarace PŘED init blokem - viz poznámka výše u _comickParent (eager init
+    // v JVM unit testech s UnconfinedTestDispatcher).
+    private sealed interface CanonicalGroupContext {
+        data object SingleEdition : CanonicalGroupContext
+        data class MultiEdition(
+            val canonicalId: String,
+            val analysis: com.haise.jiyu.data.repository.LogicalChapters.Analysis,
+            val editionsById: Map<String, MangaEntity>,
+            val catalogsById: Map<String, EditionCatalog>,
+        ) : CanonicalGroupContext
+    }
+
+    // Cache analýzy kanonické grupy per mangaId - všechny edice téže grupy sdílí
+    // jeden objekt, takže CanonicalChapterAnalyzer.analyze běží nejvýše jednou za grupu.
+    private val canonicalGroupCache = ConcurrentHashMap<String, CanonicalGroupContext>()
+    // Kapitoly živé v aktivních segmentech nekonečného čtení (včetně cizích edic) -
+    // switchActiveSegment, append/prepend i onPagePermanentlyFailed je najdou mimo allChapters.
+    private val segmentChaptersById = ConcurrentHashMap<String, ChapterEntity>()
+    // Domovská edice, ve které uživatel čtečku otevřel (preferuje návrat po dočasném můstku).
+    private var homeEditionId: String? = null
+    // Jednorázový banner přechodu edice připravený pro následující loadChapter.
+    private var pendingCrossEditionNotice: String? = null
+
+    /** Banner „Pokračuje v jiném vydání: <název>“ při přechodu edice v pageru / infinite paged. */
+    private val _editionTransitionNotice = MutableStateFlow<String?>(null)
+    val editionTransitionNotice: StateFlow<String?> = _editionTransitionNotice.asStateFlow()
+    fun clearEditionTransitionNotice() { _editionTransitionNotice.value = null }
+
+    /** Dialog při pokusu o přechod přes nedostupnou logickou kapitolu (Pager / tlačítka). */
+    private val _unavailableGapPrompt = MutableStateFlow<GapInterstitialState?>(null)
+    val unavailableGapPrompt: StateFlow<GapInterstitialState?> = _unavailableGapPrompt.asStateFlow()
+
+    /** Stavová karta na konci nekonečného proudu (Webtoon / infinite paged) pro chybějící
+     *  logickou kapitolu - nikdy tiše nepřeskakuje. */
+    private val _webtoonEndGap = MutableStateFlow<GapInterstitialState?>(null)
+    val webtoonEndGap: StateFlow<GapInterstitialState?> = _webtoonEndGap.asStateFlow()
+
+    private fun launchLoadChapter(id: String, crossEditionNotice: String? = null) {
+        pendingCrossEditionNotice = crossEditionNotice
         loadJob?.cancel()
         loadJob = viewModelScope.launch { loadChapter(id) }
     }
@@ -1038,7 +1078,8 @@ class ReaderViewModel @Inject constructor(
         // opakované klepnutí by se bez storna zařadilo do fronty a každý pokus by
         // znovu spálil OCR+API volání. Nový požadavek na stejnou kapitolu starý
         // zruší - čekající i běžící (OCR/API cesty jsou cancellable).
-        val mangaId = currentManga?.id ?: currentChapter?.mangaId ?: return
+        val mangaId = findLoadedChapter(chapterId)?.mangaId
+            ?: currentManga?.id ?: currentChapter?.mangaId ?: return
         // Stranky cilove kapitoly: pro aktualni z _pages, pro odscrollany webtoon
         // segment z jeho ulozeneho seznamu (audit RD-4 - _pages drzi jen aktualni
         // kapitolu, takze index z jineho segmentu by sil na cizi URL).
@@ -1252,6 +1293,11 @@ class ReaderViewModel @Inject constructor(
     // ── Načítání kapitoly ────────────────────────────────────────────────────
 
     private suspend fun loadChapter(id: String) {
+        val crossNotice = pendingCrossEditionNotice
+        pendingCrossEditionNotice = null
+        _editionTransitionNotice.value = crossNotice
+        _unavailableGapPrompt.value = null
+        _webtoonEndGap.value = null
         _loading.value = true
         _chapterErrorAction.value = null
         _pages.value = emptyList()
@@ -1339,13 +1385,17 @@ class ReaderViewModel @Inject constructor(
         _allChaptersFlow.value = allChapters
         _chapterCount.value = allChapters.size
         _chapterIndex.value = chapterIndexOrTrace(chapter.id, "loadChapter").coerceAtLeast(0)
-        updateNavState()
+        segmentChaptersById.clear()
+        segmentChaptersById[chapter.id] = chapter
 
         val mangaForDir = repository.getManga(chapter.mangaId)
         currentManga = mangaForDir
         _currentMangaId.value = mangaForDir?.id
         _mangaTitle.value = mangaForDir?.title ?: ""
         _mangaDirectionOverride.value = mangaForDir?.readerDirectionOverride
+        if (homeEditionId == null) homeEditionId = chapter.mangaId
+        ensureCanonicalGroupLoaded(mangaForDir)
+        updateNavState()
 
         // Rozbehla detekce dvoustran z PREDCHOZI kapitoly nesmi po prepnuti zapsat do noveho stavu.
         spreadDetectJob?.cancel()
@@ -1489,7 +1539,16 @@ class ReaderViewModel @Inject constructor(
         // na nove kapitole navzdy, audit #25).
         _webtoonAppendingNext.value = false
         _webtoonPrependingPrev.value = false
-        _webtoonSegments.value = listOf(WebtoonSegment(chapter.id, chapter.name, _pages.value))
+        _webtoonSegments.value = listOf(
+            WebtoonSegment(
+                chapterId = chapter.id,
+                chapterName = chapter.name,
+                pages = _pages.value,
+                editionId = chapter.mangaId,
+                editionTitle = mangaForDir?.let(::formatEditionDisplayLabel),
+                referer = _pageReferer.value,
+            ),
+        )
         _webtoonEpoch.value = chapter.id
     }
 
@@ -1575,34 +1634,159 @@ class ReaderViewModel @Inject constructor(
      *
      * @return index v [allChapters], nebo -1 kdyz zadny cil neexistuje.
      */
-    private fun adjacentChapterIndex(fromIdx: Int, direction: Int, unreadOnly: Boolean): Int {
-        if (fromIdx !in allChapters.indices) return -1
-        val from = allChapters[fromIdx]
-        val fromGroup = from.scanlationGroup?.trim()?.lowercase()?.ifBlank { null }
-        fun sameGroup(i: Int) = fromGroup != null &&
-            allChapters[i].scanlationGroup?.trim()?.lowercase() == fromGroup
-        var i = fromIdx + direction
-        // Preskocit radky tehoz cisla jako vychozi kapitola (jen ocislovane).
-        if (from.chapterNumber != 0f) {
-            while (i in allChapters.indices &&
-                allChapters[i].chapterNumber == from.chapterNumber) i += direction
-        }
-        while (i in allChapters.indices) {
-            val num = allChapters[i].chapterNumber
-            // Konec bloku radku se stejnym nenulovym cislem.
-            var end = i
-            if (num != 0f) {
-                while (end + direction in allChapters.indices &&
-                    allChapters[end + direction].chapterNumber == num) end += direction
-            }
-            val block = minOf(i, end)..maxOf(i, end)
-            val pick = block.firstOrNull(::sameGroup) ?: i
-            if (!unreadOnly) return pick
-            if (block.none { allChapters[it].read }) return pick
-            i = end + direction
-        }
-        return -1
+    /** Zobrazovaný popisek edice (název + zdroj pro rozlišení stejně pojmenovaných vydání). */
+    private fun formatEditionDisplayLabel(manga: MangaEntity): String =
+        formatEditionLabel(manga.title, sourceNameOf(manga.sourceId))
+
+    private fun editionLabelFor(editionId: String): String? {
+        val group = canonicalGroupCache[editionId] as? CanonicalGroupContext.MultiEdition
+        group?.catalogsById?.get(editionId)?.displayLabel?.let { return it }
+        return currentManga?.takeIf { it.id == editionId }?.let(::formatEditionDisplayLabel)
     }
+
+    /**
+     * Dohledá entitu kapitoly v aktuální edici, v živých segmentech nekonečného čtení
+     * nebo v katalogu kanonické grupy (pro cross-edition přepínání segmentů a retry).
+     */
+    private fun findLoadedChapter(chapterId: String): ChapterEntity? {
+        allChapters.firstOrNull { it.id == chapterId }?.let { return it }
+        segmentChaptersById[chapterId]?.let { return it }
+        val activeMangaId = currentChapter?.mangaId ?: currentManga?.id
+        val group = activeMangaId?.let { canonicalGroupCache[it] } as? CanonicalGroupContext.MultiEdition
+        group?.catalogsById?.values?.forEach { cat ->
+            cat.chapters.firstOrNull { it.id == chapterId }?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Jednorázová analýza kanonické grupy přes [CanonicalChapterAnalyzer] s cache per manga
+     * (všechny edice téže grupy sdílí stejnou instanci). Titul bez grupy (<= 1 edice) se
+     * nacachuje jako [CanonicalGroupContext.SingleEdition] bez spuštění analýzy = současné
+     * chování beze změny.
+     *
+     * Neobalujeme vlastním `withContext(Dispatchers.IO)`: Room DAO dotazy i
+     * `CanonicalChapterAnalyzer.analyze` už běží na IO vláknech samy, takže zbytečný
+     * přepínač dispatcheru by jen zdržoval start a rozbíjel determinismus `loadChapter`
+     * v unit testech na `UnconfinedTestDispatcher`.
+     */
+    private suspend fun ensureCanonicalGroupLoaded(manga: MangaEntity?) {
+        val m = manga ?: return
+        if (canonicalGroupCache.containsKey(m.id)) return
+        val editions = try {
+            repository.getCanonicalEditions(m.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("reader:canonicalEditions")
+            emptyList()
+        }
+        if (editions.size <= 1) {
+            canonicalGroupCache[m.id] = CanonicalGroupContext.SingleEdition
+            return
+        }
+        val analysis = try {
+            canonicalChapterAnalyzer.analyze(m.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("reader:canonicalAnalysis")
+            null
+        }
+        if (analysis == null) {
+            canonicalGroupCache[m.id] = CanonicalGroupContext.SingleEdition
+            return
+        }
+        val catalogs = LinkedHashMap<String, EditionCatalog>(editions.size)
+        for (ed in editions) {
+            val chapters = if (ed.id == currentChapter?.mangaId && allChapters.isNotEmpty()) {
+                allChapters
+            } else {
+                val raw = try {
+                    repository.getAllChapters(ed.id)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("reader:canonicalEditionChapters")
+                    emptyList()
+                }
+                val deduped = raw.preferEnglishChapters()
+                deduped.englishOnlyChapters().ifEmpty { deduped }
+            }
+            catalogs[ed.id] = EditionCatalog(
+                editionId = ed.id,
+                title = ed.title,
+                sourceId = ed.sourceId,
+                displayLabel = formatEditionDisplayLabel(ed),
+                chapters = chapters,
+            )
+        }
+        val ctx = CanonicalGroupContext.MultiEdition(
+            canonicalId = m.canonicalId,
+            analysis = analysis,
+            editionsById = editions.associateBy { it.id },
+            catalogsById = catalogs,
+        )
+        for (ed in editions) {
+            canonicalGroupCache[ed.id] = ctx
+        }
+    }
+
+    /**
+     * Vyhodnotí další/předchozí krok z kapitoly [chapter] přes čistou logiku
+     * [resolveNavigationWithSkipRead]. Pro aktuální edici vždy podkládá živé
+     * [allChapters], aby seděly i po případném relink-doplnění v [loadChapter].
+     */
+    private fun resolveNavigationFor(
+        chapter: ChapterEntity,
+        direction: NavDirection,
+        unreadOnly: Boolean,
+        excludedChapterIds: Set<String> = emptySet(),
+    ): NavigationStep {
+        val group = canonicalGroupCache[chapter.mangaId] as? CanonicalGroupContext.MultiEdition
+        val catalogs = if (group != null) {
+            val activeId = currentChapter?.mangaId
+            if (activeId != null && allChapters.isNotEmpty() && activeId in group.catalogsById) {
+                val existing = group.catalogsById.getValue(activeId)
+                if (existing.chapters !== allChapters) {
+                    group.catalogsById + (activeId to existing.copy(chapters = allChapters))
+                } else {
+                    group.catalogsById
+                }
+            } else {
+                group.catalogsById
+            }
+        } else {
+            emptyMap()
+        }
+        val chapterList = catalogs[chapter.mangaId]?.chapters
+            ?: if (chapter.mangaId == currentChapter?.mangaId) allChapters else emptyList()
+        return resolveNavigationWithSkipRead(
+            currentChapter = chapter,
+            direction = direction,
+            analysis = group?.analysis,
+            editions = catalogs,
+            currentEditionChapters = chapterList,
+            isOnline = networkMonitor.isOnline,
+            unreadOnly = unreadOnly,
+            preferredEditionId = homeEditionId,
+            sessionReadIds = markedReadChapterIds,
+            excludedChapterIds = excludedChapterIds,
+        )
+    }
+
+    private fun NavigationStep.UnavailableGap.toInterstitialState(anchorChapterId: String): GapInterstitialState =
+        GapInterstitialState(
+            anchorChapterId = anchorChapterId,
+            missingFrom = missingFrom,
+            missingTo = missingTo,
+            direction = direction,
+            skipTargetChapterId = skipTarget?.id,
+            skipTargetName = skipTarget?.name,
+            skipEditionLabel = skipEditionLabel,
+            unavailableOffline = unavailableOffline,
+            offlineEditionLabel = offlineEditionLabel,
+        )
 
     private fun updateNavState() {
         val chapter = currentChapter ?: return
@@ -1612,35 +1796,86 @@ class ReaderViewModel @Inject constructor(
         // idx == -1 = aktualni kapitola uz v seznamu neni (refresh/migrace mezi
         // getChapter a getAllChapters ji nahradil jinym id) - bez podminky by se
         // prev chapalo jako target=0 a skocilo na NEJNOVEJSI kapitolu.
-        _hasPrevChapter.value = idx >= 0 && adjacentChapterIndex(idx, +1, unreadOnly = false) >= 0
-        _hasNextChapter.value = idx >= 0 && adjacentChapterIndex(idx, -1, unreadOnly = false) >= 0
+        if (idx < 0) {
+            _hasPrevChapter.value = false
+            _hasNextChapter.value = false
+            return
+        }
+        _hasPrevChapter.value =
+            resolveNavigationFor(chapter, NavDirection.PREV, unreadOnly = false) !is NavigationStep.NoTarget
+        _hasNextChapter.value =
+            resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false) !is NavigationStep.NoTarget
     }
 
     fun jumpToChapter(chapterId: String) {
+        findLoadedChapter(chapterId)?.let { homeEditionId = it.mangaId }
         launchLoadChapter(chapterId)
     }
 
-    fun navigateNext() {
-        val chapter = currentChapter ?: return
-        val idx = chapterIndexOrTrace(chapter.id, "navigateNext")
-        if (idx < 0) return
-        val target = adjacentChapterIndex(idx, -1, skipReadChapters.value)
-            .takeIf { it >= 0 } ?: adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (target < 0) return
-        launchLoadChapter(allChapters[target].id)
-    }
+    fun navigateNext() = navigateDirection(NavDirection.NEXT)
 
-    fun navigatePrev() {
+    fun navigatePrev() = navigateDirection(NavDirection.PREV)
+
+    private fun navigateDirection(direction: NavDirection) {
         val chapter = currentChapter ?: return
-        val idx = chapterIndexOrTrace(chapter.id, "navigatePrev")
+        val where = if (direction == NavDirection.NEXT) "navigateNext" else "navigatePrev"
+        val idx = chapterIndexOrTrace(chapter.id, where)
         // idx == -1 = aktualni kapitola se v allChapters nenachazi (mezitim
         // probehla migrace/relink entit) - bez guardu by target=0 hodil na
         // allChapters[0], tedy NEJNOVEJSI kapitolu (hlaseny skok ch1 -> ch ~200).
         if (idx < 0) return
-        val target = adjacentChapterIndex(idx, +1, skipReadChapters.value)
-            .takeIf { it >= 0 } ?: adjacentChapterIndex(idx, +1, unreadOnly = false)
-        if (target < 0) return
-        launchLoadChapter(allChapters[target].id)
+        when (val step = resolveNavigationFor(chapter, direction, unreadOnly = skipReadChapters.value)) {
+            is NavigationStep.SameEdition -> launchLoadChapter(step.chapter.id)
+            is NavigationStep.CrossEdition -> launchLoadChapter(
+                id = step.chapter.id,
+                crossEditionNotice = context.getString(R.string.reader_cross_edition_continue, step.editionLabel),
+            )
+            is NavigationStep.UnavailableGap -> {
+                _unavailableGapPrompt.value = step.toInterstitialState(chapter.id)
+            }
+            NavigationStep.NoTarget -> Unit
+        }
+    }
+
+    /** Uživatel v dialogu nedostupné mezery zvolil „Zůstat“. */
+    fun dismissGapPrompt() {
+        _unavailableGapPrompt.value = null
+    }
+
+    /** Uživatel v dialogu nedostupné mezery explicitně potvrdil přeskočení na další dostupnou kapitolu. */
+    fun confirmSkipGapPrompt() {
+        val gap = _unavailableGapPrompt.value ?: return
+        _unavailableGapPrompt.value = null
+        val targetId = gap.skipTargetChapterId ?: return
+        val notice = gap.skipEditionLabel?.let {
+            context.getString(R.string.reader_cross_edition_continue, it)
+        }
+        launchLoadChapter(targetId, crossEditionNotice = notice)
+    }
+
+    /** Uživatel v mezerové kartě na konci webtoon proudu zvolil „Zůstat“. */
+    fun acknowledgeStayAtWebtoonEndGap() {
+        _webtoonEndGap.update { it?.copy(stayAcknowledged = true) }
+    }
+
+    /**
+     * Uživatel v mezerové kartě nekonečného proudu (Webtoon / infinite paged)
+     * explicitně potvrdil přeskočení na další dostupnou logickou kapitolu.
+     */
+    fun confirmSkipWebtoonEndGap() {
+        val gap = _webtoonEndGap.value ?: return
+        val targetId = gap.skipTargetChapterId ?: return
+        _webtoonEndGap.value = null
+        val targetChapter = findLoadedChapter(targetId)
+        if (infiniteScrollEnabled.value && targetChapter != null) {
+            val anchor = findLoadedChapter(gap.anchorChapterId) ?: currentChapter ?: return
+            appendSegmentFromStep(anchor, targetChapter, crossEditionStep = null)
+        } else {
+            val notice = gap.skipEditionLabel?.let {
+                context.getString(R.string.reader_cross_edition_continue, it)
+            }
+            launchLoadChapter(targetId, crossEditionNotice = notice)
+        }
     }
 
     // ── Čtení ────────────────────────────────────────────────────────────────
@@ -1649,9 +1884,12 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextChapter")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
+        if (nextChapter.sourceId == "comick" && nextChapter.fallbackChapterId.isNullOrBlank()) return
         if (adjacentChapterCache.containsKey(nextChapter.id)) return
         if (preloadChapterId == nextChapter.id) return // in-flight - dalsi otoceni ho nesmi restartovat
         if (nextChapter.downloadStatus == DownloadStatus.DOWNLOADED) return
@@ -1690,9 +1928,12 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadPrevChapter")
         if (idx < 0) return
-        val prevIdx = adjacentChapterIndex(idx, +1, unreadOnly = false)
-        if (prevIdx < 0) return
-        val prevChapter = allChapters[prevIdx]
+        val prevChapter = when (val step = resolveNavigationFor(chapter, NavDirection.PREV, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
+        if (prevChapter.sourceId == "comick" && prevChapter.fallbackChapterId.isNullOrBlank()) return
         if (adjacentChapterCache.containsKey(prevChapter.id)) return
         if (prevPreloadChapterId == prevChapter.id) return // in-flight
         if (prevChapter.downloadStatus == DownloadStatus.DOWNLOADED) return
@@ -1921,16 +2162,37 @@ class ReaderViewModel @Inject constructor(
         if (appendingSegmentJob?.isActive == true) return
         val segments = _webtoonSegments.value
         val lastChapterId = segments.lastOrNull()?.chapterId ?: return
-        val lastIdx = chapterIndexOrTrace(lastChapterId, "appendNextWebtoonSegment")
-        // allChapters je DESC (nejnovější první) - dalsi/novejsi kapitola je NIZSI index.
-        // Dedup podle cisla + lepivost na skupinu - viz adjacentChapterIndex.
-        if (lastIdx < 0) return
-        val nextIdx = adjacentChapterIndex(lastIdx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
-        if (segments.any { it.chapterId == nextChapter.id }) return
+        // Za tímto segmentem už visí stavová karta nedostupné mezery - nesmíme
+        // ji při dalším scrollu přepisovat ani tiše přeskakovat.
+        if (_webtoonEndGap.value?.anchorChapterId == lastChapterId) return
+        val lastChapter = findLoadedChapter(lastChapterId) ?: run {
+            chapterIndexOrTrace(lastChapterId, "appendNextWebtoonSegment")
+            return
+        }
+        when (val step = resolveNavigationFor(lastChapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition ->
+                appendSegmentFromStep(lastChapter, step.chapter, crossEditionStep = null)
+            is NavigationStep.CrossEdition ->
+                appendSegmentFromStep(lastChapter, step.chapter, crossEditionStep = step)
+            is NavigationStep.UnavailableGap -> {
+                _webtoonEndGap.value = step.toInterstitialState(lastChapter.id)
+            }
+            NavigationStep.NoTarget -> Unit
+        }
+    }
+
+    private fun appendSegmentFromStep(
+        anchorChapter: ChapterEntity,
+        nextChapter: ChapterEntity,
+        crossEditionStep: NavigationStep.CrossEdition?,
+        excludedChapterIds: Set<String> = emptySet(),
+    ) {
+        if (_webtoonSegments.value.any { it.chapterId == nextChapter.id }) return
         _webtoonAppendingNext.value = true
         appendingSegmentJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val self = coroutineContext.job
+            var retryOtherEdition: NavigationStep.CrossEdition? = null
+            val nextExcluded = excludedChapterIds + nextChapter.id
             try {
                 var pages: List<String>? = null
                 // Az 3 pokusy - driv jeden neuspesny/timeoutnuty fetch znamenal tichy
@@ -1951,8 +2213,42 @@ class ReaderViewModel @Inject constructor(
                     if (!pages.isNullOrEmpty()) break
                     if (attempt < APPEND_FETCH_ATTEMPTS) delay(APPEND_RETRY_DELAY_MS)
                 }
-                if (pages.isNullOrEmpty()) return@launch
-                val newSegment = WebtoonSegment(nextChapter.id, nextChapter.name, pages)
+                if (pages.isNullOrEmpty()) {
+                    // Pokud selhal fetch cross-edition kapitoly (zdroj nedostupný / výpadek
+                    // sítě během načítání), zkusíme případnou další edici z grupy, jinak
+                    // degradujeme gracefuly na stavovou mezeru (nikdy tiché přeskočení).
+                    if (crossEditionStep != null) {
+                        when (
+                            val fallback = resolveNavigationFor(
+                                chapter = anchorChapter,
+                                direction = NavDirection.NEXT,
+                                unreadOnly = false,
+                                excludedChapterIds = nextExcluded,
+                            )
+                        ) {
+                            is NavigationStep.CrossEdition -> retryOtherEdition = fallback
+                            is NavigationStep.UnavailableGap -> {
+                                _webtoonEndGap.value = fallback.toInterstitialState(anchorChapter.id).copy(
+                                    unavailableOffline = !networkMonitor.isOnline,
+                                    offlineEditionLabel = if (!networkMonitor.isOnline) crossEditionStep.editionLabel else fallback.offlineEditionLabel,
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+                    return@launch
+                }
+                segmentChaptersById[nextChapter.id] = nextChapter
+                val editionLabel = crossEditionStep?.editionLabel ?: editionLabelFor(nextChapter.mangaId)
+                val newSegment = WebtoonSegment(
+                    chapterId = nextChapter.id,
+                    chapterName = nextChapter.name,
+                    pages = pages,
+                    editionId = nextChapter.mangaId,
+                    editionTitle = editionLabel,
+                    referer = repository.sourceHomepage(nextChapter.sourceId),
+                )
+                _webtoonEndGap.value = null
                 _webtoonSegments.value = _webtoonSegments.value + newSegment
                 // LazyColumn komponuje jen ~1-2 stranky predem - rychly scroll by drive
                 // dojel na nepreddstazene stranky a kazda dalsi cekala na sit.
@@ -1969,7 +2265,11 @@ class ReaderViewModel @Inject constructor(
             } catch (e: Exception) {
                 e.report("reader:infiniteScroll:appendNextSegment")
             } finally {
+                if (appendingSegmentJob === self) appendingSegmentJob = null
                 _webtoonAppendingNext.value = false
+                retryOtherEdition?.let { alt ->
+                    appendSegmentFromStep(anchorChapter, alt.chapter, alt, nextExcluded)
+                }
             }
         }
     }
@@ -1990,16 +2290,23 @@ class ReaderViewModel @Inject constructor(
         if (prependingSegmentJob?.isActive == true) return
         val segments = _webtoonSegments.value
         val firstChapterId = segments.firstOrNull()?.chapterId ?: return
-        val firstIdx = chapterIndexOrTrace(firstChapterId, "prependPreviousWebtoonSegment")
-        // allChapters je DESC (nejnovější první) - predchozi/starsi kapitola je VYSSI index.
-        // Dedup podle cisla + lepivost na skupinu - viz adjacentChapterIndex.
-        if (firstIdx < 0) return
-        val prevIdx = adjacentChapterIndex(firstIdx, +1, unreadOnly = false)
-        if (prevIdx < 0) return
-        val prevChapter = allChapters[prevIdx]
+        val firstChapter = findLoadedChapter(firstChapterId) ?: run {
+            chapterIndexOrTrace(firstChapterId, "prependPreviousWebtoonSegment")
+            return
+        }
+        val step = resolveNavigationFor(firstChapter, NavDirection.PREV, unreadOnly = false)
+        val prevChapter = when (step) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            // U nedostupné mezery při prependu zastavíme (nikdy potichu nepřeskakovat).
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         if (segments.any { it.chapterId == prevChapter.id }) return
+        val crossEditionLabel = (step as? NavigationStep.CrossEdition)?.editionLabel
+            ?: editionLabelFor(prevChapter.mangaId)
         _webtoonPrependingPrev.value = true
         prependingSegmentJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val self = coroutineContext.job
             try {
                 // Kdyz uz preloadPrevChapter pro tuto kapitolu bezi, pripojit se na nej
                 // (stejny pattern jako appendNextWebtoonSegment nad preloadJob) a vzit
@@ -2020,7 +2327,15 @@ class ReaderViewModel @Inject constructor(
                     }
                 }
                 if (pages.isNullOrEmpty()) return@launch
-                val newSegment = WebtoonSegment(prevChapter.id, prevChapter.name, pages)
+                segmentChaptersById[prevChapter.id] = prevChapter
+                val newSegment = WebtoonSegment(
+                    chapterId = prevChapter.id,
+                    chapterName = prevChapter.name,
+                    pages = pages,
+                    editionId = prevChapter.mangaId,
+                    editionTitle = crossEditionLabel,
+                    referer = repository.sourceHomepage(prevChapter.sourceId),
+                )
                 _webtoonSegments.value = listOf(newSegment) + _webtoonSegments.value
                 prefetchChapterStart(pages, prevChapter.sourceId)
                 if (_translateMode.value) {
@@ -2031,6 +2346,7 @@ class ReaderViewModel @Inject constructor(
             } catch (e: Exception) {
                 e.report("reader:infiniteScroll:prependPrevSegment")
             } finally {
+                if (prependingSegmentJob === self) prependingSegmentJob = null
                 _webtoonPrependingPrev.value = false
             }
         }
@@ -2105,7 +2421,7 @@ class ReaderViewModel @Inject constructor(
     /** Stránka definitivně selhala (retries vyčerpány) - nejdřív obnovit URL ze stejného
      *  zdroje (expirované signatury), teprve pak zkusit doplnit z jiného zdroje. */
     fun onPagePermanentlyFailed(chapterId: String, pageIndex: Int) {
-        val chapter = allChapters.firstOrNull { it.id == chapterId } ?: return
+        val chapter = findLoadedChapter(chapterId) ?: return
         if (chapter.sourceId == "comick") return
         viewModelScope.launch {
             if (!refreshSameSourcePages(chapter, pageIndex)) {
@@ -2313,12 +2629,20 @@ class ReaderViewModel @Inject constructor(
 
     /** Sdílená logika stažení stránek jedné kapitoly (offline i online) - viz stejné větvení v loadChapter. */
     private suspend fun fetchChapterPagesForSegment(chapter: ChapterEntity): List<String>? {
-        if (chapter.downloadStatus == DownloadStatus.DOWNLOADED && chapter.localPath != null) {
-            return ChapterStorage.listPageUrls(context, chapter.localPath).takeIf { it.isNotEmpty() }
+        val effective = if (chapter.sourceId == "comick") {
+            chapter.fallbackChapterId
+                ?.let { repository.getChapter(it) }
+                ?.takeIf { it.sourceId != "comick" }
+                ?: return null
+        } else {
+            chapter
         }
-        val manga = repository.getManga(chapter.mangaId) ?: return null
-        val rawPages = repository.getChapterPages(chapter.sourceId, chapter.url, manga.url)
-        return rawPages.map { pageDisplayUrl(it, chapter.sourceId) }.filter { it.isNotBlank() }
+        if (effective.downloadStatus == DownloadStatus.DOWNLOADED && effective.localPath != null) {
+            return ChapterStorage.listPageUrls(context, effective.localPath).takeIf { it.isNotEmpty() }
+        }
+        val manga = repository.getManga(effective.mangaId) ?: return null
+        val rawPages = repository.getChapterPages(effective.sourceId, effective.url, manga.url)
+        return rawPages.map { pageDisplayUrl(it, effective.sourceId) }.filter { it.isNotBlank() }
             .takeIf { it.isNotEmpty() }
     }
 
@@ -2331,8 +2655,9 @@ class ReaderViewModel @Inject constructor(
      */
     private fun switchActiveSegment(chapterId: String, prefetchCenter: Int): Boolean {
         if (chapterId == _currentChapterId.value) return false
-        val chapter = allChapters.firstOrNull { it.id == chapterId } ?: return false
+        val chapter = findLoadedChapter(chapterId) ?: return false
         val segment = _webtoonSegments.value.firstOrNull { it.chapterId == chapterId } ?: return false
+        val previousEditionId = currentChapter?.mangaId
         // Rozjeté překladové joby (translationJob i batchJob) sevědomě NEZRUŠUJEME -
         // jejich zápisy jdou přes putTranslatedPage, která je klíčovaná chapterId,
         // takže bezpečně doběhnou "na pozadí" pro původní kapitolu; zrušení by zabilo
@@ -2353,6 +2678,38 @@ class ReaderViewModel @Inject constructor(
         spreadDetectJob?.cancel()
         spreadDetectJob = null
         currentChapter = chapter
+        if (chapter.mangaId != previousEditionId) {
+            // Přechod do jiné edice kanonické grupy (JIYU-30): přepnout aktivní edici
+            // (currentManga, allChapters), aby progress, historie, slovník i tlačítka
+            // patřily skutečně čtené entitě (nikdy automatický přesun progressu - JIYU-36).
+            val group = canonicalGroupCache[chapter.mangaId] as? CanonicalGroupContext.MultiEdition
+            val newManga = group?.editionsById?.get(chapter.mangaId)
+            if (newManga != null) {
+                currentManga = newManga
+                _currentMangaId.value = newManga.id
+                _mangaTitle.value = newManga.title
+            } else {
+                _currentMangaId.value = chapter.mangaId
+            }
+            val editionChapters = group?.catalogsById?.get(chapter.mangaId)?.chapters
+            if (editionChapters != null) {
+                allChapters = if (editionChapters.any { it.id == chapter.id }) {
+                    editionChapters
+                } else {
+                    editionChapters.insertSortedDesc(chapter)
+                }
+                _allChaptersFlow.value = allChapters
+                _chapterCount.value = allChapters.size
+            }
+            // V nekonečném stránkovaném režimu není mezi segmenty ChapterBoundaryCard,
+            // proto přechod edice signalizujeme horním bannerem.
+            if (!isWebtoonMode.value && !segment.editionTitle.isNullOrBlank()) {
+                _editionTransitionNotice.value = context.getString(
+                    R.string.reader_cross_edition_continue,
+                    segment.editionTitle,
+                )
+            }
+        }
         _currentChapterId.value = chapter.id
         // Stejny zapis jako v loadChapter - nekonecne rezimy meni aktivni kapitolu
         // pres segmenty, ne pres loadChapter; bez tohohle by process-death obnova
@@ -2481,9 +2838,11 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextNovelChapter")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         val targetLanguage = _targetLanguage.value
         val sourceLanguage = _sourceLanguage.value
 
@@ -2524,9 +2883,11 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextChapterMangaTranslation")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         val targetLanguage = _targetLanguage.value
         val sourceLanguage = _sourceLanguage.value
 

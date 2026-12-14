@@ -1410,4 +1410,14 @@
     <string name="dup_evidence_same_scanlator">Même scanlator</string>
     <string name="dup_evidence_close_pages">Nombre de pages similaire (%1$d contre %2$d)</string>
     <string name="dup_evidence_same_window">Téléversé dans la même fenêtre</string>
+    <!-- JIYU-30: navigation inter-éditions et trous logiques indisponibles dans le lecteur -->
+    <string name="reader_cross_edition_continue">Suite dans une autre édition : %1$s</string>
+    <string name="reader_gap_missing_single">Le chapitre %1$d manque</string>
+    <string name="reader_gap_missing_range">Les chapitres %1$d–%2$d manquent</string>
+    <string name="reader_gap_unavailable_desc">Pas encore disponible publiquement dans aucune édition.</string>
+    <string name="reader_gap_unavailable_range_desc">Pas encore disponibles publiquement dans aucune édition.</string>
+    <string name="reader_gap_offline_edition">Disponible dans l’édition %1$s, mais non téléchargé pour la lecture hors ligne.</string>
+    <string name="reader_gap_skip_to">Passer à %1$s</string>
+    <string name="reader_gap_skip_other_edition_hint">Passer ouvrira l’édition : %1$s</string>
+    <string name="reader_gap_stay">Rester</string>
 </resources>

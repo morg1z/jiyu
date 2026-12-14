@@ -118,6 +118,7 @@ class ReaderViewModelUrlRefreshTest {
         sourceManager = sourceManager,
         pageGapFiller = pageGapFiller,
         comicKResolver = mockk(relaxed = true),
+        canonicalChapterAnalyzer = mockk(relaxed = true),
     )
 
     private fun stubFreshPages() {

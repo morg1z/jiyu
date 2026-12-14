@@ -420,22 +420,13 @@ class MangaDetailViewModel @Inject constructor(
 
     /**
      * Rozlišení mezery na konkrétní kapitolu v dané edici - pro akci gap řádku.
-     * Vybere EN-preferovaný řádek logické kapitoly: celočíselnou přednostně,
-     * jinak nejnižší díl (x.1) - bonusy x.5+ logickou kapitolu nepokrývají.
-     * Čistě lokální DB dotaz, žádná síť.
+     * Sdílená implementace [com.haise.jiyu.data.repository.resolveLogicalChapter]:
+     * EN-preferovaný řádek, celočíselná přednostně, jinak nejnižší díl (x.1),
+     * bonusy x.5+ vyloučeny. Čistě lokální DB dotaz, žádná síť.
      */
     suspend fun resolveGapChapter(editionId: String, logicalNumber: Int): ChapterEntity? {
         val chs = repository.observeChapters(editionId).first()
-        val candidates = chs.filter {
-            val logical = kotlin.math.floor(it.chapterNumber).toInt()
-            val fraction = it.chapterNumber - logical
-            logical == logicalNumber && (fraction < 0.45f || fraction > 0.999f || fraction < 0.001f)
-        }.preferEnglishChapters()
-        val exact = candidates.filter {
-            val fraction = it.chapterNumber - kotlin.math.floor(it.chapterNumber)
-            fraction < 0.001f || fraction > 0.999f
-        }
-        return (exact.ifEmpty { candidates }).minByOrNull { it.chapterNumber }
+        return com.haise.jiyu.data.repository.resolveLogicalChapter(chs, logicalNumber)
     }
 
     // ── Continue tlačítko ─────────────────────────────────────────────────────

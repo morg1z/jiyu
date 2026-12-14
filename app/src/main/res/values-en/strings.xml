@@ -1391,4 +1391,14 @@
     <string name="dup_evidence_same_scanlator">Same scanlator</string>
     <string name="dup_evidence_close_pages">Similar page count (%1$d vs %2$d)</string>
     <string name="dup_evidence_same_window">Uploaded in the same window</string>
+    <!-- JIYU-30: cross-edition navigation and unavailable logical gaps in reader -->
+    <string name="reader_cross_edition_continue">Continuing in another edition: %1$s</string>
+    <string name="reader_gap_missing_single">Chapter %1$d is missing</string>
+    <string name="reader_gap_missing_range">Chapters %1$d–%2$d are missing</string>
+    <string name="reader_gap_unavailable_desc">Not publicly available in any edition yet.</string>
+    <string name="reader_gap_unavailable_range_desc">Not publicly available in any edition yet.</string>
+    <string name="reader_gap_offline_edition">Available in edition %1$s, but not downloaded for offline reading.</string>
+    <string name="reader_gap_skip_to">Skip to %1$s</string>
+    <string name="reader_gap_skip_other_edition_hint">Skipping will open edition: %1$s</string>
+    <string name="reader_gap_stay">Stay</string>
 </resources>

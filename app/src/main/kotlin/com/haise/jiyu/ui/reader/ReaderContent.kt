@@ -4,13 +4,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -27,7 +33,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
@@ -170,6 +178,10 @@ fun ReaderContent(
      *  řeší ViewModel). Webtoon má vlastní segmentový kanál, sem se nemíchá. */
     infiniteScrollEnabled: Boolean = false,
     onPagedFlatPageChanged: (Int) -> Unit = {},
+    /** Stavová mezera na konci nekonečného proudu (Webtoon / infinite paged, JIYU-30). */
+    webtoonEndGap: GapInterstitialState? = null,
+    onSkipWebtoonEndGap: () -> Unit = {},
+    onStayAtWebtoonEndGap: () -> Unit = {},
 ) {
     var showGlossarySheet by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
@@ -326,6 +338,9 @@ fun ReaderContent(
                 jumpToPage = jumpToPage,
                 onJumpConsumed = onJumpConsumed,
                 referer = referer,
+                endGap = webtoonEndGap,
+                onSkipEndGap = onSkipWebtoonEndGap,
+                onStayAtEndGap = onStayAtWebtoonEndGap,
             )
         } else if (pageCurlEnabled) {
             MangaPageCurlReader(
@@ -531,6 +546,78 @@ fun ReaderContent(
                     color = Color.White,
                     fontSize = 12.sp,
                 )
+            }
+        }
+
+        // Nekonecne cteni (paged) - nedostupna logicka kapitola na posledni strance
+        // proudu (JIYU-30): jasny stav a volba preskocit nebo zustat bez silent-skipu.
+        if (useInfinitePaged && !webtoonAppendingNextChapter &&
+            webtoonEndGap != null && !webtoonEndGap.stayAcknowledged &&
+            pagedPageCount > 0 && pagedCurrentPage >= pagedPageCount - 1
+        ) {
+            val gap = webtoonEndGap
+            val headline = if (gap.isRange) {
+                stringResource(R.string.reader_gap_missing_range, gap.missingFrom, gap.missingTo)
+            } else {
+                stringResource(R.string.reader_gap_missing_single, gap.missingFrom)
+            }
+            val desc = when {
+                gap.unavailableOffline && !gap.offlineEditionLabel.isNullOrBlank() ->
+                    stringResource(R.string.reader_gap_offline_edition, gap.offlineEditionLabel)
+                gap.isRange -> stringResource(R.string.reader_gap_unavailable_range_desc)
+                else -> stringResource(R.string.reader_gap_unavailable_desc)
+            }
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFF111B35).copy(alpha = 0.94f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = headline,
+                    color = Color.White,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = desc,
+                    color = Color.White.copy(alpha = 0.72f),
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+                if (!gap.skipEditionLabel.isNullOrBlank() && !gap.skipTargetName.isNullOrBlank()) {
+                    Text(
+                        text = stringResource(R.string.reader_gap_skip_other_edition_hint, gap.skipEditionLabel),
+                        color = Color(0xFFB39DDB),
+                        fontSize = 11.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(onClick = onStayAtWebtoonEndGap, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.reader_gap_stay), fontSize = 12.sp)
+                    }
+                    if (gap.skipTargetChapterId != null && !gap.skipTargetName.isNullOrBlank()) {
+                        Button(onClick = onSkipWebtoonEndGap, modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.reader_gap_skip_to, gap.skipTargetName),
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
 

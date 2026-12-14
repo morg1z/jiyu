@@ -132,6 +132,7 @@ class ReaderViewModelBatchTranslateTest {
         sourceManager = mockk(relaxed = true),
         pageGapFiller = mockk(relaxed = true),
             comicKResolver = mockk(relaxed = true),
+        canonicalChapterAnalyzer = mockk(relaxed = true),
     )
 
     /** Nasimuluje průběh translateChapter - pro každou dvojici (index, bloky) zavolá callback. */
