@@ -1416,4 +1416,10 @@
     <string name="reader_gap_skip_to">Přeskočit na %1$s</string>
     <string name="reader_gap_skip_other_edition_hint">Přeskočení otevře vydání: %1$s</string>
     <string name="reader_gap_stay">Zůstat</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Pokračovat ve čtení</string>
+    <string name="widget_no_reading_yet">Zatím nic nečteš — klepnutím otevřeš knihovnu</string>
+    <string name="widget_load_error">Widget se nepodařilo načíst — klepnutím otevřeš appku</string>
+    <string name="widget_chapter_progress">Kap. %1$s%2$s</string>
 </resources>

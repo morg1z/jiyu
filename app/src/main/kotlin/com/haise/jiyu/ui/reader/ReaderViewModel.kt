@@ -3092,6 +3092,13 @@ class ReaderViewModel @Inject constructor(
                 viewModelScope.launch { trackerSyncCoordinator.syncComickParentProgress(comickTargets) }
             }
         }
+
+        // Home-screen widgety: docteni kapitoly je nizkofrekvencni smysluplny event pro
+        // refresh (systemovy 30min hint OEM optimalizace casto ignoruji - widget by jinak
+        // ukazoval zastaraly progress, nahlaseno v auditu widgetu).
+        if (reachedEnd && !incognito) {
+            com.haise.jiyu.widget.refreshWidgetsAsync(context, viewModelScope)
+        }
     }
 
     // ── Překlad ──────────────────────────────────────────────────────────────
