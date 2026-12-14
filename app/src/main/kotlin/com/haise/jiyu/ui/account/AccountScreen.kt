@@ -174,12 +174,7 @@ fun AccountScreen(
                 }
                 Text(
                     text = stringResource(R.string.account_title),
-                    style = TextStyle(
-                        brush = titleGradient,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                    ),
+                    style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 )
             }
 

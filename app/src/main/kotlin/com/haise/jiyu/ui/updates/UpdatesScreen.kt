@@ -69,6 +69,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,12 +133,7 @@ fun UpdatesScreen(
             ) {
                 Text(
                     text = stringResource(R.string.updates_title),
-                    style = TextStyle(
-                        brush = titleGradient,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                    ),
+                    style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 )
                 val unreadCount = loadedUpdates.count { !it.read }
                 if (unreadCount > 0) {
