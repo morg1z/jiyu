@@ -106,6 +106,14 @@ class SettingsViewModel @Inject constructor(
     val targetLanguage: StateFlow<String> = settings.targetLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, "Czech")
 
+    /** JIYU-94: nezávislá uživatelská volba chování SFX při AI překladu. */
+    val sfxTranslationMode: StateFlow<com.haise.jiyu.translate.SfxTranslationMode> = settings.sfxTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.SfxTranslationMode.DEFAULT)
+
+    /** JIYU-94: nezávislá uživatelská volba chování textu přímo v kresbě / nápisů při AI překladu. */
+    val artTextTranslationMode: StateFlow<com.haise.jiyu.translate.ArtTextTranslationMode> = settings.artTextTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT)
+
     // ── Vlastní font pro bubliny v čtečce (viz CustomFontRepository, item 15) ──
     val customFontUrl: StateFlow<String> = settings.customFontUrl
         .stateIn(viewModelScope, SharingStarted.Eagerly, "")
@@ -273,6 +281,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTargetLanguage(lang: String)  = viewModelScope.launch { settings.setTargetLanguage(lang) }
+    fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) = viewModelScope.launch { settings.setSfxTranslationMode(mode) }
+    fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) = viewModelScope.launch { settings.setArtTextTranslationMode(mode) }
     fun setTheme(t: String)              = viewModelScope.launch { settings.setTheme(t) }
     fun setUiFont(key: String)           = viewModelScope.launch { settings.setUiFont(key) }
     fun setNovelFont(key: String)        = viewModelScope.launch { settings.setNovelFont(key) }

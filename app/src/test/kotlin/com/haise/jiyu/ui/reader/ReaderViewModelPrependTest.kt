@@ -101,7 +101,7 @@ class ReaderViewModelPrependTest {
         every { settings.targetLanguage } returns flowOf("Czech")
         every { settings.infiniteScrollEnabled } returns flowOf(true)
         every { context.getString(any()) } returns "chybova-hlaska"
-        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any()) } returns null
+        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any(), any()) } returns null
     }
 
     @After

@@ -1108,7 +1108,7 @@ class OcrEngine @Inject constructor(
         // nejvyse JEDNOU pro celou stranku - ne opakovane za kazdou bublinu.
         data class Pending(val tb: TranslatedBlock, val own: RawTextBlock?, val others: List<RawTextBlock>?, val shapeFromClassic: List<BubbleShapePoint>?)
         fun asRawTextBlock(b: TranslatedBlock) = RawTextBlock(text = b.originalText, leftF = b.leftF, topF = b.topF, rightF = b.rightF, bottomF = b.bottomF)
-        val toResolve = blocks.filter { it.shape == null && !it.isSfx }
+        val toResolve = blocks.filter { it.shape == null && !it.isPreservedSfx() }
         val pending = toResolve.map { tb ->
             val detected = BubbleShapeDetector.detectShape(
                 source = pixelSource,
@@ -1166,7 +1166,7 @@ class OcrEngine @Inject constructor(
         }
         var nextResolved = 0
         blocks.map { tb ->
-            if (tb.shape == null && !tb.isSfx) tb.copy(shape = resolvedShapes[nextResolved++]) else tb
+            if (tb.shape == null && !tb.isPreservedSfx()) tb.copy(shape = resolvedShapes[nextResolved++]) else tb
         }
     }
 

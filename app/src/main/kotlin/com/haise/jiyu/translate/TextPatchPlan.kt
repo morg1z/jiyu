@@ -73,9 +73,13 @@ fun renderBoxRect(pos: PositionedTranslationBlock): PatchRect =
  * Bez opravy geometrie záplaty (viz odstavec výše) by tohle nešlo: roztažené zbytky tahů
  * byly původní důvod, proč záplata u bublin s obrysem skončila.
  */
-fun patchPlan(positioned: List<PositionedTranslationBlock>): Map<Int, PatchRect> =
+fun patchPlan(
+    positioned: List<PositionedTranslationBlock>,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+    artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
+): Map<Int, PatchRect> =
     positioned.withIndex()
-        .filter { (_, pos) -> pos.block.needsPatch() }
+        .filter { (_, pos) -> pos.block.needsPatch(sfxMode, artTextMode) }
         .associate { (index, pos) ->
             // seamCover: krycí blok fragmentu přešité bubliny. Renderer kreslí jen
             // jeho vlastní OCR rozsah (viz TranslationOverlay coverOnly), takže
@@ -88,5 +92,23 @@ fun patchPlan(positioned: List<PositionedTranslationBlock>): Map<Int, PatchRect>
             }
         }
 
-private fun TranslatedBlock.needsPatch(): Boolean =
-    !isSfx && !isUntranslated && !isArtText && (!bgUniform || shape == null)
+private fun TranslatedBlock.needsPatch(
+    sfxMode: SfxTranslationMode,
+    artTextMode: ArtTextTranslationMode,
+): Boolean {
+    if (seamCover) return !bgUniform || shape == null
+    if (isUntranslated || isArtText) return false
+    if (isSfx) {
+        // Záplata jen když uživatel výslovně překládá SFX v obraze (v režimu ANNOTATE
+        // se kresba nikdy nemazá a v KEEP_ORIGINAL se SFX nekreslí vůbec).
+        return sfxMode == SfxTranslationMode.TRANSLATE && sfxTranslated && (!bgUniform || shape == null)
+    }
+    // Lettering bez obrysu na pestré kresbě (shape == null && !bgUniform): záplatu
+    // počítáme jen v režimu TRANSLATE — v KEEP_ORIGINAL/ANNOTATE se originální kresba
+    // nikdy nepřemazává (obnova obrysu `recoverBubble` běží zvlášť, aby skutečné
+    // bubliny s neúspěšnou OCR detekcí dál dostaly obrys).
+    if (shape == null && !bgUniform && artTextMode != ArtTextTranslationMode.TRANSLATE) {
+        return false
+    }
+    return !bgUniform || shape == null
+}

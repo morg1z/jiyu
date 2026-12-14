@@ -7,9 +7,24 @@ import org.json.JSONObject
 
 // Klíče a (de)serializace cache přeložených stránek - vytaženo z TranslateRepository (bez změny chování).
 
-/** Klíč cache stránky - obsahuje [TranslateRepository.PIPELINE_VERSION], viz komentář tam. */
-internal fun pageCacheKey(chapterId: String, pageIndex: Int, targetLanguage: String, sourceLanguage: String) =
-    "$chapterId::$pageIndex::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
+/**
+ * Klíč cache stránky - obsahuje [TranslateRepository.PIPELINE_VERSION], viz komentář tam.
+ *
+ * [includeSfx] = `true` (uživatelské režimy [SfxTranslationMode.TRANSLATE] / [SfxTranslationMode.ANNOTATE],
+ * JIYU-94) odděluje cache prostor s přeloženými SFX od výchozího bez SFX (`includeSfx = false`
+ * zachovává beze změny původní klíč, takže existující cache při upgradu zůstane platná).
+ * Přepínání mezi `ANNOTATE` a `TRANSLATE` sdílí stejný `::sfx` klíč bez nového API volání.
+ */
+internal fun pageCacheKey(
+    chapterId: String,
+    pageIndex: Int,
+    targetLanguage: String,
+    sourceLanguage: String,
+    includeSfx: Boolean = false,
+): String {
+    val base = "$chapterId::$pageIndex::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
+    return if (includeSfx) "$base::sfx" else base
+}
 
 /**
  * Klíč cache přeložených novel. [PIPELINE_VERSION] tu dřív CHYBĚL, i když ho klíč
@@ -28,6 +43,7 @@ internal fun List<TranslatedBlock>.toCacheJson(): String = JSONArray().also { ar
             put("bg", b.bgColorArgb)
             put("bgBottom", b.bgColorBottomArgb)
             put("sfx", b.isSfx)
+            if (b.sfxTranslated) put("sfxTrans", true)
             put("artText", b.isArtText)
             put("lc", b.lineCount)
             put("type", b.bubbleType.name)
@@ -90,6 +106,8 @@ internal fun TranslatedPageEntity.toBlocks(): List<TranslatedBlock>? = try {
             // gradientu místo pádu, dokud se stránka znovu nepřeloží.
             bgColorBottomArgb = o.optInt("bgBottom", if (o.has("bg")) o.getInt("bg") else DEFAULT_BUBBLE_BG_ARGB),
             isSfx = o.optBoolean("sfx", false),
+            // Starší cache záznamy nemají "sfxTrans" - default false (záměrně nepřeložené SFX).
+            sfxTranslated = o.optBoolean("sfxTrans", false),
             // Starší cache záznamy nemají "artText" - default false (žádná bublina se
             // nikdy neoznačila za art-text), takže se vykreslují jako dosud.
             isArtText = o.optBoolean("artText", false),

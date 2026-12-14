@@ -42,6 +42,8 @@ import com.haise.jiyu.settings.CurlStyleSetting
 import com.haise.jiyu.settings.ReadingDirection
 import com.haise.jiyu.settings.ReadingMode
 import com.haise.jiyu.settings.ReaderTheme
+import com.haise.jiyu.translate.ArtTextTranslationMode
+import com.haise.jiyu.translate.SfxTranslationMode
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Check
 
@@ -97,6 +99,10 @@ fun ReaderSettingsSheet(
     onReaderThemeChange: (String) -> Unit,
     textScale: Float,
     onTextScaleChange: (Float) -> Unit,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+    onSfxModeChange: (SfxTranslationMode) -> Unit = {},
+    artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
+    onArtTextModeChange: (ArtTextTranslationMode) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -254,6 +260,35 @@ fun ReaderSettingsSheet(
                     inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                 ),
             )
+
+            // JIYU-94: samostatné volby pro SFX a text přímo v kresbě / nápisy živě ze čtečky.
+            Text(
+                text = stringResource(R.string.settings_reader_sfx_mode_title),
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp),
+            )
+            listOf(
+                SfxTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_sfx_mode_keep),
+                SfxTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_sfx_mode_annotate),
+                SfxTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_sfx_mode_translate),
+            ).forEach { (mode, label) ->
+                SheetRadioRow(label = label, selected = sfxMode == mode, onClick = { onSfxModeChange(mode) })
+            }
+
+            Text(
+                text = stringResource(R.string.settings_reader_art_text_mode_title),
+                color = Color.White.copy(alpha = 0.45f),
+                fontSize = 11.sp,
+                modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 2.dp),
+            )
+            listOf(
+                ArtTextTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_art_text_mode_keep),
+                ArtTextTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_art_text_mode_annotate),
+                ArtTextTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_art_text_mode_translate),
+            ).forEach { (mode, label) ->
+                SheetRadioRow(label = label, selected = artTextMode == mode, onClick = { onArtTextModeChange(mode) })
+            }
         }
     }
 }

@@ -77,4 +77,4 @@ private const val DENSE_MIN_AXIS_SPAN = 0.45f
  * Sdíleno pro [isDenseTextPage]==true i pro per-block stylizovaný art text.
  */
 internal fun ClassifiedBubble.asPreservedBlock(): ClassifiedBubble =
-    copy(isSfx = true, sizeTag = SizeTag.SFX, bubbleType = BubbleType.SFX)
+    copy(isSfx = true, sizeTag = SizeTag.SFX, bubbleType = BubbleType.SFX, sfxKind = SfxKind.DECORATIVE_NOISE)

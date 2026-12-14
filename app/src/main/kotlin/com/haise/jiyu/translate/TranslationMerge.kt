@@ -254,8 +254,9 @@ private const val MIN_GLOSSARY_STEM_LENGTH = 3
 internal fun missingTranslationIndices(
     classified: List<ClassifiedBubble>,
     byId: Map<Int, GeminiBubbleTranslation>,
+    translateSfx: Boolean = false,
 ): List<Int> = classified.indices.filter { i ->
-    if (classified[i].isSfx) return@filter false
+    if (!shouldTranslateBubble(classified[i], translateSfx)) return@filter false
     val t = byId[i]
     // Vědomé "nepřeložím" (UNTRANSLATED_MARKER) se neopakuje - model už jednou vědomě řekl
     // "tohle nepřeložím", opakovaný dotaz na to samé by jen stál další požadavek.
@@ -343,11 +344,12 @@ internal fun mergePositionalRetry(
 internal fun retryIndicesWithQualityChecks(
     classified: List<ClassifiedBubble>,
     byId: Map<Int, GeminiBubbleTranslation>,
+    translateSfx: Boolean = false,
 ): List<Int> {
-    val missing = missingTranslationIndices(classified, byId)
+    val missing = missingTranslationIndices(classified, byId, translateSfx)
     val missingSet = missing.toHashSet()
     val qualityIssues = classified.indices.filter { i ->
-        if (classified[i].isSfx || i in missingSet) return@filter false
+        if (!shouldTranslateBubble(classified[i], translateSfx) || i in missingSet) return@filter false
         val translated = byId[i]?.translated?.trim() ?: return@filter false
         if (translated.isEmpty() || translated == GeminiUltraPrompt.UNTRANSLATED_MARKER) return@filter false
         likelyDroppedSentence(classified[i].raw.text, translated) || isRepetitionLoop(translated)

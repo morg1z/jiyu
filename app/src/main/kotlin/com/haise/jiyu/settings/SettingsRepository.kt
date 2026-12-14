@@ -19,6 +19,8 @@ import javax.inject.Singleton
 object SettingsKeys {
     val TARGET_LANGUAGE        = stringPreferencesKey("target_language")
     val SOURCE_LANGUAGE        = stringPreferencesKey("source_language")
+    val SFX_TRANSLATION_MODE      = stringPreferencesKey("sfx_translation_mode")
+    val ART_TEXT_TRANSLATION_MODE = stringPreferencesKey("art_text_translation_mode")
     val THEME                  = stringPreferencesKey("theme")
     val THEME_ACCENT           = stringPreferencesKey("theme_accent")
     val UI_FONT                = stringPreferencesKey("ui_font")
@@ -268,6 +270,30 @@ class SettingsRepository @Inject constructor(
      */
     val sourceLanguage: Flow<String> =
         dataStore.data.map { it[SettingsKeys.SOURCE_LANGUAGE] ?: "Auto" }
+
+    /**
+     * Uživatelský režim překladu zvukových efektů (SFX) — viz
+     * [com.haise.jiyu.translate.SfxTranslationMode] (JIYU-94).
+     * Výchozí `KEEP_ORIGINAL` zachovává dosavadní chování (SFX zůstává v originále a
+     * nezapočítává se jako neúspěch).
+     */
+    val sfxTranslationMode: Flow<com.haise.jiyu.translate.SfxTranslationMode> =
+        dataStore.data.map { com.haise.jiyu.translate.SfxTranslationMode.fromKey(it[SettingsKeys.SFX_TRANSLATION_MODE]) }
+
+    suspend fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) =
+        dataStore.edit { it[SettingsKeys.SFX_TRANSLATION_MODE] = mode.key }
+
+    /**
+     * Uživatelský režim překladu významového textu přímo v kresbě / ručně kreslených
+     * nápisů — viz [com.haise.jiyu.translate.ArtTextTranslationMode] (JIYU-94).
+     * Výchozí `TRANSLATE` zachovává dosavadní bezpečné překreslení přes inpaint záplatu
+     * (dekorativní logo echo `isArtText` zůstává vždy nedotčené).
+     */
+    val artTextTranslationMode: Flow<com.haise.jiyu.translate.ArtTextTranslationMode> =
+        dataStore.data.map { com.haise.jiyu.translate.ArtTextTranslationMode.fromKey(it[SettingsKeys.ART_TEXT_TRANSLATION_MODE]) }
+
+    suspend fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) =
+        dataStore.edit { it[SettingsKeys.ART_TEXT_TRANSLATION_MODE] = mode.key }
 
     /**
      * Jazyk přeložených kapitol na MangaDexu - jazyk z LanguageMap.displayNames.
