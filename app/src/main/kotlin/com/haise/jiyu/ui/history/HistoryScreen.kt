@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,12 +97,7 @@ fun HistoryScreen(
         ) {
             Text(
                 text = stringResource(R.string.history_title),
-                style = TextStyle(
-                    brush = titleGradient,
-                    fontSize = 24.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 2.sp,
-                ),
+                style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 modifier = Modifier.weight(1f),
             )
             if (groups.isNotEmpty() || searchQuery.isNotBlank()) {
