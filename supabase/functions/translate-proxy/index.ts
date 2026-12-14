@@ -143,6 +143,35 @@ function novelStyleInstruction(target: string): string {
   return general + czech;
 }
 
+/**
+ * JIYU-83: kriticka kvalitativni pravidla sjednocena s ultra (Gemini) cestou - destilace
+ * "sesti zeleznych pravidel" z GeminiUltraPrompt do kompaktni podoby pro proxy modely.
+ *
+ * NALEZ z auditu: bare cesta mela jen brevity/OCR/honorifiky, takze pri vypadku Gemini
+ * (kvota) preklady ztrácely zapor ("don't" -> kladna veta), vymyslely si rod mluvciho
+ * a prekladaly idiomy doslova - pritom prave tehdy jediná cesta, kterou uzivatel vidi.
+ * Pravidla jsou kompaktni schvalne: proxy modely jsou levnejsi a slabsi, dlouhe poucovani
+ * by zatizilo vstup i vysledek (viz poznamka u mediumRules v GeminiUltraPrompt).
+ */
+const MANGA_CRITICAL_RULES =
+  "Absolute rules, more important than brevity or style: " +
+  "1) Never lose or add a negation - \"don't/not/never/no\" flips the meaning of the sentence, " +
+  "and the translation must not contradict itself. " +
+  "2) Translate the meaning, never word-for-word; render idioms by their equivalent meaning in " +
+  "the target language, not literally. " +
+  "3) Never insert information that has no basis in the source - when uncertain, stay closer " +
+  "to the literal but still meaningful reading. " +
+  "4) Keep the speaker's tone and intensity (threat, fear, rudeness) and keep the original " +
+  "person, number and tense - never turn a statement into a command or a present into a past. ";
+
+const CZECH_GENDER_AND_TYKANI_INSTRUCTION =
+  "Since the target language is Czech: never invent the speaker's gender when the source does " +
+  "not imply it - Czech forces gender in past-tense verbs and adjectives, so infer it only from " +
+  "prior lines of the same speaker, and never switch the same character's gender mid-scene. " +
+  "Default to informal \"tykani\" between friends, family and peers - formal \"vykani\" only in " +
+  "clearly formal situations. Use the vocative case for direct address (\"ty malý bastarde\", " +
+  "not nominative). Diacritics are mandatory in ALL-CAPS text too (\"MUSĚLI\", not \"MUSELI\"). ";
+
 const MANGA_BREVITY_INSTRUCTION =
   "Keep dialogue natural and concise the way people actually speak, the way it would appear " +
   "in a comic speech bubble - avoid overly formal, literal, or wordy phrasing that would feel " +
@@ -200,21 +229,25 @@ function systemPromptFor(mode: string, fromClause: string, target: string): stri
       "translations in exactly the same order, preserving tone, dialogue formatting and paragraph " +
       "structure. Translate idioms, jokes and cultural references naturally so the prose reads " +
       `fluently in ${target}, not word-for-word. ` +
+      MANGA_CRITICAL_RULES +
       nameHandling +
       HONORIFICS_AND_TONE_INSTRUCTION +
       novelStyleInstruction(target) +
       "Return ONLY the JSON array, no explanations, no markdown."
     );
   }
+  const czechQuality = target.trim().toLowerCase() === "czech" ? CZECH_GENDER_AND_TYKANI_INSTRUCTION : "";
   return (
     "You are an experienced manga translator. Given a JSON array of manga text strings, " +
     `return a JSON array of ${fromClause}${target} translations in exactly the same order. ` +
     "Translate jokes, wordplay, slang, and cultural references naturally and idiomatically " +
     `so the result reads fluently in ${target}, rather than translating word-for-word. ` +
+    MANGA_CRITICAL_RULES +
     nameHandling +
     HONORIFICS_AND_TONE_INSTRUCTION +
     MANGA_OCR_NOISE_INSTRUCTION +
     MANGA_BREVITY_INSTRUCTION +
+    czechQuality +
     "Return ONLY the JSON array, no explanations, no markdown."
   );
 }
