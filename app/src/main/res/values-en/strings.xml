@@ -119,6 +119,10 @@
     <string name="settings_heading_font_title">Heading font</string>
     <string name="settings_heading_font_desc">Independent of app font – e.g. display font for titles, readable for text</string>
     <string name="settings_heading_font_shared">Share with app</string>
+    <string name="settings_font_import_button">Import custom font (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Remove</string>
+    <string name="settings_font_import_success">Font “%1$s” imported</string>
+    <string name="settings_font_import_error">Import failed: %1$s</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_teal">Teal</string>
