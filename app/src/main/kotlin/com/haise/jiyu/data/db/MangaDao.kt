@@ -66,10 +66,10 @@ interface MangaDao {
                COALESCE(c.verifiedPageCount, NULLIF(c.pageCount, 0)) as lastPageCount
         FROM manga m
         LEFT JOIN chapter c ON c.id = m.lastReadChapterId
-        WHERE m.inLibrary = 1 AND m.lastReadAt > 0
-        ORDER BY m.lastReadAt DESC LIMIT 20
+        WHERE m.inLibrary = 1 AND m.lastReadAt > 0 AND (:type = 'ALL' OR m.contentType = :type)
+        ORDER BY m.lastReadAt DESC, m.id LIMIT :limit
     """)
-    fun observeContinueReading(): Flow<List<ContinueReadingItem>>
+    fun observeContinueReading(type: String, limit: Int): Flow<List<ContinueReadingItem>>
 
     /** Jednorázový dotaz na jeden titul se stejným tvarem jako [observeContinueReading] -
      * pro widget s obálkou (CoverWidget), kde je titul předem vybraný v konfiguraci. */
@@ -83,11 +83,15 @@ interface MangaDao {
     """)
     suspend fun getContinueReadingForManga(mangaId: String): ContinueReadingItem?
 
-    @Query("SELECT * FROM manga WHERE inLibrary = 1 ORDER BY addedAt DESC LIMIT 20")
-    fun observeRecentlyAdded(): Flow<List<MangaEntity>>
+    @Query("SELECT * FROM manga WHERE inLibrary = 1 AND (:type = 'ALL' OR contentType = :type) ORDER BY addedAt DESC, id LIMIT :limit")
+    fun observeRecentlyAdded(type: String, limit: Int): Flow<List<MangaEntity>>
 
-    @Query("SELECT * FROM manga WHERE inLibrary = 1 AND readingStatus = 'COMPLETED' ORDER BY lastUpdated DESC LIMIT 20")
-    fun observeCompleted(): Flow<List<MangaEntity>>
+    @Query("""
+        SELECT * FROM manga
+        WHERE inLibrary = 1 AND readingStatus = 'COMPLETED' AND (:type = 'ALL' OR contentType = :type)
+        ORDER BY lastUpdated DESC, id LIMIT :limit
+    """)
+    fun observeCompleted(type: String, limit: Int): Flow<List<MangaEntity>>
 
     @Query("UPDATE manga SET readerDirectionOverride = :direction WHERE id = :mangaId")
     suspend fun setReaderDirection(mangaId: String, direction: String?)

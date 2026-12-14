@@ -1,5 +1,8 @@
 package com.haise.jiyu.ui.library
 
+import androidx.lifecycle.SavedStateHandle
+import com.haise.jiyu.data.db.ContinueReadingItem
+import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.download.DownloadQueue
 import com.haise.jiyu.local.LocalMangaImporter
@@ -8,6 +11,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -39,13 +44,14 @@ class LibraryDashboardLoadingTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(repository: MangaRepository): LibraryViewModel = LibraryViewModel(
+    private fun viewModel(repository: MangaRepository, savedState: SavedStateHandle = SavedStateHandle()) = LibraryViewModel(
         context = mockk(relaxed = true),
         repository = repository,
         refresher = com.haise.jiyu.data.repository.LibraryRefresher(mockk(relaxed = true), mockk(relaxed = true)),
         downloadQueue = mockk(relaxed = true),
         localMangaImporter = mockk(relaxed = true),
-        settings = mockk(relaxed = true),
+        settings = mockk<SettingsRepository>(relaxed = true) { every { todayReadingTimeMs } returns flowOf(120_000L) },
+        savedState = savedState,
     )
 
     @Test
@@ -58,6 +64,55 @@ class LibraryDashboardLoadingTest {
         assertNull(vm.completed.value)
         assertNull(vm.libraryCount.value)
         assertNull(vm.favoriteCount.value)
+        assertNull(vm.dashboard.value)
+    }
+
+    @Test
+    fun `shelves switch together without replacing the last read book or totals`() = kotlinx.coroutines.test.runTest {
+        val current = MangaEntity("m", "s", "u", "Manga", null, null, null)
+        val novel = current.copy(id = "n", title = "Novel", contentType = "NOVEL")
+        val reading = ContinueReadingItem(current, "Ch 1", 1f, false, 4, 10)
+        val pending = MutableSharedFlow<List<MangaEntity>>(replay = 1)
+        val repository = mockk<MangaRepository>(relaxed = true) {
+            every { observeLibraryCount() } returns flowOf(2)
+            every { observeFavoriteCount() } returns flowOf(1)
+            every { observeContinueReading() } returns flowOf(listOf(reading))
+            every { observeRecentlyAdded() } returns flowOf(listOf(current, novel))
+            every { observeCompleted() } returns flowOf(emptyList())
+            every { observeContinueReading("NOVEL") } returns flowOf(emptyList())
+            every { observeRecentlyAdded("NOVEL") } returns flowOf(listOf(novel))
+            every { observeCompleted("NOVEL") } returns pending
+        }
+        val vm = viewModel(repository)
+        val job = launch { vm.dashboard.collect {} }
+        advanceUntilIdle()
+        val initial = requireNotNull(vm.dashboard.value)
+        assertEquals(2, initial.libraryCount)
+        assertEquals(reading, initial.current)
+        vm.setContentTypeFilter("NOVEL")
+        advanceUntilIdle()
+        assertEquals(initial, vm.dashboard.value)
+        pending.emit(emptyList())
+        advanceUntilIdle()
+        assertEquals(initial.copy(shelves = LibraryShelves("NOVEL", emptyList(), listOf(novel), emptyList())), vm.dashboard.value)
+        job.cancel()
+    }
+
+    @Test
+    fun `restored search matches author within the selected type only`() = kotlinx.coroutines.test.runTest {
+        val manga = MangaEntity("m", "s", "u", "Title", null, null, null, author = "Author")
+        val novel = manga.copy(id = "n", contentType = "NOVEL")
+        val repository = mockk<MangaRepository>(relaxed = true) {
+            every { observeLibrary() } returns flowOf(listOf(manga, novel, novel.copy(id = "other", author = "Someone")))
+            every { observeChapterCounts() } returns flowOf(emptyList())
+        }
+        val savedState = SavedStateHandle()
+        viewModel(repository, savedState).apply {
+            setSearchQuery("auTH")
+            setContentTypeFilter("NOVEL")
+        }
+        val restored = viewModel(repository, savedState)
+        assertEquals(listOf(novel), restored.libraryResults.first())
     }
 
     @Test

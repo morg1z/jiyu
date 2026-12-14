@@ -1,66 +1,64 @@
 package com.haise.jiyu.ui.library
 
-import com.haise.jiyu.util.relativeTimeLabel
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.progressSemantics
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.haise.jiyu.R
+import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.data.db.entity.MangaEntity
+import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.screenGradient
-import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.util.relativeTimeLabel
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
-import java.util.Locale
-import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /**
  * Sekce knihovny, kterou umí [LibrarySectionScreen] zobrazit celou. Název konstanty je i tím,
  * co se předává v navigační cestě, takže se nesmí přejmenovávat bez úpravy [Routes.librarySection].
  */
 enum class LibrarySection(val titleRes: Int) {
-    CONTINUE_READING(R.string.library_continue_reading),
+    CONTINUE_READING(R.string.library_recently_read),
     RECENTLY_ADDED(R.string.library_recently_added),
     COMPLETED(R.string.library_completed),
 }
+
+internal data class LibrarySectionItem(val manga: MangaEntity, val reading: ContinueReadingItem? = null)
 
 /**
  * Celá sekce knihovny jako seznam - to, co se otevře po klepnutí na "Zobrazit vše".
@@ -77,24 +75,13 @@ fun LibrarySectionScreen(
     onBack: () -> Unit,
     onOpenManga: (String) -> Unit,
     onOpenChapter: (String) -> Unit,
+    contentType: String = "ALL",
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
-    val continueReading by viewModel.continueReading.collectAsStateWithLifecycle()
-    val recentlyAdded   by viewModel.recentlyAdded.collectAsStateWithLifecycle()
-    val completed       by viewModel.completed.collectAsStateWithLifecycle()
-
-    // Kapitola/cas se lisi podle sekce - continueReading nese navic posledni kapitolu,
-    // ostatni sekce jen holy MangaEntity.
-    // orEmpty() - nulovy loading stav se zde chova jako prazdny seznam; sekcni
-    // obrazovka nema falesny empty-state problem (JIYU-101 resi jen hlavni dashboard).
-    val chapterInfoByMangaId: Map<String, com.haise.jiyu.data.db.ContinueReadingItem> =
-        if (section == LibrarySection.CONTINUE_READING) continueReading.orEmpty().associateBy { it.manga.id } else emptyMap()
-
-    val items: List<MangaEntity> = when (section) {
-        LibrarySection.CONTINUE_READING -> continueReading.orEmpty().map { it.manga }
-        LibrarySection.RECENTLY_ADDED -> recentlyAdded.orEmpty()
-        LibrarySection.COMPLETED -> completed.orEmpty()
-    }
+    val result by remember(viewModel, section, contentType) {
+        viewModel.sectionItems(section, contentType)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val rows = result.orEmpty()
 
     // U rozečtených titulů vede klepnutí rovnou do poslední kapitoly, stejně jako v karuselu
     // na Knihovně - jinak by "pokračovat ve čtení" končilo na detailu a uživatel by musel
@@ -107,8 +94,6 @@ fun LibrarySectionScreen(
             onOpenManga(manga.id)
         }
     }
-
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Column(modifier = Modifier.fillMaxSize().background(screenGradient)) {
         Row(
@@ -123,19 +108,22 @@ fun LibrarySectionScreen(
                 Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
             }
             Text(
-                text = stringResource(section.titleRes),
+                text = stringResource(section.titleRes) +
+                    if (contentType == "ALL") "" else " \u00b7 ${contentTypeLabel(contentType)}",
                 style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             Text(
-                text = "${items.size}",
+                text = result?.size?.toString() ?: "\u2013",
                 color = TextSecondary,
                 fontSize = 14.sp,
                 modifier = Modifier.padding(end = 12.dp),
             )
         }
 
-        if (items.isEmpty()) {
+        if (result == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { JiyuLoadingIndicator(Modifier.progressSemantics()) }
+        } else if (rows.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     stringResource(R.string.library_section_empty),
@@ -145,16 +133,12 @@ fun LibrarySectionScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp + navBottom),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(items, key = { it.id }) { manga ->
-                    val chapterInfo = chapterInfoByMangaId[manga.id]
-                    val subtitle = when (section) {
-                        LibrarySection.CONTINUE_READING -> chapterInfo?.lastChapterName
-                            ?: chapterInfo?.lastChapterNumber?.let { stringResource(R.string.library_section_chapter_number, chapterLabel(it)) }
-                        else -> null
-                    }
+                items(rows, key = { it.manga.id }) { (manga, reading) ->
+                    val subtitle = reading?.lastChapterName
+                        ?: reading?.lastChapterNumber?.let { stringResource(R.string.library_section_chapter_number, formatChapterNumber(it)) }
                     val timeMs = if (section == LibrarySection.CONTINUE_READING) manga.lastReadAt else manga.addedAt
                     LibrarySectionRow(
                         manga = manga,
@@ -222,8 +206,3 @@ private fun LibrarySectionRow(
         }
     }
 }
-
-/** "318.0" -> "318", "318.5" -> "318.5" - stejny vzor jako na detailu titulu/aktualizacich. */
-private fun chapterLabel(n: Float): String =
-    if (n == n.toInt().toFloat()) n.toInt().toString() else n.toString()
-
