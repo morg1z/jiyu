@@ -41,7 +41,9 @@ class UpdatesViewModel @Inject constructor(
     // "Room jeste neemitoval", ne "zadne novinky". Bez toho uzivatel s novinkami vidi
     // po startu kratce falesny prazdny stav, dokud DB nedodá prvni snapshot.
     val updates: StateFlow<List<UpdateItem>?> = repository.observeUpdates()
-        .map { it as List<UpdateItem>? }
+        // JIYU-35: dedup logicke kapitoly napric edicemi kanonicke grupy (jedna
+        // novinka = jeden radek i kdyz vyjde ve dvou edicich); viz dedupeCanonicalUpdates.
+        .map { dedupeCanonicalUpdates(it) as List<UpdateItem>? }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     private val _isRefreshing = MutableStateFlow(false)

@@ -33,6 +33,9 @@ data class UpdateItem(
     val coverUrl: String?,
     val sourceId: String,
     val read: Boolean,
+    /** JIYU-35: kanonicka grupa edice ("" = bez grupy) - feed dedupuje logickou
+     * kapitolu napric edicemi tehoz titulu, viz dedupeCanonicalUpdates. */
+    val canonicalId: String = "",
 )
 
 @Dao
@@ -217,11 +220,20 @@ interface ChapterDao {
      * COUNT(read=1): nafukoval se skupinovymi duplicitami ComicK (jedna kapitola = N radek
      * za N prekladatelskych skupin) a pocital i prectene kapitoly mimo knihovnu, takze
      * dialog v Seznamu ukazoval jine cislo nez rozsirene Statistiky. */
+    // JIYU-35: klicem je (kanonicka grupa, logicke cislo) - kapitola 23 prectena
+    // v edici A i edici B tehoz titulu se pocita jednou. BezcanonicalId fallback
+    // na mangaId jako u ostatnich canonical-aware dotazu. Bezciselne kapitoly
+    // (chapterNumber = 0) se per-edici neslucuji - klic id je edicni, coz je spravne
+    // (nejde logicky sparovat).
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE read = 1 AND mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE c.read = 1 AND m.inLibrary = 1
+            )
         )
         """
     )
@@ -234,8 +246,12 @@ interface ChapterDao {
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE m.inLibrary = 1
+            )
         )
         """
     )
@@ -247,8 +263,12 @@ interface ChapterDao {
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE read = 1 AND mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE c.read = 1 AND m.inLibrary = 1
+            )
         )
         """
     )
@@ -383,7 +403,7 @@ interface ChapterDao {
         ), eligible AS (
             SELECT rk.id as chapterId, rk.name as chapterName, rk.chapterNumber, rk.dateUpload,
                    rk.mangaId, rk.sourceId, rk.read, rk.discoveredAt,
-                   m.title as mangaTitle, m.coverUrl
+                   m.title as mangaTitle, m.coverUrl, m.canonicalId
             FROM ranked rk
             INNER JOIN manga m ON rk.mangaId = m.id
             INNER JOIN baselines b2 ON b2.mangaId = rk.mangaId
@@ -400,7 +420,7 @@ interface ChapterDao {
             FROM (SELECT mangaId, discoveredAt, COUNT(*) as rowsAtTimestamp FROM eligible GROUP BY mangaId, discoveredAt)
         )
         SELECT e.chapterId, e.chapterName, e.chapterNumber, e.dateUpload,
-               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read
+               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read, e.canonicalId
         FROM eligible e
         LEFT JOIN newer_counts n ON n.mangaId = e.mangaId AND n.discoveredAt = e.discoveredAt
         WHERE COALESCE(n.newerCount, 0) < 20

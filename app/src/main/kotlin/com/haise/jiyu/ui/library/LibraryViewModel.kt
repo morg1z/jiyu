@@ -134,12 +134,17 @@ class LibraryViewModel @Inject constructor(
                 m.genres.contains(query, ignoreCase = true)
             }
 
+        // JIYU-35: edice kanonickych grup se v gridu slouci do jedne dlazdice
+        // (reprezentant = ctena edice, viz dedupeCanonicalLibrary) - jinak by grid
+        // ukazoval vice dlazdic, nez hlasi canonical-aware pocitadlo titulu.
+        // Az po filtrech: hledani nazvu jakekoli edice vytahne celou skupinu.
+        val deduped = dedupeCanonicalLibrary(filtered)
         val sorted = when (sort) {
-            LibrarySortOption.TITLE        -> filtered.sortedBy { it.title.lowercase() }
-            LibrarySortOption.LAST_UPDATED -> filtered.sortedByDescending { it.lastUpdated }
-            LibrarySortOption.UNREAD_COUNT -> filtered.sortedByDescending { counts?.get(it.id)?.unread ?: 0 }
-            LibrarySortOption.DATE_ADDED   -> filtered.sortedByDescending { it.addedAt }
-            LibrarySortOption.RANDOM       -> filtered.shuffled(Random(randomSeed))
+            LibrarySortOption.TITLE        -> deduped.sortedBy { it.title.lowercase() }
+            LibrarySortOption.LAST_UPDATED -> deduped.sortedByDescending { it.lastUpdated }
+            LibrarySortOption.UNREAD_COUNT -> deduped.sortedByDescending { counts?.get(it.id)?.unread ?: 0 }
+            LibrarySortOption.DATE_ADDED   -> deduped.sortedByDescending { it.addedAt }
+            LibrarySortOption.RANDOM       -> deduped.shuffled(Random(randomSeed))
         }
         if (ascending) sorted else sorted.reversed()
     }
