@@ -178,6 +178,10 @@ class SettingsViewModel @Inject constructor(
     /** JIYU-123: nezavisly font noveloveho cteni. */
     val novelFont: StateFlow<String> = settings.novelFont
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+
+    /** JIYU-123: nezavisly font nadpisu. */
+    val headingFont: StateFlow<String> = settings.headingFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
     val uiFontScale: StateFlow<Float> = settings.uiFontScale
         .stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
 
@@ -261,6 +265,7 @@ class SettingsViewModel @Inject constructor(
     fun setTheme(t: String)              = viewModelScope.launch { settings.setTheme(t) }
     fun setUiFont(key: String)           = viewModelScope.launch { settings.setUiFont(key) }
     fun setNovelFont(key: String)        = viewModelScope.launch { settings.setNovelFont(key) }
+    fun setHeadingFont(key: String)      = viewModelScope.launch { settings.setHeadingFont(key) }
     fun setUiFontScale(scale: Float)     = viewModelScope.launch { settings.setUiFontScale(scale) }
     fun setThemeAccent(a: String)        = viewModelScope.launch { settings.setThemeAccent(a) }
     /** Živý náhled akcentu během tahu hue sliderem (in-memory, bez DataStore zápisu). */

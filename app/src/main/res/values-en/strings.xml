@@ -116,6 +116,9 @@
     <string name="settings_novel_font_title">Novel reading font</string>
     <string name="settings_novel_font_desc">Independent of app font – changing UI font does not affect reading font</string>
     <string name="settings_novel_font_inherit">Inherit from app</string>
+    <string name="settings_heading_font_title">Heading font</string>
+    <string name="settings_heading_font_desc">Independent of app font – e.g. display font for titles, readable for text</string>
+    <string name="settings_heading_font_shared">Share with app</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_teal">Teal</string>
