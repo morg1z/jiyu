@@ -69,3 +69,7 @@ Hotovo (2026-07-12):
 
 Vysvětluj kroky stručně česky, než něco uděláš. Kód piš čistě v Kotlinu podle
 architektury projektu.
+
+Náročné úkoly (překlady, OCR/LaMa evaluace a podobné heavy lifting) deleguj
+v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
+s `thought_level: "xhigh"` (extra effort).
