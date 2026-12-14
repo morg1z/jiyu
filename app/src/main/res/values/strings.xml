@@ -1382,4 +1382,18 @@
     <string name="duplicates_confidence_certain">jistá shoda</string>
     <string name="duplicates_confidence_likely">pravděpodobná</string>
     <string name="duplicates_confidence_uncertain">nejistá – ověř</string>
+    <!-- JIYU-30/36: logické mezery, edice, duplicity v detailu -->
+    <string name="detail_other_editions">Další vydání</string>
+    <string name="detail_gap_missing">Kapitola %1$d chybí</string>
+    <string name="detail_gap_unavailable">Zatím není veřejně dostupná</string>
+    <string name="detail_gap_fillable">Dostupná v jiném vydání</string>
+    <string name="detail_gap_dialog_title">Kapitola %1$d – výběr vydání</string>
+    <string name="detail_dup_marker">Možná duplicita</string>
+    <string name="detail_dup_dialog_title">Možná duplicita kapitoly</string>
+    <string name="detail_dup_uncertain_note">Nejistá shoda – pozice čtení se nikdy nepřesouvá automaticky.</string>
+    <string name="detail_dup_other_edition">Stejný obsah může být pod kapitolou %1$s ve vydání %2$s</string>
+    <string name="dup_evidence_same_name">Shodný název „%1$s“</string>
+    <string name="dup_evidence_same_scanlator">Stejný scanlator</string>
+    <string name="dup_evidence_close_pages">Podobný počet stránek (%1$d vs %2$d)</string>
+    <string name="dup_evidence_same_window">Nahráno ve stejném okně</string>
 </resources>

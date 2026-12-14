@@ -1367,4 +1367,18 @@
     <string name="duplicates_confidence_certain">certain match</string>
     <string name="duplicates_confidence_likely">likely match</string>
     <string name="duplicates_confidence_uncertain">uncertain – verify</string>
+    <!-- JIYU-30/36: logical gaps, editions, duplicates in detail -->
+    <string name="detail_other_editions">Other editions</string>
+    <string name="detail_gap_missing">Chapter %1$d is missing</string>
+    <string name="detail_gap_unavailable">Not publicly available yet</string>
+    <string name="detail_gap_fillable">Available in another edition</string>
+    <string name="detail_gap_dialog_title">Chapter %1$d – choose edition</string>
+    <string name="detail_dup_marker">Possible duplicate</string>
+    <string name="detail_dup_dialog_title">Possible chapter duplicate</string>
+    <string name="detail_dup_uncertain_note">Uncertain match – reading progress is never moved automatically.</string>
+    <string name="detail_dup_other_edition">The same content may appear as chapter %1$s in edition %2$s</string>
+    <string name="dup_evidence_same_name">Same name “%1$s”</string>
+    <string name="dup_evidence_same_scanlator">Same scanlator</string>
+    <string name="dup_evidence_close_pages">Similar page count (%1$d vs %2$d)</string>
+    <string name="dup_evidence_same_window">Uploaded in the same window</string>
 </resources>

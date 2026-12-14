@@ -63,6 +63,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -95,6 +96,7 @@ class MangaDetailViewModel @Inject constructor(
     private val errorActionHandler: com.haise.jiyu.source.ErrorActionHandler,
     private val crossSourceSearch: CrossSourceSearch,
     private val trackerSyncCoordinator: com.haise.jiyu.data.tracking.TrackerSyncCoordinator,
+    private val chapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
 ) : ViewModel() {
 
     private val mangaId: String = checkNotNull(savedStateHandle["mangaId"])
@@ -210,6 +212,9 @@ class MangaDetailViewModel @Inject constructor(
         .distinctUntilChanged()
         .map { id -> id?.let { sourceManager.getById(it)?.name ?: it } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Čitelný název libovolného zdroje - pro řádky alternativních vydání. */
+    fun sourceDisplayName(sourceId: String): String = sourceManager.getByIdSync(sourceId)?.name ?: sourceId
 
     // Galerie vsech historickych obalek - jen ComicK (viz ComicKSource.getCoverGallery
     // proc jinde nejde). null = jeste nenacteno, prazdny seznam = nacteno a fakt nic neni.
@@ -370,6 +375,68 @@ class MangaDetailViewModel @Inject constructor(
         if (asc) result.sortedBy { it.chapterNumber }
         else result.sortedByDescending { it.chapterNumber }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ── Logická kapitolová analýza (JIYU-30/36 integrace) ────────────────────
+    // Read-only report nad kanonickou grupou: krytí, mezery, kandidáti duplicit.
+    // Přepočet jen při STRUKTURÁLNÍ změně kapitol - read flag/lastPageRead se mění
+    // při každém čtení, analýzu neovlivňuje a u mega-seriálů je detekce duplicit
+    // kvadratická (běží na IO, ale zbytečné přepočty jsou nepřípustné). Změny v
+    // JINÝCH edicích grupy se sem nedostanou reaktivně - pokryté přepočtem při
+    // změně této edice a při znovuotevření detailu; mezery se ukazují z cache
+    // rychle a zpřesní se po prvním refreshi.
+    private val chapterStructure: Flow<List<ChapterStructureKey>> = _rawChapters.map { chs ->
+        chs.map {
+            ChapterStructureKey(it.id, it.chapterNumber, it.volume, it.scanlationGroup, it.name, it.pageCount, it.dateUpload)
+        }
+    }.distinctUntilChanged()
+
+    val chapterAnalysis: StateFlow<com.haise.jiyu.data.repository.LogicalChapters.Analysis?> =
+        chapterStructure
+            .mapLatest { structure ->
+                if (structure.isEmpty()) null
+                else try {
+                    chapterAnalyzer.analyze(mangaId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("detail:chapterAnalysis")
+                    null
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Edice kanonické grupy BEZ aktuální - pro sekci "Další vydání" (JIYU-35). */
+    val otherEditions: StateFlow<List<MangaEntity>> = manga.map { m ->
+        if (m == null) emptyList()
+        else try {
+            repository.getCanonicalEditions(mangaId).filter { it.id != mangaId }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("detail:otherEditions")
+            emptyList()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Rozlišení mezery na konkrétní kapitolu v dané edici - pro akci gap řádku.
+     * Vybere EN-preferovaný řádek logické kapitoly: celočíselnou přednostně,
+     * jinak nejnižší díl (x.1) - bonusy x.5+ logickou kapitolu nepokrývají.
+     * Čistě lokální DB dotaz, žádná síť.
+     */
+    suspend fun resolveGapChapter(editionId: String, logicalNumber: Int): ChapterEntity? {
+        val chs = repository.observeChapters(editionId).first()
+        val candidates = chs.filter {
+            val logical = kotlin.math.floor(it.chapterNumber).toInt()
+            val fraction = it.chapterNumber - logical
+            logical == logicalNumber && (fraction < 0.45f || fraction > 0.999f || fraction < 0.001f)
+        }.preferEnglishChapters()
+        val exact = candidates.filter {
+            val fraction = it.chapterNumber - kotlin.math.floor(it.chapterNumber)
+            fraction < 0.001f || fraction > 0.999f
+        }
+        return (exact.ifEmpty { candidates }).minByOrNull { it.chapterNumber }
+    }
 
     // ── Continue tlačítko ─────────────────────────────────────────────────────
     // Pozor na _rawChapters (NE filtrovaný `chapters`): aktivni text/status/scanlator
@@ -1282,6 +1349,17 @@ internal fun isNotFoundError(e: Throwable): Boolean =
  * "Pokračovat 131" - remote progress.number je poslední přečtená, ne další).
  * Když za ní nic nepřečteného není, vrátí se poslední kapitola (dočtená série).
  */
+/** Strukturální fingerprint kapitoly pro distinctUntilChanged - bez read stavů. */
+private data class ChapterStructureKey(
+    val id: String,
+    val number: Float,
+    val volume: String?,
+    val scanlator: String?,
+    val name: String,
+    val pageCount: Int,
+    val dateUpload: Long,
+)
+
 internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String?): ChapterEntity? {
     if (rawChs.isEmpty()) return null
     // Jen EN-oteviratelne radky (resolver na ne-EN odpovi errorem); fallback na plny

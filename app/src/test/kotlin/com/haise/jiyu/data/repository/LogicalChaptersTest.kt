@@ -157,7 +157,7 @@ class LogicalChaptersTest {
         assertEquals(1, analysis.duplicationCandidates.size)
         val cand = analysis.duplicationCandidates.first()
         assertTrue(cand.confident)
-        assertTrue(cand.evidence.any { "scanlator" in it })
+        assertTrue(cand.evidence.any { it is LogicalChapters.DupEvidence.SameScanlator })
     }
 
     @Test

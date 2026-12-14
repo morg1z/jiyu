@@ -58,6 +58,20 @@ object LogicalChapters {
         val fillableFromEditions: Set<String>,
     )
 
+    /** Strukturovaný důkazní signál duplicity - lokalizace patří do UI vrstvy,
+     *  engine nenese hardcoded jazyk. */
+    sealed interface DupEvidence {
+        /** Shodný negenerický název kapitoly (generická číselná jména se ignorují). */
+        data class SameName(val name: String) : DupEvidence
+        /** Stejný scanlator - silný signál: stejná skupina by týž obsah pod dvěma
+         *  čísly nevydala, leda reupload/reálnou duplicitu. */
+        data object SameScanlator : DupEvidence
+        /** Počty stránek v toleranci ±2 (přebal/reklama). */
+        data class ClosePageCount(val first: Int, val second: Int) : DupEvidence
+        /** Upload ve stejném 48h okně - typicky reupload též série. */
+        data object SameUploadWindow : DupEvidence
+    }
+
     /** Kandidát obsahové duplicity pod jiným číslem (JIYU-36) - jen detekce
      *  s nejistotou, nikdy automatická akce. */
     data class DuplicationCandidate(
@@ -66,7 +80,7 @@ object LogicalChapters {
         val secondNumber: Float,
         val secondEditionId: String,
         /** Signály, které kandidáta zdůvodňují (pro zobrazení uživateli). */
-        val evidence: List<String>,
+        val evidence: List<DupEvidence>,
         /** false = signály slabé/konfliktní, označit jako nejistý a progress
          *  nikdy neposouvat automaticky. */
         val confident: Boolean,
@@ -202,8 +216,9 @@ object LogicalChapters {
      * až na vyžádání) - proto výstup vždy nese evidence a příznak jistoty:
      * - stejné normalizované jméno kapitoly ("Chapter 24" vs číselné varianty se
      *   ignorují - generická jména nedokazují nic),
-     * - shodný scanlator (silný signál - stejná skupina by stejný obsah pod dvěma
-     *   čísly nevydala, leda reupload/reálná duplicita),
+     * - shodný scanlator (podpůrný signál; naopak KONFLIKTNÍ scanlator je silný
+     *   negativní - různé skupiny by stejný obsah pod shodným názvem spíš znamenalo
+     *   nezávislé scanlace, ne duplicitu),
      * - blízký pageCount (±2 stránky tolerance na přebal/reklamu),
      * - blízký dateUpload (do 48h - typicky reupload též série).
      * Konfliktní signál (různý scanlator NEBO výrazně jiný pageCount) = nejistý.
@@ -225,18 +240,18 @@ object LogicalChapters {
     }
 
     private fun evaluatePair(a: ChapterFact, b: ChapterFact): DuplicationCandidate? {
-        val evidence = mutableListOf<String>()
+        val evidence = mutableListOf<DupEvidence>()
         var negative = false
 
         val nameA = normalizeChapterName(a.name)
         val nameB = normalizeChapterName(b.name)
         val nameMatch = nameA != null && nameA == nameB
-        if (nameMatch) evidence += "shodný název „${a.name}“"
+        if (nameMatch) evidence += DupEvidence.SameName(a.name)
 
         val scanA = a.scanlator?.trim()?.lowercase()
         val scanB = b.scanlator?.trim()?.lowercase()
         val scanlatorMatch = !scanA.isNullOrEmpty() && scanA == scanB
-        if (scanlatorMatch) evidence += "stejný scanlator"
+        if (scanlatorMatch) evidence += DupEvidence.SameScanlator
         if (!scanA.isNullOrEmpty() && !scanB.isNullOrEmpty() && scanA != scanB) negative = true
 
         var pageClose = false
@@ -244,7 +259,7 @@ object LogicalChapters {
             val diff = abs(a.pageCount - b.pageCount)
             if (diff <= 2) {
                 pageClose = true
-                evidence += "podobný počet stránek (${a.pageCount} vs ${b.pageCount})"
+                evidence += DupEvidence.ClosePageCount(a.pageCount, b.pageCount)
             } else if (diff >= 8) negative = true
         }
 
@@ -253,15 +268,20 @@ object LogicalChapters {
             val hours = abs(a.dateUpload - b.dateUpload) / 3_600_000.0
             if (hours <= 48.0) {
                 timeClose = true
-                evidence += "nahráno ve stejném okně"
+                evidence += DupEvidence.SameUploadWindow
             }
         }
 
         // Aspoň dva pozitivní nezávislé signály, jinak kandidát nestojí za hlášení -
         // samotný generický počet stránek nebo čas jsou u sériového vydání normální.
+        // Silným signálem je POUZE negenerický název. Scanlator zůstává podpůrný:
+        // stejný scanlator + podobný počet stránek + blízký upload je normální
+        // signatura každé dvojice sousedních kapitol též série (batch uploady),
+        // takže metadata-only detekce by jinak označila skoro každou řadu -
+        // genericky pojmenovaný mislabeled reupload opravdu rozeznat nejde a na
+        // něj je až obsahová verifikace stránek (on-demand vrstva dle spec).
         val positives = listOf(nameMatch, scanlatorMatch, pageClose, timeClose).count { it }
-        val strongPositive = nameMatch || scanlatorMatch
-        if (positives < 2 || !strongPositive) return null
+        if (positives < 2 || !nameMatch) return null
 
         return DuplicationCandidate(
             firstNumber = a.number,

@@ -1386,4 +1386,18 @@
     <string name="duplicates_confidence_certain">coincidencia cierta</string>
     <string name="duplicates_confidence_likely">coincidencia probable</string>
     <string name="duplicates_confidence_uncertain">incierta – verifica</string>
+    <!-- JIYU-30/36: huecos lógicos, ediciones, duplicados en detalle -->
+    <string name="detail_other_editions">Otras ediciones</string>
+    <string name="detail_gap_missing">Falta el capítulo %1$d</string>
+    <string name="detail_gap_unavailable">Aún no está disponible públicamente</string>
+    <string name="detail_gap_fillable">Disponible en otra edición</string>
+    <string name="detail_gap_dialog_title">Capítulo %1$d – elegir edición</string>
+    <string name="detail_dup_marker">Posible duplicado</string>
+    <string name="detail_dup_dialog_title">Posible capítulo duplicado</string>
+    <string name="detail_dup_uncertain_note">Coincidencia incierta: el progreso de lectura nunca se mueve automáticamente.</string>
+    <string name="detail_dup_other_edition">El mismo contenido puede aparecer como capítulo %1$s en la edición %2$s</string>
+    <string name="dup_evidence_same_name">Mismo nombre «%1$s»</string>
+    <string name="dup_evidence_same_scanlator">Mismo scanlator</string>
+    <string name="dup_evidence_close_pages">Número de páginas similar (%1$d contra %2$d)</string>
+    <string name="dup_evidence_same_window">Subido en la misma ventana</string>
 </resources>
