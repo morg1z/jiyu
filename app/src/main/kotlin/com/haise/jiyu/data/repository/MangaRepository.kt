@@ -241,6 +241,7 @@ class MangaRepository @Inject constructor(
                 libraryStateWriterId = writerId,
             )
         )
+        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
     }
 
     private suspend fun upsertMangaMetadata(manga: SManga, forceInLibrary: Boolean): String {
@@ -499,6 +500,7 @@ class MangaRepository @Inject constructor(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             downloadedPaths.forEach { ChapterStorage.deleteRecursively(context, it) }
         }
+        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
         // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
         // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
         settings.addPendingRemovedMangaId(mangaId)
