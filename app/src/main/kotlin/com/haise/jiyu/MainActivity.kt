@@ -72,6 +72,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.haise.jiyu.util.StartupTrace.mark("act:onCreate-entry")
         // Edge-to-edge: obsah se kreslí pod status barem i navigační lištou
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -108,6 +109,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        com.haise.jiyu.util.StartupTrace.mark("act:pre-compose")
         setContent {
             val theme by settings.theme.collectAsStateWithLifecycle(initialValue = ThemeOption.SYSTEM)
             // effectiveThemeAccent: během tahu hue sliderem ve Vzhledu nese živý náhled
@@ -118,6 +120,13 @@ class MainActivity : AppCompatActivity() {
             val headingFont by settings.headingFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
             // null = ještě načítáme; false = onboarding nutný; true = přeskočit
             val onboardingCompleted by settings.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
+            // Time-to-first-useful-content (JIYU-106): systemova metrika fully-drawn
+            // se odrazi od okamziku, kdy je rozhodnuto o skutecne obsahove vetvi
+            // (onboarding status znamy), ne od prazdne splash plochy.
+            if (onboardingCompleted != null) {
+                com.haise.jiyu.util.StartupTrace.mark("act:content-decided")
+                LaunchedEffect(Unit) { reportFullyDrawn() }
+            }
             val isDark = when (theme) {
                 ThemeOption.DARK, ThemeOption.TRUE_BLACK -> true
                 ThemeOption.LIGHT                        -> false
