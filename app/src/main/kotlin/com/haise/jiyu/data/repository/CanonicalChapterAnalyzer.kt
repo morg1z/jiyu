@@ -2,8 +2,11 @@ package com.haise.jiyu.data.repository
 
 import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.MangaDao
+import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.DownloadStatus
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.floor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -77,4 +80,54 @@ class CanonicalChapterAnalyzer @Inject constructor(
                 gap.logicalNumber to gap.fillableFromEditions.mapNotNull { titlesByEdition[it] }.distinct()
             }
     }
+}
+
+/**
+ * Sdílené rozlišení konkrétní kapitoly pro zadanou logickou hodnotu v rámci jedné edice
+ * (JIYU-30 - sdílí detail i čtečka).
+ *
+ * Pravidla shodná s [LogicalChapters]:
+ * - Přijímá jen řádky pokrývající [logicalNumber] (celočíselnou nebo díly x.1–x.4);
+ *   bonusy x.5+ jsou vyloučeny.
+ * - Aplikuje jazykovou preferenci [preferEnglishChapters] (v [strictEnglish] režimu
+ *   navíc vyžaduje otevřitelnost dle [englishOnlyChapters] s fallbackem jen pokud
+ *   kandidáti nemají jedinou EN/neznámou verzi).
+ * - Celočíselná kapitola má vždy přednost před desetinnými díly.
+ * - U dílů (např. 86.1/86.2) volí při postupu dopředu nejnižší díl (86.1), při
+ *   návratu zpět ([preferHighestPart]) nejvyšší díl (86.2).
+ * - Mezi řádky se stejným číslem preferuje EN rank, staženou verzi, shodnou
+ *   scanlační skupinu a stabilní tie-break podle objevení/id.
+ */
+fun resolveLogicalChapter(
+    chapters: List<ChapterEntity>,
+    logicalNumber: Int,
+    preferHighestPart: Boolean = false,
+    preferredScanlationGroup: String? = null,
+    preferDownloaded: Boolean = false,
+): ChapterEntity? {
+    val candidates = chapters.filter {
+        floor(it.chapterNumber).toInt() == logicalNumber &&
+            LogicalChapters.coversLogicalChapter(it.chapterNumber)
+    }.preferEnglishChapters()
+    if (candidates.isEmpty()) return null
+
+    val exact = candidates.filter { LogicalChapters.isExactLogicalNumber(it.chapterNumber) }
+    val pool = exact.ifEmpty { candidates }
+    val normalizedGroup = preferredScanlationGroup?.trim()?.lowercase()?.ifBlank { null }
+
+    val partOrder: Comparator<ChapterEntity> = if (preferHighestPart) {
+        compareByDescending { it.chapterNumber }
+    } else {
+        compareBy { it.chapterNumber }
+    }
+    val comparator = partOrder
+        .thenBy { if (preferDownloaded && it.downloadStatus == DownloadStatus.DOWNLOADED && !it.localPath.isNullOrBlank()) 0 else 1 }
+        .thenBy { languageOpenRank(it.language) }
+        .thenBy {
+            if (normalizedGroup != null && it.scanlationGroup?.trim()?.lowercase() == normalizedGroup) 0 else 1
+        }
+        .thenBy { it.discoveredAt }
+        .thenBy { it.id }
+
+    return pool.minWithOrNull(comparator)
 }

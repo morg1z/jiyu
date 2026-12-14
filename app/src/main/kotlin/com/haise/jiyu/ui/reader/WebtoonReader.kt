@@ -26,10 +26,12 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.layout.NestedPrefetchScope
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.withFrameNanos
@@ -67,6 +69,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -163,6 +167,10 @@ fun WebtoonReader(
     onJumpConsumed: () -> Unit = {},
     // Viz RetryableAsyncImage.referer.
     referer: String? = null,
+    /** Stavová karta chybějící logické kapitoly na konci proudu (JIYU-30) - nikdy silent-skip. */
+    endGap: GapInterstitialState? = null,
+    onSkipEndGap: () -> Unit = {},
+    onStayAtEndGap: () -> Unit = {},
 ) {
     // Vlastni prefetch strategie misto vychoziho (ta sklada jen ~1 polozku dopredu):
     // slozeni WebtoonPage spousti PageSlicer.plan() + Coil load, takze kdyz se sklada
@@ -524,7 +532,9 @@ fun WebtoonReader(
                 translateFailedPages = translateFailedPagesByChapter[seg.chapterId] ?: emptySet(),
                 onRetranslatePage = { index -> onRetranslatePage(seg.chapterId, index) },
                 onPagePermanentlyFailed = { index -> onPagePermanentlyFailed(seg.chapterId, index) },
-                referer = referer,
+                // Per-segment referer - při cross-edition přechodu má navazující segment
+                // jinou domovskou URL než právě aktivní kapitola (zabrání 403 při prefetchi).
+                referer = seg.referer ?: referer,
                 placeholderAspectRatio = placeholderAspectRatio,
                 onPageAspectMeasured = { ratio ->
                     pageAspectSamples.add(ratio)
@@ -535,10 +545,14 @@ fun WebtoonReader(
                 },
             )
             if (segIdx != segments.lastIndex) {
+                val nextSeg = segments.getOrNull(segIdx + 1)
+                val editionChanged = seg.editionId != null && nextSeg?.editionId != null &&
+                    seg.editionId != nextSeg.editionId
                 item(key = "boundary:${seg.chapterId}") {
                     ChapterBoundaryCard(
                         finishedChapterName = seg.chapterName,
-                        nextChapterName = segments.getOrNull(segIdx + 1)?.chapterName,
+                        nextChapterName = nextSeg?.chapterName,
+                        nextEditionLabel = if (editionChanged) nextSeg?.editionTitle else null,
                         onNavigatePrev = onNavigatePrev,
                         onNavigateNext = onNavigateNext,
                     )
@@ -548,6 +562,14 @@ fun WebtoonReader(
         if (isAppendingNextChapter) {
             item(key = "appending_next_chapter") {
                 NextChapterLoadingRow()
+            }
+        } else if (endGap != null) {
+            item(key = "end_gap:${endGap.anchorChapterId}:${endGap.missingFrom}:${endGap.missingTo}") {
+                UnavailableGapBoundaryCard(
+                    gap = endGap,
+                    onSkip = onSkipEndGap,
+                    onStay = onStayAtEndGap,
+                )
             }
         }
     }
@@ -655,6 +677,7 @@ private fun PrevChapterLoadingRow() {
 private fun ChapterBoundaryCard(
     finishedChapterName: String,
     nextChapterName: String?,
+    nextEditionLabel: String? = null,
     onNavigatePrev: () -> Unit,
     onNavigateNext: () -> Unit,
 ) {
@@ -681,6 +704,25 @@ private fun ChapterBoundaryCard(
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
+        if (!nextEditionLabel.isNullOrBlank()) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF4A1580).copy(alpha = 0.85f))
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.reader_cross_edition_continue, nextEditionLabel),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -692,6 +734,104 @@ private fun ChapterBoundaryCard(
             OutlinedButton(onClick = onNavigateNext, modifier = Modifier.weight(1f)) {
                 Text(stringResource(R.string.reader_next_chapter_desc), fontSize = 12.sp)
                 Icon(TablerIcons.ArrowRight, contentDescription = null, modifier = Modifier.padding(start = 4.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Stavový interstitial na konci webtoon proudu při chybějící logické kapitole (JIYU-30).
+ * Čtečka nikdy tiše nepřeskočí na další kapitolu - jasně hlásí nedostupnost (včetně
+ * offline důvodu) a dává uživateli explicitní volbu přeskočit nebo zůstat.
+ */
+@Composable
+private fun UnavailableGapBoundaryCard(
+    gap: GapInterstitialState,
+    onSkip: () -> Unit,
+    onStay: () -> Unit,
+) {
+    val headline = if (gap.isRange) {
+        stringResource(R.string.reader_gap_missing_range, gap.missingFrom, gap.missingTo)
+    } else {
+        stringResource(R.string.reader_gap_missing_single, gap.missingFrom)
+    }
+    val description = when {
+        gap.unavailableOffline && !gap.offlineEditionLabel.isNullOrBlank() ->
+            stringResource(R.string.reader_gap_offline_edition, gap.offlineEditionLabel)
+        gap.isRange ->
+            stringResource(R.string.reader_gap_unavailable_range_desc)
+        else ->
+            stringResource(R.string.reader_gap_unavailable_desc)
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 20.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF111B35).copy(alpha = 0.95f))
+            .padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                TablerIcons.AlertCircle,
+                contentDescription = null,
+                tint = Color(0xFFFFCA28),
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = headline,
+                color = Color.White,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Text(
+            text = description,
+            color = Color.White.copy(alpha = 0.7f),
+            fontSize = 12.sp,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+        if (!gap.skipEditionLabel.isNullOrBlank() && gap.skipTargetName != null) {
+            Text(
+                text = stringResource(R.string.reader_gap_skip_other_edition_hint, gap.skipEditionLabel),
+                color = Color(0xFFB39DDB),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (gap.stayAcknowledged) {
+            if (gap.skipTargetChapterId != null && !gap.skipTargetName.isNullOrBlank()) {
+                TextButton(onClick = onSkip, modifier = Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = stringResource(R.string.reader_gap_skip_to, gap.skipTargetName),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(onClick = onStay, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.reader_gap_stay), fontSize = 12.sp)
+                }
+                if (gap.skipTargetChapterId != null && !gap.skipTargetName.isNullOrBlank()) {
+                    Button(onClick = onSkip, modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.reader_gap_skip_to, gap.skipTargetName),
+                            fontSize = 12.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
         }
     }

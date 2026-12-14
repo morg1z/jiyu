@@ -1406,4 +1406,14 @@
     <string name="dup_evidence_same_scanlator">Stejný scanlator</string>
     <string name="dup_evidence_close_pages">Podobný počet stránek (%1$d vs %2$d)</string>
     <string name="dup_evidence_same_window">Nahráno ve stejném okně</string>
+    <!-- JIYU-30: cross-edition navigace a nedostupné logické mezery ve čtečce -->
+    <string name="reader_cross_edition_continue">Pokračuje v jiném vydání: %1$s</string>
+    <string name="reader_gap_missing_single">Kapitola %1$d chybí</string>
+    <string name="reader_gap_missing_range">Kapitoly %1$d–%2$d chybí</string>
+    <string name="reader_gap_unavailable_desc">Zatím není veřejně dostupná v žádném vydání.</string>
+    <string name="reader_gap_unavailable_range_desc">Zatím nejsou veřejně dostupné v žádném vydání.</string>
+    <string name="reader_gap_offline_edition">Dostupná ve vydání %1$s, ale není stažená pro offline čtení.</string>
+    <string name="reader_gap_skip_to">Přeskočit na %1$s</string>
+    <string name="reader_gap_skip_other_edition_hint">Přeskočení otevře vydání: %1$s</string>
+    <string name="reader_gap_stay">Zůstat</string>
 </resources>

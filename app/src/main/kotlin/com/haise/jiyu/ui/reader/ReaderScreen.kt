@@ -109,6 +109,9 @@ fun ReaderScreen(
     val sourceScanning      by viewModel.sourceScanning.collectAsStateWithLifecycle()
     val sourceSwitching     by viewModel.sourceSwitching.collectAsStateWithLifecycle()
     val fallbackNotice     by viewModel.fallbackNotice.collectAsStateWithLifecycle()
+    val editionTransitionNotice by viewModel.editionTransitionNotice.collectAsStateWithLifecycle()
+    val unavailableGapPrompt by viewModel.unavailableGapPrompt.collectAsStateWithLifecycle()
+    val webtoonEndGap       by viewModel.webtoonEndGap.collectAsStateWithLifecycle()
     val fullscreenEnabled   by viewModel.fullscreenEnabled.collectAsStateWithLifecycle()
     val readerTheme         by viewModel.readerTheme.collectAsStateWithLifecycle()
     val isOfflineChapter    by viewModel.isOfflineChapter.collectAsStateWithLifecycle()
@@ -257,6 +260,13 @@ fun ReaderScreen(
         if (fallbackNotice != null) {
             delay(4_000L)
             viewModel.clearFallbackNotice()
+        }
+    }
+
+    LaunchedEffect(editionTransitionNotice) {
+        if (editionTransitionNotice != null) {
+            delay(4_500L)
+            viewModel.clearEditionTransitionNotice()
         }
     }
 
@@ -479,6 +489,9 @@ fun ReaderScreen(
                 curlStyle = curlStyle,
                 referer = pageReferer,
                 onOpenSettings = { showReaderSettingsSheet = true },
+                webtoonEndGap = webtoonEndGap,
+                onSkipWebtoonEndGap = { viewModel.confirmSkipWebtoonEndGap() },
+                onStayAtWebtoonEndGap = { viewModel.acknowledgeStayAtWebtoonEndGap() },
             )
         }
 
@@ -610,6 +623,50 @@ fun ReaderScreen(
             }
         }
 
+        unavailableGapPrompt?.let { gap ->
+            val title = if (gap.isRange) {
+                stringResource(R.string.reader_gap_missing_range, gap.missingFrom, gap.missingTo)
+            } else {
+                stringResource(R.string.reader_gap_missing_single, gap.missingFrom)
+            }
+            val body = when {
+                gap.unavailableOffline && !gap.offlineEditionLabel.isNullOrBlank() ->
+                    stringResource(R.string.reader_gap_offline_edition, gap.offlineEditionLabel)
+                gap.isRange -> stringResource(R.string.reader_gap_unavailable_range_desc)
+                else -> stringResource(R.string.reader_gap_unavailable_desc)
+            }
+            AlertDialog(
+                onDismissRequest = { viewModel.dismissGapPrompt() },
+                title = { Text(title, color = Color.White, fontWeight = FontWeight.SemiBold) },
+                text = {
+                    Column {
+                        Text(body, color = Color(0xFFB0BEC5), fontSize = 13.sp)
+                        if (!gap.skipEditionLabel.isNullOrBlank() && !gap.skipTargetName.isNullOrBlank()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.reader_gap_skip_other_edition_hint, gap.skipEditionLabel),
+                                color = Color(0xFFB39DDB),
+                                fontSize = 12.sp,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    if (gap.skipTargetChapterId != null && !gap.skipTargetName.isNullOrBlank()) {
+                        Button(onClick = { viewModel.confirmSkipGapPrompt() }) {
+                            Text(stringResource(R.string.reader_gap_skip_to, gap.skipTargetName))
+                        }
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.dismissGapPrompt() }) {
+                        Text(stringResource(R.string.reader_gap_stay), color = Color(0xFFB0BEC5))
+                    }
+                },
+                containerColor = Color(0xFF1A1B35),
+            )
+        }
+
         AnimatedVisibility(
             visible = fallbackNotice != null,
             enter = fadeIn() + slideInVertically(),
@@ -624,6 +681,28 @@ fun ReaderScreen(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             ) {
                 Text(fallbackNotice.orEmpty(), color = Color.White, fontSize = 13.sp)
+            }
+        }
+
+        // Indikace přechodu do jiného vydání kanonické grupy (JIYU-30) v pageru / infinite paged.
+        AnimatedVisibility(
+            visible = editionTransitionNotice != null,
+            enter = fadeIn() + slideInVertically(),
+            exit = fadeOut() + slideOutVertically(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(top = if (fallbackNotice != null) 54.dp else 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF4A1580).copy(alpha = 0.94f))
+                    .clickable { viewModel.clearEditionTransitionNotice() }
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Text(editionTransitionNotice.orEmpty(), color = Color.White, fontSize = 13.sp)
             }
         }
 
