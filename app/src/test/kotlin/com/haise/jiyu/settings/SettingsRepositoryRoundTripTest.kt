@@ -33,6 +33,31 @@ class SettingsRepositoryRoundTripTest {
         assertEquals("Japanese", s.sourceLanguage.first())
     }
 
+    // ── Fontové oblasti (JIYU-123) ───────────────────────────────────────────
+
+    @Test
+    fun `font areas are independent - ui font change never overwrites novel or heading`() = runTest {
+        val s = repository()
+        // vychozi: novel i heading = system (dedicnost)
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.novelFont.first())
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.headingFont.first())
+
+        // zmena UI fontu nesmi prepsat ctecí ani nadpisovy font - klicovy invariant specu
+        s.setUiFont("doto")
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.novelFont.first())
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.headingFont.first())
+
+        // nezavisle round-tripy
+        s.setNovelFont("inter"); s.setHeadingFont("exo2")
+        assertEquals("inter", s.novelFont.first())
+        assertEquals("exo2", s.headingFont.first())
+        assertEquals("doto", s.uiFont.first())
+
+        // zmena novel fontu nesmi ovlivnit heading ani ui
+        s.setNovelFont("manrope")
+        assertEquals("exo2", s.headingFont.first())
+        assertEquals("doto", s.uiFont.first())
+    }
     // ── Vzhled ───────────────────────────────────────────────────────────────
 
     @Test
