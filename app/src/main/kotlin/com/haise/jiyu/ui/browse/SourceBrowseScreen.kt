@@ -102,6 +102,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.violetGlow
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Obsah jednoho zdroje - Populární/Nejnovější, hledání v rámci zdroje, mřížka výsledků. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -367,7 +368,7 @@ private fun SourceBrowseHeader(
             }
             Text(
                 text = sourceName,
-                style = TextStyle(brush = titleGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                style = screenTitleStyle(fontSize = 20.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = 4.dp).weight(1f),

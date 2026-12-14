@@ -115,6 +115,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -327,7 +328,7 @@ fun MangaDetailScreen(
                     ) {
                         Text(
                             text = manga?.title ?: "",
-                            style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 26.sp),
+                            style = screenTitleStyle(fontSize = 22.sp, lineHeight = 26.sp),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),

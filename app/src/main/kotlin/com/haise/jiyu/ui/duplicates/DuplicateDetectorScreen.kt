@@ -61,6 +61,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun DuplicateDetectorScreen(
@@ -99,7 +100,7 @@ fun DuplicateDetectorScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.duplicates_title),
-                    style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                    style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 )
                 Text(
                     text = pluralStringResource(R.plurals.duplicates_groups_found, groups.size, groups.size),

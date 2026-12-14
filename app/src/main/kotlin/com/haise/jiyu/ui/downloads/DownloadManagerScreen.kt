@@ -68,6 +68,7 @@ import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.util.ChapterStorage
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun DownloadManagerScreen(
@@ -97,7 +98,7 @@ fun DownloadManagerScreen(
             }
             Text(
                 text = stringResource(R.string.downloads_manager_title),
-                style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 modifier = Modifier.padding(start = 4.dp),
             )
         }

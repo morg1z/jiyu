@@ -50,6 +50,7 @@ import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /**
  * Sekce knihovny, kterou umí [LibrarySectionScreen] zobrazit celou. Název konstanty je i tím,
@@ -123,7 +124,7 @@ fun LibrarySectionScreen(
             }
             Text(
                 text = stringResource(section.titleRes),
-                style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             Text(

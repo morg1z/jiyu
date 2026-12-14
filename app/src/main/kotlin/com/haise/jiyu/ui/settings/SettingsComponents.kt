@@ -42,6 +42,7 @@ import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Sdílená hlavička podstránek Nastavení - zpět + gradientní titulek, stejný styl jako hlavní obrazovka. */
 @Composable
@@ -65,7 +66,7 @@ internal fun SettingsSubScreenHeader(
         }
         Text(
             text = title,
-            style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+            style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
             modifier = Modifier.padding(start = 4.dp),
         )
     }
