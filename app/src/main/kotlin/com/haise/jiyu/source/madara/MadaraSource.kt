@@ -340,9 +340,9 @@ class MadaraSource(
     override suspend fun getMangaDetails(manga: SManga): SManga =
         withContext(Dispatchers.IO) {
             val doc = fetchDocument(manga.url)
-            val desc = doc.selectFirst(selectors.description)
+            val desc = firstMatchInPriorityOrder(doc, selectors.description)
                 ?.text()?.ifBlank { null }
-            val status = doc.selectFirst(selectors.status)
+            val status = firstMatchInPriorityOrder(doc, selectors.status)
                 ?.text()?.trim()?.ifBlank { null }
             // Řada Madara webů (např. mangaread.org) hostí manga, manhwa i manhua
             // dohromady, takže pevný contentTypeOverride pro celý web sedí jen v
