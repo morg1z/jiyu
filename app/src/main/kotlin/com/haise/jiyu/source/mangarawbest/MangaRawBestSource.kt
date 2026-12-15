@@ -32,6 +32,14 @@ class MangaRawBestSource @Inject constructor(private val client: OkHttpClient) :
     override val id = "mangarawbest"
     override val name = "漫画 raw"
     override val language = "ja" // japonsky raw web
+    // Fáze 3 triáž (2026-12-15): čtečka přesunula obrázky za šifrovaný manifest
+    // (`div#chapter-pages[data-cipher-path]` + verzovaný 48 KB JS-obfuscator dekodér
+    // `data-cipher-decoder="/js/bookmark.js?id=..."` s RC4 string array, kontrolou
+    // `location.hostname` a 2D `<canvas>` `drawImage` strip scramblingem). Nejde o
+    // statickou XOR/base64 šifru — nekompatibilní s bez-JS JVM čtečkou.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Čtečka přesunuta za obfuskovaný JS dekodér (/js/bookmark.js) s canvas strip scramblingem a kontrolou domény"
     override val homepageUrl get() = base
     override val supportsTagFilter: Boolean get() = false // web nema zanrovou/tagovou taxonomii
     private val base = "https://mangaraw.best"

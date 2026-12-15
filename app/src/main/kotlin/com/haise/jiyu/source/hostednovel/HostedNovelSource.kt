@@ -25,6 +25,14 @@ import javax.inject.Singleton
  * server-side (jen klientsky JS komponent) - search proto stahne prvni
  * stranku a filtruje nazvy lokalne, stejny vzor jako
  * [com.haise.jiyu.source.hachirumi.HachirumiSource].
+ *
+ * Fáze 3 triáž (2026-12-15): web přešel na Laravel + Inertia.js v2 SSR.
+ * Katalog i detail vrací HTTP 200, ale plný text každé kapitoly je na serveru
+ * záměrně zkrácen (`content_truncated: true`, ořez uprostřed věty na ~2200 znaků
+ * + `<p>&hellip;</p>`), a to i pro AJAX `X-Infinite-Chapter: 1` se session cookie.
+ * Odemknutí plného textu vyžaduje Cloudflare Turnstile (`POST /api/chapter-content/{uuid}`
+ * s tokenem z `challenges.cloudflare.com/turnstile/v0/api.js` — ověřeno v
+ * `Show-CH6W4BiQ.js`). V inventuře proto reklasifikováno jako `CLOUDFLARE` (`cf_turnstile`).
  */
 @Singleton
 class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
