@@ -59,7 +59,7 @@ import com.haise.jiyu.ui.theme.glassPanel
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Bell
 import compose.icons.tablericons.Book
-import compose.icons.tablericons.History
+import compose.icons.tablericons.Settings
 import compose.icons.tablericons.ListCheck
 import compose.icons.tablericons.Search
 
@@ -74,7 +74,9 @@ internal fun mainTabs(appMode: String) = remember(appMode) {
         NavTab(Routes.MY_LIST, R.string.main_screen_tab_list, TablerIcons.ListCheck),
         NavTab(Routes.UPDATES, R.string.main_screen_tab_updates, TablerIcons.Bell),
         NavTab(Routes.browseRoute(appMode), R.string.main_screen_tab_browse, TablerIcons.Search),
-        NavTab(Routes.HISTORY, R.string.main_screen_tab_history, TablerIcons.History),
+        // Nastaveni zabralo slot po Historii - ta se presunula jako segment do
+        // obrazovky Novinky (viz UpdatesHistoryScreen), deep linky na Routes.HISTORY dal funguji.
+        NavTab(Routes.SETTINGS, R.string.main_screen_tab_settings, TablerIcons.Settings),
     )
 }
 

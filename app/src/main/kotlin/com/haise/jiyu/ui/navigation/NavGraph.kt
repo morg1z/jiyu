@@ -24,7 +24,6 @@ import com.haise.jiyu.ui.detail.MangaDetailInfoScreen
 import com.haise.jiyu.ui.detail.MangaDetailScreen
 import com.haise.jiyu.ui.downloads.DownloadManagerScreen
 import com.haise.jiyu.ui.group.GroupScreen
-import com.haise.jiyu.ui.history.HistoryScreen
 import com.haise.jiyu.ui.library.LibraryScreen
 import com.haise.jiyu.ui.library.LibrarySection
 import com.haise.jiyu.ui.library.LibrarySectionScreen
@@ -53,7 +52,7 @@ import com.haise.jiyu.ui.settings.UpdateCheckSettingsScreen
 import com.haise.jiyu.ui.duplicates.DuplicateDetectorScreen
 import com.haise.jiyu.ui.stats.ExtendedStatsScreen
 import com.haise.jiyu.ui.theme.JiyuMotion
-import com.haise.jiyu.ui.updates.UpdatesScreen
+import com.haise.jiyu.ui.updates.UpdatesHistoryScreen
 
 internal object Routes {
     const val ONBOARDING    = "onboarding"
@@ -214,7 +213,7 @@ fun JiyuNavGraph(
         }
 
         tab(Routes.UPDATES) {
-            UpdatesScreen(
+            UpdatesHistoryScreen(
                 onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
             )
@@ -404,7 +403,7 @@ fun JiyuNavGraph(
             )
         }
 
-        composable(Routes.SETTINGS) {
+        tab(Routes.SETTINGS) {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
@@ -493,10 +492,13 @@ fun JiyuNavGraph(
             DownloadManagerScreen(onBack = { navController.popBackStack() })
         }
 
-        tab(Routes.HISTORY) {
-            HistoryScreen(
-                onResumeReading = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
+        // Historie uz neni samostatna zalozka v docku (slot zabralo Nastaveni) - route
+        // zustava pro deep linky/widgety a otevira sloucenou obrazovku s aktivnim segmentem.
+        composable(Routes.HISTORY) {
+            UpdatesHistoryScreen(
+                onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
+                initialSegment = 1,
             )
         }
 

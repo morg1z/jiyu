@@ -78,6 +78,9 @@ fun UpdatesScreen(
     onOpenChapter: (chapterId: String) -> Unit,
     onOpenManga: (mangaId: String) -> Unit,
     viewModel: UpdatesViewModel = hiltViewModel(),
+    // embedded = true: vykresluje se uvnitr UpdatesHistoryScreen, ktery uz sam poskytuje
+    // statusBarsPadding a pozadi - bez flagu by se oboje zdvojilo.
+    embedded: Boolean = false,
 ) {
     val updates      by viewModel.updates.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
@@ -109,7 +112,7 @@ fun UpdatesScreen(
             PullToRefreshDefaults.Indicator(
                 state = pullState,
                 isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                modifier = Modifier.align(Alignment.TopCenter).then(if (embedded) Modifier else Modifier.statusBarsPadding()),
                 containerColor = NightBlue,
                 color = Violet,
             )
@@ -118,8 +121,7 @@ fun UpdatesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
-                .statusBarsPadding(),
+                .then(if (embedded) Modifier else Modifier.background(screenGradient).statusBarsPadding()),
         ) {
             // Hlavicka je lambda, protoze se vklada DOVNITR scrollovaneho obsahu - jinak
             // zustava viset nahore a obsah jezdi pod ni. statusBarsPadding je proto na obalu

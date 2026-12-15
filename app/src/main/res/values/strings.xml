@@ -1167,6 +1167,7 @@
     <string name="tip_comick_title">FILTRY COMICK</string>
     <string name="tip_comick_body">Dlouhým podržením názvu ComicK v horní liště otevřeš filtry obsahu — vybereš, co se ti má a nemá zobrazovat.</string>
     <string name="main_screen_tab_history">Historie</string>
+    <string name="main_screen_tab_settings">Nastavení</string>
 
     <!-- Widget -->
     <string name="widget_library_label">Knihovna</string>
