@@ -910,6 +910,11 @@ class SourceManager @Inject constructor(
         // ktery uz je samostatny funkcni zdroj "kaynscans" - duplicita.)
         // Ken Scans presunuto na kencomics.com 2026-08-24 - kenscans.org presmerovava
         // (overeno zive), ale primy zapis odolnejsi nez spolehani na redirect.
+        // Faze 3 triaz (2026-12-15): web presel z Astro VComicsSource na Next.js;
+        // katalog/detail maji SSR RSC, ale ctecka (/manga/{slug}/chapter-N) je prazdny
+        // Suspense CSR shell a cele cteckove API (/api/v1/series, /api/v1/chapters/{id})
+        // vraci tvrdy Cloudflare WAF HTTP 403 ("Attention Required!"). V inventuri
+        // reklasifikovano jako CLOUDFLARE (cf_403_waf).
         VComicsSource("kenscans", "Ken Scans", "https://kencomics.com", client),
         // (Hades Scans odstranen 2026-10: hadesscans.com vraci jen maintenance
         // stranku - mrtvy web.)
