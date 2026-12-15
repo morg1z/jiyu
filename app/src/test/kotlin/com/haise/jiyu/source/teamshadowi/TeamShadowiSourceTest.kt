@@ -63,6 +63,7 @@ class TeamShadowiSourceTest {
 
     @Test
     fun `popular follows the order of the site's popular page and keeps title and cover from the series list`() = runTest {
+        assertEquals("https://www.teamshadowi.org", source.homepageUrl)
         val result = source.getPopular(1, MangaFilter(sortBy = "popular"))
 
         assertEquals(listOf("gamma", "alpha", "beta"), result.map { it.url })

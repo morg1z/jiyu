@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.nyxscans
 
+import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
@@ -89,9 +90,14 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
         )
     }
 
-    private fun parseListJson(json: String): List<SManga> {
-        val o = JSONObject(json)
-        val arr = o.optJSONArray("posts") ?: return emptyList()
+    private fun parseListJson(json: String, url: String): List<SManga> {
+        val o = try {
+            JSONObject(json)
+        } catch (_: org.json.JSONException) {
+            throw SourceParseException("Neplatný JSON z Nyx Scans API", url)
+        }
+        val arr = o.optJSONArray("posts")
+            ?: throw SourceParseException("Chybí pole 'posts' v Nyx Scans API", url)
         return (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.let { mangaFromJson(it) } }
     }
 
@@ -121,7 +127,8 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
 
     private suspend fun fetchPostsPage(p: Int, searchTerm: String?): List<SManga> {
         val suffix = if (searchTerm.isNullOrBlank()) "" else "&searchTerm=" + URLEncoder.encode(searchTerm.trim(), "UTF-8")
-        return parseListJson(get("$api/api/posts?page=$p&perPage=20$suffix"))
+        val url = "$api/api/posts?page=$p&perPage=20$suffix"
+        return parseListJson(get(url), url)
     }
 
     private suspend fun fetchFilteredByGenres(page: Int, wanted: Set<String>, searchTerm: String?): List<SManga> {
@@ -141,22 +148,18 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext fetchFilteredByGenres(page, filter.genres.toSet(), null)
-            }
-            fetchPostsPage(page, null)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext fetchFilteredByGenres(page, filter.genres.toSet(), null)
+        }
+        fetchPostsPage(page, null)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext fetchFilteredByGenres(page, filter.genres.toSet(), query.ifBlank { null })
-            }
-            if (query.isBlank()) return@withContext getPopular(page, filter)
-            fetchPostsPage(page, query.trim())
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext fetchFilteredByGenres(page, filter.genres.toSet(), query.ifBlank { null })
+        }
+        if (query.isBlank()) return@withContext getPopular(page, filter)
+        fetchPostsPage(page, query.trim())
     }
 
     private fun slugFromMangaUrl(mangaUrl: String) = mangaUrl.removePrefix("/series/")
@@ -207,17 +210,41 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    private val pageImageRegex = Regex("""https://storage\.nyxscans\.com/[a-zA-Z0-9_/.-]*/page-(\d+)[a-zA-Z0-9_.-]*\.(?:webp|jpe?g|png)""")
-
+    // Stranky kapitoly se nove nacitaji primo z JSON API (overeno zive 2026-12-15:
+    // HTML stranka /series/{slug}/{chapter} vraci 307/prazdno a CDN se prestehoval
+    // ze storage.nyxscans.com na media.nyxscans.com).
+    // GET /api/chapter?mangaslug={slug}&chapterslug={cslug} -> {chapter: {images: [{url, order}]}}
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            pageImageRegex.findAll(html)
-                .map { it.value to (it.groupValues[1].toIntOrNull() ?: 0) }
-                .distinctBy { it.first }
-                .sortedBy { it.second }
-                .mapIndexed { i, (url, _) -> Page(i, url, url) }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val cleanPath = chapter.url.substringAfter("://").let {
+            if (chapter.url.startsWith("http")) "/" + it.substringAfter("/", "") else chapter.url
+        }.trim('/').removePrefix("series/")
+        val slash = cleanPath.indexOf('/')
+        val mangaSlug = if (slash > 0) cleanPath.substring(0, slash) else slugFromMangaUrl(chapter.mangaUrl).trim('/')
+        val chapterSlug = if (slash > 0) cleanPath.substring(slash + 1) else cleanPath
+        if (mangaSlug.isBlank() || chapterSlug.isBlank()) {
+            throw SourceParseException("Nelze určit slug mangy/kapitoly: ${chapter.url}", chapter.url)
+        }
+        val url = "$api/api/chapter?mangaslug=${URLEncoder.encode(mangaSlug, "UTF-8")}&chapterslug=${URLEncoder.encode(chapterSlug, "UTF-8")}"
+        val root = try {
+            JSONObject(get(url))
+        } catch (_: org.json.JSONException) {
+            throw SourceParseException("Neplatný JSON ze čtečky Nyx Scans API", url)
+        }
+        val ch = root.optJSONObject("chapter")
+            ?: throw SourceParseException("Chybí objekt 'chapter' v Nyx Scans API", url)
+        val arr = ch.optJSONArray("images")
+            ?: throw SourceParseException("Chybí pole 'images' v Nyx Scans API", url)
+        val pages = (0 until arr.length()).mapNotNull { i ->
+            val img = arr.optJSONObject(i) ?: return@mapNotNull null
+            val imgUrl = img.optString("url").trim().ifBlank { return@mapNotNull null }
+            val order = img.optInt("order", i)
+            order to imgUrl
+        }.sortedBy { it.first }
+            .mapIndexed { idx, (_, imgUrl) -> Page(idx, imgUrl, imgUrl) }
+        if (pages.isEmpty()) {
+            val reason = if (ch.optBoolean("isLocked")) "Kapitola je zamčená (Nyx Scans)" else "Stránky kapitoly nenalezeny (Nyx Scans API)"
+            throw SourceParseException(reason, url)
+        }
+        pages
     }
 }

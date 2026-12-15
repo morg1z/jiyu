@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.i18n
 
+import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.absoluteMediaUrl
@@ -103,135 +104,214 @@ class JapscanSource @Inject constructor(private val client: OkHttpClient) : Mang
 }
 
 // ── Anime-Sama (FR) ───────────────────────────────────────────────────────────
-// Domena se v roce 2026 zmenila z anime-sama.fr (mrtva) na anime-sama.to a web
-// prosel kompletnim redesignem (Tailwind). Seznam kapitol/stranek NENI ve
-// statickem HTML (generuje se JS souborem scans.js) - misto scrapovani DOM se
-// proto vola primo interni JSON API webu, kterou scans.js sam pouziva:
+// Domena se prestehovala z anime-sama.to (puvodne .fr) na anime-sama.tv
+// (overeno zive 2026-12-15: anime-sama.to/transfert/ -> anime-sama.tv).
+// Katalog prosel redesignem: misto .catalog-card/h2.card-title web renderuje
+// server-side karty div.as-carte.as-carte-oeuvre s a.as-carte-lien, h3.as-carte-titre
+// a .as-carte-image img, a podporuje server-side filtrovani type[]=Scans,
+// vyhledavani (?search=...), strankovani (?page=N) i razeni (?tri=note|ajout|titre).
+// Seznam kapitol/stranek se nadale nacita z interniho JSON API, ktere pouziva
+// scans.js:
 //   GET /s2/scans/get_nb_chap_et_img.php?oeuvre={presny nazev z #titreOeuvre}
 //   -> {"1": pocetStranek, "2": pocetStranek, ...}
 //   obrazky: /s2/scans/{presny nazev}/{cislo kapitoly}/{cislo stranky}.jpg
-// Presny nazev dila (z #titreOeuvre na podstrance .../scan/vf/) se muze lisit
-// velikosti pismen/formatovanim od nazvu v katalogu, proto se nacita zvlast.
 @Singleton
 class AnimeSamaSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
     override val id       = "animesama"
     override val name     = "Anime-Sama 🇫🇷"
     override val language = "fr"
     override val homepageUrl get() = base
-    private val base      = "https://anime-sama.to"
+    private val base      = "https://anime-sama.tv"
+
+    private fun normalizeUrl(url: String): String {
+        val migrated = LEGACY_DOMAIN_REGEX.replace(url, base)
+        return resolveSourceUrl(base, migrated)
+    }
 
     private fun get(url: String) = client.newCall(
         Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
-            .header("Referer", base).build()
+            .header("Referer", "$base/").build()
     ).execute().use { it.bodyOrThrow(url) }
 
-    private fun parseList(html: String): List<SManga> =
-        Jsoup.parse(html).select(".catalog-card").mapNotNull { el ->
-            val a = el.selectFirst("a") ?: return@mapNotNull null
-            val href = a.attr("href").ifBlank { return@mapNotNull null }
-            val title = el.selectFirst("h2.card-title")?.text()?.trim().orEmpty().ifBlank { return@mapNotNull null }
-            val cover = el.selectFirst("img.card-image")?.attr("src")?.let { absoluteMediaUrl(base, it) }
-            SManga(sourceId = id, url = resolveSourceUrl(base, href), title = title, coverUrl = cover)
+    internal fun parseList(html: String, url: String, mustHaveContainer: Boolean = false): List<SManga> {
+        val doc = Jsoup.parse(html)
+        val cards = doc.select("div.as-carte.as-carte-oeuvre")
+        if (mustHaveContainer && cards.isEmpty() && doc.selectFirst("#list_catalog") == null) {
+            throw SourceParseException("Katalog Anime-Sama nenalezen (změněné HTML?)", url)
         }
+        return cards.mapNotNull { el ->
+            val a = el.selectFirst("a.as-carte-lien, a[href]") ?: return@mapNotNull null
+            val href = a.attr("href").ifBlank { el.attr("data-url") }.ifBlank { return@mapNotNull null }
+            val title = el.selectFirst("h3.as-carte-titre")?.text()?.trim().orEmpty()
+                .ifBlank { el.attr("data-nom").trim() }
+                .ifBlank { return@mapNotNull null }
+            val cover = (el.selectFirst(".as-carte-image img")?.lazySrc()
+                ?: el.attr("data-img").ifBlank { null })
+                ?.let { absoluteMediaUrl(base, it) }
+            SManga(sourceId = id, url = normalizeUrl(href), title = title, coverUrl = cover)
+        }
+    }
 
-    // Katalog ma vlastni panel filtru s checkboxy "genre[]" (109 hodnot, zive
-    // overeno) - hodnoty jsou uz hotovy zobrazitelny text (napr. "Réincarnation
-    // / Transmigration"), zadne dalsi mapovani na label netreba. Kombinace
-    // vice zanru najednou nebyla zive overena jako jednoznacne AND/OR (obe
-    // varianty vratily stejny pocet vysledku = zrejme oriznuto na velikost
-    // stranky), proto se stejne jako u Madary pouziva jen prvni vybrany zanr.
     override val supportsTagFilter: Boolean get() = true
 
-    // Katalog razeni vzdy fixne na "sort=vues" - web zadne jine serazeni listing
-    // neumi (audit: latest == popular), prepinac v UI by nic nedelal.
-    override val supportsSortOrder: Boolean get() = false
+    override val supportsSortOrder: Boolean get() = true
+
+    override val availableSorts: Set<String> get() = setOf("popular", "latest", "title")
 
     private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
-        try {
-            val doc = Jsoup.parse(get("$base/catalogue/?type=manga&sort=vues"))
-            val tags = doc.select("input[name=genre[]]").mapNotNull { input ->
-                val value = input.attr("value").trim().ifBlank { return@mapNotNull null }
-                FilterTag(id = value, label = value)
-            }.distinctBy { it.id }
-            tagListCache.put(tags)
-            tags
-        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        val url = "$base/catalogue/?type%5B%5D=Scans"
+        val doc = Jsoup.parse(get(url))
+        val tags = doc.select("input[name=genre[]]").mapNotNull { input ->
+            val value = input.attr("value").trim().ifBlank { return@mapNotNull null }
+            FilterTag(id = value, label = value)
+        }.distinctBy { it.id }
+        if (tags.isEmpty()) throw SourceParseException("Seznam žánrů Anime-Sama nenalezen", url)
+        tagListCache.put(tags)
+        tags
     }
 
     private fun genreQueryParam(filter: MangaFilter): String =
         filter.genres.firstOrNull()?.let { "&genre%5B%5D=${URLEncoder.encode(it, "UTF-8")}" }.orEmpty()
 
-    override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { parseList(get("$base/catalogue/?page=$page&type=manga&sort=vues${genreQueryParam(filter)}")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    private fun triParam(filter: MangaFilter): String = when (filter.sortBy) {
+        "latest" -> "ajout"
+        "title" -> "titre"
+        else -> "note"
     }
 
-    // Katalog nema server-side fulltextove hledani (search stranka vraci
-    // prazdny vysledek bez JS) - search proto stahne prvni stranku a filtruje
-    // lokalne, stejny vzor jako [com.haise.jiyu.source.hachirumi.HachirumiSource].
-    // Genre filtr (na rozdil od textoveho hledani) uz server-side funguje
-    // (zive overeno), proto se stejny query parametr posila i sem.
+    override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        val url = "$base/catalogue/?type%5B%5D=Scans&tri=${triParam(filter)}&page=$page${genreQueryParam(filter)}"
+        parseList(get(url), url, mustHaveContainer = page <= 1 && filter.genres.isEmpty())
+    }
+
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (page > 1) return@withContext emptyList()
-        try {
-            parseList(get("$base/catalogue/?type=manga&sort=vues${genreQueryParam(filter)}")).filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = query.trim()
+        if (q.isBlank()) return@withContext getPopular(page, filter)
+        val url = "$base/catalogue/?type%5B%5D=Scans&page=$page&search=${URLEncoder.encode(q, "UTF-8")}${genreQueryParam(filter)}"
+        parseList(get(url), url, mustHaveContainer = false)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("#synopsisText")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                genres = doc.select("span.genre-pill").map { it.text().trim() }.filter { it.isNotBlank() },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = normalizeUrl(manga.url)
+        val doc = Jsoup.parse(get(url))
+        val altTitles = doc.selectFirst("#titreAlter")?.text()?.split(",")
+            ?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        manga.copy(
+            title = doc.selectFirst("h1#titreOeuvre, h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
+            coverUrl = doc.selectFirst(".oe-affiche img")?.lazySrc()?.let { absoluteMediaUrl(base, it) }
+                ?: manga.coverUrl,
+            description = doc.selectFirst("#synopsisText")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            genres = doc.select(".oe-genres a.genre-pill, a.genre-pill, span.genre-pill")
+                .map { it.text().trim() }.filter { it.isNotBlank() }.distinct(),
+            alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
+        )
     }
 
-    private fun scanUrl(mangaUrl: String) = mangaUrl.trimEnd('/') + "/scan/vf/"
+    private fun scanUrl(mangaUrl: String, scanSubPath: String = "scan/vf"): String =
+        normalizeUrl(mangaUrl).trimEnd('/') + "/" + scanSubPath.trim('/') + "/"
 
-    private fun oeuvreName(mangaUrl: String): String? =
-        Jsoup.parse(get(scanUrl(mangaUrl))).selectFirst("#titreOeuvre")?.text()?.trim()?.ifBlank { null }
+    private fun discoverScanPaths(mangaUrl: String): List<String> {
+        val html = get(normalizeUrl(mangaUrl))
+        val found = PANNEAU_SCAN_REGEX.findAll(html).map { it.groupValues[1].trim('/') }
+            .filter { it.isNotBlank() && it != "url" && !it.contains('"') }
+            .distinct()
+            .toList()
+        return if (found.isNotEmpty()) found else listOf("scan/vf")
+    }
 
-    private fun chapterCounts(oeuvre: String): org.json.JSONObject =
-        org.json.JSONObject(get("$base/s2/scans/get_nb_chap_et_img.php?oeuvre=${URLEncoder.encode(oeuvre, "UTF-8")}"))
+    private fun fetchScanContext(mangaUrl: String, preferredScanBase: String? = null): Pair<String, Pair<String, org.json.JSONObject>> {
+        val candidates = buildList {
+            if (preferredScanBase != null) add(preferredScanBase)
+            add(scanUrl(mangaUrl, "scan/vf"))
+        }.distinct()
+        var lastError: Exception? = null
+        for (candidate in candidates) {
+            try {
+                val oeuvre = Jsoup.parse(get(candidate)).selectFirst("#titreOeuvre")?.text()?.trim()?.ifBlank { null }
+                    ?: continue
+                val apiUrl = "$base/s2/scans/get_nb_chap_et_img.php?oeuvre=${URLEncoder.encode(oeuvre, "UTF-8")}"
+                val json = org.json.JSONObject(get(apiUrl))
+                if (json.has("error")) {
+                    lastError = SourceParseException("API Anime-Sama: ${json.optString("error")}", apiUrl)
+                    continue
+                }
+                return candidate to (oeuvre to json)
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                lastError = e
+            }
+        }
+        // Fallback: zjisti alternativni scan cestu z detailu (napr. scan_noir-et-blanc/vf).
+        if (preferredScanBase == null) {
+            for (sub in discoverScanPaths(mangaUrl)) {
+                val candidate = scanUrl(mangaUrl, sub)
+                if (candidate in candidates) continue
+                try {
+                    val oeuvre = Jsoup.parse(get(candidate)).selectFirst("#titreOeuvre")?.text()?.trim()?.ifBlank { null }
+                        ?: continue
+                    val apiUrl = "$base/s2/scans/get_nb_chap_et_img.php?oeuvre=${URLEncoder.encode(oeuvre, "UTF-8")}"
+                    val json = org.json.JSONObject(get(apiUrl))
+                    if (json.has("error")) {
+                        lastError = SourceParseException("API Anime-Sama: ${json.optString("error")}", apiUrl)
+                        continue
+                    }
+                    return candidate to (oeuvre to json)
+                } catch (e: Exception) {
+                    e.rethrowIfControl()
+                    lastError = e
+                }
+            }
+        }
+        throw lastError ?: SourceParseException("Scan stránka / titreOeuvre nenalezeny", scanUrl(mangaUrl))
+    }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val oeuvre = oeuvreName(manga.url) ?: return@withContext emptyList()
-            val counts = chapterCounts(oeuvre)
-            val names = counts.names() ?: return@withContext emptyList()
-            (0 until names.length()).mapNotNull { i ->
-                val key = names.getString(i)
-                val num = key.toFloatOrNull() ?: return@mapNotNull null
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "${scanUrl(manga.url)}$key",
-                    name = "Chapitre $key",
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }.sortedBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val (resolvedScanUrl, pair) = fetchScanContext(manga.url)
+        val counts = pair.second
+        val names = counts.names()
+            ?: throw SourceParseException("Prázdný seznam kapitol z API Anime-Sama", resolvedScanUrl)
+        val chapters = (0 until names.length()).mapNotNull { i ->
+            val key = names.getString(i)
+            val num = key.toFloatOrNull() ?: return@mapNotNull null
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "$resolvedScanUrl$key",
+                name = "Chapitre $key",
+                chapterNumber = num,
+                dateUpload = 0L,
+            )
+        }.sortedByDescending { it.chapterNumber }
+        if (chapters.isEmpty()) {
+            throw SourceParseException("Žádné platné kapitoly v API Anime-Sama", resolvedScanUrl)
+        }
+        chapters
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapNum = chapter.url.substringAfterLast('/')
-            val oeuvre = oeuvreName(chapter.mangaUrl) ?: return@withContext emptyList()
-            val nbImages = chapterCounts(oeuvre).optInt(chapNum, 0)
-            if (nbImages <= 0) return@withContext emptyList()
-            val encodedOeuvre = URLEncoder.encode(oeuvre, "UTF-8").replace("+", "%20")
-            (1..nbImages).map { i ->
-                val url = "$base/s2/scans/$encodedOeuvre/$chapNum/$i.jpg"
-                Page(i - 1, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val normalizedChapUrl = normalizeUrl(chapter.url).trimEnd('/')
+        val chapNum = normalizedChapUrl.substringAfterLast('/')
+        val scanBase = normalizedChapUrl.substringBeforeLast('/') + "/"
+        val (_, pair) = fetchScanContext(chapter.mangaUrl, preferredScanBase = scanBase)
+        val (oeuvre, counts) = pair
+        val nbImages = counts.optInt(chapNum, 0)
+        if (nbImages <= 0) {
+            throw SourceParseException("Kapitola $chapNum nemá žádné stránky v API Anime-Sama", normalizedChapUrl)
+        }
+        val encodedOeuvre = URLEncoder.encode(oeuvre, "UTF-8").replace("+", "%20")
+        (1..nbImages).map { i ->
+            val url = "$base/s2/scans/$encodedOeuvre/$chapNum/$i.jpg"
+            Page(i - 1, url, url)
+        }
+    }
+
+    companion object {
+        private val LEGACY_DOMAIN_REGEX = Regex("""^https?://(?:www\.)?anime-sama\.(?:to|fr)(?=/|$)""", RegexOption.IGNORE_CASE)
+        private val PANNEAU_SCAN_REGEX = Regex("""panneauScan\(\s*"[^"]+"\s*,\s*"([^"]+)"\s*\)""")
     }
 }
 

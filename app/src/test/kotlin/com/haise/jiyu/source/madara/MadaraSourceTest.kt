@@ -292,4 +292,84 @@ class MadaraSourceTest {
         assertEquals("novel://text", pages[0].imageUrl)
         assertEquals("First paragraph.\n\nSecond paragraph.", pages[0].url)
     }
+
+    @Test
+    fun `cocomic custom asura-card MadaraSelectors parse listing, details, chapters and pages`() = runTest {
+        val cocomicListHtml = """
+            <html><body><div class="asura-comics-grid">
+            <article class="asura-card">
+              <div class="asura-card-poster">
+                <a href="${server.url("/manga/cheat-batter/")}" aria-label="The Cheat Batter">
+                  <img src="https://cocomic.co/wp-content/uploads/cover.webp" alt="The Cheat Batter">
+                </a>
+              </div>
+              <div class="asura-card-body">
+                <a href="${server.url("/manga/cheat-batter/")}" class="asura-card-title">The Cheat Batter</a>
+              </div>
+            </article>
+            </div></body></html>
+        """.trimIndent()
+        val cocomicDetailHtml = """
+            <html><body>
+            <div class="asura-synopsis-content"><p>A baseball manhwa synopsis.</p></div>
+            <div class="asura-chap-card" data-index="104">
+              <a href="${server.url("/manga/cheat-batter/chapter-104/")}" class="chap-card-left">
+                <span class="chap-bolt">⚡</span><span class="chap-name">Ch. 104</span>
+              </a>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val cocomicPagesHtml = """
+            <html><body>
+            <div class="asura-stream-images">
+              <img src="https://img.cocomic.co/cheat-batter/chapter-104/001.webp" data-src="https://img.cocomic.co/cheat-batter/chapter-104/001.webp">
+              <img src="https://img.cocomic.co/cheat-batter/chapter-104/002.webp" data-src="https://img.cocomic.co/cheat-batter/chapter-104/002.webp">
+            </div>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/manga/page/") -> MockResponse().setBody(cocomicListHtml)
+                    path == "/manga/cheat-batter/" -> MockResponse().setBody(cocomicDetailHtml)
+                    path == "/manga/cheat-batter/chapter-104/" -> MockResponse().setBody(cocomicPagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val cocomicSource = MadaraSource(
+            id = "cocomic",
+            name = "Cocomic",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            selectors = MadaraSelectors(
+                listItem = "article.asura-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "a.asura-card-title, .post-title a, a[href]",
+                description = "div.asura-synopsis-content, div.summary__content, div.description-summary",
+                chapterList = ".asura-chap-card, li.wp-manga-chapter",
+                pageImage = "div.asura-stream-images img, div.reading-content img, div.page-break img",
+            ),
+            contentTypeOverride = "MANHWA",
+            isAdultOverride = true,
+            supportsTags = false,
+        )
+
+        val list = cocomicSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("The Cheat Batter", list[0].title)
+        assertEquals("https://cocomic.co/wp-content/uploads/cover.webp", list[0].coverUrl)
+
+        val details = cocomicSource.getMangaDetails(list[0])
+        assertEquals("A baseball manhwa synopsis.", details.description)
+
+        val chapters = cocomicSource.getChapterList(list[0])
+        assertEquals(1, chapters.size)
+        assertEquals(104f, chapters[0].chapterNumber)
+
+        val pages = cocomicSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/001.webp", pages[0].url)
+        assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/002.webp", pages[1].url)
+    }
 }
