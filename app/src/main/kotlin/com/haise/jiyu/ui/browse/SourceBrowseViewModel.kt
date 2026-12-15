@@ -85,9 +85,6 @@ class SourceBrowseViewModel @Inject constructor(
     private val _hasMore = MutableStateFlow(false)
     val hasMore: StateFlow<Boolean> = _hasMore.asStateFlow()
 
-    private val _showLatest = MutableStateFlow(false)
-    val showLatest: StateFlow<Boolean> = _showLatest.asStateFlow()
-
     private var currentPage = 1
     private var lastQuery: String? = null
 
@@ -223,8 +220,7 @@ class SourceBrowseViewModel @Inject constructor(
     }
 
     fun setShowLatest(latest: Boolean) {
-        _showLatest.value = latest
-        loadPopular(_activeFilter.value.copy(sortBy = if (latest) "latest" else "popular"))
+        setFilters(_activeFilter.value.copy(sortBy = if (latest) "latest" else "popular"))
     }
 
     fun loadPopular(filter: MangaFilter = _activeFilter.value) {

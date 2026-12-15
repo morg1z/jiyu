@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity() {
         com.haise.jiyu.util.StartupTrace.mark("act:pre-compose")
         setContent {
             val theme by settings.theme.collectAsStateWithLifecycle(initialValue = ThemeOption.SYSTEM)
+            val glassStyle by settings.glassStyle.collectAsStateWithLifecycle(initialValue = true)
             // effectiveThemeAccent: během tahu hue sliderem ve Vzhledu nese živý náhled
             // (in-memory), jinak persistovanou hodnotu - celá app se přebarvuje za tahu.
             val accent by settings.effectiveThemeAccent.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.settings.AccentOption.VIOLET)
@@ -140,7 +141,7 @@ class MainActivity : AppCompatActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont) {
+            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont, glassStyle = glassStyle) {
                 // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
                 if (onboardingCompleted != null) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,

@@ -1107,16 +1107,8 @@ class MangaDetailViewModel @Inject constructor(
         }
     }
 
-    /** Označí kapitolu jako QUEUED a zařadí ji; když zařazení selže, vrátí ji zpět (jinak by zůstala viset ve frontě). */
-    private suspend fun queueDownload(chapter: ChapterEntity, mangaUrl: String) {
-        repository.setDownloadStatus(chapter.id, DownloadStatus.QUEUED)
-        try {
-            downloadQueue.enqueue(chapter, mangaUrl)
-        } catch (e: Exception) {
-            repository.setDownloadStatus(chapter.id, DownloadStatus.NOT_DOWNLOADED)
-            throw e
-        }
-    }
+    private suspend fun queueDownload(chapter: ChapterEntity, mangaUrl: String) =
+        downloadQueue.enqueueManual(repository, chapter, mangaUrl)
 
     fun downloadChapter(chapter: ChapterEntity) {
         if (chapter.sourceId == "comick") return

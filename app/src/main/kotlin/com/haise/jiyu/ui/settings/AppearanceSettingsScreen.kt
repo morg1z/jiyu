@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -37,6 +39,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -48,11 +53,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.haise.jiyu.R
 import com.haise.jiyu.settings.LibraryLayoutMode
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.ui.theme.ACCENT_HUE_PREFIX
 import com.haise.jiyu.ui.theme.ACCENT_OPTIONS
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.accentSpecFor
@@ -123,6 +134,36 @@ fun AppearanceSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
+                GlassHeading(stringResource(R.string.app_style_title), Modifier.padding(bottom = 8.dp))
+                GlassSegments(
+                    stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
+                    useGlassStyle, viewModel::setGlassStyle,
+                )
+                Spacer(Modifier.height(16.dp))
+                GlassHeading(stringResource(R.string.settings_appearance_library_mode_title), Modifier.padding(bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf(
+                        LibraryLayoutMode.MODERN to R.string.settings_appearance_library_mode_modern,
+                        LibraryLayoutMode.CLASSIC to R.string.settings_appearance_library_mode_classic,
+                    ).forEach { (mode, label) ->
+                        val selected = libraryLayoutMode == mode
+                        val shape = RoundedCornerShape(14.dp)
+                        Column(
+                            Modifier.weight(1f).glassPanel(shape)
+                                .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setLibraryLayoutMode(mode) })
+                                .padding(10.dp),
+                        ) {
+                            LayoutPreview(modern = mode == LibraryLayoutMode.MODERN)
+                            Text(stringResource(label), color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_language)) {
                     val appLanguages = listOf(
                         "cs" to "🇨🇿  Čeština",
@@ -389,23 +430,6 @@ fun AppearanceSettingsScreen(
 
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_library_title)) {
                     androidx.compose.material3.Text(
-                        text = stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_title),
-                        color = com.haise.jiyu.ui.theme.TextSecondary,
-                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
-                    )
-                    listOf(
-                        LibraryLayoutMode.MODERN to stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_modern),
-                        LibraryLayoutMode.CLASSIC to stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_classic),
-                    ).forEach { (mode, label) ->
-                        GlassRadioRow(
-                            label = label,
-                            selected = libraryLayoutMode == mode,
-                            onClick = { viewModel.setLibraryLayoutMode(mode) },
-                        )
-                    }
-
-                    androidx.compose.material3.Text(
                         text = stringResource(com.haise.jiyu.R.string.settings_appearance_grid_columns_title),
                         color = com.haise.jiyu.ui.theme.TextSecondary,
                         style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
@@ -531,6 +555,30 @@ private fun AccentHuePicker(
                 .background(thumbColor)
                 .border(2.dp, Color.White, CircleShape),
         )
+    }
+}
+
+@Composable
+private fun LayoutPreview(modern: Boolean) {
+    val accent = LibraryGlass.highlight
+    val ink = LibraryGlass.secondary
+    Canvas(Modifier.fillMaxWidth().height(94.dp).padding(bottom = 10.dp)) {
+        val gap = 5.dp.toPx()
+        val w = (size.width - 3 * gap) / 4
+        val h = (size.height - gap) / 2
+        val radius = CornerRadius(4.dp.toPx())
+        repeat(2) { row ->
+            val y = row * (h + gap)
+            repeat(if (modern && row == 0) 1 else 4) { col ->
+                drawRoundRect(accent.copy(alpha = 0.85f - 0.15f * col), Offset(col * (w + gap), y), Size(w, h), radius)
+            }
+        }
+        if (modern) {
+            val x = w + gap
+            drawRoundRect(ink, Offset(x, h * .1f), Size(w * 2.6f, h * .13f), radius)
+            drawRoundRect(ink.copy(alpha = .5f), Offset(x, h * .36f), Size(w * 1.8f, h * .1f), radius)
+            drawRoundRect(accent, Offset(x, h * .65f), Size(w * 2.4f, h * .35f), radius)
+        }
     }
 }
 

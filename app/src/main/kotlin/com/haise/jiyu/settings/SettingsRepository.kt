@@ -105,6 +105,7 @@ object SettingsKeys {
     val LIBRARY_GRID_MODE      = booleanPreferencesKey("library_grid_mode")
     /** Režim rozložení hlavní obrazovky Knihovny — viz [LibraryLayoutMode] (výchozí nový). */
     val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
+    val GLASS_STYLE            = booleanPreferencesKey("glass_style")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
@@ -414,10 +415,19 @@ class SettingsRepository @Inject constructor(
     suspend fun setNovelFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
 
-    /** Font nadpisu (JIYU-123) - nezavisly na UI fontu tela. Use-case: display
-     * font (Doto) pro titulky + citelny font pro text. SYSTEM = sdili UI font. */
+    val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
+
+    suspend fun setGlassStyle(enabled: Boolean) =
+        dataStore.edit { it[SettingsKeys.GLASS_STYLE] = enabled }
+
+    /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
     val headingFont: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.HEADING_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
+        dataStore.data.map { prefs ->
+            // A selected font (including explicit inheritance) always wins over the style default.
+            prefs[SettingsKeys.HEADING_FONT] ?: if (prefs[SettingsKeys.GLASS_STYLE] != false) {
+                com.haise.jiyu.ui.theme.UiFont.DOTO.key
+            } else com.haise.jiyu.ui.theme.UiFont.SYSTEM.key
+        }
 
     suspend fun setHeadingFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.HEADING_FONT] = fontKey }

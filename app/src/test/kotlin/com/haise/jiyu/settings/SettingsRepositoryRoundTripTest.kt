@@ -68,7 +68,8 @@ class SettingsRepositoryRoundTripTest {
     @Test
     fun `font areas are independent - ui font change never overwrites novel or heading`() = runTest {
         val s = repository()
-        // vychozi: novel i heading = system (dedicnost)
+        s.setGlassStyle(false)
+        // Original style: novel and heading inherit the UI font.
         assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.novelFont.first())
         assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.headingFont.first())
 
@@ -117,6 +118,28 @@ class SettingsRepositoryRoundTripTest {
 
         s.setDefaultCategoryId(null)
         assertNull("null musí klíč odebrat", s.defaultCategoryId.first())
+    }
+
+    @Test
+    fun `style survives recreation independently of layout, accent and explicit font choices`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertTrue(s.glassStyle.first())
+        assertEquals("doto", s.headingFont.first())
+        s.setLibraryLayoutMode(LibraryLayoutMode.CLASSIC)
+        s.setThemeAccent("h:180")
+        s.setGlassStyle(false)
+        val restored = SettingsRepository(store)
+        assertFalse(restored.glassStyle.first())
+        assertEquals("system", restored.headingFont.first())
+        assertEquals(LibraryLayoutMode.CLASSIC, restored.libraryLayoutMode.first())
+        restored.setHeadingFont("system")
+        restored.setGlassStyle(true)
+        assertEquals("system", restored.headingFont.first())
+        assertEquals("h:180", restored.themeAccent.first())
+        assertEquals(LibraryLayoutMode.CLASSIC, restored.libraryLayoutMode.first())
+        restored.setLibraryLayoutMode(LibraryLayoutMode.MODERN)
+        assertTrue(restored.glassStyle.first())
     }
 
     @Test

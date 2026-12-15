@@ -87,6 +87,11 @@ import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
@@ -154,7 +159,7 @@ fun BrowseScreen(
             .statusBarsPadding()
     ) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = if (useGlassStyle) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -183,7 +188,9 @@ fun BrowseScreen(
                 ) {
                     // 48dp řádek se středěným titulkem - stejná výška nadpisu jako Historie/Aktualizace/Seznam.
                     Box(modifier = Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(
+                        if (useGlassStyle) GlassHeading(
+                            stringResource(R.string.browse_title), Modifier.padding(start = 6.dp), page = true,
+                        ) else Text(
                             text = stringResource(R.string.browse_title),
                             style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             modifier = Modifier.padding(start = 8.dp),
@@ -191,7 +198,7 @@ fun BrowseScreen(
                     }
 
                     // Přepínač režimu hledání - viz komentář u [searchBySourceName].
-                    Row(
+                    if (!useGlassStyle) Row(
                         modifier = Modifier.padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -245,6 +252,21 @@ fun BrowseScreen(
                             }
                         }
                     }
+                    if (useGlassStyle) {
+                        GlassSegments(
+                            stringResource(R.string.browse_search_mode_title),
+                            stringResource(R.string.browse_search_mode_source),
+                            searchBySourceName,
+                            onSelect = { bySource ->
+                                searchBySourceName = bySource
+                                if (!bySource) viewModel.setSourceNameFilter("")
+                            },
+                            modifier = Modifier.padding(top = 6.dp),
+                            firstIcon = TablerIcons.Book,
+                            secondIcon = TablerIcons.Stack,
+                            compact = true,
+                        )
+                    }
                 }
             }
 
@@ -266,7 +288,9 @@ fun BrowseScreen(
             if (favoriteSources.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                        Row(
+                        if (useGlassStyle) GlassHeading(
+                            stringResource(R.string.browse_favorites_section), Modifier.padding(bottom = 10.dp),
+                        ) else Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -292,6 +316,11 @@ fun BrowseScreen(
             }
 
             // ── Mřížka zdrojů ─────────────────────────────────────────────────────
+            if (useGlassStyle && sources.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    GlassHeading(stringResource(R.string.browse_sources_heading), Modifier.padding(vertical = 6.dp))
+                }
+            }
             if (sources.isEmpty()) {
                 // Hláška je POLOŽKA mřížky, ne náhrada za celou mřížku. Dřív nahrazovala i to,
                 // co je nad ní - což bylo neškodné, dokud hlavička stála mimo. Teď by s ní
@@ -545,10 +574,15 @@ private fun AdultBadgeCube(size: Dp = 18.dp, fontSize: androidx.compose.ui.unit.
 private fun FeaturedSourceCard(source: MangaSource, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .width(120.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(NightBlue)
-            .border(1.dp, Pink.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .width(if (useGlassStyle) 158.dp else 120.dp)
+            .then(
+                if (useGlassStyle) Modifier.glassPanel(
+                    RoundedCornerShape(16.dp),
+                    Brush.linearGradient(listOf(accentFor(source.id).copy(alpha = .34f), LibraryGlass.surface)),
+                ) else Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(NightBlue)
+                    .border(1.dp, Pink.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -609,9 +643,12 @@ private fun SourceCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(NightBlue)
-            .border(1.dp, if (isFavorite) Pink.copy(alpha = 0.35f) else CardBorder, RoundedCornerShape(16.dp))
+            .then(
+                if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp))
+                else Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(NightBlue)
+                    .border(1.dp, if (isFavorite) Pink.copy(alpha = 0.35f) else CardBorder, RoundedCornerShape(16.dp))
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -626,13 +663,22 @@ private fun SourceCard(
         // dřívějších dvou zvlášť + samostatného chip-boxu - čistší bez ztráty místa.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             SourceIcon(source = source, size = 36.dp, cornerRadius = 10.dp, fontSize = 14.sp)
+            if (useGlassStyle) {
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(source.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${contentTypeLabel(source.contentType)} · ${languageFlag(source.language)} ${source.language.uppercase()}",
+                        color = TextSecondary, fontSize = 12.sp,
+                    )
+                }
+            }
             // Odznak jako samostatna "kostka" mezi ikonou a tri teckami - drive prekryval
             // roh loga, coz nekdy schovavalo cast obrazku.
             if (source.isAdult) {
                 Spacer(Modifier.width(6.dp))
                 AdultBadgeCube()
             }
-            Spacer(Modifier.weight(1f))
+            if (!useGlassStyle) Spacer(Modifier.weight(1f))
             if (isFavorite) {
                 Icon(
                     TablerIcons.Heart,
@@ -676,6 +722,7 @@ private fun SourceCard(
                 }
             }
         }
+        if (useGlassStyle) return@Column
         Spacer(Modifier.height(8.dp))
         Text(
             text = source.name,
