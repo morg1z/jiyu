@@ -126,6 +126,27 @@ class Raw1001SourceTest {
     }
 
     @Test
+    fun `search filters multiple catalog pages in parallel batches preserving order and deduplicating`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when (path) {
+                    "/all-manga/1" -> MockResponse().setBody(
+                        """<a href="https://raw1001.net/manga/hero-one"><img alt="Hero One" src="/c1.jpg"></a>"""
+                    )
+                    "/all-manga/2" -> MockResponse().setBody(
+                        """<a href="https://raw1001.net/manga/hero-one"><img alt="Hero One" src="/c1.jpg"></a>
+                           <a href="https://raw1001.net/manga/hero-two"><img alt="Hero Two" src="/c2.jpg"></a>"""
+                    )
+                    else -> MockResponse().setBody("<html><body></body></html>")
+                }
+            }
+        }
+        val found = source.search("hero", 1)
+        assertEquals(listOf("Hero One", "Hero Two"), found.map { it.title })
+    }
+
+    @Test
     fun `malformed responses return empty list, not an exception`() = runTest {
         server.shutdown()
         server = MockWebServer()

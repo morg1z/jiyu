@@ -10,8 +10,10 @@ import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.fetchPagesBatched
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -136,15 +138,15 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
                 return@withContext parseGenreListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
             }
             // ComicBookPlus nemá vlastní fulltext endpoint (jen Google CSE),
-            // takže hledáme napříč prvními stránkami "latest uploads".
-            val results = mutableListOf<SManga>()
-            for (p in 0 until 5) {
+            // takže hledáme paralelně po 4 napříč prvními 5 stránkami "latest uploads".
+            fetchPagesBatched(firstPage = 0, maxPages = 5, batchSize = 4) { p ->
                 val doc = Jsoup.parse(get("$base/?cbplus=latestuploads_l_s_$p"))
                 val items = parseListing(doc)
-                if (items.isEmpty()) break
-                results += items.filter { it.title.contains(query, ignoreCase = true) }
+                PageBatch(
+                    items = items.filter { it.title.contains(query, ignoreCase = true) },
+                    isLast = items.isEmpty(),
+                )
             }
-            results
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
