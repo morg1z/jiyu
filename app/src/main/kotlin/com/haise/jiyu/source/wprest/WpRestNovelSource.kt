@@ -12,7 +12,11 @@ import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.novelText
 import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -22,6 +26,7 @@ import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Generický zdroj pro překladatelské blogy na WordPressu, kde jsou série
@@ -97,8 +102,158 @@ class WpRestNovelSource(
         return url
     }
 
-    private fun fetchCategories(url: String): List<SManga> =
-        JSONArray(getJson(url)).toObjects().mapNotNull { categoryToManga(it) }
+    /** URL fragmenty dekorativních ikon/emoji/donate tlačítek, které nesmí posloužit jako cover. */
+    private val ignoredCoverPatterns = listOf(
+        "s.w.org/", "gravatar.com/", "pixel.wp.com/", "patreon", "ko-fi",
+        "paypal", "discord", "/emoji", "smilies", "doubleclick",
+    )
+
+    private fun isUsableCoverUrl(url: String): Boolean {
+        if (!url.startsWith("http")) return false
+        val lower = url.lowercase(Locale.US)
+        return ignoredCoverPatterns.none { it in lower }
+    }
+
+    /**
+     * Cache obálek per categoryId (prázdný řetězec = ověřeno, že kategorie obálku nemá),
+     * aby opakované volání (přepnutí řazení popular/latest, hledání) nestahovalo stejné
+     * `_embed` / nejstarší příspěvky opakovaně.
+     */
+    private val categoryCoverCache = ConcurrentHashMap<Int, String>()
+
+    /**
+     * WordPress.com (`*.wordpress.com/wp-content/uploads/...`) vrací HTTP 403 s Automattic
+     * bot challenge (`_hcc`) pro výchozí Chrome/120 UA aplikace, zatímco oficiální
+     * WordPress.com Photon CDN (`https://i0.wp.com/{host}{path}`) vrací HTTP 200 (obrázek) bez výzvy
+     * (stejné CDN používá přímo samotný WordPress.com v HTML příspěvků). Self-hosted weby
+     * ponechává beze změny.
+     */
+    internal fun normalizeCoverUrl(url: String): String {
+        val parsed = url.toHttpUrlOrNull() ?: return url
+        val host = parsed.host.lowercase(Locale.US)
+        if (host.endsWith(".wordpress.com") && parsed.encodedPath.startsWith("/wp-content/uploads/")) {
+            val query = parsed.encodedQuery?.let { "?$it" }.orEmpty()
+            return "https://i0.wp.com/$host${parsed.encodedPath}$query"
+        }
+        return url
+    }
+
+    /**
+     * Extrahuje obálku z WP REST příspěvku: primárně z `_embedded.wp:featuredmedia[0].source_url`
+     * (přes parametr `_embed=wp:featuredmedia`), sekundárně z `jetpack_featured_media_url`
+     * (WordPress.com), a při `allowContentFallback = true` z prvního skutečného `<img>`
+     * v `content.rendered` (weby bez nastaveného Featured Image, např. oasistranslations).
+     */
+    private fun extractPostCover(post: JSONObject, allowContentFallback: Boolean = false): String? {
+        val embedded = post.optJSONObject("_embedded")
+            ?.optJSONArray("wp:featuredmedia")
+            ?.optJSONObject(0)
+            ?.optString("source_url")
+            ?.trim()
+            ?.takeIf(::isUsableCoverUrl)
+        if (embedded != null) return normalizeCoverUrl(embedded)
+
+        val jetpack = post.optString("jetpack_featured_media_url").trim()
+            .takeIf(::isUsableCoverUrl)
+        if (jetpack != null) return normalizeCoverUrl(jetpack)
+
+        if (!allowContentFallback) return null
+        val html = post.optJSONObject("content")?.optString("rendered").orEmpty()
+        if (html.isBlank()) return null
+        val doc = Jsoup.parse(html, root)
+        for (img in doc.select("img[src]")) {
+            val src = img.attr("abs:src").trim().ifBlank { img.attr("src").trim() }
+            if (isUsableCoverUrl(src)) return normalizeCoverUrl(src)
+        }
+        return null
+    }
+
+    /**
+     * Získá obálky pro zobrazené kategorie (série):
+     * 1. Jeden hromadný dotaz na posledních 100 příspěvků s `_embed=wp:featuredmedia` —
+     *    okamžitě pokryje kategorie, jejichž nedávné příspěvky mají Featured Image.
+     * 2. Pro zbývající neprázdné kategorie (max 20, paralelně po 4) dotaz na nejstarší
+     *    příspěvek kategorie s `_embed=wp:featuredmedia` a fallbackem na `<img>` v obsahu
+     *    (kde blogy bez Featured Image typicky ukládají obálku svazku 1).
+     */
+    private suspend fun fetchCategoryCovers(categoryIds: List<Int>): Map<Int, String> {
+        if (categoryIds.isEmpty()) return emptyMap()
+        val uncached = categoryIds.filter { !categoryCoverCache.containsKey(it) }
+        if (uncached.isEmpty()) {
+            return categoryIds.mapNotNull { cid ->
+                categoryCoverCache[cid]?.takeIf { it.isNotEmpty() }?.let { cid to it }
+            }.toMap()
+        }
+
+        val targetSet = uncached.toSet()
+        val found = HashMap<Int, String>()
+
+        // 1. Hromadný dotaz pro featured_media z posledních příspěvků
+        try {
+            val batchUrl = "$api/posts?per_page=100&_embed=wp:featuredmedia" +
+                "&_fields=categories,jetpack_featured_media_url,_links,_embedded"
+            val posts = JSONArray(getJson(batchUrl)).toObjects()
+            for (post in posts) {
+                val cover = extractPostCover(post, allowContentFallback = false) ?: continue
+                val cats = post.optJSONArray("categories") ?: continue
+                for (i in 0 until cats.length()) {
+                    val cid = cats.optInt(i, -1)
+                    if (cid in targetSet && cid !in found) {
+                        found[cid] = cover
+                        categoryCoverCache[cid] = cover
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+        }
+
+        // 2. Doplnění zbývajících kategorií (dávky po 4) přes nejstarší příspěvek kategorie
+        val missing = uncached.filter { it !in found }.take(20)
+        if (missing.isNotEmpty()) {
+            coroutineScope {
+                for (batch in missing.chunked(4)) {
+                    batch.map { cid ->
+                        async {
+                            try {
+                                val u = "$api/posts?categories=$cid&per_page=1&orderby=date&order=asc" +
+                                    "&_embed=wp:featuredmedia&_fields=jetpack_featured_media_url,_links,_embedded,content"
+                                val first = JSONArray(getJson(u)).optJSONObject(0)
+                                val url = first?.let { extractPostCover(it, allowContentFallback = true) }
+                                cid to (url ?: "")
+                            } catch (e: Exception) {
+                                e.rethrowIfControl()
+                                null
+                            }
+                        }
+                    }.awaitAll().filterNotNull().forEach { (cid, url) ->
+                        categoryCoverCache[cid] = url
+                        if (url.isNotEmpty()) found[cid] = url
+                    }
+                }
+            }
+        }
+
+        return categoryIds.mapNotNull { cid ->
+            categoryCoverCache[cid]?.takeIf { it.isNotEmpty() }?.let { cid to it }
+        }.toMap()
+    }
+
+    private suspend fun fetchCategories(url: String): List<SManga> {
+        val raw = JSONArray(getJson(url)).toObjects()
+        val parsed = raw.mapNotNull { c ->
+            val manga = categoryToManga(c) ?: return@mapNotNull null
+            Triple(c.optInt("id", -1), c.optInt("count", 0), manga)
+        }
+        val nonEmptyIds = parsed.mapNotNull { (cid, count, _) ->
+            cid.takeIf { it > 0 && count > 0 }
+        }.distinct()
+        val covers = fetchCategoryCovers(nonEmptyIds)
+        return parsed.map { (cid, _, manga) ->
+            val cover = covers[cid]
+            if (cover != null) manga.copy(coverUrl = cover) else manga
+        }
+    }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try { fetchCategories(categoriesUrl(page, filter)) }

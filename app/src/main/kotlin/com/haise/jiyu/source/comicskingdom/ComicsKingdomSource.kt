@@ -52,13 +52,54 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
+    /**
+     * Dotáhne oficiální obálky/loga sérií jedním dávkovým voláním WP REST
+     * `/ck_feature?include=...&_embed=wp:featuredmedia`. Pole `slug` v taxonomii
+     * `ck_feature_taxonomy` odpovídá přímo číselnému `id` příslušného `ck_feature`
+     * postu (ověřeno živě 2026-12-15: 24/24 u popular). Při chybě degraduje na
+     * prázdnou mapu bez pádu listingu.
+     */
+    private fun fetchFeatureCovers(featurePostIds: List<String>): Map<String, String> {
+        if (featurePostIds.isEmpty()) return emptyMap()
+        return try {
+            val include = featurePostIds.joinToString(",")
+            val raw = get("$api/ck_feature?include=$include&per_page=100&_embed=wp:featuredmedia&_fields=id,_links,_embedded")
+            val arr = JSONArray(raw)
+            val covers = HashMap<String, String>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val postId = o.optInt("id", -1).takeIf { it > 0 }?.toString() ?: continue
+                val mediaArr = o.optJSONObject("_embedded")?.optJSONArray("wp:featuredmedia") ?: continue
+                val sourceUrl = mediaArr.optJSONObject(0)?.optString("source_url")?.trim()
+                    ?.takeIf { it.startsWith("http") } ?: continue
+                covers[postId] = sourceUrl
+            }
+            covers
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            emptyMap()
+        }
+    }
+
     private fun parseFeatures(raw: String): List<SManga> {
         val arr = JSONArray(raw)
-        return (0 until arr.length()).mapNotNull { i ->
+        val parsed = (0 until arr.length()).mapNotNull { i ->
             val o = arr.getJSONObject(i)
             val termId = o.optInt("id", -1).takeIf { it > 0 } ?: return@mapNotNull null
             val name = o.optString("name").ifBlank { return@mapNotNull null }
-            SManga(sourceId = id, url = "/$termId", title = name, coverUrl = null, contentType = "COMIC")
+            val featurePostId = o.optString("slug").trim()
+                .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
+            Triple(termId, name, featurePostId)
+        }
+        val covers = fetchFeatureCovers(parsed.mapNotNull { it.third }.distinct())
+        return parsed.map { (termId, name, featurePostId) ->
+            SManga(
+                sourceId = id,
+                url = "/$termId",
+                title = name,
+                coverUrl = featurePostId?.let { covers[it] },
+                contentType = "COMIC",
+            )
         }
     }
 
