@@ -133,6 +133,33 @@ class ArabToonsSourceTest {
         assertTrue(pages[1].url.endsWith("/storage/mangas/e870cd58bea6bab5/be0c50c5853c/6b0c95716fc8a.webp"))
     }
 
+    @Test
+    fun `getChapterList fetches pages 2 to lastPage in parallel and preserves exact order`() = runTest {
+        val multiDetail = """
+            {"data":{
+              "mangaDetails":{"id":777,"title":"Long","slug":"long"},
+              "chapters":{"lastPage":3,"items":[{"id":3,"slug":"3","number":3,"title":null,"date":"2026-12-15T00:00:00Z"}]}
+            }}
+        """.trimIndent()
+        val chP2 = """{"data":{"items":[{"id":2,"slug":"2","number":2,"title":null,"date":"2026-12-14T00:00:00Z"}]}}"""
+        val chP3 = """{"data":{"items":[{"id":1,"slug":"1","number":1,"title":null,"date":"2026-12-13T00:00:00Z"}]}}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/manga/long" -> MockResponse().setBody(multiDetail)
+                    path == "/api/manga/777/chapters?page=2" -> MockResponse().setBody(chP2)
+                    path == "/api/manga/777/chapters?page=3" -> MockResponse().setBody(chP3)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val chapters = source.getChapterList(
+            com.haise.jiyu.source.SManga("ext:arabtoons", "${source.homepageUrl}/manga/long", "Long", null)
+        )
+        assertEquals(listOf(3f, 2f, 1f), chapters.map { it.chapterNumber })
+    }
+
     @Test(expected = SourceParseException::class)
     fun `restricted chapter throws SourceParseException`() = runTest {
         source.getPageList(

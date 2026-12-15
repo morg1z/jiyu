@@ -139,6 +139,8 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         try {
             val slug = manga.url.substringAfterLast("/").removeSuffix(".html")
             // Stránky jsou 0-indexované; prázdné řádky = konec.
+            // Záměrně strop batchSize=4 (výchozí): wuxiabox.com má pomalý origin (~28s u 3800+ kapitol),
+            // vyšší souběžnost by vedla k timeoutům/rate-limitu.
             val chapters = fetchPagesBatched(firstPage = 0, maxPages = 300) { page ->
                 val html = get("$base/e/extend/fy.php?page=$page&wjm=$slug")
                 val doc = Jsoup.parse(html, base)

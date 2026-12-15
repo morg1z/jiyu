@@ -20,6 +20,9 @@ import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.util.TallImageSlicer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -242,8 +245,18 @@ class DemonicScansSource @Inject constructor(
                 if (src.isBlank() || src.contains("free_ads") || src.contains("/ads/")) return@mapNotNull null
                 src
             }
-            rawUrls.flatMapIndexed { pageIndex, url -> sliceIfNeeded(chapter, pageIndex, url) }
-                .mapIndexed { i, p -> p.copy(index = i) }
+            // Paralelně v dávkách po 4 (vzor ComicHubFreeSource): sliceIfNeeded stahuje
+            // obrázek kvůli kontrole výšky; sekvenční průchod zdržoval otevření čtečky o sekundy.
+            val sliced = coroutineScope {
+                val acc = mutableListOf<Page>()
+                for (batch in rawUrls.withIndex().chunked(4)) {
+                    batch.map { (pageIndex, url) ->
+                        async { sliceIfNeeded(chapter, pageIndex, url) }
+                    }.awaitAll().forEach { acc += it }
+                }
+                acc
+            }
+            sliced.mapIndexed { i, p -> p.copy(index = i) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 

@@ -9,6 +9,7 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.fetchPagesParallel
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.parseChapterDate
 import com.haise.jiyu.util.rethrowIfControl
@@ -238,11 +239,11 @@ class ArabToonsSource(
                 ?: chaptersObj?.optJSONObject("pagination")?.optInt("lastPage", 1)
                 ?: 1
             if (mangaId > 0 && lastPage > 1) {
-                for (p in 2..lastPage.coerceAtMost(30)) {
+                // Paralelně v dávkách po 4 (známe lastPage z první odpovědi)
+                all += fetchPagesParallel(from = 2, toInclusive = lastPage.coerceAtMost(30), parallelism = 4) { p ->
                     val pageData = JSONObject(get("$root/api/manga/$mangaId/chapters?page=$p")).optJSONObject("data")
-                    val arr = pageData?.optJSONArray("items") ?: break
-                    if (arr.length() == 0) break
-                    all += parseChaptersArray(arr, manga.url, slug)
+                    val arr = pageData?.optJSONArray("items") ?: return@fetchPagesParallel emptyList()
+                    parseChaptersArray(arr, manga.url, slug)
                 }
             }
             all.distinctBy { it.url }

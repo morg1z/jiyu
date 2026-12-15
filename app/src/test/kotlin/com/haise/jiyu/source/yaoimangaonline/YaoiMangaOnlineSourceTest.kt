@@ -124,6 +124,27 @@ class YaoiMangaOnlineSourceTest {
     }
 
     @Test
+    fun `getAvailableTags paginates multiple tag pages in parallel batches and stops on short page`() = runTest {
+        val page1 = (1..100).joinToString(",", "[", "]") { """{"id":$it,"name":"Tag $it"}""" }
+        val page2 = """[{"id":101,"name":"Tag 101"},{"id":102,"name":"Tag 102"}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("&page=1&") -> MockResponse().setBody(page1)
+                    path.contains("&page=2&") -> MockResponse().setBody(page2)
+                    else -> MockResponse().setBody("[]")
+                }
+            }
+        }
+        val freshSource = YaoiMangaOnlineSource(redirectingClient(server))
+        val tags = freshSource.getAvailableTags()
+        assertEquals(102, tags.size)
+        assertEquals("1", tags.first().id)
+        assertEquals("102", tags.last().id)
+    }
+
+    @Test
     fun `malformed json leaves listing empty but propagates tag parse error`() = runTest {
         server.shutdown()
         server = MockWebServer()
