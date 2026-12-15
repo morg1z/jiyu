@@ -1,6 +1,8 @@
 package com.haise.jiyu.ui.detail
 
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.repository.DuplicatePairKey
+import com.haise.jiyu.data.repository.DuplicateVerificationResult
 import com.haise.jiyu.data.repository.LogicalChapters
 import kotlin.math.floor
 import kotlin.math.max
@@ -103,4 +105,30 @@ fun duplicationMarksForEdition(
         }
     }
     return result
+}
+
+/**
+ * Vizuální stav indikátoru duplicity na řádku kapitoly v detailu (JIYU-36).
+ *
+ * Řízený výhradně už nacachovanými výsledky on-demand obsahové verifikace – nikdy
+ * nespouští stahování na pozadí.
+ */
+enum class DupMarkerStatus {
+    /** Alespoň jeden kandidát řádku je obsahem potvrzen jako skutečná duplicita. */
+    VERIFIED,
+    /** Neověřeno, neprůkazné nebo momentálně nedostupné (výchozí výstražný stav). */
+    SUSPECTED,
+    /** Všichni kandidáti řádku byli obsahovou verifikací vyvráceni. */
+    REFUTED,
+}
+
+fun dupMarkerStatusForCandidates(
+    candidates: List<LogicalChapters.DuplicationCandidate>,
+    verifications: Map<DuplicatePairKey, DuplicateVerificationResult>,
+): DupMarkerStatus {
+    if (candidates.isEmpty()) return DupMarkerStatus.SUSPECTED
+    val results = candidates.map { verifications[DuplicatePairKey.of(it)] }
+    if (results.any { it is DuplicateVerificationResult.VerifiedDuplicate }) return DupMarkerStatus.VERIFIED
+    if (results.all { it is DuplicateVerificationResult.Refuted }) return DupMarkerStatus.REFUTED
+    return DupMarkerStatus.SUSPECTED
 }

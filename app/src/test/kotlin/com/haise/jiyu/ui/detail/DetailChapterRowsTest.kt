@@ -1,6 +1,9 @@
 package com.haise.jiyu.ui.detail
 
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.repository.DuplicatePairKey
+import com.haise.jiyu.data.repository.DuplicateUnavailableReason
+import com.haise.jiyu.data.repository.DuplicateVerificationResult
 import com.haise.jiyu.data.repository.LogicalChapters
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -167,5 +170,57 @@ class DetailChapterRowsTest {
             evidence = emptyList(), confident = false,
         )
         assertTrue(duplicationMarksForEdition(listOf(candidate), "A").isEmpty())
+    }
+
+    @Test
+    fun `dupMarkerStatusForCandidates povysi overenou duplicitu a utlumi vyvracenou`() {
+        val c1 = LogicalChapters.DuplicationCandidate(
+            firstNumber = 26f, firstEditionId = "A",
+            secondNumber = 28f, secondEditionId = "B",
+            evidence = listOf(LogicalChapters.DupEvidence.SameName("Arc")), confident = false,
+        )
+        val c2 = LogicalChapters.DuplicationCandidate(
+            firstNumber = 26f, firstEditionId = "A",
+            secondNumber = 29f, secondEditionId = "C",
+            evidence = listOf(LogicalChapters.DupEvidence.SameName("Arc")), confident = false,
+        )
+        val k1Swapped = DuplicatePairKey.of("B", 28f, "A", 26f)
+        val k2 = DuplicatePairKey.of(c2)
+
+        assertEquals(DupMarkerStatus.SUSPECTED, dupMarkerStatusForCandidates(listOf(c1), emptyMap()))
+        assertEquals(
+            DupMarkerStatus.SUSPECTED,
+            dupMarkerStatusForCandidates(
+                listOf(c1),
+                mapOf(k1Swapped to DuplicateVerificationResult.Unavailable(DuplicateUnavailableReason.OFFLINE)),
+            ),
+        )
+        assertEquals(
+            DupMarkerStatus.VERIFIED,
+            dupMarkerStatusForCandidates(
+                listOf(c1, c2),
+                mapOf(
+                    k1Swapped to DuplicateVerificationResult.VerifiedDuplicate(4, 4, 0.94f, 100L),
+                    k2 to DuplicateVerificationResult.Refuted(0, 4, 0.22f, 100L),
+                ),
+            ),
+        )
+        assertEquals(
+            DupMarkerStatus.REFUTED,
+            dupMarkerStatusForCandidates(
+                listOf(c1, c2),
+                mapOf(
+                    k1Swapped to DuplicateVerificationResult.Refuted(0, 4, 0.22f, 100L),
+                    k2 to DuplicateVerificationResult.Refuted(0, 4, 0.19f, 100L),
+                ),
+            ),
+        )
+        assertEquals(
+            DupMarkerStatus.SUSPECTED,
+            dupMarkerStatusForCandidates(
+                listOf(c1, c2),
+                mapOf(k1Swapped to DuplicateVerificationResult.Refuted(0, 4, 0.22f, 100L)),
+            ),
+        )
     }
 }

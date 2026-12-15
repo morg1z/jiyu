@@ -1406,6 +1406,27 @@
     <string name="dup_evidence_same_scanlator">Stejný scanlator</string>
     <string name="dup_evidence_close_pages">Podobný počet stránek (%1$d vs %2$d)</string>
     <string name="dup_evidence_same_window">Nahráno ve stejném okně</string>
+    <string name="detail_dup_marker_verified">Ověřená duplicita</string>
+    <string name="detail_dup_marker_refuted">Duplicita vyvrácena</string>
+    <string name="detail_dup_dialog_title_verified">Ověřená duplicita kapitoly</string>
+    <string name="detail_dup_dialog_title_refuted">Duplicita kapitoly vyvrácena</string>
+    <string name="detail_dup_status_verified">Ověřená duplicita</string>
+    <string name="detail_dup_status_refuted">Vyvráceno</string>
+    <string name="detail_dup_status_inconclusive">Neprůkazné</string>
+    <string name="detail_dup_status_unavailable">Nedostupné</string>
+    <string name="dup_evidence_content_verified">Ověřený obsah: shoda na %1$d z %2$d vnitřních stránek (%3$d %%)</string>
+    <string name="dup_evidence_content_refuted">Vyvráceno obsahem: shoda jen %1$d z %2$d vnitřních stránek</string>
+    <string name="dup_evidence_content_inconclusive">Obsah neprůkazný (%1$d z %2$d porovnaných stránek)</string>
+    <string name="detail_dup_verify_recommended">Doporučujeme ověřit obsah více stránek na vyžádání.</string>
+    <string name="detail_dup_progress_note">Pozice čtení se nikdy nepřesouvá automaticky.</string>
+    <string name="detail_dup_verifying">Porovnávám obsah více stránek…</string>
+    <string name="detail_dup_verify_action">Ověřit obsah stránek</string>
+    <string name="detail_dup_verify_retry">Zkusit ověření znovu</string>
+    <string name="detail_dup_unavailable_offline">Ověření nedostupné – zařízení je offline a kapitoly nejsou obě stažené.</string>
+    <string name="detail_dup_unavailable_source">Ověření nedostupné – zdroj neposkytuje přímé stránky k porovnání.</string>
+    <string name="detail_dup_unavailable_not_image">Ověření nedostupné – kapitola není obrázková.</string>
+    <string name="detail_dup_unavailable_scrambled">Ověření nedostupné – stránky zdroje používají šifrované dlaždice.</string>
+    <string name="detail_dup_unavailable_fetch">Ověření momentálně nedostupné – stránky se nepodařilo načíst.</string>
     <!-- JIYU-30: cross-edition navigace a nedostupné logické mezery ve čtečce -->
     <string name="reader_cross_edition_continue">Pokračuje v jiném vydání: %1$s</string>
     <string name="reader_gap_missing_single">Kapitola %1$d chybí</string>
