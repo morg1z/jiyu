@@ -113,6 +113,34 @@ object CommunitySources {
         m("ext:mangahub", "MangaHub", "https://mangahub.fr", "fr", adult = true, tag = "manga-genre", date = "d MMMM yyyy", tags = false),
         m("ext:mangamaniacs", "MangaManiacs", "https://mangamaniacs.org", "en", adult = true, tag = "manga-genre"),
         m("ext:manhwa68", "Manhwa68", "https://manhwa68.com", "en", adult = true, tag = "manga-genre"),
+        // Manhwaz (manhwaz.com) — obnoven 2026-12-15 (dříve odstraněn 2026-08-24 kvůli TCP timeoutu).
+        // Standardní Madara (/manga/{slug}/, /ajax/chapters/), ale WAF blokuje /page/N/?s=... (HTTP 403),
+        // zatímco /?s=...&post_type=wp-manga (&paged=N) vrací 200; žánrový archiv je /genres/{slug}/
+        // a div.post-status má jako první .summary-content rok vydání (Release) místo Status.
+        MadaraSource(
+            id = "ext:manhwaz",
+            name = "Manhwaz",
+            baseUrl = "https://manhwaz.com",
+            client = client,
+            selectors = com.haise.jiyu.source.madara.MadaraSelectors.DEFAULT.copy(
+                status = "div.post-content_item:has(h5:contains(Status)) .summary-content, div.post-status .summary-content",
+            ),
+            contentTypeOverride = "MANHWA",
+            listPath = "manga",
+            tagPrefix = "genres",
+            popularUrl = { root, page, orderby ->
+                if (page <= 1) "$root/manga/?m_orderby=$orderby" else "$root/manga/page/$page/?m_orderby=$orderby"
+            },
+            searchUrl = { root, query, page ->
+                val q = java.net.URLEncoder.encode(query, "UTF-8")
+                if (page <= 1) "$root/?s=$q&post_type=wp-manga" else "$root/?s=$q&post_type=wp-manga&paged=$page"
+            },
+            genreUrl = { root, slug, page ->
+                if (page <= 1) "$root/genres/$slug/" else "$root/genres/$slug/page/$page/"
+            },
+            languageOverride = "en",
+            inGlobalSearch = false,
+        ),
         // (ext:manhwatoon odstranen 2026-10: manhwatoon.com 301-> manhwatoon.me, ktery je nedostupny - mrtvy web.)
         m("ext:marmota", "Marmota", "https://marmota.me", "es", type = "COMIC", list = "comic", tag = "genero", date = "d 'de' MMMMM 'de' yyyy"),
         m("ext:mundo_manhwa", "MundoManhwa", "https://mundomanhwa.com", "es", tag = "manga-genre"),

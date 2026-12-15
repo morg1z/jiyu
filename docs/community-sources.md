@@ -15,6 +15,7 @@ a weby s jiným markupem, než jaký šablony čekají. Zdroje s vlastním parse
 | 3Asq | ar | MANGA |  | madara | 3asq.org | WARN |
 | Manga18x | en | HENTAI | ano | madara | manga18x.net | WARN |
 | Manhwa68 | en | HENTAI | ano | madara | manhwa68.com | WARN |
+| Manhwaz | en | MANHWA |  | madara | manhwaz.com | OK |
 | ManhwaToon | en | HENTAI | ano | madara | www.manhwatoon.com | WARN |
 | MundoManhwa | es | MANGA |  | madara | mundomanhwa.com | WARN |
 | RichtoScan | es | MANGA |  | madara | r1.richtoon.top | WARN |
@@ -163,6 +164,7 @@ re-library.com (WP REST model nesedí), knoxt.space (blokovaná odpověď).
 | Zdroj | Jazyk | Typ | Doména | Poznámka |
 |---|---|---|---|---|
 | ComicK Art | en | MANGA/MANHWA/MANHUA | comick.art | Neoficiální mirror ComicK (`ComicKArtSource`, id `comickart`). Na rozdíl od oficiálního api.comick.dev reálně servíruje stránky kapitol (`#sv-data` JSON → cdn1.comicknew.pictures). Vlastní DB — `hid` se nesdílí s api.comick.dev, sdílený je jen `slug`. Filtry: žánry/tagy (`/api/metadata`), řazení popular/latest/rating/title, cursor paginace. Ověřeno živě 2026-09-23 bez CF výzvy. |
+| Wuxiaworld | en | NOVEL | lite.wuxiaworld.com | Oficiální lightweight SSR varianta vydavatele Wuxiaworld/Kakao (`WuxiaWorldSource`, id `wuxiaworld`, nesouvisí se scraperem `wuxiaworldsite`). Katalog `/novels` s cursor stránkováním (`?after=`), server-side hledáním (`?q=`), řazením (`popular`/`new`/`name`/`rating`) a filtrem stavu (`ongoing`/`completed`/`hiatus`); kapitoly `?toc=N`, text `div#chapter-body p` (`REAL_TEXT`). **Globální hledání zapnuto** (`includeInGlobalSearch = true`): velmi rychlé a spolehlivé SSR (~80–160 ms, ~43 KB, bez CF/WAF). Advance/VIP kapitoly vrací `<div class="notice">` → explicitní `SourceParseException`. Ověřeno živě 2026-12-15. |
 
 ## Novela — agregovaný režim (AppMode.NOVEL)
 

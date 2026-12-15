@@ -40,7 +40,7 @@ class CommunitySourcesTest {
     fun `adult flag and content type are carried over`() {
         assertTrue("v katalogu mají být i 18+ zdroje", sources.any { it.isAdult })
         assertTrue(sources.any { !it.isAdult })
-        assertTrue(sources.all { it.contentType in setOf("MANGA", "COMIC") })
+        assertTrue(sources.all { it.contentType in setOf("MANGA", "MANHWA", "MANHUA", "COMIC") })
     }
 
     @Test
