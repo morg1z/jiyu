@@ -1076,6 +1076,7 @@
     <string name="tip_comick_title">FILTROS DE COMICK</string>
     <string name="tip_comick_body">Mantén pulsado el título ComicK en la barra superior para abrir los filtros de contenido — elige lo que quieres y no quieres ver.</string>
     <string name="main_screen_tab_history">Historial</string>
+    <string name="main_screen_tab_settings">Ajustes</string>
 
     <!-- Widget -->
     <string name="widget_library_label">Biblioteca</string>

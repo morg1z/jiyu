@@ -70,6 +70,8 @@ fun HistoryScreen(
     onResumeReading: (chapterId: String) -> Unit,
     onOpenManga: (mangaId: String) -> Unit = {},
     viewModel: HistoryViewModel = hiltViewModel(),
+    // embedded = true: uvnitr UpdatesHistoryScreen - statusBarsPadding a pozadi uz drzi obal.
+    embedded: Boolean = false,
 ) {
     val groupsNullable by viewModel.groups.collectAsStateWithLifecycle()
     val groups = groupsNullable ?: emptyList()
@@ -78,8 +80,7 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
-            .statusBarsPadding(),
+            .then(if (embedded) Modifier else Modifier.background(screenGradient).statusBarsPadding()),
     ) {
         // Hlavicka je lambda, protoze se vklada DOVNITR scrollovaneho obsahu - jinak zustava
         // viset nahore a obsah jezdi pod ni. statusBarsPadding je proto na obalu vys: na
@@ -192,7 +193,11 @@ fun HistoryScreen(
                     }
                     items(
                         items = group.items,
-                        key = { it.chapterId },
+                        // KRITICKE: key musi byt autoincrement `id`, ne chapterId - historie je
+                        // eventova (JIYU-22), takze opakovane precteni stejne kapitoly vytvori
+                        // v seznamu dva radky se shodnym chapterId a LazyColumn padne na
+                        // "Key was already used" (repro: precist si dvakrat totuz kapitolu).
+                        key = { it.id },
                     ) { entry ->
                         HistoryEntryRow(
                             entry = entry,
