@@ -31,6 +31,14 @@ class HDoujinSourceTest {
                     </a>
                 </div>
             </div>
+            <div class="story-card" data-story-id="696848" data-source-type="m">
+                <a href="/m/31839/kuretudenn-1" class="card-image-wrapper">
+                    <img src="https://d1.hentaithai.net/thumb/?img=image/2026/2026-12/31839/1.jpg" alt="Kuretudenn 1">
+                </a>
+                <div class="card-info">
+                    <a href="/m/31839/kuretudenn-1" class="card-title" title="Kuretudenn 1.0">Kuretudenn 1.0</a>
+                </div>
+            </div>
         </div>
         </body></html>
     """.trimIndent()
@@ -86,12 +94,15 @@ class HDoujinSourceTest {
     }
 
     @Test
-    fun `getPopular reads title and cover from the story-card wrapper`() = runTest {
+    fun `getPopular reads title and cover from both legacy en and new m story-cards`() = runTest {
         val result = source.getPopular(1)
-        assertEquals(1, result.size)
+        assertEquals(2, result.size)
         assertEquals("[Sunaba suzume] Strong Bidet 1", result[0].title)
         assertEquals("https://s1.hentaithai.net/thumb/?img=english/2026/2026-08-09/01332/1.webp", result[0].coverUrl)
         assertEquals("https://hdoujin.com/en/1332/sutorongubide-1-strong-bidet-1", result[0].url)
+        assertEquals("Kuretudenn 1.0", result[1].title)
+        assertEquals("https://d1.hentaithai.net/thumb/?img=image/2026/2026-12/31839/1.jpg", result[1].coverUrl)
+        assertEquals("https://hdoujin.com/m/31839/kuretudenn-1", result[1].url)
     }
 
     @Test

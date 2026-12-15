@@ -506,6 +506,7 @@ class LiveSourceInventoryAuditTest {
             val effReferer = hotlink ?: fallbackReferer
             client.newCall(
                 Request.Builder().url(url)
+                    .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
                     .apply { if (effReferer != null) header("Referer", effReferer) }
                     .get().build(),
             ).execute().use { resp ->

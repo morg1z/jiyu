@@ -24,6 +24,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.SourceRateLimitedException
 import com.haise.jiyu.source.interceptor.CloudflareInterceptor
 import com.haise.jiyu.source.interceptor.ComixImageInterceptor
@@ -200,6 +201,12 @@ internal val hotlinkRefererSuffixes = mapOf(
     // comix CDN (static.comix.li apod.) - pokryje hlavni domenu i subdomeny.
     // Domena se 2026-12 premistila z .to na .li (comix.to presmerovava na /user/domain-move).
     "comix.li" to "https://comix.li/",
+    // weebcentral obrazky bezi na subdomenach planeptune.us / lowee.us - suffix
+    // match pokryje hot.planeptune.us, scans-hot.planeptune.us, official.lowee.us apod.
+    "planeptune.us" to "https://weebcentral.com/",
+    "lowee.us" to "https://weebcentral.com/",
+    // AsuraScans CDN (cdn.asurascans.com) - vyzaduje browser UA + Referer na asurascans.com.
+    "asurascans.com" to "https://asurascans.com/",
     // ComicKArt CDN (cdn1/cdn2/n1.comicknew.pictures) - obalky i stranky kapitol
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.
@@ -272,22 +279,33 @@ private class GlobalComixCdnCookieInterceptor : Interceptor {
     }
 }
 
-private class HotlinkRefererInterceptor : Interceptor {
+internal class HotlinkRefererInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (request.header("Referer") != null) return chain.proceed(request)
+        val builder = request.newBuilder()
+        var modified = false
 
-        val host = request.url.host
-        val referer = hotlinkReferers[host]
-            ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
-            ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
-
-        val finalRequest = if (referer != null) {
-            request.newBuilder().header("Referer", referer).build()
-        } else {
-            request
+        // Coil / ImageHttpClient posila obrazkove pozadavky bez explicitniho User-Agent
+        // (OkHttp pak doplni "okhttp/4.x"), coz Cloudflare/WAF obrazkove CDN (napr.
+        // cdn.asurascans.com) odmitaji HTTP 403 (overeno zive: okhttp UA = 403, Chrome UA = 200).
+        // Nastavujeme jen kdyz request vlastni User-Agent nema.
+        if (request.header("User-Agent") == null) {
+            builder.header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            modified = true
         }
-        return chain.proceed(finalRequest)
+
+        if (request.header("Referer") == null) {
+            val host = request.url.host
+            val referer = hotlinkReferers[host]
+                ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
+                ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
+            if (referer != null) {
+                builder.header("Referer", referer)
+                modified = true
+            }
+        }
+
+        return chain.proceed(if (modified) builder.build() else request)
     }
 }
 

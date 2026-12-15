@@ -48,14 +48,17 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
 
     private fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
 
+    private val galleryPathRegex = Regex("""^/(?:m|n|en|th|jp|cn)/\d+/""")
+
     private fun parseGalleryList(doc: Document): List<SManga> =
         doc.select("div.story-card").mapNotNull { card ->
-            // URL schema se zmenilo /en/ -> /n/ (audit 2026-10) - bereme oboji.
-            val a = card.selectFirst("a.card-title[href^=\"/n/\"], a.card-title[href^=\"/en/\"]")
+            // URL schema se zmenilo /en/ -> /n/ -> /m/ (Faze 2, 2026-12-15) - bereme vsechny prefixy.
+            val a = card.selectFirst("a.card-title[href]")
+                ?.takeIf { galleryPathRegex.containsMatchIn(it.attr("href")) }
                 ?: return@mapNotNull null
             val url = a.absUrl("href").ifBlank { return@mapNotNull null }
             val title = a.text().trim().ifBlank { a.attr("title").trim() }.ifBlank { return@mapNotNull null }
-            val cover = card.selectFirst("img.cover-img")?.attr("src")?.trim()?.ifBlank { null }
+            val cover = card.selectFirst("img.cover-img, a.card-image-wrapper img")?.lazySrc()?.trim()?.ifBlank { null }
             SManga(sourceId = id, url = url, title = title, coverUrl = cover, contentType = "MANGA")
         }.distinctBy { it.url }
 

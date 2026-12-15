@@ -124,4 +124,10 @@ class OppaiStreamSourceTest {
         assertTrue(pages[0].url.endsWith("/the-regressed-man/1/1.jpg"))
         assertTrue(pages[14].url.endsWith("/the-regressed-man/1/15.jpg"))
     }
+
+    @Test
+    fun `source is marked isBroken after permanent HTOK replacement`() {
+        assertTrue(source.isBroken)
+        assertTrue(!source.brokenReason.isNullOrBlank())
+    }
 }

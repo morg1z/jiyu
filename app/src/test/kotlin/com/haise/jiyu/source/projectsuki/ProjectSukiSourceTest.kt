@@ -27,6 +27,21 @@ class ProjectSukiSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val searchHtml = """
+        <html><body>
+        <div class="col-6 col-sm-6 col-md-6 col-lg-6 browse">
+            <div class="mr-2 float-left">
+                <a class="inherit-color p-1" href="/book/202342">
+                    <img loading="auto" class="browse" src="/images/gallery/202342/thumb?">
+                </a>
+            </div>
+            <div class="details">
+                <h4><a class="inherit-color" href="/book/202342">Burial Sword Art</a></h4>
+            </div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
     private val detailHtml = """
         <html><body>
         <div class="col-4 col-md-3 strong" itemprop="author">Author:</div>
@@ -60,7 +75,7 @@ class ProjectSukiSourceTest {
                 val path = request.path.orEmpty()
                 return when {
                     path == "/browse/1" -> MockResponse().setBody(browseHtml)
-                    path.startsWith("/search") -> MockResponse().setBody(browseHtml)
+                    path.startsWith("/search") -> MockResponse().setBody(searchHtml)
                     path == "/book/12345" -> MockResponse().setBody(detailHtml)
                     path == "/read/12345/998/1" -> MockResponse().setBody(readerPage1Html)
                     path == "/read/12345/998/2" -> MockResponse().setBody(readerPage2Html)
@@ -88,9 +103,12 @@ class ProjectSukiSourceTest {
     }
 
     @Test
-    fun `search reuses browse card parsing`() = runTest {
-        val result = source.search("test")
+    fun `search parses details heading fallback and resolves relative cover URL`() = runTest {
+        val result = source.search("Burial")
         assertEquals(1, result.size)
+        assertEquals("Burial Sword Art", result[0].title)
+        assertEquals("/book/202342", result[0].url)
+        assertEquals("https://projectsuki.com/images/gallery/202342/thumb?", result[0].coverUrl)
     }
 
     @Test
