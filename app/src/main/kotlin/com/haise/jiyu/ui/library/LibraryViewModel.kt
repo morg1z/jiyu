@@ -78,25 +78,27 @@ class LibraryViewModel @Inject constructor(
     val categories: StateFlow<List<CategoryEntity>> = repository.observeCategories()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _selectedCategoryId = MutableStateFlow<String?>(null)
-    val selectedCategoryId: StateFlow<String?> = _selectedCategoryId.asStateFlow()
+    // JIYU-52: filtry/sort/kategorie persistovány v SavedStateHandle - přežijí
+    // process death (uživatel se vrátí přesně tam, kde byl, ne do resetnuté knihovny).
+    val selectedCategoryId: StateFlow<String?> = savedState.getStateFlow("libraryCategory", null)
 
     val contentTypeFilter = savedState.getStateFlow("libraryType", "ALL")
     fun setContentTypeFilter(type: String) { savedState["libraryType"] = type }
 
-    private val _readingStatusFilter = MutableStateFlow("ALL")
-    val readingStatusFilter: StateFlow<String> = _readingStatusFilter.asStateFlow()
-    fun setReadingStatusFilter(status: String) { _readingStatusFilter.value = status }
+    val readingStatusFilter: StateFlow<String> = savedState.getStateFlow("libraryReadingStatus", "ALL")
+    fun setReadingStatusFilter(status: String) { savedState["libraryReadingStatus"] = status }
 
     val searchQuery = savedState.getStateFlow("libraryQuery", "")
 
-    private val _sortOption = MutableStateFlow(LibrarySortOption.TITLE)
-    val sortOption: StateFlow<LibrarySortOption> = _sortOption.asStateFlow()
+    // Enumy jsou Serializable, SavedStateHandle je uloží přímo.
+    val sortOption: StateFlow<LibrarySortOption> = savedState.getStateFlow("librarySort", LibrarySortOption.TITLE)
 
-    private val _sortAscending = MutableStateFlow(true)
-    val sortAscending: StateFlow<Boolean> = _sortAscending.asStateFlow()
+    val sortAscending: StateFlow<Boolean> = savedState.getStateFlow("librarySortAsc", true)
 
-    private var randomSeed = System.currentTimeMillis()
+    // Seed náhodného řazení persistovaný, aby RANDOM po obnově neseřadilo znovu jinak.
+    private var randomSeed: Long
+        get() = savedState.get<Long>("libraryRandomSeed") ?: System.currentTimeMillis().also { savedState["libraryRandomSeed"] = it }
+        set(value) { savedState["libraryRandomSeed"] = value }
 
     // ── Počty kapitol ─────────────────────────────────────────────────────────
     // Atomické počty (total+unread z jednoho DB scanu, JIYU-21): null = ještě se
@@ -111,12 +113,12 @@ class LibraryViewModel @Inject constructor(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     internal val libraryResults: Flow<List<MangaEntity>> = combine(
         combine(
-            _selectedCategoryId.flatMapLatest { categoryId ->
+            selectedCategoryId.flatMapLatest { categoryId ->
                 if (categoryId == null) repository.observeLibrary()
                 else repository.observeLibraryInCategory(categoryId)
             },
             contentTypeFilter,
-            _readingStatusFilter,
+            readingStatusFilter,
         ) { list, typeFilter, statusFilter ->
             var result = if (typeFilter == "ALL") list else list.filter { it.contentType == typeFilter }
             if (statusFilter != "ALL") result = result.filter { it.readingStatus == statusFilter }
@@ -124,7 +126,7 @@ class LibraryViewModel @Inject constructor(
         },
         searchQuery,
         chapterCounts,
-        combine(_sortOption, _sortAscending, ::Pair),
+        combine(sortOption, sortAscending, ::Pair),
     ) { list, query, counts, (sort, ascending) ->
         val filtered = if (query.isBlank()) list
             else list.filter { m ->
@@ -342,14 +344,14 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun selectCategory(id: String?) { _selectedCategoryId.value = id }
+    fun selectCategory(id: String?) { savedState["libraryCategory"] = id }
 
     fun setSearchQuery(query: String) { savedState["libraryQuery"] = query }
 
     fun setSortOption(option: LibrarySortOption) {
         if (option == LibrarySortOption.RANDOM) randomSeed = System.currentTimeMillis()
-        if (_sortOption.value == option) _sortAscending.value = !_sortAscending.value
-        else { _sortOption.value = option; _sortAscending.value = true }
+        if (sortOption.value == option) savedState["librarySortAsc"] = !sortAscending.value
+        else { savedState["librarySort"] = option; savedState["librarySortAsc"] = true }
     }
 
     fun createCategory(name: String, colorHex: String) {
@@ -360,7 +362,7 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun deleteCategory(category: CategoryEntity) = viewModelScope.launch {
-        if (_selectedCategoryId.value == category.id) _selectedCategoryId.value = null
+        if (selectedCategoryId.value == category.id) savedState["libraryCategory"] = null
         repository.deleteCategory(category)
     }
 
