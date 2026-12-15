@@ -96,4 +96,28 @@ class EAHentaiSourceTest {
         assertEquals("https://i.eahentai.com/file/ea-gallery/galleries/hash1/image1.webp", pages[0].url)
         assertEquals("https://i.eahentai.com/file/ea-gallery/galleries/hash1/image5.webp", pages[4].url)
     }
+
+    @Test
+    fun `getPageList expands beyond preloaded window using gallery thumbnail count and supports jpg`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when (path) {
+                    "/" -> MockResponse().setBody(homeHtml)
+                    "/a/72154" -> MockResponse().setBody(
+                        "<html><body><img src=\"https://i.eahentai.com/file/ea-gallery/galleries/hash1/thumbnail/image12t.jpg\" /></body></html>"
+                    )
+                    "/a/72154/1" -> MockResponse().setBody(
+                        "<html><script>\"i.eahentai.com/file/ea-gallery/galleries/hash1/image1.jpg\",\"i.eahentai.com/file/ea-gallery/galleries/hash1/image2.jpg\"</script></html>"
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val manga = source.getPopular(1, MangaFilter())[0]
+        val pages = source.getPageList(source.getChapterList(manga)[0])
+        assertEquals(12, pages.size)
+        assertEquals("https://i.eahentai.com/file/ea-gallery/galleries/hash1/image1.jpg", pages.first().url)
+        assertEquals("https://i.eahentai.com/file/ea-gallery/galleries/hash1/image12.jpg", pages.last().url)
+    }
 }

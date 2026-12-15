@@ -1,6 +1,9 @@
 package com.haise.jiyu.source.vortexscans
 
+import com.haise.jiyu.source.MangaFilter
+import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.redirectingClient
+import com.haise.jiyu.util.SourceParseException
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -12,47 +15,100 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/**
- * Artist se na detailni strance vytahuje regexem z hydration-props (viz
- * komentar v VortexScansSource.kt), proto detail fixture obsahuje jeho
- * HTML-entity-escapovanou podobu presne tak, jak ji vraci realny web.
- * Kapitoly/stranky kopiruji aktualni server-renderovany markup webu.
- */
 class VortexScansSourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: VortexScansSource
 
-    private val listHtml = """
-        <html><body>
-        <a href="/series/test-series" title="Test Series"><img src="https://cdn.example.com/test.jpg" /></a>
-        </body></html>
+    private val queryPopularJson = """
+        {
+          "posts": [
+            {
+              "id": 874,
+              "slug": "lookismbig-deal",
+              "postTitle": "Lookism:Big Deal",
+              "featuredImage": "https://storage.vortexscans.org/upload/series/featured/4/cover.jpg",
+              "seriesType": "MANHWA",
+              "seriesStatus": "ONGOING",
+              "isNovel": false
+            },
+            {
+              "id": 900,
+              "slug": "sword-clan-novel",
+              "postTitle": "Sword Clan Novel",
+              "featuredImage": "https://storage.vortexscans.org/upload/series/featured/4/novel.jpg",
+              "seriesType": "MANHWA",
+              "seriesStatus": "ONGOING",
+              "isNovel": true
+            }
+          ]
+        }
     """.trimIndent()
 
-    private val detailHtml = """
-        <html><body>
-        <h1 itemprop="name">Test Series</h1>
-        <img itemprop="image" src="https://cdn.example.com/test.jpg" />
-        <p itemprop="description">A description.</p>
-        <span itemprop="genre">Action</span>
-        <script>{&quot;postId&quot;:[0,999],&quot;artist&quot;:[0,&quot;Some Artist&quot;]}</script>
-        </body></html>
+    private val genresJson = """
+        [
+          {"id": 1, "name": "Action"},
+          {"id": 9, "name": "Horror"}
+        ]
     """.trimIndent()
 
-    // Kapitoly jsou server-renderovane na ?tab=chapters jako odkazy
-    // "/series/{slug}/chapter-{n}" (realny web, postId/API se uz nepouziva).
-    private val chaptersHtml = """
-        <html><body>
-        <a href="/series/test-series/chapter-1">Chapter 1</a>
-        </body></html>
+    private val postJson = """
+        {
+          "totalChapterCount": 2,
+          "post": {
+            "id": 874,
+            "slug": "lookismbig-deal",
+            "postTitle": "Lookism:Big Deal",
+            "postContent": "<p>The story of the &lt;Lookism&gt; spin-off.</p>",
+            "featuredImage": "https://storage.vortexscans.org/upload/series/featured/4/cover.jpg",
+            "author": "PTJ",
+            "artist": "Studio",
+            "seriesType": "MANHWA",
+            "seriesStatus": "ONGOING",
+            "alternativeTitles": "Big Deal, Lookism Spin-Off",
+            "genres": [{"id": 1, "name": "Action"}],
+            "chapters": []
+          }
+        }
     """.trimIndent()
 
-    private val pagesHtml = """
-        <html><body>
-        <img src="https://storage.vortexscans.org//upload/series/test-series/abc123/01.webp" />
-        <img src="https://storage.vortexscans.org//upload/series/featured/9/cover.png" />
-        <img src="https://storage.vortexscans.org//upload/series/test-series/abc123/02.webp" />
-        </body></html>
+    private val chaptersJson = """
+        {
+          "post": {
+            "chapters": [
+              {"id": 61572, "slug": "chapter-2", "number": 2, "title": "Clash", "createdAt": "2026-12-15T13:52:56.117Z"},
+              {"id": 61564, "slug": "chapter-1", "number": 1, "title": "", "createdAt": "2026-12-15T13:22:42.104Z"}
+            ]
+          }
+        }
+    """.trimIndent()
+
+    private val chapterPagesJson = """
+        {
+          "chapter": {
+            "id": 61564,
+            "slug": "chapter-1",
+            "number": 1,
+            "isLockedByCoins": false,
+            "images": [
+              {"id": 2, "url": "https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp", "order": 1},
+              {"id": 1, "url": "https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp", "order": 0}
+            ]
+          }
+        }
+    """.trimIndent()
+
+    private val lockedChapterJson = """
+        {
+          "chapter": {
+            "id": 61599,
+            "slug": "chapter-99",
+            "number": 99,
+            "isLockedByCoins": true,
+            "price": 50,
+            "images": []
+          }
+        }
     """.trimIndent()
 
     @Before
@@ -62,10 +118,12 @@ class VortexScansSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/series/?page=") -> MockResponse().setBody(listHtml)
-                    path == "/series/test-series" -> MockResponse().setBody(detailHtml)
-                    path == "/series/test-series?tab=chapters" -> MockResponse().setBody(chaptersHtml)
-                    path == "/series/test-series/chapter-1" -> MockResponse().setBody(pagesHtml)
+                    path.startsWith("/api/query") -> MockResponse().setBody(queryPopularJson)
+                    path == "/api/genres" -> MockResponse().setBody(genresJson)
+                    path.startsWith("/api/post?postSlug=lookismbig-deal") -> MockResponse().setBody(postJson)
+                    path.startsWith("/api/chapters?postId=874") -> MockResponse().setBody(chaptersJson)
+                    path.startsWith("/api/chapter?mangaslug=lookismbig-deal&chapterslug=chapter-1") -> MockResponse().setBody(chapterPagesJson)
+                    path.startsWith("/api/chapter?mangaslug=lookismbig-deal&chapterslug=chapter-99") -> MockResponse().setBody(lockedChapterJson)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -80,59 +138,63 @@ class VortexScansSourceTest {
     }
 
     @Test
-    fun `getPopular parses card title and cover`() = runTest {
+    fun `getPopular parses REST posts, filters out novels and sends orderBy`() = runTest {
         val result = source.getPopular(1)
         assertEquals(1, result.size)
-        assertEquals("Test Series", result[0].title)
-        assertEquals("https://cdn.example.com/test.jpg", result[0].coverUrl)
+        assertEquals("Lookism:Big Deal", result[0].title)
+        assertEquals("/series/lookismbig-deal", result[0].url)
+        assertEquals("MANHWA", result[0].contentType)
+        assertEquals("ongoing", result[0].status)
+        assertTrue(server.takeRequest().path.orEmpty().contains("orderBy=totalViews"))
+
+        source.getPopular(1, MangaFilter(sortBy = "latest"))
+        assertTrue(server.takeRequest().path.orEmpty().contains("orderBy=updatedAt"))
     }
 
     @Test
-    fun `getPopular requests the listing WITH a trailing slash, to avoid the site's http-downgrade redirect`() = runTest {
-        // Overeno na realnem telefonu: "/series?page=1" (bez lomitka) dostane 301 na
-        // "http://..." (ne https) a Android takove pripojeni spravne odmitne jako
-        // cleartext - appka pak tise skoncila na prazdnem seznamu. S lomitkem web
-        // odpovi rovnou 200, zadne presmerovani. Stejna pricina jako u HiveToonsSource
-        // (oba bezi na Astro).
-        source.getPopular(1)
-        assertEquals("/series/?page=1", server.takeRequest().path)
+    fun `search passes searchTerm and getAvailableTags parses genres JSON`() = runTest {
+        val found = source.search("Lookism", 1)
+        assertEquals(1, found.size)
+        assertTrue(server.takeRequest().path.orEmpty().contains("searchTerm=Lookism"))
+
+        val tags = source.getAvailableTags()
+        assertEquals(listOf("1", "9"), tags.map { it.id })
+        assertEquals(listOf("Action", "Horror"), tags.map { it.label })
     }
 
     @Test
-    fun `search filters getPopular results by title`() = runTest {
-        assertEquals(1, source.search("Test", 1).size)
-        assertTrue(source.search("Nonexistent", 1).isEmpty())
-    }
-
-    @Test
-    fun `full flow parses details, chapters and pages`() = runTest {
+    fun `full flow parses details, paginated chapters and ordered pages`() = runTest {
         val manga = source.getPopular(1).first()
         val details = source.getMangaDetails(manga)
-        assertEquals("A description.", details.description)
+        assertEquals("The story of the <Lookism> spin-off.", details.description)
         assertEquals(listOf("Action"), details.genres)
-        assertEquals("Some Artist", details.author)
+        assertEquals("PTJ", details.author)
+        assertEquals("Studio", details.artist)
+        assertEquals(listOf("Big Deal", "Lookism Spin-Off"), details.alternateTitles)
 
         val chapters = source.getChapterList(manga)
-        assertEquals(1, chapters.size)
-        assertEquals(1f, chapters[0].chapterNumber)
-        assertEquals("/series/test-series/chapter-1", chapters[0].url)
+        assertEquals(2, chapters.size)
+        assertEquals(2f, chapters[0].chapterNumber)
+        assertEquals("Chapter 2 - Clash", chapters[0].name)
+        assertEquals("/series/lookismbig-deal/chapter-1", chapters[1].url)
+        assertTrue(chapters[1].dateUpload > 0)
 
-        val pages = source.getPageList(chapters[0])
-        // jen 01/02.webp - featured cover se filtruje
+        val pages = source.getPageList(chapters[1])
         assertEquals(2, pages.size)
-        assertEquals("https://storage.vortexscans.org//upload/series/test-series/abc123/01.webp", pages[0].url)
-        assertEquals("https://storage.vortexscans.org//upload/series/test-series/abc123/02.webp", pages[1].url)
+        assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp", pages[0].url)
+        assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp", pages[1].url)
     }
 
-    @Test
-    fun `malformed HTML returns empty list, not an exception`() = runTest {
-        server.shutdown()
-        server = MockWebServer()
-        server.dispatcher = object : Dispatcher() {
-            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("<html></html>")
-        }
-        server.start()
-        val emptySource = VortexScansSource(redirectingClient(server))
-        assertTrue(emptySource.getPopular(1).isEmpty())
+    @Test(expected = SourceParseException::class)
+    fun `locked chapter throws SourceParseException instead of silent empty list`() = runTest {
+        val locked = SChapter(
+            sourceId = "vortexscans",
+            mangaUrl = "/series/lookismbig-deal",
+            url = "/series/lookismbig-deal/chapter-99",
+            name = "Chapter 99",
+            chapterNumber = 99f,
+            dateUpload = 0L,
+        )
+        source.getPageList(locked)
     }
 }

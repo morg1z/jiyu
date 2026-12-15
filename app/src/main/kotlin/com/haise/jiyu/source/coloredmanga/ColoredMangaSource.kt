@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.coloredmanga
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -158,23 +159,42 @@ class ColoredMangaSource @Inject constructor(private val client: OkHttpClient) :
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    private fun parseChaptersFromHtml(html: String, mangaUrl: String, slug: String): List<SChapter> {
+        val doc = Jsoup.parse(html, mangaUrl)
+        return doc.select("a[href^=/$slug/chapter/]").mapNotNull { a ->
+            val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+            val num = href.trimEnd('/').substringAfterLast('/').toFloatOrNull() ?: return@mapNotNull null
+            val label = if (num == num.toLong().toFloat()) num.toLong().toString() else num.toString()
+            SChapter(
+                sourceId = id,
+                mangaUrl = mangaUrl,
+                url = href,
+                name = "Chapter $label",
+                chapterNumber = num,
+                dateUpload = 0L,
+            )
+        }.distinctBy { it.chapterNumber }
+    }
+
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val slug = manga.url.trimEnd('/').substringAfterLast('/')
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            doc.select("a[href^=/$slug/chapter/]").mapNotNull { a ->
-                val href = a.absUrl("href").ifBlank { return@mapNotNull null }
-                val num = href.trimEnd('/').substringAfterLast('/').toFloatOrNull() ?: return@mapNotNull null
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = "Chapter $num",
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }.distinctBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val detailHtml = get(manga.url)
+            val fromDetail = parseChaptersFromHtml(detailHtml, manga.url, slug)
+            if (fromDetail.isNotEmpty()) return@withContext fromDetail
+            val chaptersHtml = runCatching { get("${manga.url.trimEnd('/')}/chapters") }.getOrNull()
+            if (chaptersHtml != null) {
+                parseChaptersFromHtml(chaptersHtml, manga.url, slug)
+            } else {
+                emptyList()
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            if (e.message?.contains("451") == true) {
+                throw SourceParseException("Titul není dostupný z právních/regionálních důvodů (HTTP 451)", manga.url)
+            }
+            throw e
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

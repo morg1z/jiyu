@@ -480,11 +480,10 @@ class SourceManager @Inject constructor(
         MadaraSource(
             "lilymanga", "Lilymanga", "https://lilymanga.net", client,
             contentTypeOverride = "MANGA",
-            // "/gl/page/1/" web 301->"/gl/" a ta s query parametry serverove chybuje
-            // (HTTP 500 - audit 2026-11). Strana 1 proto jde na "/gl/?m_orderby=",
-            // "/gl/page/N/" az od strany 2.
+            // "/gl/" ignoriuje strankovani i m_orderby (vraci identicky obsah - Faze 2
+            // 2026-12-15); aktivni archiv "/ys/" paginuje i radi (views/latest) spravne.
             popularUrl = { root, page, orderby ->
-                if (page <= 1) "$root/gl/?m_orderby=$orderby" else "$root/gl/page/$page/?m_orderby=$orderby"
+                if (page <= 1) "$root/ys/?m_orderby=$orderby" else "$root/ys/page/$page/?m_orderby=$orderby"
             },
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
@@ -942,7 +941,13 @@ class SourceManager @Inject constructor(
         // Lagoon Scans - MangaThemesia jako Thunderscans, jen jina info-karta
         // (table.infotable misto div.imptdt), viz komentar ve tride.
         // Lagoon: "/manga/page/2/?order=" vrací stále stránku 1 (ověřeno živě) - stránkování funguje jen přes "?page=N".
-        MangaThemesiaSource("lagoonscans", "Lagoon Scans", "https://lagoonscans.com", client, hasChapterComments = true),
+        // Lagoon Scans - domena presunuta z lagoonscans.com (dnes landing stranka)
+        // na lagoonscans.net (Faze 2, 2026-12-15 - opravuje vyhledavani /?s= i legacy URL).
+        MangaThemesiaSource(
+            "lagoonscans", "Lagoon Scans", "https://lagoonscans.net", client,
+            hasChapterComments = true,
+            legacyHosts = setOf("lagoonscans.com", "www.lagoonscans.com"),
+        ),
         // ManhuaNext - genuine nezmeneny Madara, zadny prepis netreba.
         MadaraSource("manhuanext", "ManhuaNext", "https://manhuanext.com", client, contentTypeOverride = "MANHUA", selectors = MadaraSelectors(commentStyle = MadaraCommentStyle.WPDISCUZ),
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)

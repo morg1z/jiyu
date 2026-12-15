@@ -26,6 +26,15 @@ class WeebCentralSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val listPage2Html = """
+        <html><body>
+        <article class="bg-base-300 flex gap-4 p-4">
+            <a href="https://weebcentral.com/series/DEF456/Page-Two-Series"><img src="https://cdn.example.com/p2.jpg" /></a>
+            <a href="https://weebcentral.com/series/DEF456/Page-Two-Series" class="link-hover">Page Two Series</a>
+        </article>
+        </body></html>
+    """.trimIndent()
+
     private val detailHtml = """
         <html><head><meta property="og:image" content="https://cdn.example.com/test.jpg" /></head><body>
         <h1>Test Series</h1>
@@ -54,6 +63,7 @@ class WeebCentralSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
+                    path.startsWith("/search/data") && path.contains("offset=32") -> MockResponse().setBody(listPage2Html)
                     path.startsWith("/search/data") -> MockResponse().setBody(listHtml)
                     path == "/series/ABC123/Test-Series" -> MockResponse().setBody(detailHtml)
                     path == "/series/ABC123/full-chapter-list" -> MockResponse().setBody(chaptersHtml)
@@ -94,6 +104,16 @@ class WeebCentralSourceTest {
         val pages = source.getPageList(chapters[0])
         assertEquals(1, pages.size)
         assertEquals("https://cdn.example.com/test/1/01.jpg", pages[0].url)
+    }
+
+    @Test
+    fun `getPopular paginates via offset and limit query parameters`() = runTest {
+        val p1 = source.getPopular(1)
+        val p2 = source.getPopular(2)
+        assertEquals(1, p1.size)
+        assertEquals("Test Series", p1[0].title)
+        assertEquals(1, p2.size)
+        assertEquals("Page Two Series", p2[0].title)
     }
 
     @Test

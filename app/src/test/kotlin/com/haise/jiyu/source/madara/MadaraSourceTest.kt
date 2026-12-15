@@ -372,4 +372,86 @@ class MadaraSourceTest {
         assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/001.webp", pages[0].url)
         assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/002.webp", pages[1].url)
     }
+
+    @Test
+    fun `gedecomix custom mc-card MadaraSelectors parse listing, details, ajax chapters and pages`() = runTest {
+        val gedeListHtml = """
+            <html><body><div class="mc-grid">
+            <article class="mc-card">
+              <a class="mc-card__cover" href="${server.url("/porncomic/ai-collab-redoxa/")}">
+                <img src="https://gedecomix.com/static/2023/05/AI-Collab-Redoxa-386x556.webp" class="mc-card__img" alt="AI Collab [Redoxa]" />
+              </a>
+              <div class="mc-card__body">
+                <h2 class="mc-card__title"><a href="${server.url("/porncomic/ai-collab-redoxa/")}">AI Collab [Redoxa]</a></h2>
+              </div>
+            </article>
+            </div></body></html>
+        """.trimIndent()
+        val gedeDetailHtml = """
+            <html><body>
+            <span class="mc-tag mc-tag--status mc-tag--completed">Completed</span>
+            <div class="mc-summary__text"><p>Adult comic summary.</p></div>
+            </body></html>
+        """.trimIndent()
+        val gedeAjaxChaptersHtml = """
+            <ul class="main version-chap no-volumn">
+              <li class="wp-manga-chapter"><a href="${server.url("/porncomic/ai-collab-redoxa/ai-collab-2/")}">AI Collab 2</a></li>
+              <li class="wp-manga-chapter"><a href="${server.url("/porncomic/ai-collab-redoxa/ai-collab-1/")}">AI Collab 1</a></li>
+            </ul>
+        """.trimIndent()
+        val gedePagesHtml = """
+            <html><body>
+            <img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/1.jpg" />
+            <img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/2.jpg" />
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/porncomic/page/") -> MockResponse().setBody(gedeListHtml)
+                    path == "/porncomic/ai-collab-redoxa/" -> MockResponse().setBody(gedeDetailHtml)
+                    path == "/porncomic/ai-collab-redoxa/ajax/chapters/" -> MockResponse().setBody(gedeAjaxChaptersHtml)
+                    path == "/porncomic/ai-collab-redoxa/ai-collab-2/" -> MockResponse().setBody(gedePagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val gedeSource = MadaraSource(
+            id = "ext:gedecomix",
+            name = "GedeComix",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            selectors = MadaraSelectors(
+                listItem = "article.mc-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "h2.mc-card__title a, .post-title a, a[href]",
+                description = ".mc-summary__text, div.summary__content, div.description-summary",
+                status = ".mc-tag--status, div.post-status .summary-content, .post-content_item .summary-content",
+                chapterList = "li.wp-manga-chapter, .mc-chapter",
+                pageImage = "img.mc-rpage__img, div.reading-content img, div.page-break img",
+            ),
+            isAdultOverride = true,
+            listPath = "porncomic",
+            tagPrefix = "comics-tag",
+            supportsTags = false,
+        )
+
+        val list = gedeSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("AI Collab [Redoxa]", list[0].title)
+        assertEquals("https://gedecomix.com/static/2023/05/AI-Collab-Redoxa-386x556.webp", list[0].coverUrl)
+
+        val details = gedeSource.getMangaDetails(list[0])
+        assertEquals("Adult comic summary.", details.description)
+        assertEquals("Completed", details.status)
+
+        val chapters = gedeSource.getChapterList(list[0])
+        assertEquals(2, chapters.size)
+        assertEquals(2f, chapters[0].chapterNumber)
+
+        val pages = gedeSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://gedecomix.com/static/WP-manga/data/x/1.jpg", pages[0].url)
+        assertEquals("https://gedecomix.com/static/WP-manga/data/x/2.jpg", pages[1].url)
+    }
 }

@@ -93,7 +93,14 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
         val status = statusValues[filter.status]?.let { "&included_status=$it" }.orEmpty()
         val type = filter.comicTypes.firstOrNull()?.takeIf { it in siteTypes }
             ?.let { "&included_type=$it" }.orEmpty()
-        return "$base/search/data?sort=$s&order=$order&official=Any&anime=Any&adult=Any&text=$q&page=$page&display_mode=Full%20Display$tags$status$type"
+        // HTMX "load more" strankuje pres offset+limit (po 32 polozkach), nikoli ?page=N
+        // (overeno zive 2026-12-15: offset=0 vs offset=32 vraci odlisne tituly).
+        val offset = (page - 1).coerceAtLeast(0) * PAGE_SIZE
+        return "$base/search/data?sort=$s&order=$order&official=Any&anime=Any&adult=Any&text=$q&offset=$offset&limit=$PAGE_SIZE&display_mode=Full%20Display$tags$status$type"
+    }
+
+    private companion object {
+        const val PAGE_SIZE = 32
     }
 
     // /search stranka (Advanced Search) obsahuje statickou sadu checkboxu "Tags" -
@@ -125,15 +132,11 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
         // Pozor: "Latest" samotne (bez "Updates") vraci 307 presmerovani na chybovou
         // stranku - API prijima jen presne tenhle text.
         val sort = sortValues[filter.sortBy] ?: "Popularity"
-        // "/search/data" parametr "page" ignoruje - vraci identicky listing
-        // (audit DUP, overeno zive); HTMX "load more" pouziva jiny mechanismus.
-        if (page > 1) return@withContext emptyList()
         try { parseList(get(searchData("", page, sort, filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        if (page > 1) return@withContext emptyList()
         try { parseList(get(searchData(query, page, "Best Match", filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
