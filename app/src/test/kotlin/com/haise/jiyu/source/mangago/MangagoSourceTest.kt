@@ -139,6 +139,30 @@ class MangagoSourceTest {
     }
 
     @Test
+    fun `source is marked isBroken and encrypted imgsrcs reader payload returns empty pages safely`() = runTest {
+        assertTrue(source.isBroken)
+        assertTrue(!source.brokenReason.isNullOrBlank())
+
+        // Vzor živého HTML čtečky mangago.me (2026-12-15): místo plaintext newImglist
+        // obsahuje jen zašifrovaný base64 string `var imgsrcs = '...'` + obfuskovaný chapter_ini.js
+        val encryptedReaderHtml = """
+            <html><head>
+            <script src="https://pic1.mangapicgallery.com/js/chapter_ini.js?900"></script>
+            <script src="https://pic1.mangapicgallery.com/js/chapter.js?895"></script>
+            </head><body>
+            <script>var imgsrcs = 'vVScDjvCadlIGUVWdplMQwd9euVN/1ab4/NUOIVCb7hE9Ht88kVgp7802Yyv1c6pD8';</script>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(encryptedReaderHtml)
+        }
+        val pages = source.getPageList(
+            com.haise.jiyu.source.SChapter("mangago", "/read-manga/test-series", "/read-manga/test-series/chapter-1", "Ch 1", 1f, 0L)
+        )
+        assertTrue(pages.isEmpty())
+    }
+
+    @Test
     fun `malformed HTML returns empty list, not an exception`() = runTest {
         server.shutdown()
         server = MockWebServer()

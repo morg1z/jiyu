@@ -31,6 +31,13 @@ class MangagoSource @Inject constructor(
     override val id = "mangago"
     override val name = "Mangago"
     override val isAdult = true // dominantne yaoi/BL katalog s explicitnim obsahem
+    // Fáze 3 triáž (2026-12-15): čtečka šifruje stránky v `var imgsrcs = '<base64>'`
+    // (AES-CBC + canvas unscrambling přes 340+ KB obfuskované `chapter_ini.js` /
+    // `chapter_init.js` / `chapter.js`), detail pod mobilním CHROME_UA nedodává
+    // `#chapter_table` a při opakovaných dotazech spouští Cloudflare Managed Challenge.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Čtečka Mangago používá šifrované imgsrcs + obfuskovaný JS dekodér (chapter_ini.js) s canvas scramblingem a Cloudflare výzvy"
     override val homepageUrl get() = base
     private val base = "https://www.mangago.me"
 

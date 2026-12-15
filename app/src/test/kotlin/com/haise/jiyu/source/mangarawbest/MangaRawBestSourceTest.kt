@@ -97,6 +97,29 @@ class MangaRawBestSourceTest {
     }
 
     @Test
+    fun `source is marked isBroken and obfuscated cipher-pages reader returns empty list safely`() = runTest {
+        assertTrue(source.isBroken)
+        assertTrue(!source.brokenReason.isNullOrBlank())
+
+        // Vzor živého HTML čtečky mangaraw.best (2026-12-15): bez img.chapter-image,
+        // obrázky řeší obfuskovaný /js/bookmark.js?id=... s 2D canvas paint scramblingem
+        val cipherReaderHtml = """
+            <html><body>
+            <div id="chapter-pages" data-cipher-path="kingudamu/di-1hua" data-cipher-decoder="/js/bookmark.js?id=d4b0d68261c3" data-alt-prefix="キングダム 第1話">
+              <div data-cipher-status><p data-cipher-loading>画像を読み込み中…</p></div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(cipherReaderHtml)
+        }
+        val pages = source.getPageList(
+            com.haise.jiyu.source.SChapter("mangarawbest", "/raw/kingudamu", "/raw/kingudamu/di-1hua", "第1話", 1f, 0L)
+        )
+        assertTrue(pages.isEmpty())
+    }
+
+    @Test
     fun `malformed responses return empty list, not an exception`() = runTest {
         server.shutdown()
         server = MockWebServer()
