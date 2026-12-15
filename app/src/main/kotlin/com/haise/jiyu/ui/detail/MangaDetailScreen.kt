@@ -71,6 +71,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 
@@ -186,10 +187,10 @@ fun MangaDetailScreen(
     var showChapterOverflowMenu by remember { mutableStateOf(false) }
     var showDownloadNDialog by remember { mutableStateOf(false) }
     var showTranslateNDialog by remember { mutableStateOf(false) }
-    var chapterSearchActive by remember { mutableStateOf(false) }
-    var chapterGridView by remember { mutableStateOf(false) }
-    var groupByVolume by remember { mutableStateOf(false) }
-    var chapterPage by remember { mutableStateOf(0) }
+    var chapterSearchActive by rememberSaveable { mutableStateOf(false) }
+    var chapterGridView by rememberSaveable { mutableStateOf(false) }
+    var groupByVolume by rememberSaveable { mutableStateOf(false) }
+    var chapterPage by rememberSaveable { mutableStateOf(0) }
     // Bug fix - stránka stránkovaného seznamu kapitol (viz "else" větev níž, `pageChapters`)
     // se dřív nikdy neresetovala při přepnutí Nejnovější/Nejstarší ani při filtrování - kdo
     // byl např. na stránce 4 a přepnul řazení, uviděl stránku 4 úplně jiného (obráceného)

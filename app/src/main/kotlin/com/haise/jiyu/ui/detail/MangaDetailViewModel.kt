@@ -79,7 +79,7 @@ import com.haise.jiyu.util.report
 
 @HiltViewModel
 class MangaDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val repository: MangaRepository,
     private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
@@ -336,19 +336,17 @@ class MangaDetailViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── Řazení + filtrování kapitol ───────────────────────────────────────────
-    private val _sortAscending = MutableStateFlow(false)
-    val sortAscending: StateFlow<Boolean> = _sortAscending.asStateFlow()
+    // JIYU-52: razeni/filtry seznamu kapitol persistovany v SavedStateHandle -
+    // preziji process death (klice jsou per nav-backstack-entry, tj. per-manga).
+    val sortAscending: StateFlow<Boolean> = savedStateHandle.getStateFlow("chapterSortAsc", false)
 
-    private val _chapterFilter = MutableStateFlow("")
-    val chapterFilter: StateFlow<String> = _chapterFilter.asStateFlow()
+    val chapterFilter: StateFlow<String> = savedStateHandle.getStateFlow("chapterQuery", "")
 
-    private val _statusFilter = MutableStateFlow("ALL")
-    val statusFilter: StateFlow<String> = _statusFilter.asStateFlow()
-    fun setStatusFilter(filter: String) { _statusFilter.value = filter }
+    val statusFilter: StateFlow<String> = savedStateHandle.getStateFlow("chapterStatusFilter", "ALL")
+    fun setStatusFilter(filter: String) { savedStateHandle["chapterStatusFilter"] = filter }
 
-    private val _selectedScanlator = MutableStateFlow<String?>(null)
-    val selectedScanlator: StateFlow<String?> = _selectedScanlator.asStateFlow()
-    fun setScanlator(s: String?) { _selectedScanlator.value = s }
+    val selectedScanlator: StateFlow<String?> = savedStateHandle.getStateFlow("chapterScanlator", null)
+    fun setScanlator(s: String?) { savedStateHandle["chapterScanlator"] = s }
 
     private val _rawChapters: Flow<List<ChapterEntity>> = repository.observeChapters(mangaId)
 
@@ -358,10 +356,10 @@ class MangaDetailViewModel @Inject constructor(
 
     val chapters: StateFlow<List<ChapterEntity>> = combine(
         _rawChapters,
-        _sortAscending,
-        _chapterFilter,
-        _statusFilter,
-        _selectedScanlator,
+        sortAscending,
+        chapterFilter,
+        statusFilter,
+        selectedScanlator,
     ) { list, asc, textFilter, statusFilter, scanlator ->
         var result = list
         if (textFilter.isNotBlank()) {
@@ -979,9 +977,9 @@ class MangaDetailViewModel @Inject constructor(
 
     // ── Akce ──────────────────────────────────────────────────────────────────
 
-    fun toggleSort() { _sortAscending.value = !_sortAscending.value }
+    fun toggleSort() { savedStateHandle["chapterSortAsc"] = !sortAscending.value }
 
-    fun setChapterFilter(query: String) { _chapterFilter.value = query }
+    fun setChapterFilter(query: String) { savedStateHandle["chapterQuery"] = query }
 
     fun markAllRead() {
         viewModelScope.launch {

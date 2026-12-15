@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -81,7 +82,7 @@ fun UpdatesScreen(
     val updates      by viewModel.updates.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val refreshError by viewModel.refreshError.collectAsStateWithLifecycle()
-    var showOnlyUnread by remember { mutableStateOf(false) }
+    var showOnlyUnread by rememberSaveable { mutableStateOf(false) }
     val loadedUpdates = updates ?: emptyList()
     val displayedUpdates = if (showOnlyUnread) loadedUpdates.filter { !it.read } else loadedUpdates
 
