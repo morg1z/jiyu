@@ -1,0 +1,209 @@
+package com.haise.jiyu.source.comichubfree
+
+import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.MangaFilter
+import com.haise.jiyu.source.MangaSource
+import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.SChapter
+import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.bodyOrThrow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
+import java.text.SimpleDateFormat
+import java.util.Locale
+import javax.inject.Inject
+import javax.inject.Singleton
+
+/**
+ * ComicHubFree (comichubfree.com) - americké superhrdinské komiksy (DC/Marvel/indie),
+ * aktuální vydání (Absolute Superman, Batman 2025, X-Men 2024...).
+ *
+ * Vetting 2026-12-15: žádný redirect chain, žádné malvertising signatury v HTML
+ * (popads/exoclick/trafficjunky apod. negativní), obrázky servírované přímo z domény
+ * bez meziredirectů, živý katalog 100 titulů/stránka. Narozdíl od zaparkovaných/
+ * TDS domén (viewcomic.online, novelbin.net) je web čistý.
+ *
+ * Struktura (čistý SSR HTML, žádné AJAX):
+ * - katalog `/comic-list?page=N` (100 titulů/stránka), latest `/comic-updates`
+ * - žánry jako cesty `/{genre}-comic` (action-comic, comedy-comic...) = tag taxonomie
+ * - detail `/comic/{slug}` - tabulka issue s `<time datetime>`, čtečka
+ *   `/{slug}/issue-{N}/{page}` stránkovaná po jedné stránce, obrázek vždy v HTML
+ *
+ * Čtečka je per-page (1 request na stránku) - stejný model jako comicbookplus.
+ */
+@Singleton
+class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
+
+    override val id = "comichubfree"
+    override val name = "ComicHubFree"
+    override val contentType = "COMIC"
+    override val homepageUrl = "https://comichubfree.com"
+    private val base = "https://comichubfree.com"
+
+    override val supportsSortOrder: Boolean get() = true
+    override val supportsStatusFilter: Boolean get() = true
+    override val availableStatuses: List<String> get() = listOf("ongoing", "completed")
+
+    private fun get(url: String): Document {
+        val req = Request.Builder().url(url)
+            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .build()
+        val html = client.newCall(req).execute().use { it.bodyOrThrow(url) }
+        return Jsoup.parse(html, base)
+    }
+
+    private fun getRaw(url: String): String {
+        val req = Request.Builder().url(url)
+            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .build()
+        return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+    }
+
+    /** Karty titulů - společné pro katalog, žánr, search i updates. Odkaz `/comic/{slug}`
+     * nese název, cover je deterministický `/images/series/{slug}.jpg` (preferujeme ale
+     * skutečný <img> z karty, když je přítomen). */
+    private fun parseCards(doc: Document): List<SManga> {
+        val out = LinkedHashMap<String, SManga>()
+        for (a in doc.select("a[href*=/comic/]")) {
+            val href = a.attr("abs:href")
+            val slug = href.substringAfter("/comic/", "").trim('/')
+            if (slug.isBlank() || slug.contains('/')) continue
+            val img = a.selectFirst("img")
+            val rawTitle = a.ownText().trim()
+                .ifBlank { img?.attr("alt")?.trim().orEmpty() }
+                .ifBlank { a.text().trim() }
+            if (rawTitle.length < 2) continue
+            val cover = img?.attr("abs:src")?.takeIf { it.isNotBlank() }
+                ?: "$base/images/series/$slug.jpg"
+            out.getOrPut(slug) {
+                SManga(sourceId = id, url = "/comic/$slug", title = rawTitle, coverUrl = cover, contentType = contentType)
+            }
+        }
+        return out.values.toList()
+    }
+
+    override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        // Žánr má přednost - archiv žánru nerozlišuje popular/latest (stejná konvence jako BatCave).
+        val genre = filter.genres.firstOrNull()
+        val url = when {
+            genre != null -> "$base/$genre-comic" + if (page > 1) "?page=$page" else ""
+            filter.sortBy == "latest" -> "$base/comic-updates" + if (page > 1) "?page=$page" else ""
+            filter.status == "completed" -> "$base/completed-comic" + if (page > 1) "?page=$page" else ""
+            else -> "$base/comic-list" + if (page > 1) "?page=$page" else ""
+        }
+        parseCards(get(url))
+    }
+
+    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        val q = java.net.URLEncoder.encode(query, "UTF-8")
+        val url = "$base/search-comic?key=$q" + if (page > 1) "&page=$page" else ""
+        parseCards(get(url))
+    }
+
+    override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
+        val url = if (manga.url.startsWith("http")) manga.url else base + manga.url
+        val doc = get(url)
+        val slug = manga.url.substringAfter("/comic/", manga.url).trim('/')
+        // Titulek web nemá v <h1> - je v <title> ve tvaru "Absolute Superman Comics Online | ComicHubFree"
+        val title = doc.selectFirst("title")?.text()
+            ?.replace(Regex("""\s*Comics Online\s*\|\s*ComicHubFree\s*$"""), "")
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: manga.title
+        // Cover na detailu hostuje blogger.googleusercontent.com (Google CDN), v kartách
+        // deterministicke /images/series/{slug}.jpg - preferujeme skutecny detailni
+        val cover = doc.selectFirst("img[src*=blogger.googleusercontent.com]")?.attr("abs:src")
+            ?: doc.selectFirst("img[src*=/images/series/]")?.attr("abs:src")
+            ?: manga.coverUrl
+            ?: "$base/images/series/$slug.jpg"
+        val desc = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()
+            ?.takeIf { it.length > 30 }
+        val bodyText = doc.body().text()
+        val status = when {
+            bodyText.contains("Ongoing", ignoreCase = true) -> "ongoing"
+            bodyText.contains("Completed", ignoreCase = true) -> "completed"
+            else -> null
+        }
+        manga.copy(
+            title = title, coverUrl = cover, description = desc, status = status,
+        )
+    }
+
+    override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
+        val url = if (manga.url.startsWith("http")) manga.url else base + manga.url
+        val doc = get(url)
+        val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        val out = mutableListOf<SChapter>()
+        for (a in doc.select("a[href*=/issue-]")) {
+            val href = a.attr("abs:href")
+            val issuePath = href.removePrefix(base).trim('/')
+            if (!issuePath.contains("/issue-")) continue
+            val num = issuePath.substringAfter("/issue-", "")
+                .replace(Regex("[^0-9.].*$"), "").toFloatOrNull() ?: continue
+            // datum vydání je ve stejném <tr> v <time datetime> - přímé parsování ISO data
+            val datetime = a.closest("tr")?.selectFirst("time")?.attr("datetime")
+            val date = datetime?.let { runCatching { df.parse(it)?.time }.getOrNull() } ?: 0L
+            out += SChapter(
+                sourceId = id, mangaUrl = manga.url, url = "/$issuePath",
+                name = a.text().trim().ifBlank { "Issue #$num" },
+                chapterNumber = num, dateUpload = date,
+            )
+        }
+        out.distinctBy { it.url }.sortedBy { it.chapterNumber }
+    }
+
+    /** Čtečka `/{slug}/issue-{N}/{page}` - každá stránka je samostatný HTML dokument
+     * s jedním obrázkem. Počet stránek z `select[name=page_select] option` (value je
+     * plná URL, číslo stránky je text optionu; stránka 1 je base URL, 2+ jsou `/N`).
+     * Obrázek poznáme podle `/issue-` v URL (ostatní jpg na stránce jsou logo/share/covers). */
+    override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
+        val firstUrl = if (chapter.url.startsWith("http")) chapter.url else base + chapter.url
+        val firstHtml = getRaw(firstUrl)
+        val pageCount = Jsoup.parse(firstHtml, base).select("select[name=page_select] option")
+            .mapNotNull { it.text().trim().toIntOrNull() }.maxOrNull() ?: 1
+        val imgRe = Regex("""https://comichubfree\.com/[^"'\s]+/issue-[^"'\s]+\.(?:jpg|jpeg|png|webp)""")
+        val pages = mutableListOf<Page>()
+        imgRe.find(firstHtml)?.let { pages += Page(index = 0, url = it.value) }
+        if (pageCount > 1) {
+            // paralelně po 4 - sekvenční fetch 30+ stránkového issue by trhal desítky
+            // sekund; 4 souběžné jsou slušné vůči webu i rychlé pro čtenáře
+            val fetched = mutableListOf<Pair<Int, String>>()
+            for (batch in (2..pageCount).chunked(4)) {
+                batch.map { p ->
+                    async {
+                        runCatching {
+                            imgRe.find(getRaw("$firstUrl/$p"))?.value?.let { p to it }
+                        }.getOrNull()
+                    }
+                }.awaitAll().filterNotNullTo(fetched)
+            }
+            fetched.sortedBy { it.first }
+                .forEach { (p, img) -> pages += Page(index = p - 1, url = img) }
+        }
+        pages
+    }
+
+    /** Žánrová taxonomie z navigace webu (`/{genre}-comic` cesty) - ověřeno proti
+     * homepage 2026-12-15. Statický seznam: web nemá samostatný endpoint s přehledem
+     * žánrů a navigace je invariantní. */
+    override suspend fun getAvailableTags(): List<FilterTag> = GENRES
+
+    companion object {
+        private val GENRES = listOf(
+            "action", "adventure", "anthology", "anthropomorphic", "biography",
+            "comedy", "crime", "cyberpunk", "demons", "drama", "fantasy",
+            "historical", "horror", "martial-arts", "mystery", "mythology",
+            "psychological", "romance", "sci-fi", "superhero", "supernatural",
+            "thriller", "war", "western",
+        ).map { FilterTag(id = it, label = it.replace('-', ' ')
+            .replaceFirstChar { c -> c.uppercase(Locale.US) }, kind = "genre") }
+    }
+}
