@@ -1,6 +1,9 @@
 package com.haise.jiyu.source.mangaworld
 
+import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.redirectingClient
+import com.haise.jiyu.util.SourceParseException
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -8,10 +11,18 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
+/**
+ * Fixtury podle živého HTML na `www.mangaworld.me` (ověřeno 2026-12-15 po přesunu
+ * z `www.mangaworld.mx`): karty `article.archive-card`, detail `.manga-info` /
+ * `p.manga-plot`, kapitoly `ul.ch-list li.ch-row a.ch`, a všechny stránky kapitoly
+ * přímo v `img.reader-page` včetně smíšených přípon `.jpg`/`.png`.
+ */
 class MangaWorldSourceTest {
 
     private lateinit var server: MockWebServer
@@ -19,31 +30,67 @@ class MangaWorldSourceTest {
 
     private val listHtml = """
         <html><body>
-        <div class="entry">
-          <a class="thumb" href="https://www.mangaworld.mx/manga/1/test-series" title="Test Series">
-            <img src="https://cdn.example.com/cover.jpg"/>
-          </a>
-          <a class="manga-title" href="https://www.mangaworld.mx/manga/1/test-series" title="Test Series">Test Series</a>
+        <div id="filter-genre">
+          <ul class="filter-options">
+            <li><label class="check"><input type="checkbox" name="genre" value="azione"><span class="check-label">Azione</span></label></li>
+            <li><label class="check"><input type="checkbox" name="genre" value="commedia"><span class="check-label">Commedia</span></label></li>
+          </ul>
+        </div>
+        <div class="archive-grid">
+          <article class="card archive-card">
+            <a class="card-cover" href="https://www.mangaworld.me/manga/1708/one-piece" title="One Piece">
+              <img src="https://cdn.mangaworld.me/mangas/one-piece.jpg" alt="One Piece">
+            </a>
+            <div class="card-body">
+              <h3 class="card-title"><a href="https://www.mangaworld.me/manga/1708/one-piece" title="One Piece">One Piece</a></h3>
+            </div>
+          </article>
         </div>
         </body></html>
     """.trimIndent()
 
     private val detailHtml = """
-        <html><head><meta name="description" content="A test summary."/></head><body>
-        <div class="thumb"><img src="https://cdn.example.com/cover.jpg"/></div>
-        <h1 class="name bigger">Test Series</h1>
-        <a href="https://www.mangaworld.mx/archive?genre=azione">Azione</a>
-        <a href="https://www.mangaworld.mx/archive?genre=commedia">Commedia</a>
-        <a href="https://www.mangaworld.mx/archive?status=ongoing">In corso</a>
-        <a href="https://www.mangaworld.mx/archive?author=Test%20Author">Test Author</a>
-        <div class="chapter"><a class="chap" href="https://www.mangaworld.mx/manga/1/test-series/read/abc1" title="Test Series Capitolo 01"><span>Capitolo 01</span><i class="chap-date">08 Ottobre 2020</i></a></div>
+        <html><head><meta name="description" content="Meta fallback."/></head><body>
+        <header>
+          <div class="dd-panel dd-genres" id="dd-genres" hidden>
+            <a href="https://www.mangaworld.me/archive?genre=ecchi">Ecchi</a>
+          </div>
+        </header>
+        <section class="manga-hero">
+          <div class="manga-cover"><img src="https://cdn.mangaworld.me/mangas/one-piece.jpg" alt="One Piece"></div>
+          <div class="manga-info">
+            <h1 class="manga-title display">One Piece</h1>
+            <a href="https://www.mangaworld.me/archive?genre=azione">Azione</a>
+            <a href="https://www.mangaworld.me/archive?genre=avventura">Avventura</a>
+            <a href="https://www.mangaworld.me/archive?status=ongoing">In corso</a>
+            <a href="https://www.mangaworld.me/archive?author=ODA%20Eiichiro">ODA Eiichiro</a>
+            <a href="https://www.mangaworld.me/archive?artist=ODA%20Eiichiro">ODA Eiichiro</a>
+          </div>
+        </section>
+        <section class="panel">
+          <p class="manga-plot">Monkey D. Rufy vuole diventare il re dei pirati.</p>
+        </section>
+        <div class="manga-actions">
+          <a class="btn" href="https://www.mangaworld.me/manga/1708/one-piece/read/abc1">Ultimo capitolo</a>
+        </div>
+        <div class="volume-list" data-chapters-list>
+          <ul class="ch-list volume-chapters">
+            <li class="ch-row">
+              <a class="ch" href="https://www.mangaworld.me/manga/1708/one-piece/read/abc1">
+                <span class="ch-label"><span class="ch-name">Capitolo 1201</span></span>
+                <span class="ch-date">06 Dicembre 2026</span>
+              </a>
+            </li>
+          </ul>
+        </div>
         </body></html>
     """.trimIndent()
 
     private val chapterHtml = """
         <html><body>
-        <img class="img-fluid" src="https://cdn.example.com/chapters/test/1.jpg"/>
-        <select class="page"><option value=0>1/3</option><option value=1>2/3</option><option value=2>3/3</option></select>
+        <img class="reader-page" src="https://cdn.mangaworld.me/chapters/op/1.jpg" data-reader-image>
+        <img class="reader-page" src="https://cdn.mangaworld.me/chapters/op/2.png" data-reader-image>
+        <img class="reader-page" src="https://cdn.mangaworld.me/chapters/op/3.jpg" data-reader-image>
         </body></html>
     """.trimIndent()
 
@@ -54,8 +101,8 @@ class MangaWorldSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/manga/1/test-series/read/") -> MockResponse().setBody(chapterHtml)
-                    path == "/manga/1/test-series" -> MockResponse().setBody(detailHtml)
+                    path.startsWith("/manga/1708/one-piece/read/") -> MockResponse().setBody(chapterHtml)
+                    path == "/manga/1708/one-piece" -> MockResponse().setBody(detailHtml)
                     path.startsWith("/archive") -> MockResponse().setBody(listHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -71,59 +118,68 @@ class MangaWorldSourceTest {
     }
 
     @Test
-    fun `getPopular parses entry cards`() = runTest {
+    fun `homepage points to mangaworld me and getPopular parses archive-card`() = runTest {
+        assertEquals("https://www.mangaworld.me", source.homepageUrl)
         val result = source.getPopular(1)
         assertEquals(1, result.size)
-        assertEquals("Test Series", result[0].title)
-        assertEquals("https://cdn.example.com/cover.jpg", result[0].coverUrl)
+        assertEquals("One Piece", result[0].title)
+        assertEquals("https://www.mangaworld.me/manga/1708/one-piece", result[0].url)
+        assertEquals("https://cdn.mangaworld.me/mangas/one-piece.jpg", result[0].coverUrl)
     }
 
     @Test
-    fun `search parses filtered archive results`() = runTest {
-        val result = source.search("test", 1)
-        assertEquals(1, result.size)
-        assertEquals("Test Series", result[0].title)
+    fun `getAvailableTags parses filter-genre checkboxes`() = runTest {
+        val tags = source.getAvailableTags()
+        assertEquals(listOf("azione", "commedia"), tags.map { it.id })
+        assertEquals(listOf("Azione", "Commedia"), tags.map { it.label })
     }
 
     @Test
-    fun `getMangaDetails parses description, genres, status and author`() = runTest {
-        val manga = source.getPopular(1).first()
-        val details = source.getMangaDetails(manga)
-        assertEquals("A test summary.", details.description)
-        assertEquals(listOf("Azione", "Commedia"), details.genres)
+    fun `getMangaDetails migrates legacy mx URL and ignores navbar dd-genres`() = runTest {
+        val legacy = SManga(sourceId = "mangaworld", url = "https://www.mangaworld.mx/manga/1708/one-piece", title = "Old", coverUrl = null)
+        val details = source.getMangaDetails(legacy)
+        assertEquals("Monkey D. Rufy vuole diventare il re dei pirati.", details.description)
+        assertEquals(listOf("Azione", "Avventura"), details.genres)
         assertEquals("In corso", details.status)
-        assertEquals("Test Author", details.author)
+        assertEquals("ODA Eiichiro", details.author)
+        assertEquals("ODA Eiichiro", details.artist)
     }
 
     @Test
-    fun `getChapterList parses chap links with Italian date`() = runTest {
+    fun `getChapterList parses only ch-row links and skips header action buttons`() = runTest {
         val manga = source.getPopular(1).first()
         val chapters = source.getChapterList(manga)
         assertEquals(1, chapters.size)
-        assertEquals(1f, chapters[0].chapterNumber)
+        assertEquals("Capitolo 1201", chapters[0].name)
+        assertEquals(1201f, chapters[0].chapterNumber)
         assertTrue(chapters[0].dateUpload > 0L)
     }
 
     @Test
-    fun `getPageList derives sequential page URLs from first page and select total`() = runTest {
+    fun `getPageList reads exact reader-page URLs including mixed jpg and png`() = runTest {
         val manga = source.getPopular(1).first()
         val chapters = source.getChapterList(manga)
         val pages = source.getPageList(chapters[0])
         assertEquals(3, pages.size)
-        assertEquals("https://cdn.example.com/chapters/test/1.jpg", pages[0].url)
-        assertEquals("https://cdn.example.com/chapters/test/2.jpg", pages[1].url)
-        assertEquals("https://cdn.example.com/chapters/test/3.jpg", pages[2].url)
+        assertEquals("https://cdn.mangaworld.me/chapters/op/1.jpg", pages[0].url)
+        assertEquals("https://cdn.mangaworld.me/chapters/op/2.png", pages[1].url)
+        assertEquals("https://cdn.mangaworld.me/chapters/op/3.jpg", pages[2].url)
     }
 
     @Test
-    fun `malformed HTML returns empty list, not an exception`() = runTest {
-        server.shutdown()
-        server = MockWebServer()
+    fun `broken HTML throws SourceParseException and HTTP 500 throws IOException`() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("<html></html>")
         }
-        server.start()
-        val emptySource = MangaWorldSource(redirectingClient(server))
-        assertTrue(emptySource.getPopular(1).isEmpty())
+        assertThrows(SourceParseException::class.java) {
+            runBlocking { source.getPopular(1) }
+        }
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+        }
+        assertThrows(IOException::class.java) {
+            runBlocking { source.getPopular(1) }
+        }
     }
 }

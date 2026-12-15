@@ -1,7 +1,9 @@
 package com.haise.jiyu.source.nyxscans
 
 import com.haise.jiyu.source.MangaFilter
+import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.redirectingClient
+import com.haise.jiyu.util.SourceParseException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -14,11 +16,12 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 /**
- * NyxScans jede pres verejne JSON API (api.nyxscans.com), ne pres HTML. Zanrovy
- * server-side parametr API nepodporuje, takze se filtruje lokalne pres zanry,
- * ktere kazdy post nese primo v listingu.
+ * Fixtury podle živého JSON API `api.nyxscans.com` (ověřeno 2026-12-15):
+ * kompletní tok včetně čtečky (`/api/chapter?mangaslug=...&chapterslug=...`
+ * vracející `chapter.images[{url, order}]` z `media.nyxscans.com`).
  */
 class NyxScansSourceTest {
 
@@ -49,12 +52,18 @@ class NyxScansSourceTest {
 
     private val chaptersJson = """[{"slug":"chapter-1","number":1,"title":"Start","createdAt":"2026-01-01T00:00:00Z"}]"""
 
-    private val chapterHtml = """
-        <html><body>
-        <img src="https://storage.nyxscans.com/abc/page-1_xyz.webp"/>
-        <img src="https://storage.nyxscans.com/abc/page-2_xyz.webp"/>
-        <img src="https://storage.nyxscans.com/abc/cover_xyz.webp"/>
-        </body></html>
+    private val chapterApiJson = """
+        {"chapter":{
+          "id":34428,"slug":"chapter-1","number":1,"isLocked":false,
+          "images":[
+            {"id":2,"url":"https://media.nyxscans.com/upload/series/alpha/abc/page-0002.webp","order":1},
+            {"id":1,"url":"https://media.nyxscans.com/upload/series/alpha/abc/page-0001.webp","order":0}
+          ]
+        }}
+    """.trimIndent()
+
+    private val lockedChapterApiJson = """
+        {"chapter":{"id":34429,"slug":"chapter-2","number":2,"isLocked":true,"images":[]}}
     """.trimIndent()
 
     @Before
@@ -70,7 +79,8 @@ class NyxScansSourceTest {
                     )
                     path.startsWith("/api/post/public") -> MockResponse().setBody(detailJson)
                     path.startsWith("/api/post/chapters") -> MockResponse().setBody(chaptersJson)
-                    path == "/series/alpha/chapter-1" -> MockResponse().setBody(chapterHtml)
+                    path == "/api/chapter?mangaslug=alpha&chapterslug=chapter-1" -> MockResponse().setBody(chapterApiJson)
+                    path == "/api/chapter?mangaslug=alpha&chapterslug=chapter-2" -> MockResponse().setBody(lockedChapterApiJson)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -126,29 +136,41 @@ class NyxScansSourceTest {
     }
 
     @Test
-    fun `getPageList keeps only page- prefixed storage images`() = runTest {
+    fun `getPageList reads chapter JSON API and sorts pages by order`() = runTest {
         val manga = source.getPopular(1).first()
         val chapter = source.getChapterList(manga).first()
         val pages = source.getPageList(chapter)
         assertEquals(2, pages.size)
-        assertTrue(pages[0].url.contains("page-1"))
-        assertTrue(pages.none { it.url.contains("cover") })
+        assertEquals("https://media.nyxscans.com/upload/series/alpha/abc/page-0001.webp", pages[0].url)
+        assertEquals("https://media.nyxscans.com/upload/series/alpha/abc/page-0002.webp", pages[1].url)
     }
 
     @Test
-    fun `malformed json leaves listing empty but propagates tag parse error`() = runTest {
-        server.shutdown()
-        server = MockWebServer()
+    fun `locked chapter throws SourceParseException instead of silent empty list`() {
+        val locked = SChapter("nyxscans", "/series/alpha", "/series/alpha/chapter-2", "Chapter 2", 2f, 0L)
+        val ex = assertThrows(SourceParseException::class.java) {
+            runBlocking { source.getPageList(locked) }
+        }
+        assertTrue(ex.message.orEmpty().contains("zamčená"))
+    }
+
+    @Test
+    fun `malformed json and HTTP errors throw instead of masking empty`() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("not json")
         }
-        server.start()
-        val emptySource = NyxScansSource(redirectingClient(server))
-        assertTrue(emptySource.getPopular(1).isEmpty())
-        // JIYU-63: rozbitý JSON znamená CHYBU, ne absenci tagů - tiché emptyList
-        // by v pickru vypadalo jako "zdroj tagy nemá". Viz doktrínu v SourceExceptions.kt.
+        assertThrows(SourceParseException::class.java) {
+            runBlocking { source.getPopular(1) }
+        }
         assertThrows(org.json.JSONException::class.java) {
-            runBlocking { emptySource.getAvailableTags() }
+            runBlocking { source.getAvailableTags() }
+        }
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setResponseCode(500)
+        }
+        assertThrows(IOException::class.java) {
+            runBlocking { source.getPopular(1) }
         }
     }
 }

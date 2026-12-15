@@ -23,32 +23,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * team-shadowi.com - bespoke server-rendered Next.js aplikace (NE klientska SPA -
- * overeno zive, "/series" i "/series/{slug}" vraci plny HTML obsah bez JS).
- * Maly katalog (8 serii, overeno zive - "/series?page=2" vraci identickou sadu
- * jako strana 1, zadne dalsi strankovani), server-side "?search=" parametr
- * appka tise ignoruje (overeno zive - identicka sada pro ruzne dotazy), proto
- * vypis "/series" jen scrapuje karty `a[href^=/series/]` (titulek z `img[alt]`,
- * obalka primo z `img[src]`, zadny proxy trik) a hledani filtruje lokalne.
+ * teamshadowi.org (prestehovano z team-shadowi.com - overeno zive 2026-12-15:
+ * puvodni domena zobrazuje oficialni oznameni "We have moved" -> https://www.teamshadowi.org/).
+ * Nova domena je za Cloudflare Managed Challenge (HTTP 403 `cf-mitigated: challenge`
+ * v holem JVM OkHttp; na zarizeni resi `CloudflareInterceptor`, stejny vzor jako Japscan).
  *
- * Detail stranky "/series/{slug}" ukazuje jen poslednich 10 kapitol staticky a
- * zbytek dotahuje tlacitkem "Show More" - metadata serie appka cte z JSON REST
- * endpointu GET "/api/series/{slug}" (title, popis, genres, origination, status,
- * authors/artists). Endpoint uz ale kapitoly NEVRACI (audit 2026-09: klic
- * "chapters" z odpovedi zmizel). Kompletni seznam kapitol VCETNE `image_paths`
- * (hotove absolutni URL vsech stranek) je dnes embedovany v RSC payloadu
- * detailu (`self.__next_f.push` - JSON s escapovanymi uvozovkami \"), jedno
- * HTTP volani tedy pokryva kapitoly i stranky. Kazda kapitola ma i vlastni
- * `is_locked`/`unlock_at` (predplacene predbezne kapitoly) - pokud je zamcena,
- * `image_paths` appka nezkousi cist a vrati prazdny seznam stranek misto pádu
- * (na vsech aktualne testovanych 224+67+104 kapitolach ale `is_locked` vzdy
- * false, zadna zamcena kapitola zatim nenalezena).
- *
- * Zadny zdrojovy seznam zanru pro tag-filter nenalezen (filtr na "/series" je
- * skryty React combobox bez options v initial HTML). Katalog ma ale jen 8
- * serii a kazda nese zanry v "/api/series/{slug}", takze se tag-filter resi
- * LOKALNE: jeden pruchod po seriich vytvori mapu slug->zanry (cachovano) a
- * z ni se odvodi i seznam dostupnych tagu.
+ * Puvodni architektura (bespoke Next.js aplikace):
+ * "/series" i "/series/{slug}" vracely SSR HTML, metadata serie z GET "/api/series/{slug}",
+ * kompletni seznam kapitol vcetne `image_paths` v RSC payloadu (`self.__next_f.push`).
  */
 @Singleton
 class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
@@ -57,7 +39,7 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     override val contentType = "MANHWA"
     override val homepageUrl get() = base
     override val supportsTagFilter: Boolean get() = true
-    private val base = "https://www.team-shadowi.com"
+    private val base = "https://www.teamshadowi.org"
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)

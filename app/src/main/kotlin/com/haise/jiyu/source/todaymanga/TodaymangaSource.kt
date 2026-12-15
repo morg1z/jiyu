@@ -32,11 +32,11 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     override val id = "todaymanga"
     override val name = "Todaymanga"
     override val homepageUrl get() = base
-    // Audit 2026-11: domena resolvuje (Cloudflare), ale origin nedpovida -
-    // kazdy request vytimeoutuje (TCP connect do CF edge, odpoved nikdy).
+    // Audit 2026-11 + re-check 2026-12-14/15: domena resolvuje (Cloudflare),
+    // ale origin trvale selhava s HTTP 520 (driv TCP timeout).
     override val isBroken get() = true
     override val brokenReason get() =
-        "todaymanga.com - DNS resolvuje, ale server nikdy neodpovi (spojeni visi do timeoutu)"
+        "todaymanga.com - trvale selhava Cloudflare HTTP 520 origin error (audit 2026-11, re-check 2026-12-15)"
     private val base = "https://todaymanga.com"
 
     private fun get(url: String): String {
