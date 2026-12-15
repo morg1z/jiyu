@@ -87,6 +87,9 @@ import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.aggregateSectionTitleStyle
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.CatalogSegments
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.util.AggregateSection
 import com.haise.jiyu.util.deriveAggregateSections
@@ -284,7 +287,10 @@ private fun ComicHomeHeader(
                 Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
             }
         }
-        Row(
+        if (useGlassStyle) GlassSegments(
+            stringResource(R.string.comick_home_tab_home), stringResource(R.string.comic_home_tab_catalog),
+            catalogMode, onModeChange, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        ) else Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -506,7 +512,7 @@ private fun ComicToggleSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            if (useGlassStyle) CatalogSegments(rightSelected, onToggle) else Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f),
@@ -677,7 +683,7 @@ private fun ComicCatalog(
                 headerContent()
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (useGlassStyle) CatalogSegments(showLatest, onShowLatest) else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         stringResource(R.string.source_browse_popular),
                         color = if (!showLatest) Violet else TextSecondary,

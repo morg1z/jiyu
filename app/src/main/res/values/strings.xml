@@ -144,6 +144,14 @@
     <string name="settings_appearance_theme_dark">Tmavé</string>
     <string name="settings_appearance_theme_true_black">Čistě černé (OLED)</string>
     <string name="settings_appearance_library_title">Knihovna</string>
+    <string name="app_style_title">Styl aplikace</string>
+    <string name="app_style_original">Původní</string>
+    <string name="app_style_glass">Skleněný</string>
+    <string name="settings_environment">Prostředí</string>
+    <string name="settings_library_data">Knihovna a data</string>
+    <string name="settings_more_group">Další</string>
+    <string name="activity_heading">Aktivita</string>
+    <string name="browse_sources_heading">Všechny zdroje</string>
     <string name="settings_appearance_library_mode_title">Režim knihovny</string>
     <string name="settings_appearance_library_mode_modern">Nový (hero a police)</string>
     <string name="settings_appearance_library_mode_classic">Klasický</string>

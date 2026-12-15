@@ -895,6 +895,8 @@ class SettingsViewModel @Inject constructor(
 
     fun setLibraryLayoutMode(mode: String) = viewModelScope.launch { settings.setLibraryLayoutMode(mode) }
 
+    fun setGlassStyle(enabled: Boolean) = viewModelScope.launch { settings.setGlassStyle(enabled) }
+
     // ── Mřížka knihovny — počet sloupců ──────────────────────────────────────
     val libraryGridColumns: StateFlow<Int> = settings.libraryGridColumns
         .stateIn(viewModelScope, SharingStarted.Eagerly, 3)

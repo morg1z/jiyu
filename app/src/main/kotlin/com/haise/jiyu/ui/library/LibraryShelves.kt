@@ -69,6 +69,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
 import compose.icons.TablerIcons
@@ -127,10 +128,10 @@ internal fun LibraryFilters(selected: String, onSelect: (String) -> Unit) {
                                 scope.launch { requester.bringIntoView() }
                             },
                         )
-                        .padding(vertical = 9.dp).glassPanel(CircleShape),
+                        .padding(vertical = 9.dp).glassPanel(choiceShape),
                 ) {
                     Box(Modifier.matchParentSize().graphicsLayer { alpha = fill.value }
-                        .glassPanel(CircleShape, LibraryGlass.accentFill(0.9f), LibraryGlass.accentRim))
+                        .glassPanel(choiceShape, LibraryGlass.accentFill(0.9f), LibraryGlass.accentRim))
                     val color = if (LibraryGlass.light) lerp(LibraryGlass.ink, Color.White, fill.value) else LibraryGlass.ink
                     Row(
                         Modifier.widthIn(min = width).heightIn(min = 30.dp).padding(horizontal = 8.dp, vertical = 5.dp),

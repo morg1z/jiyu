@@ -17,6 +17,8 @@ import com.haise.jiyu.settings.ThemeOption
 // applyPaletteMode níže) se všude samy přepočítají, protože Compose sleduje
 // jejich čtení uvnitř kompozice.
 
+internal var useGlassStyle by mutableStateOf(false)
+    private set
 var DeepSpace  by mutableStateOf(Color(0xFF0B0D12))   // hlavní pozadí
     private set
 var ScreenGradientTop by mutableStateOf(Color(0xFF0D0F16))   // vršek screenGradient - musí se přepočítat s tématem, jinak zůstává tmavý i ve světlém režimu
@@ -168,7 +170,8 @@ fun accentSpecFor(key: String): AccentSpec {
 }
 
 /** Aplikuje paletu pro daný ThemeOption + akcent (SYSTEM se řeší mimo, jako DARK/LIGHT). */
-fun applyPaletteMode(mode: String, accentKey: String = AccentOption.VIOLET) {
+fun applyPaletteMode(mode: String, accentKey: String = AccentOption.VIOLET, glassStyle: Boolean = false) {
+    useGlassStyle = glassStyle
     val spec = accentSpecFor(accentKey)
     when (mode) {
         ThemeOption.LIGHT -> {
@@ -198,17 +201,17 @@ fun applyPaletteMode(mode: String, accentKey: String = AccentOption.VIOLET) {
             TextMuted = Color(0xFF565C6D)
         }
         else -> { // DARK (klasické) - výchozí
-            DeepSpace = Color(0xFF0B0D12)
-            ScreenGradientTop = Color(0xFF0D0F16)
-            Midnight = Color(0xFF14161C)
-            NightBlue = Color(0xFF181B23)
-            CardBorder = Color(0xFF262A35)
+            DeepSpace = if (glassStyle) Color(0xFF10131E) else Color(0xFF0B0D12)
+            ScreenGradientTop = if (glassStyle) Color(0xFF171927) else Color(0xFF0D0F16)
+            Midnight = if (glassStyle) Color(0xFF191C2B) else Color(0xFF14161C)
+            NightBlue = if (glassStyle) Color(0xFF202335) else Color(0xFF181B23)
+            CardBorder = if (glassStyle) Color(0xFF383B50) else Color(0xFF262A35)
             AccentLight = spec.dark.light
             Accent = spec.dark.accent
             AccentDark = spec.dark.dark
-            TextPrimary = Color(0xFFEDEFF4)
-            TextSecondary = Color(0xFF9096A8)
-            TextMuted = Color(0xFF565C6D)
+            TextPrimary = if (glassStyle) Color(0xFFF5F5FC) else Color(0xFFEDEFF4)
+            TextSecondary = if (glassStyle) Color(0xFFB8BCD4) else Color(0xFF9096A8)
+            TextMuted = if (glassStyle) Color(0xFF999EB8) else Color(0xFF565C6D)
         }
     }
 }

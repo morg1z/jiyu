@@ -46,7 +46,7 @@ class SettingsBackupManagerTest {
     fun `ordinary user preferences are NOT excluded from the backup`() {
         // Ochrana proti nadmernemu vylouceni - bezne preference se maji zalohovat.
         val mustBeExported = setOf(
-            "theme", "theme_accent", "library_layout_mode", "reading_mode", "reading_direction",
+            "theme", "theme_accent", "glass_style", "library_layout_mode", "reading_mode", "reading_direction",
             "target_language", "source_language", "mangadex_chapter_language",
             "sfx_translation_mode", "art_text_translation_mode",
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
@@ -229,7 +229,7 @@ class SettingsBackupManagerTest {
         // Sanity cele restrikce: whitelist derivovany ze SettingsKeys musi obsahovat
         // bezne uzivatelske preference, jinak by produkcni import zahodil legitimni zalohu.
         val mustBeKnown = setOf(
-            "theme", "theme_accent", "library_layout_mode", "reading_mode", "target_language",
+            "theme", "theme_accent", "glass_style", "library_layout_mode", "reading_mode", "target_language",
             "update_interval_hours", "reader_text_scale", "webtoon_scroll_speed",
         )
         val missing = mustBeKnown - SettingsBackupManager.KNOWN_KEYS

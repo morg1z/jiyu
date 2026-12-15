@@ -55,12 +55,12 @@ val screenGradient get() = Brush.verticalGradient(
 )
 
 /** Plné pozadí karty (dřív "glass" gradient) */
-val glassGradient get() = Brush.linearGradient(
+val glassGradient get() = if (useGlassStyle) LibraryGlass.panel else Brush.linearGradient(
     colors = listOf(NightBlue, NightBlue),
 )
 
 /** Jemný jednobarevný okraj karty - žádný duotone lem */
-val glassBorderBrush get() = Brush.linearGradient(
+val glassBorderBrush get() = if (useGlassStyle) LibraryGlass.rim else Brush.linearGradient(
     colors = listOf(CardBorder, CardBorder),
 )
 

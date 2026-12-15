@@ -57,6 +57,7 @@ import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
+import com.haise.jiyu.ui.theme.choiceShape
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Check
@@ -231,7 +232,7 @@ private fun ActiveFiltersRow(
 
 @Composable
 private fun ActiveFilterChip(label: String, onRemove: () -> Unit) {
-    val shape = RoundedCornerShape(50.dp)
+    val shape = choiceShape
     Row(
         modifier = Modifier
             .height(34.dp)

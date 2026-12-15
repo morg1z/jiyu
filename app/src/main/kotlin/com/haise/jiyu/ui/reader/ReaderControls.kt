@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.source.LanguageMap
 import compose.icons.TablerIcons
@@ -104,7 +108,7 @@ fun ReaderTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(if (useGlassStyle) Color(0xEE10131E) else Color.Black.copy(alpha = 0.6f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Row(
@@ -378,6 +382,13 @@ fun ReaderBottomPanel(
     // cistem cernem), ktery na stranky pusobil jako slaby povlak, ne jako pevna karta.
     val cardColor = Color(0xFF111B35).copy(alpha = 0.94f)
     val cardShape = RoundedCornerShape(26.dp)
+    // Reader controls always have white icons, independent of the app's light/dark mode.
+    val panel = if (useGlassStyle) {
+        Modifier.glassPanel(
+            RoundedCornerShape(18.dp),
+            Brush.linearGradient(listOf(Color(0xFA292C3E), Color(0xFA191C2B))),
+        )
+    } else Modifier.clip(cardShape).background(cardColor)
 
     // Zamerne BEZ pozadi na cele plose - lišta ma "plovat" nad strankou s mezerou od
     // okraju obrazovky (zaoblena karta), ne byt nalepena na spodni hranu na celou sirku.
@@ -391,8 +402,7 @@ fun ReaderBottomPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(cardColor)
+                    .then(panel)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -407,7 +417,7 @@ fun ReaderBottomPanel(
                         .semantics { contentDescription = "Jas obrazovky" },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = Color(0xFF4FC3F7),
+                        activeTrackColor = if (useGlassStyle) LibraryGlass.highlight else Color(0xFF4FC3F7),
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -419,8 +429,7 @@ fun ReaderBottomPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(cardColor)
+                .then(panel)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
