@@ -15,6 +15,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -100,8 +102,13 @@ import com.haise.jiyu.R
 import kotlinx.coroutines.launch
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
+import com.haise.jiyu.data.repository.DuplicatePairKey
+import com.haise.jiyu.data.repository.DuplicateUnavailableReason
+import com.haise.jiyu.data.repository.DuplicateVerificationResult
 import com.haise.jiyu.data.repository.deserializeAltTitles
 import com.haise.jiyu.data.repository.deserializeChapterGroups
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.comick.ComicKComment
 import com.haise.jiyu.ui.theme.Cyan
@@ -159,6 +166,8 @@ fun MangaDetailScreen(
     val sourceName         by viewModel.sourceName.collectAsStateWithLifecycle()
     val chapterAnalysis    by viewModel.chapterAnalysis.collectAsStateWithLifecycle()
     val otherEditions      by viewModel.otherEditions.collectAsStateWithLifecycle()
+    val duplicateVerifications by viewModel.duplicateVerifications.collectAsStateWithLifecycle()
+    val verifyingDuplicatePairs by viewModel.verifyingDuplicatePairs.collectAsStateWithLifecycle()
     val context             = androidx.compose.ui.platform.LocalContext.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -225,7 +234,7 @@ fun MangaDetailScreen(
         duplicationMarksForEdition(chapterAnalysis?.duplicationCandidates.orEmpty(), manga?.id.orEmpty())
     }
     var gapDialog by remember { mutableStateOf<DetailChapterRow.Gap?>(null) }
-    var dupDialog by remember { mutableStateOf<List<com.haise.jiyu.data.repository.LogicalChapters.DuplicationCandidate>?>(null) }
+    var dupDialog by remember { mutableStateOf<Pair<Float, List<com.haise.jiyu.data.repository.LogicalChapters.DuplicationCandidate>>?>(null) }
     fun editionTitle(editionId: String): String = when {
         editionId == manga?.id -> manga?.title ?: editionId
         else -> otherEditions.firstOrNull { it.id == editionId }?.title ?: editionId
@@ -1190,6 +1199,7 @@ fun MangaDetailScreen(
                             }
                         }
                         items(chs, key = { it.id }) { chapter ->
+                            val rowDupCandidates = dupMarks[chapter.chapterNumber]
                             GlassChapterRow(
                                 chapter = chapter,
                                 onOpen = { openChapter(chapter) },
@@ -1203,7 +1213,9 @@ fun MangaDetailScreen(
                                 onMarkAllNewerUnread = { viewModel.markAllNewerAsUnread(chapter) },
                                 onToggleRead = { viewModel.markChapterRead(chapter.id, !chapter.read) },
                                 onGroupClick = { group -> group.slug?.let { onOpenGroup(it, group.name) } },
-                                dupMarker = dupMarks[chapter.chapterNumber]?.let { candidates -> { dupDialog = candidates } },
+                                dupMarker = rowDupCandidates?.let { candidates -> { dupDialog = chapter.chapterNumber to candidates } },
+                                dupMarkerStatus = rowDupCandidates?.let { dupMarkerStatusForCandidates(it, duplicateVerifications) }
+                                    ?: DupMarkerStatus.SUSPECTED,
                             )
                         }
                     }
@@ -1224,6 +1236,7 @@ fun MangaDetailScreen(
                         when (row) {
                             is DetailChapterRow.Chapter -> {
                                 val chapter = row.entity
+                                val rowDupCandidates = dupMarks[chapter.chapterNumber]
                                 GlassChapterRow(
                                     chapter = chapter,
                                     onOpen = { openChapter(chapter) },
@@ -1233,7 +1246,9 @@ fun MangaDetailScreen(
                                     onMarkAllNewerUnread = { viewModel.markAllNewerAsUnread(chapter) },
                                     onToggleRead = { viewModel.markChapterRead(chapter.id, !chapter.read) },
                                     onGroupClick = { group -> group.slug?.let { onOpenGroup(it, group.name) } },
-                                    dupMarker = dupMarks[chapter.chapterNumber]?.let { candidates -> { dupDialog = candidates } },
+                                    dupMarker = rowDupCandidates?.let { candidates -> { dupDialog = chapter.chapterNumber to candidates } },
+                                    dupMarkerStatus = rowDupCandidates?.let { dupMarkerStatusForCandidates(it, duplicateVerifications) }
+                                        ?: DupMarkerStatus.SUSPECTED,
                                 )
                             }
                             is DetailChapterRow.Gap -> GlassGapRow(
@@ -1496,27 +1511,44 @@ fun MangaDetailScreen(
         )
     }
 
-    // Dialog evidence duplicity (JIYU-36) - čistá detekce s odůvodněním, žádná
-    // akce s progressem. Nejisté případy nesou explicitní poznámku.
-    dupDialog?.let { candidates ->
+    // Dialog evidence duplicity (JIYU-36) - detekce metadat + on-demand multi-page
+    // obsahová verifikace (RowSignature). Nikdy neobsahuje žádnou akci s progressem.
+    dupDialog?.let { (currentChapterNumber, candidates) ->
+        val dialogStatus = dupMarkerStatusForCandidates(candidates, duplicateVerifications)
+        val dialogTitleRes = when (dialogStatus) {
+            DupMarkerStatus.VERIFIED -> R.string.detail_dup_dialog_title_verified
+            DupMarkerStatus.REFUTED -> R.string.detail_dup_dialog_title_refuted
+            DupMarkerStatus.SUSPECTED -> R.string.detail_dup_dialog_title
+        }
         AlertDialog(
             onDismissRequest = { dupDialog = null },
             containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.detail_dup_dialog_title), color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(dialogTitleRes), color = Color.White, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     candidates.forEach { candidate ->
-                        val inCurrentFirst = candidate.firstEditionId == manga?.id
-                        val otherNumber = if (inCurrentFirst) candidate.secondNumber else candidate.firstNumber
-                        val otherEdition = if (inCurrentFirst) candidate.secondEditionId else candidate.firstEditionId
+                        val isFirstCurrent = candidate.firstEditionId == manga?.id &&
+                            abs(candidate.firstNumber - currentChapterNumber) < 0.001f
+                        val otherNumber = if (isFirstCurrent) candidate.secondNumber else candidate.firstNumber
+                        val otherEdition = if (isFirstCurrent) candidate.secondEditionId else candidate.firstEditionId
                         val formatted = otherNumber.let { if (it == it.toLong().toFloat()) it.toLong().toString() else it.toString() }
+                        val pairKey = DuplicatePairKey.of(candidate)
+                        val verification = duplicateVerifications[pairKey]
+                        val isVerifying = pairKey in verifyingDuplicatePairs
+
                         Text(
                             text = stringResource(R.string.detail_dup_other_edition, formatted, editionTitle(otherEdition)),
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(bottom = 4.dp),
+                            modifier = Modifier.padding(bottom = 6.dp),
                         )
+
+                        if (verification != null) {
+                            DupVerificationBadge(verification)
+                            Spacer(Modifier.height(6.dp))
+                        }
+
                         candidate.evidence.forEach { ev ->
                             Text(
                                 text = "• " + dupEvidenceText(ev),
@@ -1524,15 +1556,142 @@ fun MangaDetailScreen(
                                 fontSize = 12.sp,
                             )
                         }
-                        if (!candidate.confident) {
-                            Text(
-                                text = stringResource(R.string.detail_dup_uncertain_note),
-                                color = TextSecondary,
-                                fontSize = 11.sp,
-                                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
-                            )
+
+                        when (verification) {
+                            is DuplicateVerificationResult.VerifiedDuplicate -> {
+                                val pct = (verification.averageScore * 100f).roundToInt().coerceIn(0, 100)
+                                Text(
+                                    text = "• " + stringResource(
+                                        R.string.dup_evidence_content_verified,
+                                        verification.matchedPages,
+                                        verification.comparedPages,
+                                        pct,
+                                    ),
+                                    color = Color(0xFFFF9E9E),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            is DuplicateVerificationResult.Refuted -> {
+                                Text(
+                                    text = "• " + stringResource(
+                                        R.string.dup_evidence_content_refuted,
+                                        verification.matchedPages,
+                                        verification.comparedPages,
+                                    ),
+                                    color = Cyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            is DuplicateVerificationResult.Inconclusive -> {
+                                Text(
+                                    text = "• " + stringResource(
+                                        R.string.dup_evidence_content_inconclusive,
+                                        verification.matchedPages,
+                                        verification.comparedPages,
+                                    ),
+                                    color = Color(0xFFE5B567),
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            is DuplicateVerificationResult.Unavailable -> {
+                                Text(
+                                    text = dupUnavailableReasonText(verification.reason),
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                            null -> Unit
                         }
-                        HorizontalDivider(color = TextSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 6.dp))
+
+                        when {
+                            !candidate.confident && verification == null -> {
+                                Text(
+                                    text = stringResource(R.string.detail_dup_uncertain_note),
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                                Text(
+                                    text = stringResource(R.string.detail_dup_verify_recommended),
+                                    color = Violet,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            verification is DuplicateVerificationResult.VerifiedDuplicate ||
+                                verification is DuplicateVerificationResult.Inconclusive -> {
+                                Text(
+                                    text = stringResource(R.string.detail_dup_progress_note),
+                                    color = TextSecondary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(top = 4.dp),
+                                )
+                            }
+                        }
+
+                        // Striktně on-demand spouštěč verifikace obsahu stránek.
+                        // Cachované definitivní výsledky (VerifiedDuplicate/Refuted/Inconclusive)
+                        // se znovu neověřují; Unavailable (např. offline) dovolí zkusit znovu.
+                        if (isVerifying) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+                            ) {
+                                JiyuLoadingIndicator(size = 16.dp, strokeWidth = 2.dp)
+                                Text(
+                                    text = stringResource(R.string.detail_dup_verifying),
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                            }
+                        } else if (verification == null || verification is DuplicateVerificationResult.Unavailable) {
+                            val emphasize = !candidate.confident && verification == null
+                            val isRetry = verification is DuplicateVerificationResult.Unavailable
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .padding(top = 8.dp, bottom = 2.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (emphasize) GlowViolet.copy(alpha = 0.22f)
+                                        else Color.White.copy(alpha = 0.07f),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (emphasize) GlowViolet.copy(alpha = 0.55f)
+                                        else TextSecondary.copy(alpha = 0.25f),
+                                        RoundedCornerShape(8.dp),
+                                    )
+                                    .clickable { viewModel.verifyDuplicateCandidate(candidate) }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = if (isRetry) TablerIcons.Refresh else TablerIcons.Search,
+                                    contentDescription = null,
+                                    tint = if (emphasize) Color.White else Violet,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                                Text(
+                                    text = stringResource(
+                                        if (isRetry) R.string.detail_dup_verify_retry
+                                        else R.string.detail_dup_verify_action,
+                                    ),
+                                    color = if (emphasize) Color.White else TextPrimary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            }
+                        }
+
+                        HorizontalDivider(color = TextSecondary.copy(alpha = 0.12f), modifier = Modifier.padding(vertical = 8.dp))
                     }
                 }
             },
@@ -1802,6 +1961,7 @@ internal fun GlassChapterRow(
     // Non-null = kapitola je kandidátem obsahové duplicity (JIYU-36); ikona
     // otevře dialog s evidence. Nikdy se z ní nespouští žádná akce s progressem.
     dupMarker: (() -> Unit)? = null,
+    dupMarkerStatus: DupMarkerStatus = DupMarkerStatus.SUSPECTED,
 ) {
     val isRead = chapter.read
     var showMenu by remember { mutableStateOf(false) }
@@ -1856,10 +2016,24 @@ internal fun GlassChapterRow(
                     )
                 }
                 if (dupMarker != null) {
+                    val dupIcon = when (dupMarkerStatus) {
+                        DupMarkerStatus.REFUTED -> TablerIcons.CircleCheck
+                        DupMarkerStatus.VERIFIED, DupMarkerStatus.SUSPECTED -> TablerIcons.AlertTriangle
+                    }
+                    val dupTint = when (dupMarkerStatus) {
+                        DupMarkerStatus.VERIFIED -> Color(0xFFFF6B6B)
+                        DupMarkerStatus.SUSPECTED -> Color(0xFFE5B567)
+                        DupMarkerStatus.REFUTED -> TextSecondary.copy(alpha = 0.5f)
+                    }
+                    val dupDesc = when (dupMarkerStatus) {
+                        DupMarkerStatus.VERIFIED -> stringResource(R.string.detail_dup_marker_verified)
+                        DupMarkerStatus.SUSPECTED -> stringResource(R.string.detail_dup_marker)
+                        DupMarkerStatus.REFUTED -> stringResource(R.string.detail_dup_marker_refuted)
+                    }
                     Icon(
-                        TablerIcons.AlertTriangle,
-                        contentDescription = stringResource(R.string.detail_dup_marker),
-                        tint = Color(0xFFE5B567),
+                        dupIcon,
+                        contentDescription = dupDesc,
+                        tint = dupTint,
                         modifier = Modifier
                             .padding(start = 8.dp)
                             .size(16.dp)
@@ -2191,3 +2365,62 @@ private fun dupEvidenceText(ev: com.haise.jiyu.data.repository.LogicalChapters.D
         com.haise.jiyu.data.repository.LogicalChapters.DupEvidence.SameUploadWindow ->
             stringResource(R.string.dup_evidence_same_window)
     }
+
+/** Stavový odznak výsledku on-demand obsahové verifikace v dialogu duplicity (JIYU-36). */
+@Composable
+private fun DupVerificationBadge(result: DuplicateVerificationResult) {
+    val (labelRes, icon, tint, bg) = when (result) {
+        is DuplicateVerificationResult.VerifiedDuplicate -> Quad(
+            R.string.detail_dup_status_verified,
+            TablerIcons.AlertTriangle,
+            Color(0xFFFF6B6B),
+            Color(0xFFFF6B6B).copy(alpha = 0.16f),
+        )
+        is DuplicateVerificationResult.Refuted -> Quad(
+            R.string.detail_dup_status_refuted,
+            TablerIcons.CircleCheck,
+            Cyan,
+            Cyan.copy(alpha = 0.14f),
+        )
+        is DuplicateVerificationResult.Inconclusive -> Quad(
+            R.string.detail_dup_status_inconclusive,
+            TablerIcons.InfoCircle,
+            Color(0xFFE5B567),
+            Color(0xFFE5B567).copy(alpha = 0.14f),
+        )
+        is DuplicateVerificationResult.Unavailable -> Quad(
+            R.string.detail_dup_status_unavailable,
+            TablerIcons.InfoCircle,
+            TextSecondary,
+            TextSecondary.copy(alpha = 0.14f),
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(bg)
+            .border(1.dp, tint.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        Text(
+            text = stringResource(labelRes),
+            color = tint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+
+@Composable
+private fun dupUnavailableReasonText(reason: DuplicateUnavailableReason): String = when (reason) {
+    DuplicateUnavailableReason.OFFLINE -> stringResource(R.string.detail_dup_unavailable_offline)
+    DuplicateUnavailableReason.SOURCE_UNAVAILABLE -> stringResource(R.string.detail_dup_unavailable_source)
+    DuplicateUnavailableReason.NOT_IMAGE_CHAPTER -> stringResource(R.string.detail_dup_unavailable_not_image)
+    DuplicateUnavailableReason.SCRAMBLED_PAGES -> stringResource(R.string.detail_dup_unavailable_scrambled)
+    DuplicateUnavailableReason.FETCH_FAILED -> stringResource(R.string.detail_dup_unavailable_fetch)
+}

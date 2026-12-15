@@ -1410,6 +1410,27 @@
     <string name="dup_evidence_same_scanlator">Mismo scanlator</string>
     <string name="dup_evidence_close_pages">Número de páginas similar (%1$d contra %2$d)</string>
     <string name="dup_evidence_same_window">Subido en la misma ventana</string>
+    <string name="detail_dup_marker_verified">Duplicado verificado</string>
+    <string name="detail_dup_marker_refuted">Duplicado descartado</string>
+    <string name="detail_dup_dialog_title_verified">Capítulo duplicado verificado</string>
+    <string name="detail_dup_dialog_title_refuted">Duplicado de capítulo descartado</string>
+    <string name="detail_dup_status_verified">Duplicado verificado</string>
+    <string name="detail_dup_status_refuted">Descartado</string>
+    <string name="detail_dup_status_inconclusive">No concluyente</string>
+    <string name="detail_dup_status_unavailable">No disponible</string>
+    <string name="dup_evidence_content_verified">Contenido verificado: coincidencia en %1$d de %2$d páginas interiores (%3$d %%)</string>
+    <string name="dup_evidence_content_refuted">Descartado por contenido: solo %1$d de %2$d páginas interiores coincidieron</string>
+    <string name="dup_evidence_content_inconclusive">Contenido no concluyente (%1$d de %2$d páginas comparadas)</string>
+    <string name="detail_dup_verify_recommended">Se recomienda verificar el contenido de varias páginas bajo demanda.</string>
+    <string name="detail_dup_progress_note">El progreso de lectura nunca se mueve automáticamente.</string>
+    <string name="detail_dup_verifying">Comparando varias páginas…</string>
+    <string name="detail_dup_verify_action">Verificar contenido de páginas</string>
+    <string name="detail_dup_verify_retry">Reintentar verificación</string>
+    <string name="detail_dup_unavailable_offline">Verificación no disponible: sin conexión y ambos capítulos no están descargados.</string>
+    <string name="detail_dup_unavailable_source">Verificación no disponible: la fuente no ofrece páginas directas para comparar.</string>
+    <string name="detail_dup_unavailable_not_image">Verificación no disponible: el capítulo no es de imágenes.</string>
+    <string name="detail_dup_unavailable_scrambled">Verificación no disponible: la fuente usa mosaicos cifrados.</string>
+    <string name="detail_dup_unavailable_fetch">Verificación no disponible por ahora: no se pudieron cargar las páginas.</string>
     <!-- JIYU-30: navegación entre ediciones y huecos lógicos no disponibles en el lector -->
     <string name="reader_cross_edition_continue">Continúa en otra edición: %1$s</string>
     <string name="reader_gap_missing_single">Falta el capítulo %1$d</string>
