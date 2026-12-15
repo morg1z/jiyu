@@ -395,6 +395,7 @@ interface MangaDao {
         // dosweepuje), radek s candidatesJson muzeme smazat jen kdyz zmizi i rodic.
         deleteSourceResolutionsOfManga(ids)
         clearSourceResolutionTargetsOfManga(ids)
+        deleteChapterFeedStatesOfManga(ids)
     }
 
     @Query("""
@@ -454,4 +455,7 @@ interface MangaDao {
         WHERE resolvedMangaId IN (:ids)
     """)
     suspend fun clearSourceResolutionTargetsOfManga(ids: List<String>)
+
+    @Query("DELETE FROM chapter_feed_state WHERE mangaId IN (:ids)")
+    suspend fun deleteChapterFeedStatesOfManga(ids: List<String>)
 }

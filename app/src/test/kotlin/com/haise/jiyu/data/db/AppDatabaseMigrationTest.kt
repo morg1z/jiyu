@@ -471,4 +471,59 @@ class AppDatabaseMigrationTest {
         db.close()
     }
 
+    @Test
+    fun `MIGRATION_56_57 creates chapter_feed_state and pre-seeds only refreshed ComicK titles with host chapters`() = runTest {
+        val context = context()
+        val name = "v57-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 56, name)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(56) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        val mangaInsertPrefix =
+            "INSERT INTO manga (id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, genres, autoDownload, contentType, contentTypeVerified, excludeFromUpdates, addedAt, canonicalId, libraryStateChangedAt, libraryStateWriterId, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles) VALUES "
+        helper.writableDatabase.execSQL(
+            mangaInsertPrefix +
+                "('ck_ready','comick','https://api.comick.dev/comic/a','A',1,0,0,'',0,'MANGA',0,0,500,'ct-a',0,'',0,0,123456,0,0,'')," +
+                "('ck_never','comick','https://api.comick.dev/comic/b','B',1,0,0,'',0,'MANGA',0,0,500,'ct-b',0,'',0,0,0,0,0,'')," +
+                "('ck_empty','comick','https://api.comick.dev/comic/c','C',1,0,0,'',0,'MANGA',0,0,500,'ct-c',0,'',0,0,123456,0,0,'')," +
+                "('md_ready','mangadex','https://mangadex.org/title/d','D',1,0,0,'',0,'MANGA',0,0,500,'ct-d',0,'',0,0,123456,0,0,'')"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, `read`, lastPageRead, lastReadAt, progressUpdatedAt, progressWriterId, lastScrollOffset, downloadStatus, localPath, pageCount, scanlationGroup, volume, language, groupsJson, discoveredAt, seenAt, verifiedPageCount, isFallbackSource, fallbackChapterId) VALUES " +
+                "('ch_ck1','ck_ready','comick','https://api.comick.dev/chapter/1','Ch.1',1.0,1000,1,5,999,999,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('ch_ck_never','ck_never','comick','https://api.comick.dev/chapter/2','Ch.1',1.0,1000,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('ch_md1','md_ready','mangadex','https://mangadex.org/chapter/1','Ch.1',1.0,1000,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        // ComicK titul s kapitolami a lastChapterRefreshAt > 0 -> pre-seedován.
+        val readyState = db.chapterDao().getChapterFeedState("ck_ready")
+        assertEquals(123456L, readyState?.lastFullScanAt)
+        assertEquals(null, readyState?.lastRemoteTotal)
+
+        // Nikdy nerefreshovaný ComicK, prázdný ComicK i ne-ComicK -> NEpre-seedovány.
+        assertEquals(null, db.chapterDao().getChapterFeedState("ck_never"))
+        assertEquals(null, db.chapterDao().getChapterFeedState("ck_empty"))
+        assertEquals(null, db.chapterDao().getChapterFeedState("md_ready"))
+
+        // Existující uživatelský pokrok čtení zůstal 100% nedotčen.
+        val ch = db.chapterDao().getById("ch_ck1")!!
+        assertEquals(true, ch.read)
+        assertEquals(5, ch.lastPageRead)
+
+        db.close()
+        context.deleteDatabase(name)
+    }
+
 }

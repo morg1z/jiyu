@@ -208,6 +208,22 @@ interface ChapterDao {
     @Query("SELECT chapterNumber, language FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
     suspend fun getChapterKeys(mangaId: String): List<ChapterKeyProjection>
 
+    /** Lehká projekce hostitelských kapitol (url + číslo + jazyk) pro inkrementální fetch
+     * (JIYU-109/116) i JIYU-112 detekci novinek jedním dotazem místo dvou. */
+    @Query("SELECT url, chapterNumber, language FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
+    suspend fun getHostChapterMeta(mangaId: String): List<HostChapterMetaProjection>
+
+    // ---- JIYU-109/116: per-manga watermark pro bezpečný inkrementální fetch kapitol ----
+
+    @Query("SELECT * FROM chapter_feed_state WHERE mangaId = :mangaId")
+    suspend fun getChapterFeedState(mangaId: String): com.haise.jiyu.data.db.entity.ChapterFeedStateEntity?
+
+    @Upsert
+    suspend fun upsertChapterFeedState(state: com.haise.jiyu.data.db.entity.ChapterFeedStateEntity)
+
+    @Query("DELETE FROM chapter_feed_state WHERE mangaId = :mangaId")
+    suspend fun deleteChapterFeedState(mangaId: String)
+
     /** Batched varianta [countForManga] - pro seznam manga id vrátí počty jedním dotazem
      * místo N+1 (viz [com.haise.jiyu.data.repository.MangaRepository.findLibraryMatchesByTitle]). */
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE mangaId IN (:mangaIds) GROUP BY mangaId")
@@ -499,6 +515,13 @@ interface ChapterDao {
 
 /** Projekce pro [ChapterDao.getChapterKeys] - jen dva sloupce, zadne nacitani celych radku. */
 data class ChapterKeyProjection(
+    val chapterNumber: Float,
+    val language: String?,
+)
+
+/** Projekce pro [ChapterDao.getHostChapterMeta] - stačí pro watermark i JIYU-112 klíče bez čtení celých řádků. */
+data class HostChapterMetaProjection(
+    val url: String,
     val chapterNumber: Float,
     val language: String?,
 )
