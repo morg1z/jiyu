@@ -134,6 +134,9 @@
     <string name="settings_appearance_theme_dark">Oscuro</string>
     <string name="settings_appearance_theme_true_black">Negro puro (OLED)</string>
     <string name="settings_appearance_library_title">Biblioteca</string>
+    <string name="settings_appearance_library_mode_title">Diseño de biblioteca</string>
+    <string name="settings_appearance_library_mode_modern">Nuevo (hero y estantes)</string>
+    <string name="settings_appearance_library_mode_classic">Clásico</string>
     <string name="settings_appearance_grid_columns_title">Columnas de la cuadrícula</string>
     <string name="settings_appearance_columns_2">2 columnas</string>
     <string name="settings_appearance_columns_3_default">3 columnas (por defecto)</string>

@@ -149,4 +149,45 @@ class LibraryDashboardLoadingTest {
         assertEquals(1115, vm.libraryCount.value)
         job.cancel()
     }
+
+    @Test
+    fun `library layout mode updates live from settings without restart`() = kotlinx.coroutines.test.runTest {
+        val modeFlow = kotlinx.coroutines.flow.MutableStateFlow(com.haise.jiyu.settings.LibraryLayoutMode.MODERN)
+        val settings = mockk<SettingsRepository>(relaxed = true) {
+            every { libraryLayoutMode } returns modeFlow
+            every { todayReadingTimeMs } returns flowOf(0L)
+        }
+        val vm = LibraryViewModel(
+            context = mockk(relaxed = true),
+            repository = mockk(relaxed = true),
+            refresher = com.haise.jiyu.data.repository.LibraryRefresher(mockk(relaxed = true), mockk(relaxed = true)),
+            downloadQueue = mockk(relaxed = true),
+            localMangaImporter = mockk(relaxed = true),
+            settings = settings,
+            savedState = SavedStateHandle(),
+        )
+        advanceUntilIdle()
+        assertEquals(com.haise.jiyu.settings.LibraryLayoutMode.MODERN, vm.libraryLayoutMode.value)
+
+        modeFlow.value = com.haise.jiyu.settings.LibraryLayoutMode.CLASSIC
+        advanceUntilIdle()
+        assertEquals(com.haise.jiyu.settings.LibraryLayoutMode.CLASSIC, vm.libraryLayoutMode.value)
+    }
+
+    @Test
+    fun `classic search deduplicates canonical editions and ignores stale modern type filter`() = kotlinx.coroutines.test.runTest {
+        val mangaEd1 = MangaEntity("m1", "s1", "u1", "Berserk", null, null, null, contentType = "MANGA", canonicalId = "canon-1", lastReadAt = 200L)
+        val mangaEd2 = MangaEntity("m2", "s2", "u2", "Berserk Deluxe", null, null, null, contentType = "MANGA", canonicalId = "canon-1", lastReadAt = 0L)
+        val novel = MangaEntity("n1", "s3", "u3", "Solo Novel", null, null, null, contentType = "NOVEL")
+        val repository = mockk<MangaRepository>(relaxed = true) {
+            every { observeLibrary() } returns flowOf(listOf(mangaEd1, mangaEd2, novel))
+            every { observeChapterCounts() } returns flowOf(emptyList())
+        }
+        val vm = viewModel(repository)
+        // Uživatel měl v novém layoutu vybraný typ NOVEL a pak přepnul na klasický layout:
+        // klasické hledání musí přesto najít mangu a sloučit kanonické edice do reprezentanta.
+        vm.setContentTypeFilter("NOVEL")
+        vm.setSearchQuery("berserk")
+        assertEquals(listOf(mangaEd1), vm.classicSearchResults.first())
+    }
 }

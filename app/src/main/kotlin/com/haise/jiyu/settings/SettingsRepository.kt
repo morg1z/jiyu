@@ -103,6 +103,8 @@ object SettingsKeys {
     val COMICK_SEARCH_HISTORY  = stringPreferencesKey("comick_search_history")
     val CROP_BORDERS           = booleanPreferencesKey("crop_borders")
     val LIBRARY_GRID_MODE      = booleanPreferencesKey("library_grid_mode")
+    /** Režim rozložení hlavní obrazovky Knihovny — viz [LibraryLayoutMode] (výchozí nový). */
+    val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
@@ -192,6 +194,15 @@ object ThemeOption {
     const val DARK       = "dark"
     const val LIGHT      = "light"
     const val TRUE_BLACK = "true_black"
+}
+
+/**
+ * Režim zobrazení hlavní obrazovky Knihovny — nový redesign (hero karta, police,
+ * typové filtry) vs. klasický pre-redesign layout (karusely bez typových filtrů).
+ */
+object LibraryLayoutMode {
+    const val MODERN  = "modern"   // výchozí
+    const val CLASSIC = "classic"
 }
 
 /**
@@ -950,6 +961,21 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setLibraryGridMode(gridMode: Boolean) =
         dataStore.edit { it[SettingsKeys.LIBRARY_GRID_MODE] = gridMode }
+
+    /** Režim hlavní obrazovky Knihovny ([LibraryLayoutMode.MODERN] výchozí, neznámá hodnota padá na výchozí). */
+    val libraryLayoutMode: Flow<String> =
+        dataStore.data.map { prefs ->
+            when (prefs[SettingsKeys.LIBRARY_LAYOUT_MODE]) {
+                LibraryLayoutMode.CLASSIC -> LibraryLayoutMode.CLASSIC
+                else -> LibraryLayoutMode.MODERN
+            }
+        }
+
+    suspend fun setLibraryLayoutMode(mode: String) =
+        dataStore.edit {
+            it[SettingsKeys.LIBRARY_LAYOUT_MODE] =
+                if (mode == LibraryLayoutMode.CLASSIC) LibraryLayoutMode.CLASSIC else LibraryLayoutMode.MODERN
+        }
 
     val downloadOnlyWifi: Flow<Boolean> =
         dataStore.data.map { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] ?: false }

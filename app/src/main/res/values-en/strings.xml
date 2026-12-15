@@ -137,6 +137,9 @@
     <string name="settings_appearance_theme_dark">Dark</string>
     <string name="settings_appearance_theme_true_black">True black (OLED)</string>
     <string name="settings_appearance_library_title">Library</string>
+    <string name="settings_appearance_library_mode_title">Library layout</string>
+    <string name="settings_appearance_library_mode_modern">New (hero &amp; shelves)</string>
+    <string name="settings_appearance_library_mode_classic">Classic</string>
     <string name="settings_appearance_grid_columns_title">Grid columns</string>
     <string name="settings_appearance_columns_2">2 columns</string>
     <string name="settings_appearance_columns_3_default">3 columns (default)</string>

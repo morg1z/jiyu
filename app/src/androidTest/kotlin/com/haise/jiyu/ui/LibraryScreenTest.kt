@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -82,7 +83,7 @@ class LibraryScreenTest {
         composeRule.onNodeWithText(text(R.string.main_screen_tab_list)).assertIsDisplayed()
         composeRule.onNodeWithText(text(R.string.main_screen_tab_updates)).assertIsDisplayed()
         composeRule.onAllNodesWithText(text(R.string.main_screen_tab_browse)).onFirst().assertExists()
-        composeRule.onAllNodesWithText(text(R.string.main_screen_tab_history)).onFirst().assertExists()
+        composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().assertExists()
         composeRule.onNodeWithContentDescription(text(R.string.settings_title)).assertIsDisplayed()
     }
 
@@ -139,5 +140,35 @@ class LibraryScreenTest {
         val sources = text(R.string.settings_main_sources_title)
         composeRule.awaitText(sources)
         composeRule.onNodeWithText(sources).assertIsDisplayed()
+    }
+
+    @Test
+    fun switchingLibraryLayoutMode_updatesLibraryWithoutRestart() {
+        val search = text(R.string.library_search_placeholder)
+        composeRule.awaitText(search)
+        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        val appearance = text(R.string.settings_main_appearance_title)
+        composeRule.awaitText(appearance)
+        composeRule.onNodeWithText(appearance).performClick()
+
+        val classicLabel = text(R.string.settings_appearance_library_mode_classic)
+        val modernLabel = text(R.string.settings_appearance_library_mode_modern)
+        composeRule.awaitText(classicLabel)
+        composeRule.onNodeWithText(modernLabel).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText(classicLabel).performScrollTo().performClick()
+        composeRule.onNodeWithText(classicLabel).assertIsSelected()
+
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_library)).performClick()
+        composeRule.awaitText(search)
+        composeRule.onNodeWithText(search).assertIsDisplayed()
+
+        // Obnovit výchozí režim a ověřit perzistenci volby v nastavení.
+        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        composeRule.awaitText(appearance)
+        composeRule.onNodeWithText(appearance).performClick()
+        composeRule.awaitText(classicLabel)
+        composeRule.onNodeWithText(classicLabel).performScrollTo().assertIsSelected()
+        composeRule.onNodeWithText(modernLabel).performScrollTo().performClick()
+        composeRule.onNodeWithText(modernLabel).assertIsSelected()
     }
 }
