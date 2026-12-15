@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.ChapterFeedStateEntity
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.GlossaryEntity
@@ -35,6 +36,7 @@ class Converters {
         MangaEntity::class,
         com.haise.jiyu.data.db.entity.CanonicalTitleEntity::class,
         ChapterEntity::class,
+        ChapterFeedStateEntity::class,
         TranslatedPageEntity::class,
         CategoryEntity::class,
         MangaCategoryEntity::class,
@@ -48,7 +50,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 56,
+    version = 57,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -540,6 +542,32 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** JIYU-109/116: watermark tabulka pro bezpečný inkrementální fetch kapitol
+         * (ComicK). Nedestruktivní - jen pomocná tabulka mimo uživatelská data.
+         * Pre-seed pro existující ComicK tituly, které už prošly úspěšným plným
+         * refreshem (lastChapterRefreshAt > 0 a mají hostitelské kapitoly v DB):
+         * zabrání nárazové vlně full scanů hned po upgradu, zatímco periodický
+         * 7denní safety-net i `total` rekonciliace je dál chrání. */
+        val MIGRATION_56_57 = object : Migration(56, 57) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chapter_feed_state` (" +
+                        "`mangaId` TEXT NOT NULL, " +
+                        "`lastFullScanAt` INTEGER NOT NULL, " +
+                        "`lastRemoteTotal` INTEGER, " +
+                        "`lastRemoteTopChapter` REAL, " +
+                        "`lastRemotePage1Fingerprint` TEXT, " +
+                        "PRIMARY KEY(`mangaId`))"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `chapter_feed_state` (mangaId, lastFullScanAt) " +
+                        "SELECT m.id, m.lastChapterRefreshAt FROM manga m " +
+                        "WHERE m.sourceId = 'comick' AND m.lastChapterRefreshAt > 0 " +
+                        "AND EXISTS (SELECT 1 FROM chapter c WHERE c.mangaId = m.id AND c.isFallbackSource = 0)"
+                )
+            }
+        }
+
         /** JIYU-32: kanonicke tituly - identita dila oddelena od zdrojovych zaznamu.
          * Backfill 1:1: kazdy existujici zaznam dostane vlastni kanonicky titul
          * (id ct-<mangaId>), grupovani az uzivatelskym potvrzenim v detektoru duplicit. */
@@ -675,6 +703,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_53_54,
             MIGRATION_54_55,
             MIGRATION_55_56,
+            MIGRATION_56_57,
         )
     }
 }
