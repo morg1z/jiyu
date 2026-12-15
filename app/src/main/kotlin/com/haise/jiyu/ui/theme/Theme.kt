@@ -32,6 +32,7 @@ fun JiyuTheme(
     fontKey: String = UiFont.DEFAULT.key,
     fontScale: Float = 1.0f,
     headingFontKey: String = UiFont.SYSTEM.key,
+    glassStyle: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val resolvedMode = if (mode == ThemeOption.SYSTEM) {
@@ -45,7 +46,7 @@ fun JiyuTheme(
     // volat ho přímo v těle composable (ne přes LaunchedEffect, kde by se
     // hodnoty aplikovaly až o snímek později a colorScheme níže by na prvním
     // snímku ještě četl staré barvy).
-    applyPaletteMode(resolvedMode, accentKey)
+    applyPaletteMode(resolvedMode, accentKey, glassStyle)
 
     // JIYU-122: context pro file-based resolution importovanych fontu (no-op pro katalog).
     val fontContext = androidx.compose.ui.platform.LocalContext.current

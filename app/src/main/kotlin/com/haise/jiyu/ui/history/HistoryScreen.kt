@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -36,6 +37,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -52,6 +55,10 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.ReadHistoryEntity
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -87,7 +94,7 @@ fun HistoryScreen(
         // hlavicce by odscrolovalo pryc s ni a obsah by vjel pod stavovou listu.
         val header: @Composable () -> Unit = {
         Column {
-        Row(
+        if (!useGlassStyle || !embedded) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
@@ -112,9 +119,11 @@ fun HistoryScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(NightBlue.copy(alpha = 0.6f))
+                .padding(horizontal = 16.dp, vertical = if (useGlassStyle) 12.dp else 4.dp)
+                .then(
+                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp)).heightIn(min = 46.dp)
+                    else Modifier.clip(RoundedCornerShape(12.dp)).background(NightBlue.copy(alpha = 0.6f))
+                )
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -135,6 +144,11 @@ fun HistoryScreen(
             if (searchQuery.isNotEmpty()) {
                 IconButton(onClick = { viewModel.setSearchQuery("") }) {
                     Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(16.dp))
+                }
+            }
+            if (useGlassStyle && embedded && (groups.isNotEmpty() || searchQuery.isNotBlank())) {
+                IconButton(onClick = { viewModel.clearAll() }) {
+                    Icon(TablerIcons.Trash, stringResource(R.string.history_clear_all), tint = TextSecondary)
                 }
             }
         }
@@ -182,7 +196,9 @@ fun HistoryScreen(
                 item { header() }
                 groups.forEach { group ->
                     item {
-                        Text(
+                        if (useGlassStyle) GlassHeading(
+                            group.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) else Text(
                             text = group.label,
                             color = TextSecondary,
                             fontSize = 12.sp,
@@ -199,12 +215,23 @@ fun HistoryScreen(
                         // "Key was already used" (repro: precist si dvakrat totuz kapitolu).
                         key = { it.id },
                     ) { entry ->
-                        HistoryEntryRow(
-                            entry = entry,
-                            onResume = { onResumeReading(entry.chapterId) },
-                            onOpenManga = { onOpenManga(entry.mangaId) },
-                            onDelete = { viewModel.deleteEntry(entry) },
-                        )
+                        val accent = LibraryGlass.highlight
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            if (useGlassStyle) {
+                                Text(formatTime(entry.readAt), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                            }
+                            HistoryEntryRow(
+                                entry = entry,
+                                modifier = if (!useGlassStyle) Modifier else Modifier.drawBehind {
+                                    val point = Offset(0f, size.height / 2)
+                                    drawLine(accent.copy(.32f), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
+                                    drawCircle(accent, 3.5.dp.toPx(), point)
+                                },
+                                onResume = { onResumeReading(entry.chapterId) },
+                                onOpenManga = { onOpenManga(entry.mangaId) },
+                                onDelete = { viewModel.deleteEntry(entry) },
+                            )
+                        }
                     }
                 }
                 item { Spacer(Modifier.height(80.dp)) }
@@ -217,6 +244,7 @@ fun HistoryScreen(
 @Composable
 private fun HistoryEntryRow(
     entry: ReadHistoryEntity,
+    modifier: Modifier,
     onResume: () -> Unit,
     onOpenManga: () -> Unit = {},
     onDelete: () -> Unit,
@@ -234,6 +262,7 @@ private fun HistoryEntryRow(
     }
 
     SwipeToDismissBox(
+        modifier = modifier,
         state = dismissState,
         enableDismissFromStartToEnd = false,
         backgroundContent = {
@@ -258,8 +287,10 @@ private fun HistoryEntryRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(NightBlue.copy(alpha = 0.6f))
+                .then(
+                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp))
+                    else Modifier.clip(RoundedCornerShape(12.dp)).background(NightBlue.copy(alpha = 0.6f))
+                )
                 .clickable { onResume() }
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -291,13 +322,14 @@ private fun HistoryEntryRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
-                    Text(
+                    if (!useGlassStyle) Text(
                         text = formatTime(entry.readAt),
                         color = TextSecondary.copy(alpha = 0.6f),
                         fontSize = 11.sp,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+                if (useGlassStyle) Icon(TablerIcons.PlayerPlay, null, Modifier.size(19.dp), LibraryGlass.tint)
             }
     }
 }

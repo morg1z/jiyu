@@ -83,6 +83,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -121,6 +124,10 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.choiceShape
+import com.haise.jiyu.ui.theme.glassCard
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -295,7 +302,24 @@ fun MangaDetailScreen(
             state = pullToRefreshState,
         ) {
             val altTitles = remember(manga?.alternateTitles) { deserializeAltTitles(manga?.alternateTitles) }
+            val scroll = rememberLazyListState()
+            if (useGlassStyle && !manga?.coverUrl.isNullOrBlank()) {
+                Box(Modifier.fillMaxWidth().height(240.dp).graphicsLayer {
+                    alpha = if (scroll.firstVisibleItemIndex > 0) 0f
+                    else (1f - scroll.firstVisibleItemScrollOffset / 80.dp.toPx()).coerceIn(0f, 1f)
+                }) {
+                    AsyncImage(
+                        model = manga?.coverUrl, contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().blur(28.dp),
+                    )
+                    Spacer(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                        listOf(LibraryGlass.canvas.copy(.65f), LibraryGlass.canvas),
+                    )))
+                }
+            }
             LazyColumn(
+                state = scroll,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = navBottom),
             ) {
@@ -361,7 +385,9 @@ fun MangaDetailScreen(
                     ) {
                         Text(
                             text = manga?.title ?: "",
-                            style = screenTitleStyle(fontSize = 22.sp, lineHeight = 26.sp),
+                            style = if (useGlassStyle) MaterialTheme.typography.bodyLarge.copy(
+                                color = TextPrimary, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
+                            ) else screenTitleStyle(fontSize = 22.sp, lineHeight = 26.sp),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -774,7 +800,7 @@ fun MangaDetailScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(Brush.linearGradient(listOf(GlowViolet, GlowCyan.copy(alpha = 0.9f))))
+                                        .background(if (useGlassStyle) LibraryGlass.accentFill(.9f) else Brush.linearGradient(listOf(GlowViolet, GlowCyan.copy(alpha = 0.9f))))
                                         .combinedClickable(
                                             onClick = { openChapter(chapter) },
                                             onLongClick = { showReadMenu = true },
@@ -1078,9 +1104,9 @@ fun MangaDetailScreen(
                             val isSelected = statusFilter == key
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
+                                    .clip(choiceShape)
                                     .background(if (isSelected) GlowViolet.copy(alpha = 0.22f) else Color.Transparent)
-                                    .border(1.dp, if (isSelected) GlowViolet else TextSecondary.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                    .border(1.dp, if (isSelected) GlowViolet else TextSecondary.copy(alpha = 0.35f), choiceShape)
                                     .clickable { viewModel.setStatusFilter(key) }
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
                             ) {
@@ -1100,9 +1126,9 @@ fun MangaDetailScreen(
                             item {
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
+                                        .clip(choiceShape)
                                         .background(if (selectedScanlator == null) Cyan.copy(alpha = 0.18f) else Color.Transparent)
-                                        .border(1.dp, if (selectedScanlator == null) Cyan else TextSecondary.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                        .border(1.dp, if (selectedScanlator == null) Cyan else TextSecondary.copy(alpha = 0.35f), choiceShape)
                                         .clickable { viewModel.setScanlator(null) }
                                         .padding(horizontal = 12.dp, vertical = 5.dp),
                                 ) {
@@ -1113,9 +1139,9 @@ fun MangaDetailScreen(
                                 val isSelected = selectedScanlator == group
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
+                                        .clip(choiceShape)
                                         .background(if (isSelected) Cyan.copy(alpha = 0.18f) else Color.Transparent)
-                                        .border(1.dp, if (isSelected) Cyan else TextSecondary.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                        .border(1.dp, if (isSelected) Cyan else TextSecondary.copy(alpha = 0.35f), choiceShape)
                                         .clickable { viewModel.setScanlator(if (isSelected) null else group) }
                                         .padding(horizontal = 12.dp, vertical = 5.dp),
                                 ) {
@@ -1971,6 +1997,7 @@ internal fun GlassChapterRow(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .glassCard()
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onTap = { onOpen() },

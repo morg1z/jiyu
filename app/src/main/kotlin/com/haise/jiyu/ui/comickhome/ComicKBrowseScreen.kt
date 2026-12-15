@@ -86,6 +86,7 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.choiceShape
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Filter
@@ -596,9 +597,9 @@ private fun SheetDivider() {
 private fun SheetChip(label: String, selected: Boolean, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(50.dp))
+            .clip(choiceShape)
             .background(if (selected) Violet else Color.White.copy(alpha = 0.05f))
-            .border(1.dp, if (selected) Violet else CardBorder, RoundedCornerShape(50.dp))
+            .border(1.dp, if (selected) Violet else CardBorder, choiceShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {

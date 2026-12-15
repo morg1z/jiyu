@@ -3,7 +3,11 @@ package com.haise.jiyu.ui
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,8 +22,12 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.haise.jiyu.MainActivity
 import com.haise.jiyu.R
+import com.haise.jiyu.settings.LibraryLayoutMode
+import com.haise.jiyu.ui.theme.useGlassStyle
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -66,6 +74,12 @@ class LibraryScreenTest {
     fun setUp() = hiltRule.inject()
 
     private fun text(resId: Int): String = composeRule.activity.getString(resId)
+
+    private fun awaitSelection(label: String) {
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodes(hasText(label) and isSelected()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 
     @Test
     fun libraryScreen_isDisplayed() {
@@ -143,9 +157,54 @@ class LibraryScreenTest {
     }
 
     @Test
+    fun switchingStyle_keepsLayoutAndUpdatesWithoutRecreatingActivity() {
+        composeRule.awaitText(text(R.string.library_search_placeholder))
+        val activity = composeRule.activity
+        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        composeRule.awaitText(text(R.string.settings_main_appearance_title))
+        composeRule.onNodeWithText(text(R.string.settings_main_appearance_title)).performClick()
+        composeRule.awaitText(text(R.string.app_style_glass))
+        val wasGlass = composeRule.runOnIdle { useGlassStyle }
+        val old = composeRule.onNodeWithText(text(R.string.app_style_original))
+        val glass = composeRule.onNodeWithText(text(R.string.app_style_glass))
+        val originalChoice = if (wasGlass) glass else old
+        val otherChoice = if (wasGlass) old else glass
+        val layout = runBlocking { activity.settings.libraryLayoutMode.first() }
+        val layoutLabel = text(if (layout == LibraryLayoutMode.MODERN) R.string.settings_appearance_library_mode_modern else R.string.settings_appearance_library_mode_classic)
+        awaitSelection(layoutLabel)
+        try {
+            otherChoice.performClick()
+            composeRule.waitUntil(5_000) { useGlassStyle != wasGlass }
+            otherChoice.assertIsSelected()
+            originalChoice.assertIsNotSelected()
+            composeRule.onNodeWithText(layoutLabel).assertIsSelected()
+            org.junit.Assert.assertSame(activity, composeRule.activity)
+        } finally {
+            originalChoice.performClick()
+            composeRule.waitUntil(5_000) { useGlassStyle == wasGlass }
+        }
+    }
+
+    @Test
+    fun historySegment_opensSearchAndReturnsToUpdates() {
+        composeRule.awaitText(text(R.string.library_search_placeholder))
+        val updates = text(R.string.main_screen_tab_updates)
+        composeRule.onNodeWithText(updates).performClick()
+        val history = text(R.string.main_screen_tab_history)
+        composeRule.awaitText(history)
+        composeRule.onNodeWithText(history).performClick()
+        composeRule.awaitText(text(R.string.history_search_placeholder))
+        composeRule.onAllNodesWithText(history).onFirst().assertIsSelected()
+        composeRule.onAllNodesWithText(updates).onFirst().performClick()
+        composeRule.onAllNodesWithText(history).onFirst().assertIsNotSelected()
+    }
+
+    @Test
     fun switchingLibraryLayoutMode_updatesLibraryWithoutRestart() {
         val search = text(R.string.library_search_placeholder)
         composeRule.awaitText(search)
+        val settings = composeRule.activity.settings
+        val initial = runBlocking { settings.libraryLayoutMode.first() }
         composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
         val appearance = text(R.string.settings_main_appearance_title)
         composeRule.awaitText(appearance)
@@ -153,22 +212,24 @@ class LibraryScreenTest {
 
         val classicLabel = text(R.string.settings_appearance_library_mode_classic)
         val modernLabel = text(R.string.settings_appearance_library_mode_modern)
+        val original = if (initial == LibraryLayoutMode.MODERN) modernLabel else classicLabel
+        val other = if (initial == LibraryLayoutMode.MODERN) classicLabel else modernLabel
         composeRule.awaitText(classicLabel)
-        composeRule.onNodeWithText(modernLabel).performScrollTo().assertIsSelected()
-        composeRule.onNodeWithText(classicLabel).performScrollTo().performClick()
-        composeRule.onNodeWithText(classicLabel).assertIsSelected()
-
-        composeRule.onNodeWithText(text(R.string.main_screen_tab_library)).performClick()
-        composeRule.awaitText(search)
-        composeRule.onNodeWithText(search).assertIsDisplayed()
-
-        // Obnovit výchozí režim a ověřit perzistenci volby v nastavení.
-        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
-        composeRule.awaitText(appearance)
-        composeRule.onNodeWithText(appearance).performClick()
-        composeRule.awaitText(classicLabel)
-        composeRule.onNodeWithText(classicLabel).performScrollTo().assertIsSelected()
-        composeRule.onNodeWithText(modernLabel).performScrollTo().performClick()
-        composeRule.onNodeWithText(modernLabel).assertIsSelected()
+        awaitSelection(original)
+        try {
+            composeRule.onNodeWithText(other).performScrollTo().performClick()
+            awaitSelection(other)
+            composeRule.onNode(hasText(text(R.string.main_screen_tab_library)) and hasClickAction()).performClick()
+            composeRule.awaitText(search)
+            composeRule.onNodeWithText(search).assertIsDisplayed()
+            composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+            composeRule.awaitText(appearance)
+            composeRule.onNodeWithText(appearance).performClick()
+            awaitSelection(other)
+            composeRule.onNodeWithText(original).performScrollTo().performClick()
+            awaitSelection(original)
+        } finally {
+            runBlocking { settings.setLibraryLayoutMode(initial) }
+        }
     }
 }

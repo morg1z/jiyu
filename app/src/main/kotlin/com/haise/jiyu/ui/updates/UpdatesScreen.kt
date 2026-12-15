@@ -59,7 +59,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.UpdateItem
+import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassCard
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -130,17 +135,17 @@ fun UpdatesScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(NightBlue, Color.Transparent)))
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .then(if (useGlassStyle) Modifier else Modifier.background(Brush.verticalGradient(listOf(NightBlue, Color.Transparent))))
+                    .padding(horizontal = 16.dp, vertical = if (useGlassStyle) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                if (!useGlassStyle || !embedded) Text(
                     text = stringResource(R.string.updates_title),
                     style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 )
                 val unreadCount = loadedUpdates.count { !it.read }
                 if (unreadCount > 0) {
-                    Spacer(Modifier.width(12.dp))
+                    if (!useGlassStyle) Spacer(Modifier.width(12.dp))
                     Box(
                         modifier = Modifier
                             .background(Violet.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
@@ -148,13 +153,20 @@ fun UpdatesScreen(
                     ) {
                         Text(
                             text = pluralStringResource(R.plurals.updates_new_count, unreadCount, unreadCount),
-                            color = Violet,
+                            color = if (useGlassStyle) LibraryGlass.tint else Violet,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (useGlassStyle) {
+                    Text(
+                        stringResource(if (showOnlyUnread) R.string.updates_show_all else R.string.updates_unread_only),
+                        color = TextSecondary, fontSize = 12.sp,
+                        modifier = Modifier.clickable { showOnlyUnread = !showOnlyUnread },
+                    )
+                }
                 IconButton(onClick = { showOnlyUnread = !showOnlyUnread }) {
                     Icon(
                         TablerIcons.Filter,
@@ -207,7 +219,9 @@ fun UpdatesScreen(
                 item { header() }
                 grouped.forEach { (date, items) ->
                     item(key = "header_$date") {
-                        Text(
+                        if (useGlassStyle) GlassHeading(
+                            date, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) else Text(
                             text = date,
                             color = Violet,
                             fontSize = 11.sp,
@@ -219,6 +233,8 @@ fun UpdatesScreen(
                     items(items, key = { it.chapterId }) { item ->
                         UpdateRow(
                             item = item,
+                            sourceName = if (useGlassStyle) viewModel.sourceName(item.sourceId) else "",
+                            onDownload = { viewModel.download(item) },
                             onOpenChapter = { onOpenChapter(item.chapterId) },
                             onOpenManga = { onOpenManga(item.mangaId) },
                         )
@@ -238,14 +254,17 @@ fun UpdatesScreen(
 @Composable
 private fun UpdateRow(
     item: UpdateItem,
+    sourceName: String,
+    onDownload: () -> Unit,
     onOpenChapter: () -> Unit,
     onOpenManga: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .glassCard()
             .clickable(onClick = onOpenChapter)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = if (useGlassStyle) 12.dp else 16.dp, vertical = if (useGlassStyle) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -253,7 +272,7 @@ private fun UpdateRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(48.dp)
+                .size(48.dp, if (useGlassStyle) 66.dp else 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(onClick = onOpenManga),
         )
@@ -269,11 +288,12 @@ private fun UpdateRow(
             )
             Text(
                 text = item.chapterName,
-                color = TextSecondary,
+                color = if (useGlassStyle && !item.read) LibraryGlass.tint else TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (useGlassStyle) Text(sourceName, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!item.read) {
             Box(
@@ -281,6 +301,26 @@ private fun UpdateRow(
                     .size(8.dp)
                     .background(GlowViolet, RoundedCornerShape(4.dp)),
             )
+        }
+        if (useGlassStyle && item.sourceId != "comick") {
+            when (item.downloadStatus) {
+                DownloadStatus.DOWNLOADED -> Icon(
+                    TablerIcons.CircleCheck, stringResource(R.string.detail_chapter_downloaded),
+                    Modifier.padding(12.dp), tint = LibraryGlass.tint,
+                )
+                DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> Icon(
+                    TablerIcons.Clock, stringResource(if (item.downloadStatus == DownloadStatus.QUEUED) R.string.downloads_manager_queued_status else R.string.downloads_manager_downloading_status),
+                    Modifier.padding(12.dp), tint = TextSecondary,
+                )
+                else -> IconButton(onClick = onDownload) {
+                    val retry = item.downloadStatus == DownloadStatus.ERROR
+                    Icon(
+                        if (retry) TablerIcons.Refresh else TablerIcons.Download,
+                        stringResource(if (retry) R.string.common_retry else R.string.common_download),
+                        tint = TextSecondary,
+                    )
+                }
+            }
         }
     }
 }

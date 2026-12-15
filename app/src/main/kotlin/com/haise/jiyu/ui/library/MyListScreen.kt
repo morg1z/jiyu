@@ -126,6 +126,9 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
@@ -289,7 +292,9 @@ fun MyListScreen(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // offset 8 dp: střed nadpisu ve stejné výšce jako u Historie/Aktualizace/Procházet (ty mají
                     // nadpis vystředěný v 48dp řádku, tady je nad podnadpisem).
-                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp).offset(y = 8.dp)) {
+                    if (useGlassStyle) GlassHeading(
+                        stringResource(R.string.mylist_title), Modifier.weight(1f).padding(start = 6.dp), page = true,
+                    ) else Column(modifier = Modifier.weight(1f).padding(start = 8.dp).offset(y = 8.dp)) {
                         // Stejny styl jako HistoryScreen/UpdatesScreen/BrowseScreen titulek
                         // (titleGradient, 24.sp, letterSpacing 2.sp) - drivejsi 26.sp/plna
                         // barva bez gradientu delalo nadpis viditelne jinak velky/jinak
@@ -301,7 +306,9 @@ fun MyListScreen(
                         )
                         Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
                     }
-                    IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                    if (useGlassStyle) IconButton(onClick = onOpenStats) {
+                        Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
+                    } else IconButton(onClick = { searchExpanded = !searchExpanded }) {
                         Icon(TablerIcons.Search, contentDescription = stringResource(R.string.mylist_search), tint = if (searchExpanded) GlowViolet else TextSecondary)
                     }
                     Box {
@@ -346,15 +353,18 @@ fun MyListScreen(
                 }
 
                 // Search bar - jen když je rozbalený (ikonka lupy v title row)
-                if (searchExpanded) {
+                if (useGlassStyle || searchExpanded) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp, start = 4.dp, end = 4.dp)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (searchQuery.isNotEmpty()) GlowViolet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                            .then(
+                                if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp))
+                                else Modifier.clip(RoundedCornerShape(50.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, if (searchQuery.isNotEmpty()) GlowViolet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                            )
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -368,7 +378,10 @@ fun MyListScreen(
                             keyboardActions = KeyboardActions(onSearch = {}),
                             decorationBox = { inner ->
                                 Box(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                    if (searchQuery.isEmpty()) Text(stringResource(R.string.library_search_placeholder), color = TextSecondary.copy(alpha = 0.5f), fontSize = 14.sp)
+                                    if (searchQuery.isEmpty()) Text(
+                                        stringResource(if (useGlassStyle) R.string.mylist_search else R.string.library_search_placeholder),
+                                        color = if (useGlassStyle) TextSecondary else TextSecondary.copy(alpha = 0.5f), fontSize = 14.sp,
+                                    )
                                     inner()
                                 }
                             },
@@ -431,6 +444,10 @@ fun MyListScreen(
                 Icon(TablerIcons.Filter, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.mylist_filter_and_sort), color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (useGlassStyle) Text(
+                    pluralStringResource(R.plurals.mylist_title_count, library.size, library.size),
+                    color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp),
+                )
                 Spacer(Modifier.width(10.dp))
                 // Kompaktní sekundární přepínač Seznam/Mřížka: dvě samostatná zaoblená políčka 38 dp s mezerou 6 dp
                 // (celkem 82 dp), uvnitř 48dp pruhu filtru s odstupem od okrajů. Pořadí Mřížka, Seznam jako v referenčním návrhu. Aktivní je fialové, neaktivní jemně tmavé.

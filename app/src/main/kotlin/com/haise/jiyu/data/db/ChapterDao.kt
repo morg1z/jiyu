@@ -36,6 +36,7 @@ data class UpdateItem(
     /** JIYU-35: kanonicka grupa edice ("" = bez grupy) - feed dedupuje logickou
      * kapitolu napric edicemi tehoz titulu, viz dedupeCanonicalUpdates. */
     val canonicalId: String = "",
+    val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
 )
 
 @Dao
@@ -398,7 +399,7 @@ interface ChapterDao {
             INNER JOIN baselines b ON b.mangaId = c.mangaId
             WHERE c.discoveredAt > b.minDisc AND c.discoveredAt > m0.addedAt
         ), relevant AS (
-            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt, c.language
+            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt, c.language, c.downloadStatus
             FROM chapter c
             INNER JOIN candidates ca ON ca.mangaId = c.mangaId AND ca.chapterNumber = c.chapterNumber
         ), ranked AS (
@@ -418,7 +419,7 @@ interface ChapterDao {
             FROM relevant r
         ), eligible AS (
             SELECT rk.id as chapterId, rk.name as chapterName, rk.chapterNumber, rk.dateUpload,
-                   rk.mangaId, rk.sourceId, rk.read, rk.discoveredAt,
+                   rk.mangaId, rk.sourceId, rk.read, rk.discoveredAt, rk.downloadStatus,
                    m.title as mangaTitle, m.coverUrl, m.canonicalId
             FROM ranked rk
             INNER JOIN manga m ON rk.mangaId = m.id
@@ -436,7 +437,7 @@ interface ChapterDao {
             FROM (SELECT mangaId, discoveredAt, COUNT(*) as rowsAtTimestamp FROM eligible GROUP BY mangaId, discoveredAt)
         )
         SELECT e.chapterId, e.chapterName, e.chapterNumber, e.dateUpload,
-               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read, e.canonicalId
+               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read, e.canonicalId, e.downloadStatus
         FROM eligible e
         LEFT JOIN newer_counts n ON n.mangaId = e.mangaId AND n.discoveredAt = e.discoveredAt
         WHERE COALESCE(n.newerCount, 0) < 20

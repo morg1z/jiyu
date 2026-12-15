@@ -134,6 +134,14 @@
     <string name="settings_appearance_theme_dark">Sombre</string>
     <string name="settings_appearance_theme_true_black">Noir pur (OLED)</string>
     <string name="settings_appearance_library_title">Bibliothèque</string>
+    <string name="app_style_title">Style de l’application</string>
+    <string name="app_style_original">Original</string>
+    <string name="app_style_glass">Verre</string>
+    <string name="settings_environment">Interface</string>
+    <string name="settings_library_data">Bibliothèque et données</string>
+    <string name="settings_more_group">Autres</string>
+    <string name="activity_heading">Activité</string>
+    <string name="browse_sources_heading">Toutes les sources</string>
     <string name="settings_appearance_library_mode_title">Disposition de la bibliothèque</string>
     <string name="settings_appearance_library_mode_modern">Nouveau (hero et étagères)</string>
     <string name="settings_appearance_library_mode_classic">Classique</string>

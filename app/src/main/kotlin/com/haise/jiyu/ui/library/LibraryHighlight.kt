@@ -72,6 +72,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
 import compose.icons.TablerIcons
@@ -237,7 +238,7 @@ internal fun HeroContinueReadingCard(
                     )
                     Text(
                         item.manga.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = if (useGlassStyle) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
                         fontSize = 16.5.sp, lineHeight = 20.sp, letterSpacing = (-0.18).sp,
                         fontWeight = FontWeight.Bold, color = LibraryGlass.ink,
                         maxLines = if (stacked) 3 else 2, overflow = TextOverflow.Ellipsis,

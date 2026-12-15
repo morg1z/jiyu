@@ -65,6 +65,9 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.util.ChapterStorage
@@ -107,15 +110,25 @@ fun DownloadManagerScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .then(
+                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp)).padding(12.dp)
+                    else Modifier
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.downloads_manager_storage_used, formatBytes(totalStorageBytes)),
-                    color = TextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
+                    color = if (useGlassStyle) LibraryGlass.ink else TextSecondary,
+                    style = if (useGlassStyle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
                 )
+                if (useGlassStyle) {
+                    val count = remember(groups) {
+                        groups.sumOf { group -> group.chapters.count { it.downloadStatus == DownloadStatus.DOWNLOADED } }
+                    }
+                    Text(stringResource(R.string.downloads_manager_count_downloaded, count), color = TextSecondary, fontSize = 12.sp)
+                }
             }
             val hasQueued = groups.any { g ->
                 g.chapters.any {
@@ -240,7 +253,7 @@ private fun DownloadGroupCard(
                 model = group.manga.coverUrl,
                 contentDescription = stringResource(R.string.downloads_manager_cover_desc, group.manga.title),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.size(48.dp, if (useGlassStyle) 66.dp else 48.dp).clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -256,14 +269,23 @@ private fun DownloadGroupCard(
                 val downloadingText = pluralStringResource(R.plurals.downloads_manager_count_downloading, downloading, downloading)
                 val queuedText = stringResource(R.string.downloads_manager_count_queued, queued)
                 Text(
-                    text = buildString {
-                        if (downloaded > 0) append(downloadedText)
-                        if (downloading > 0) append(" · ").append(downloadingText)
-                        if (queued > 0) append(" · ").append(queuedText)
-                    },
+                    text = listOfNotNull(
+                        downloadedText.takeIf { downloaded > 0 },
+                        downloadingText.takeIf { downloading > 0 },
+                        queuedText.takeIf { queued > 0 },
+                    ).joinToString(" · "),
                     color = TextSecondary,
                     fontSize = 12.sp,
                 )
+                if (useGlassStyle && downloading > 0 && !expanded) {
+                    val active = group.chapters.firstOrNull { it.downloadStatus == DownloadStatus.DOWNLOADING }
+                    downloadProgress[active?.id]?.let { progress ->
+                        LinearProgressIndicator(
+                            progress = { progress }, color = LibraryGlass.highlight,
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                    }
+                }
             }
             if (queued > 0 || downloading > 0) {
                 IconButton(onClick = onCancelManga) {

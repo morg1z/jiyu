@@ -83,6 +83,8 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -323,7 +325,10 @@ private fun SignedOutContent(
         )
         Spacer(Modifier.height(8.dp))
 
-        SecondaryTabRow(
+        if (useGlassStyle) GlassSegments(
+            "Google", stringResource(R.string.account_email), selectedTab == 1,
+            { selectedTab = if (it) 1 else 0 }, Modifier.fillMaxWidth(.85f),
+        ) else SecondaryTabRow(
             selectedTabIndex = selectedTab,
             containerColor = Color.Transparent,
             contentColor = Violet,

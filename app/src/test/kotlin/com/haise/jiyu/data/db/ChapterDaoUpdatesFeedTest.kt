@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.MangaEntity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -49,6 +50,20 @@ class ChapterDaoUpdatesFeedTest {
     @After
     fun tearDown() {
         db.close()
+    }
+
+    @Test
+    fun `update download indicator tracks the displayed edition`() = runTest {
+        db.mangaDao().upsert(manga("m1"))
+        dao.insertNewOnly(listOf(
+            chapter("baseline", "m1", 1f, 1_001L),
+            chapter("first", "m1", 2f, 2_000L, "fr"),
+            chapter("english", "m1", 2f, 2_001L, "en"),
+        ))
+        dao.setDownloadStatus("first", DownloadStatus.DOWNLOADED)
+        assertEquals(DownloadStatus.NOT_DOWNLOADED, dao.observeUpdates().first().single().downloadStatus)
+        dao.setDownloadStatus("english", DownloadStatus.QUEUED)
+        assertEquals(DownloadStatus.QUEUED, dao.observeUpdates().first().single().downloadStatus)
     }
 
     @Test

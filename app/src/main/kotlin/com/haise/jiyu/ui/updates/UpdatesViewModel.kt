@@ -7,6 +7,9 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.UpdateItem
 import com.haise.jiyu.data.repository.MangaRepository
+import com.haise.jiyu.download.DownloadQueue
+import com.haise.jiyu.source.SourceManager
+import kotlinx.coroutines.CancellationException
 import com.haise.jiyu.source.SManga
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -27,6 +30,8 @@ class UpdatesViewModel @Inject constructor(
     private val repository: MangaRepository,
     private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
     private val chapterDao: ChapterDao,
+    private val downloadQueue: DownloadQueue,
+    private val sources: SourceManager,
     @param:ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -53,6 +58,22 @@ class UpdatesViewModel @Inject constructor(
     val refreshError: StateFlow<String?> = _refreshError.asStateFlow()
 
     fun clearRefreshError() { _refreshError.value = null }
+
+    fun sourceName(id: String) = sources.getByIdSync(id)?.name ?: id
+
+    fun download(item: UpdateItem) {
+        viewModelScope.launch {
+            try {
+                val chapter = repository.getChapter(item.chapterId) ?: return@launch
+                val manga = repository.getManga(chapter.mangaId) ?: return@launch
+                downloadQueue.enqueueManual(repository, chapter, manga.url)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _refreshError.value = appContext.getString(R.string.download_notification_failed_title)
+            }
+        }
+    }
 
     fun refresh() {
         if (_isRefreshing.value) return

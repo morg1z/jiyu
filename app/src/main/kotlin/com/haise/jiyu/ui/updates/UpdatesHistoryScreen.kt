@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,8 +30,14 @@ import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.history.HistoryScreen
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.screenGradient
+import compose.icons.TablerIcons
+import compose.icons.tablericons.Bell
+import compose.icons.tablericons.History
 
 /**
  * Sloučená obrazovka Novinky + Historie se segmentovým přepínačem nahoře.
@@ -38,9 +45,7 @@ import com.haise.jiyu.ui.theme.screenGradient
  * je častější cíl než Historie — historie proto žije jako druhý segment
  * v oznámeních. Deep link na Routes.HISTORY sem naviguje s initialSegment = 1.
  *
- * Obsah segmentů se při přepnutí znovu vytvoří (scroll pozice se nezachová) -
- * stejné chování jako přepnutí záložek v docku po grace period; ViewModely
- * přežijí (jsou scopnuté na nav entry), takže data se nenačítají znovu.
+ * Každá záložka si drží vlastní pozici seznamu i filtr.
  */
 @Composable
 fun UpdatesHistoryScreen(
@@ -49,6 +54,7 @@ fun UpdatesHistoryScreen(
     initialSegment: Int = 0,
 ) {
     var segment by rememberSaveable { mutableIntStateOf(initialSegment) }
+    val savedState = rememberSaveableStateHolder()
 
     Column(
         modifier = Modifier
@@ -56,8 +62,17 @@ fun UpdatesHistoryScreen(
             .background(screenGradient)
             .statusBarsPadding(),
     ) {
-        // Segmentový přepínač - slim glass pilulka v centru, konzistentní s dockem.
-        Row(
+        if (useGlassStyle) {
+            GlassHeading(
+                stringResource(R.string.activity_heading), Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                page = true,
+            )
+            GlassSegments(
+                stringResource(R.string.main_screen_tab_updates), stringResource(R.string.main_screen_tab_history),
+                segment == 1, { segment = if (it) 1 else 0 }, Modifier.padding(horizontal = 14.dp),
+                TablerIcons.Bell, TablerIcons.History,
+            )
+        } else Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp, vertical = 6.dp),
@@ -100,7 +115,7 @@ fun UpdatesHistoryScreen(
             }
         }
 
-        Box(modifier = Modifier.weight(1f)) {
+        savedState.SaveableStateProvider(segment) {
             when (segment) {
                 0 -> UpdatesScreen(
                     onOpenChapter = onOpenChapter,

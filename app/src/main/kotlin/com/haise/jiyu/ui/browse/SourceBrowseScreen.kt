@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -100,6 +101,9 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.CatalogSegments
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -130,7 +134,7 @@ fun SourceBrowseScreen(
     val openError         by viewModel.openError.collectAsStateWithLifecycle()
     val hasMore           by viewModel.hasMore.collectAsStateWithLifecycle()
     val activeFilter      by viewModel.activeFilter.collectAsStateWithLifecycle()
-    val showLatest        by viewModel.showLatest.collectAsStateWithLifecycle()
+    var knownTags by remember(source?.id) { mutableStateOf<List<FilterTag>?>(null) }
     // rememberSaveable - rotace by jinak smazala rozpsany dotaz (audit).
     var query by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyGridState()
@@ -182,7 +186,7 @@ fun SourceBrowseScreen(
                 viewModel.search(query)
                 focusManager.clearFocus()
             },
-            showLatest = showLatest,
+            showLatest = activeFilter.sortBy == "latest",
             onSetShowLatest = { viewModel.setShowLatest(it) },
             showSortToggle = source?.availableSorts?.containsAll(listOf("popular", "latest")) != false,
         )
@@ -216,14 +220,26 @@ fun SourceBrowseScreen(
             // 24dp širší, než mřížka nabízí, a posune ho o 12dp doleva.
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
                 Box(
-                    modifier = Modifier.layout { measurable, constraints ->
+                    modifier = if (useGlassStyle) Modifier.fillMaxWidth() else Modifier.layout { measurable, constraints ->
                         val extra = 24.dp.roundToPx()
                         val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
                         layout(placeable.width, placeable.height) {
                             placeable.placeRelative(-12.dp.roundToPx(), 0)
                         }
                     },
-                ) { headerContent() }
+                ) {
+                    Column {
+                        headerContent()
+                        if (useGlassStyle && source?.supportsTagFilter == true && query.isBlank()) {
+                            GenreBar(
+                                source = source ?: return@Column,
+                                tags = knownTags, filter = activeFilter,
+                                onLoaded = { knownTags = it },
+                                onChange = viewModel::setFilters,
+                            )
+                        }
+                    }
+                }
             }
 
             when {
@@ -331,6 +347,8 @@ fun SourceBrowseScreen(
         BrowseFilterSheet(
             current = activeFilter,
             source = source,
+            cachedTags = knownTags,
+            onTagsLoaded = { knownTags = it },
             sheetState = filterSheetState,
             onDismiss = { showFilterSheet = false },
             onApply = { newFilter ->
@@ -338,6 +356,58 @@ fun SourceBrowseScreen(
                 showFilterSheet = false
             },
         )
+    }
+}
+
+@Composable
+private fun GenreBar(
+    source: MangaSource,
+    tags: List<FilterTag>?,
+    filter: MangaFilter,
+    onLoaded: (List<FilterTag>) -> Unit,
+    onChange: (MangaFilter) -> Unit,
+) {
+    // Keep expensive taxonomies off the initial listing path. The picker shares this result.
+    var requested by remember(source.id) { mutableStateOf(false) }
+    if (requested && tags == null) {
+        LaunchedEffect(source.id) {
+            try {
+                onLoaded(source.getAvailableTags())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                requested = false
+            }
+        }
+    }
+    val genres = remember(tags) { tags.orEmpty().filter { it.kind != "tag" }.distinctBy { it.id } }
+    if (tags != null && genres.isEmpty()) return
+    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (tags == null) {
+            item {
+                androidx.compose.material3.FilterChip(
+                    selected = requested, onClick = { requested = true },
+                    label = { Text(stringResource(R.string.source_browse_section_genres)) },
+                    leadingIcon = { if (requested) JiyuLoadingIndicator(size = 16.dp) else Icon(TablerIcons.Plus, null) },
+                )
+            }
+        } else {
+            items(genres, key = { it.id }) { genre ->
+                val active = genre.id in filter.genres
+                androidx.compose.material3.FilterChip(
+                    selected = active,
+                    onClick = {
+                        val selected = when {
+                            active -> filter.genres - genre.id
+                            source.supportsMultiSelectFilters -> filter.genres + genre.id
+                            else -> listOf(genre.id)
+                        }
+                        onChange(filter.copy(genres = selected, excludeGenres = filter.excludeGenres - genre.id))
+                    },
+                    label = { Text(genre.label) },
+                )
+            }
+        }
     }
 }
 
@@ -355,7 +425,7 @@ private fun SourceBrowseHeader(
     onSetShowLatest: (Boolean) -> Unit,
     showSortToggle: Boolean = true,
 ) {
-    Column(modifier = Modifier.statusBarsPadding().background(screenGradient)) {
+    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.background(screenGradient))) {
         // ── Top bar ─────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -406,19 +476,22 @@ private fun SourceBrowseHeader(
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = Violet,
-                unfocusedIndicatorColor = TextSecondary.copy(alpha = 0.3f),
+                focusedIndicatorColor = if (useGlassStyle) Color.Transparent else Violet,
+                unfocusedIndicatorColor = if (useGlassStyle) Color.Transparent else TextSecondary.copy(alpha = 0.3f),
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 cursorColor = Violet,
             ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = if (useGlassStyle) 0.dp else 12.dp)
+                .then(if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp)) else Modifier),
         )
 
         // ── Popular / Latest toggle ───────────────────────────────────────────
         // U zdroje, který obě záložky neumí seřadit jinak, by přepínač jen ukazoval totéž (viz supportsSortOrder).
         if (query.isBlank() && showSortToggle) {
-            Row(
+            if (useGlassStyle) CatalogSegments(
+                showLatest, onSetShowLatest, Modifier.padding(top = 6.dp),
+            ) else Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp, vertical = 4.dp),
@@ -545,6 +618,8 @@ private fun BrowseMangaCard(manga: SManga, isLoading: Boolean = false, referer: 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BrowseFilterSheet(
+    cachedTags: List<FilterTag>?,
+    onTagsLoaded: (List<FilterTag>) -> Unit,
     current: MangaFilter,
     source: MangaSource?,
     sheetState: androidx.compose.material3.SheetState,
@@ -856,6 +931,8 @@ private fun BrowseFilterSheet(
         val tagSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         TagPickerSheet(
             source = source,
+            cachedTags = cachedTags,
+            onTagsLoaded = onTagsLoaded,
             selectedIds = selectedGenres + selectedTags,
             excludedIds = excludedGenres + excludedTags,
             knownLabels = selectedTagLabels,
@@ -913,6 +990,8 @@ internal fun cycleTagSelection(
 
 @Composable
 private fun TagPickerSheet(
+    cachedTags: List<FilterTag>?,
+    onTagsLoaded: (List<FilterTag>) -> Unit,
     source: MangaSource,
     selectedIds: List<String>,
     excludedIds: List<String>,
@@ -923,7 +1002,7 @@ private fun TagPickerSheet(
     // dela uz picker (zna allTags); u zdroju bez kindu vse spadne do "genres".
     onApply: (List<String>, List<String>, List<String>, List<String>, Map<String, String>) -> Unit,
 ) {
-    var allTags by remember { mutableStateOf<List<FilterTag>?>(null) }
+    val allTags = cachedTags
     var loadFailed by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(selectedIds.toSet()) }
@@ -932,21 +1011,17 @@ private fun TagPickerSheet(
 
     LaunchedEffect(source.id) {
         try {
-            allTags = source.getAvailableTags()
+            if (allTags == null) onTagsLoaded(source.getAvailableTags())
         } catch (_: Exception) {
             loadFailed = true
         }
     }
 
-    val filteredTags by remember {
-        derivedStateOf {
-            val tags = allTags.orEmpty()
-            if (query.isBlank()) tags else tags.filter { it.label.contains(query, ignoreCase = true) }
-        }
+    val (genreTags, freeTags) = remember(allTags, query) {
+        val tags = allTags.orEmpty()
+        val filtered = if (query.isBlank()) tags else tags.filter { it.label.contains(query, ignoreCase = true) }
+        filtered.partition { it.kind != "tag" }
     }
-    // Sekce podle kind - zdroje bez kindu dostanou jednu plochou sekci (drivejsi chovani).
-    val genreTags by remember { derivedStateOf { filteredTags.filter { it.kind != "tag" } } }
-    val freeTags by remember { derivedStateOf { filteredTags.filter { it.kind == "tag" } } }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -982,7 +1057,7 @@ private fun TagPickerSheet(
                         JiyuLoadingIndicator()
                     }
                 }
-                loadFailed || filteredTags.isEmpty() && query.isBlank() && allTags?.isEmpty() == true -> {
+                loadFailed || allTags?.isEmpty() == true -> {
                     Text(
                         if (loadFailed) stringResource(R.string.source_browse_tags_load_failed) else stringResource(R.string.source_browse_tags_empty),
                         color = Color(0xFFB0BEC5),
