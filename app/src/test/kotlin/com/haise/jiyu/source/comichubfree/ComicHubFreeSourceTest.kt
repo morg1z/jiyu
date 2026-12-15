@@ -9,24 +9,46 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
 /**
- * ComicHubFree - fixtures podle živého probu 2026-12-15 (katalog /comic-list,
- * karty `<a href=...comic/slug>název</a>`, issue tabulka s `<time datetime>`,
- * čtečka s `select[name=page_select]` a per-page obrázky `/issue-N/imgid/P.jpg`).
+ * ComicHubFree - fixtures podle živého probu 2026-12-15:
+ * - popular `/popular-comic`: karty `a.image` s lazyload `<img data-src>` (src je base64
+ *   placeholder), cover soubory číslované interním ID serie - ze slugu neodvoditelné
+ * - detail: `table.chapter-list` s `<time datetime>`, kapitoly `/{slug}/issue-N`
+ *   i ne-issue typy (`annual-N`); one-shoty tabulku nemají, jen READ NOW `/{slug}/full`
+ * - čtečka `select[name=page_select]`, obrázek `/{slug}/{kap}/{interni-id}/{strana}.jpg`
  */
 class ComicHubFreeSourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: ComicHubFreeSource
 
-    private val listHtml = """
+    // karty ve tvaru živého /popular-comic: lazyload img, base64 src + data-src cover
+    private val popularHtml = """
         <html><body>
-        <div class="item"><a href="https://comichubfree.com/comic/absolute-superman">Absolute Superman</a></div>
-        <div class="item"><a href="https://comichubfree.com/comic/batman-2025">Batman (2025)</a></div>
+        <div class="cartoon-box"><a href="https://comichubfree.com/comic/absolute-superman" class="image" itemprop="url">
+          <img class="lazyload" src="data:image/png;base64,iVBORw0KGgo=" width="80" height="104"
+               data-src="https://comichubfree.com/images/series/5101.jpg" alt="Comic cover for Absolute Superman"></a>
+          <a href="https://comichubfree.com/comic/absolute-superman" class="name"><span itemprop="name">Absolute Superman</span></a></div>
+        <div class="cartoon-box"><a href="https://comichubfree.com/comic/batman-2025" class="image" itemprop="url">
+          <img class="lazyload" src="data:image/png;base64,iVBORw0KGgo=" width="80" height="104"
+               data-src="https://comichubfree.com/images/series/5300.jpg" alt="Comic cover for Batman (2025)"></a>
+          <a href="https://comichubfree.com/comic/batman-2025" class="name"><span itemprop="name">Batman (2025)</span></a></div>
+        </body></html>
+    """.trimIndent()
+
+    // /comic-updates: hl-box karty bez obrázků, titulek v span[itemprop=name]
+    private val updatesHtml = """
+        <html><body>
+        <div class="hl-box" itemscope itemtype="https://schema.org/ComicSeries">
+          <div class="hlb-t"><a href="https://comichubfree.com/comic/absolute-superman" class="hlb-name" itemprop="url">
+            <span itemprop="name">Absolute Superman</span></a></div>
+          <ul class="hlb-list"><li><a href="https://comichubfree.com/absolute-superman/issue-2">Absolute Superman Issue #2</a></li></ul>
+        </div>
         </body></html>
     """.trimIndent()
 
@@ -37,30 +59,43 @@ class ComicHubFreeSourceTest {
         </head><body>
         <img src="https://blogger.googleusercontent.com/img/b/R29vZ2xl/cover.jpg">
         <div>Status: Ongoing</div>
-        <table>
+        <table class="table chapter-list"><tbody id="list">
+        <tr><td><a href="https://comichubfree.com/absolute-superman/annual-1">Absolute Superman Annual 1</a></td>
+            <td class="chapter-date"><time datetime="2025-10-19">19-Oct-2025</time></td></tr>
         <tr><td><a href="https://comichubfree.com/absolute-superman/issue-2">Absolute Superman Issue #2</a></td>
             <td class="chapter-date"><time datetime="2024-12-04">4-Dec-2024</time></td></tr>
         <tr><td><a href="https://comichubfree.com/absolute-superman/issue-1">Absolute Superman Issue #1</a></td>
             <td class="chapter-date"><time datetime="2024-11-06">6-Nov-2024</time></td></tr>
-        </table>
+        </tbody></table>
         </body></html>
     """.trimIndent()
 
-    private fun readerHtml(pages: Int) = buildString {
+    // one-shot: žádná tabulka kapitol, jen READ NOW na /full
+    private val oneshotDetailHtml = """
+        <html><head><title>.357! Comics Online | ComicHubFree</title></head><body>
+        <div>Status: Completed</div>
+        <a href="https://comichubfree.com/357/full">READ NOW</a>
+        </body></html>
+    """.trimIndent()
+
+    private fun readerHtml(slugPath: String, pages: Int, withImage: Boolean) = buildString {
         append("<html><body><select name=\"page_select\" class=\"full-select\">")
-        append("<option value=\"https://comichubfree.com/absolute-superman/issue-1\" selected>1</option>")
+        append("<option value=\"https://comichubfree.com/$slugPath\" selected>1</option>")
         for (p in 2..pages) {
-            append("<option value=\"https://comichubfree.com/absolute-superman/issue-1/$p\">$p</option>")
+            append("<option value=\"https://comichubfree.com/$slugPath/$p\">$p</option>")
         }
         append("</select>")
-        append("<img src=\"https://comichubfree.com/favicon.png\">")
+        append("<img src=\"https://comichubfree.com/images/site/comichubfree-share.jpg\">")
+        if (withImage) {
+            append("<img src=\"https://comichubfree.com/$slugPath/294789/1.jpg\">")
+        }
         append("</body></html>")
     }
 
-    private fun pageHtml(page: Int) = """
+    private fun pageHtml(slugPath: String, page: Int) = """
         <html><body>
-        <img src="https://comichubfree.com/favicon.png">
-        <img src="https://comichubfree.com/absolute-superman/issue-1/294789/$page.jpg">
+        <img src="https://comichubfree.com/images/site/comichubfree-share.jpg">
+        <img src="https://comichubfree.com/$slugPath/294789/$page.jpg">
         </body></html>
     """.trimIndent()
 
@@ -71,18 +106,25 @@ class ComicHubFreeSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/comic-list") -> MockResponse().setBody(listHtml)
-                    path.startsWith("/comic-updates") -> MockResponse().setBody(listHtml)
-                    path.startsWith("/action-comic") -> MockResponse().setBody(listHtml)
-                    path.startsWith("/search-comic") -> MockResponse().setBody(listHtml)
+                    path.startsWith("/popular-comic") -> MockResponse().setBody(popularHtml)
+                    path.startsWith("/comic-updates") -> MockResponse().setBody(updatesHtml)
+                    path.startsWith("/action-comic") -> MockResponse().setBody(popularHtml)
+                    path.startsWith("/search-comic") -> MockResponse().setBody(popularHtml)
                     path.startsWith("/comic/absolute-superman") -> MockResponse().setBody(detailHtml)
-                    // čtečka: base = stránka 1 (s page_select), /N = per-page dokument s obrázkem
+                    path.startsWith("/comic/357") -> MockResponse().setBody(oneshotDetailHtml)
                     path.matches(Regex("/absolute-superman/issue-1/\\d+")) -> {
                         val p = path.removePrefix("/absolute-superman/issue-1/").toInt()
-                        MockResponse().setBody(pageHtml(p))
+                        MockResponse().setBody(pageHtml("absolute-superman/issue-1", p))
                     }
                     path == "/absolute-superman/issue-1" -> MockResponse().setBody(
-                        readerHtml(3).replace("</body>", "<img src=\"https://comichubfree.com/absolute-superman/issue-1/294789/1.jpg\"></body>")
+                        readerHtml("absolute-superman/issue-1", 3, withImage = true)
+                    )
+                    path.matches(Regex("/357/full/\\d+")) -> {
+                        val p = path.removePrefix("/357/full/").toInt()
+                        MockResponse().setBody(pageHtml("357/full", p))
+                    }
+                    path == "/357/full" -> MockResponse().setBody(
+                        readerHtml("357/full", 2, withImage = true)
                     )
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -98,19 +140,24 @@ class ComicHubFreeSourceTest {
     }
 
     @Test
-    fun `getPopular parses cards with title and deterministic cover`() = runTest {
+    fun `getPopular parses rich cards with lazyload data-src cover`() = runTest {
         val result = source.getPopular(1)
         assertEquals(2, result.size)
         assertEquals("Absolute Superman", result[0].title)
         assertEquals("/comic/absolute-superman", result[0].url)
-        assertEquals("https://comichubfree.com/images/series/absolute-superman.jpg", result[0].coverUrl)
+        // cover z data-src, ne base64 placeholder src
+        assertEquals("https://comichubfree.com/images/series/5101.jpg", result[0].coverUrl)
         assertEquals("COMIC", result[0].contentType)
     }
 
     @Test
-    fun `getPopular latest sortBy uses comic-updates`() = runTest {
+    fun `getPopular latest sortBy reads comic-updates hl-box cards without covers`() = runTest {
         val result = source.getPopular(1, MangaFilter(sortBy = "latest"))
-        assertEquals(2, result.size)
+        assertEquals(1, result.size)
+        assertEquals("Absolute Superman", result[0].title)
+        // updates karty obrázky nemají - cover zůstane prázdný (UI placeholder),
+        // slug-based fallback by ukazoval cizí komiks (číselná interní ID)
+        assertNull(result[0].coverUrl)
     }
 
     @Test
@@ -129,27 +176,52 @@ class ComicHubFreeSourceTest {
     }
 
     @Test
-    fun `getChapterList parses issues with dates sorted ascending`() = runTest {
+    fun `getChapterList parses issues and annuals with dates sorted ascending`() = runTest {
         val manga = source.getPopular(1).first()
         val chapters = source.getChapterList(manga)
-        assertEquals(2, chapters.size)
+        assertEquals(3, chapters.size)
+        // vzestupně: issue-1 (1.0), annual-1 (1.0+0.3 offset), issue-2 (2.0)
         assertEquals(1.0f, chapters[0].chapterNumber)
-        assertEquals(2.0f, chapters[1].chapterNumber)
-        assertEquals("/absolute-superman/issue-1", chapters[0].url)
+        assertEquals(1.3f, chapters[1].chapterNumber)
+        assertEquals("/absolute-superman/annual-1", chapters[1].url)
+        assertEquals(2.0f, chapters[2].chapterNumber)
+        assertEquals("/absolute-superman/issue-2", chapters[2].url)
         assertTrue(chapters[0].dateUpload > 0)
-        assertTrue(chapters[0].dateUpload < chapters[1].dateUpload)
+        assertTrue(chapters[0].dateUpload < chapters[2].dateUpload)
     }
 
     @Test
-    fun `getPageList walks per-page documents and extracts issue images`() = runTest {
+    fun `getChapterList synthesizes single full chapter for one-shots`() = runTest {
+        val manga = com.haise.jiyu.source.SManga(
+            sourceId = "comichubfree", url = "/comic/357", title = ".357!", coverUrl = null, contentType = "COMIC",
+        )
+        val chapters = source.getChapterList(manga)
+        assertEquals(1, chapters.size)
+        assertEquals("/357/full", chapters[0].url)
+        assertEquals(1.0f, chapters[0].chapterNumber)
+    }
+
+    @Test
+    fun `getPageList walks per-page documents and extracts numbered images`() = runTest {
         val manga = source.getPopular(1).first()
-        val chapter = source.getChapterList(manga).first()
+        val chapter = source.getChapterList(manga).first { it.url.contains("issue-1") }
         val pages = source.getPageList(chapter)
         assertEquals(3, pages.size)
         assertEquals("https://comichubfree.com/absolute-superman/issue-1/294789/1.jpg", pages[0].url)
         assertEquals("https://comichubfree.com/absolute-superman/issue-1/294789/3.jpg", pages[2].url)
-        // favicon se nesmí zamést mezi stránky
-        assertTrue(pages.none { it.url.contains("favicon") })
+        // share/logo obrázky se nesmí zamést mezi stránky
+        assertTrue(pages.none { it.url.contains("images/site") })
+    }
+
+    @Test
+    fun `getPageList reads one-shot full chapters`() = runTest {
+        val manga = com.haise.jiyu.source.SManga(
+            sourceId = "comichubfree", url = "/comic/357", title = ".357!", coverUrl = null, contentType = "COMIC",
+        )
+        val chapter = source.getChapterList(manga).first()
+        val pages = source.getPageList(chapter)
+        assertEquals(2, pages.size)
+        assertEquals("https://comichubfree.com/357/full/294789/1.jpg", pages[0].url)
     }
 
     @Test
