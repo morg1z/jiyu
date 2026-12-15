@@ -9,6 +9,7 @@ import com.haise.jiyu.source.hostednovel.HostedNovelSource
 import com.haise.jiyu.source.mangadenizi.MangaDeniziSource
 import com.haise.jiyu.source.manhuabuddy.ManhuaBuddySource
 import com.haise.jiyu.source.woopread.WoopReadSource
+import com.haise.jiyu.source.wuxiaworld.WuxiaWorldSource
 import com.haise.jiyu.source.wuxiaworldsite.WuxiaWorldSiteSource
 import com.haise.jiyu.source.elftoon.ElfToonSource
 import com.haise.jiyu.source.domscraper.WebViewDomScraper
@@ -365,8 +366,10 @@ class SourceManager @Inject constructor(
         // MadaraSource.kt byl po tomto zjištění zase odstraněn (nepoužitá
         // komplexita, nikam jinam se nehodí).
         // Adult manhwa agregator (audit 2026-11 - katalog dominantne 18+ manhwa).
+        // Žánrová taxonomie je pod /manga-genre/{slug}/ (ověřeno živě 2026-12-15: 46 žánrů,
+        // dříve vypnuto kvůli výchozímu tagPrefix="genre").
         MadaraSource("manhuaplus",    "Manhuaplus",         "https://manhuaplus.com",       client, contentTypeOverride = "MANHUA", isAdultOverride = true,
-            supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            tagPrefix = "manga-genre",
         ),
         // ── Manhwa scanlation skupiny ────────────────────────────────────────
         // Adult manhwa agregator (audit 2026-11).
@@ -379,6 +382,10 @@ class SourceManager @Inject constructor(
         MadaraSource("manhwanex",     "ManhwaNex",          "https://manhwanex.com",        client, contentTypeOverride = "MANHWA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
+        // Wuxiaworld Lite (lite.wuxiaworld.com) — oficiální odlehčený SSR katalog vydavatele
+        // Kakao/Wuxiaworld (nesouvisí se scraper klonem wuxiaworldsite výše).
+        // Globální hledání zapnuto (includeInGlobalSearch = true): rychlé SSR (~80-160 ms, bez CF).
+        WuxiaWorldSource(client),
         // wuxiaworldsite: web presel z WordPress Madara (/novels-list/page/1/ -> 404)
         // na Next.js App Router (/novels-list, /novel/{slug}/chapters?page=N,
         // div.content-rendered p) - viz WuxiaWorldSiteSource (id zustava stejne).
@@ -496,8 +503,8 @@ class SourceManager @Inject constructor(
         // uploadera, web běží na jiném WP pluginu (wp-theme-init-manga).
         // Vyžadovalo by vlastní MangaSource, viz project_jiyu_american_comics_audit
         // / manga source audit poznámky - zatím nepřidáno.
-        // Manhwaz odstraneno 2026-08-24 - manhwaz.com neodpovida (TCP timeout, overeno
-        // curlem i realnym prohlizecem) - server je nedostupny, ne bot-detekce.
+        // Manhwaz (manhwaz.com): 2026-08-24 odstraněno kvůli TCP timeoutu, 2026-12-15
+        // obnoveno jako ext:manhwaz v CommunitySources (inGlobalSearch = false).
         // ── Francouzské zdroje 🇫🇷 ──────────────────────────────────────────
         japscanSource,
         // animesama: doména přesunuta z anime-sama.to (dříve .fr) na anime-sama.tv
