@@ -38,6 +38,12 @@ class OppaiStreamSource @Inject constructor(
     override val name = "Oppai Stream"
     override val contentType = "MANHWA"
     override val isAdult = true
+    // Fáze 2 (2026-12-15): subdoména read.oppai.stream byla nahrazena krátkovideovou SPA
+    // platformou HTOK (htok.oppai.stream, router FeedView/PlaylistView bez manga/manhwa sekce),
+    // původní /api-search.php vrací HTTP 404 a obrazové CDN myspacecat.pictures nemá DNS A záznamy.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Manhwa čtečka read.oppai.stream byla ukončena a nahrazena video platformou HTOK (/api-search.php 404, CDN myspacecat.pictures bez DNS A záznamů; audit 2026-12-15)"
     override val homepageUrl get() = base
 
     private val base = "https://read.oppai.stream"

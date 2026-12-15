@@ -125,4 +125,65 @@ class LightNovelWpSourceTest {
         assertTrue(!pages[0].url.contains("evil()"))
         assertTrue(!pages[0].url.contains("AD"))
     }
+
+    @Test
+    fun `kolnovel redesigned Starless theme archive, search and chapter list parse cleanly`() = runTest {
+        val kolArchiveHtml = """
+            <html><body>
+            <article class="kol-series-archive__item">
+                <a class="kol-series-archive__cover" href="/series/worlds-apocalypse/">
+                    <img src="https://x.test/kol-cover.jpg" alt="Worlds Apocalypse" />
+                </a>
+                <h3 itemprop="headline"><a href="/series/worlds-apocalypse/">Worlds Apocalypse</a></h3>
+            </article>
+            </body></html>
+        """.trimIndent()
+        val kolSearchHtml = """
+            <html><body>
+            <article class="kol-search__item">
+                <a class="kol-search__cover" href="https://x.test/series/dragon-god/">
+                    <img src="https://x.test/dragon.jpg" alt="Dragon God" />
+                </a>
+                <h3><a href="https://x.test/series/dragon-god/">Dragon God</a></h3>
+            </article>
+            </body></html>
+        """.trimIndent()
+        val kolDetailHtml = """
+            <html><body>
+            <ul data-kol-chapter-volume-content>
+              <li class="kol-series-chapter" data-chapter-id="242451">
+                <a class="kol-series-chapter__link" href="https://x.test/worlds-apocalypse-242451/">
+                  <span class="kol-series-chapter__number" data-kol-chapter-number="1071">1071</span>
+                  <span class="kol-series-chapter__title">Final Dawn</span>
+                </a>
+              </li>
+            </ul>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/series/worlds-apocalypse/") -> MockResponse().setBody(kolDetailHtml)
+                    path.startsWith("/series/") -> MockResponse().setBody(kolArchiveHtml)
+                    path.startsWith("/?s=") -> MockResponse().setBody(kolSearchHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val popular = source.getPopular(1)
+        assertEquals(1, popular.size)
+        assertEquals("Worlds Apocalypse", popular[0].title)
+        assertEquals("https://x.test/kol-cover.jpg", popular[0].coverUrl)
+
+        val searched = source.search("dragon", 1)
+        assertEquals(1, searched.size)
+        assertEquals("Dragon God", searched[0].title)
+
+        val chapters = source.getChapterList(popular[0])
+        assertEquals(1, chapters.size)
+        assertEquals(1071f, chapters[0].chapterNumber)
+        assertEquals("Final Dawn", chapters[0].name)
+        assertEquals("https://x.test/worlds-apocalypse-242451/", chapters[0].url)
+    }
 }

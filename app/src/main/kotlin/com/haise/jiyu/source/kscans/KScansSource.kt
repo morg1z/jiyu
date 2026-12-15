@@ -39,6 +39,7 @@ import javax.inject.Singleton
 class KScansSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
     override val id = "kscans"
     override val name = "kScans"
+    override val contentType: String get() = "NOVEL"
     override val homepageUrl get() = base
     override val supportsTagFilter = true
     private val base = "https://kscans.xyz"

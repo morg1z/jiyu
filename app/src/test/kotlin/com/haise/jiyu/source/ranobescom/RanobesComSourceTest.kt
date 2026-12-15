@@ -23,8 +23,8 @@ class RanobesComSourceTest {
     private val listHtml = """
         <html><body>
         <article class="block story shortstory">
-            <div class="short-cont"><h2 class="title"><a href="https://x.test/ranobe/123-test.html">Тест</a></h2>
-            <a href="https://x.test/ranobe/123-test.html" class="poster">
+            <div class="short-cont"><h2 class="title"><a href="https://x.test/ranobe/659867-test.html">Тест</a></h2>
+            <a href="https://x.test/ranobe/659867-test.html" class="poster">
                 <figure class="cover" style="background-image: url(https://x.test/cover.jpg);"></figure></a></div>
         </article>
         </body></html>
@@ -32,8 +32,8 @@ class RanobesComSourceTest {
 
     private val genresHtml = """
         <html><body>
-        <a href="/cloud/genre/Боевые%20искусства/">Боевые искусства</a>
-        <a href="/cloud/genre/Драма/">Драма</a>
+        <a href="/tags/genre/%D0%91%D0%BE%D0%B5%D0%B2%D1%8B%D0%B5%20%D0%B8%D1%81%D0%BA%D1%83%D1%81%D1%81%D1%82%D0%B2%D0%B0/">Боевые искусства</a>
+        <a href="/tags/genre/%D0%94%D1%80%D0%B0%D0%BC%D0%B0/">Драма</a>
         </body></html>
     """.trimIndent()
 
@@ -41,16 +41,25 @@ class RanobesComSourceTest {
         <html><body><div class="r-fullstory">
             <h1 class="title">Тест</h1>
             <div class="moreless">Описание ранобэ.</div>
-            <a href="/cloud/status-trs/Завершено/">Завершено</a>
+            <a href="/tags/status-trs/Completed/">Completed</a>
+            <a href="/chapters/659867/">Оглавление</a>
         </div></body></html>
     """.trimIndent()
 
-    private val chaptersHtml = """
+    private val chaptersPage1Html = """
         <html><body>
-        <div class="cat_block cat_line"><a href="https://x.test/chapters/test/501-2.html">
-            <div><h6 class="title">Том 1. Глава 2</h6><span class="grey small"><small>13 сентября 2026</small></span></div></a></div>
-        <div class="cat_block cat_line"><a href="https://x.test/chapters/test/500-1.html">
-            <div><h6 class="title">Том 1. Глава 1</h6><span class="grey small"><small>10 сентября 2026</small></span></div></a></div>
+        <script>window.__DATA__ = {"book_id":659867,"pages_count":2,"chapters":[
+            {"id":"665802","title":"Глава 74.2","date":"2026-12-11 21:23:53","link":"https://x.test/test-659867/665802.html"},
+            {"id":"665800","title":"Глава 74.1","date":"2026-12-10 18:00:00","link":"https://x.test/test-659867/665800.html"}
+        ]};</script>
+        </body></html>
+    """.trimIndent()
+
+    private val chaptersPage2Html = """
+        <html><body>
+        <script>window.__DATA__ = {"book_id":659867,"pages_count":2,"chapters":[
+            {"id":"659133","title":"Том 1. Глава 1","date":"2026-12-01 12:00:00","link":"https://x.test/test-659867/659133.html"}
+        ]};</script>
         </body></html>
     """.trimIndent()
 
@@ -66,19 +75,21 @@ class RanobesComSourceTest {
                 val path = request.path.orEmpty()
                 return when {
                     path == "/ranobe/" -> MockResponse().setBody(listHtml)
-                    path.startsWith("/cloud/genre/") && path != "/cloud/genre/" -> MockResponse().setBody(listHtml)
-                    path == "/cloud/genre/" -> MockResponse().setBody(genresHtml)
+                    path == "/tags/genre/" -> MockResponse().setBody(genresHtml)
+                    path.startsWith("/tags/genre/") -> MockResponse().setBody(listHtml)
                     path == "/index.php?do=search" || path == "/index.php" -> MockResponse().setBody(listHtml)
-                    path == "/ranobe/123-test.html" -> MockResponse().setBody(detailHtml)
-                    path == "/chapters/test/" -> MockResponse().setBody(chaptersHtml)
-                    path.startsWith("/chapters/test/") -> MockResponse().setBody(chapterHtml)
+                    path == "/ranobe/659867-test.html" -> MockResponse().setBody(detailHtml)
+                    path == "/chapters/659867/" -> MockResponse().setBody(chaptersPage1Html)
+                    path == "/chapters/659867/page/2/" -> MockResponse().setBody(chaptersPage2Html)
+                    path.startsWith("/test-659867/") -> MockResponse().setBody(chapterHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
         }
         server.start()
         source = RanobesComSource(
-            baseUrl = server.url("/").toString().trimEnd('/'), client = OkHttpClient(),
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            client = OkHttpClient(),
         )
     }
 
@@ -90,33 +101,36 @@ class RanobesComSourceTest {
         val r = source.getPopular(1)
         assertEquals(1, r.size)
         assertEquals("Тест", r[0].title)
-        assertEquals("https://x.test/ranobe/123-test.html", r[0].url)
+        assertEquals("https://x.test/ranobe/659867-test.html", r[0].url)
         assertEquals("https://x.test/cover.jpg", r[0].coverUrl)
     }
 
     @Test
-    fun `genres discovered from cloud catalog`() = runTest {
+    fun `genres discovered from tags catalog and filtered via tags path`() = runTest {
         val tags = source.getAvailableTags()
         assertEquals(2, tags.size)
         assertTrue(tags.any { it.id == "Драма" })
         val r = source.getPopular(1, MangaFilter(genres = listOf("Драма")))
         assertEquals(1, r.size)
-        assertTrue(server.takeRequest().path.orEmpty().startsWith("/cloud/genre/"))
+        val paths = listOf(server.takeRequest().path.orEmpty(), server.takeRequest().path.orEmpty())
+        assertTrue(paths.any { it.startsWith("/tags/genre/") && it != "/tags/genre/" })
     }
 
     @Test
-    fun `chapters come from chapters slug archive`() = runTest {
-        val chapters = source.getChapterList(SManga("ext:ranobescom", "/ranobe/123-test.html", "T", null))
-        assertEquals(2, chapters.size)
-        assertEquals("Том 1. Глава 2", chapters[0].name)
-        assertEquals(2f, chapters[0].chapterNumber)
-        assertTrue(chapters[0].dateUpload > 0)
+    fun `chapters parsed from paginated window __DATA__ by numeric book id`() = runTest {
+        val chapters = source.getChapterList(SManga("ext:ranobescom", "/ranobe/659867-test.html", "T", null))
+        assertEquals(3, chapters.size)
+        assertEquals("Глава 74.2", chapters[0].name)
+        assertEquals(74.2f, chapters[0].chapterNumber)
+        assertEquals("https://x.test/test-659867/665802.html", chapters[0].url)
+        assertEquals("Том 1. Глава 1", chapters[2].name)
+        assertEquals(1f, chapters[2].chapterNumber)
     }
 
     @Test
     fun `page text from arrticle`() = runTest {
         val pages = source.getPageList(
-            SChapter("ext:ranobescom", "/ranobe/123-test.html", "/chapters/test/500-1.html", "Г1", 1f, 0L)
+            SChapter("ext:ranobescom", "/ranobe/659867-test.html", "/test-659867/659133.html", "Г1", 1f, 0L)
         )
         assertEquals("novel://text", pages[0].imageUrl)
         assertTrue(pages[0].url.contains("Текст главы здесь."))
