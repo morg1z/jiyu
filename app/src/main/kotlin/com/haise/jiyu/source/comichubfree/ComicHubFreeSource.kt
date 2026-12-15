@@ -68,8 +68,11 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     /** Karty titulů - společné pro katalog, žánr, search i updates. Odkaz `/comic/{slug}`
-     * nese název, cover je deterministický `/images/series/{slug}.jpg` (preferujeme ale
-     * skutečný <img> z karty, když je přítomen). */
+     * nese název; cover je v lazyload `data-src` (src je base64 placeholder) a soubory
+     * jsou číslované interním ID serie (`/images/series/5061.jpg`), ze slugu se nedají
+     * odvodit - proto bez obrázku v kartě cover radši nevyplňujeme (placeholder v UI)
+     * než abychom ukazovali cizí komiks. Stránky bez karet (`/comic-updates`, `/comic-list`)
+     * obrázky nemají vůbec. */
     private fun parseCards(doc: Document): List<SManga> {
         val out = LinkedHashMap<String, SManga>()
         for (a in doc.select("a[href*=/comic/]")) {
@@ -77,12 +80,16 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
             val slug = href.substringAfter("/comic/", "").trim('/')
             if (slug.isBlank() || slug.contains('/')) continue
             val img = a.selectFirst("img")
-            val rawTitle = a.ownText().trim()
-                .ifBlank { img?.attr("alt")?.trim().orEmpty() }
+            val rawTitle = a.selectFirst("[itemprop=name]")?.text()?.trim().orEmpty()
+                .ifBlank { a.attr("title").trim() }
+                .ifBlank { a.ownText().trim() }
+                // alt lazyload coverů je "Comic cover for X" - prefix usekneme,
+                // první kotva karty (a.image) jinak titulek nemá
+                .ifBlank { img?.attr("alt")?.trim()?.removePrefix("Comic cover for ")?.trim().orEmpty() }
                 .ifBlank { a.text().trim() }
             if (rawTitle.length < 2) continue
-            val cover = img?.attr("abs:src")?.takeIf { it.isNotBlank() }
-                ?: "$base/images/series/$slug.jpg"
+            val cover = img?.attr("abs:data-src")?.takeIf { it.startsWith("http") }
+                ?: img?.attr("abs:src")?.takeIf { it.startsWith("http") }
             out.getOrPut(slug) {
                 SManga(sourceId = id, url = "/comic/$slug", title = rawTitle, coverUrl = cover, contentType = contentType)
             }
@@ -97,7 +104,9 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
             genre != null -> "$base/$genre-comic" + if (page > 1) "?page=$page" else ""
             filter.sortBy == "latest" -> "$base/comic-updates" + if (page > 1) "?page=$page" else ""
             filter.status == "completed" -> "$base/completed-comic" + if (page > 1) "?page=$page" else ""
-            else -> "$base/comic-list" + if (page > 1) "?page=$page" else ""
+            // /popular-comic je skutečný žebříček řazený popularitou s bohatými kartami
+            // (lazyload covery); /comic-list je jen abecední textový index bez obrázků.
+            else -> "$base/popular-comic" + if (page > 1) "?page=$page" else ""
         }
         parseCards(get(url))
     }
@@ -137,25 +146,49 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
         )
     }
 
+    /** Kapitoly jsou v `table.chapter-list` jako odkazy `/{slug}/{kapitola}` - kromě
+     * `issue-N` i `annual-N`, `special-N` apod. Číslo odvodíme ze slug konce: číslice
+     * za poslední pomlčkou; pro stabilitu řazení dostávají ne-issue typy malý offset
+     * (annual +0.3, special +0.5, ostatní +0.7). One-shoty tabulku nemají vůbec -
+     * jen tlačítko READ NOW na `/{slug}/full`; tehdy syntetizujeme jedinou kapitolu. */
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         val url = if (manga.url.startsWith("http")) manga.url else base + manga.url
         val doc = get(url)
+        val slug = manga.url.substringAfter("/comic/", manga.url).trim('/')
         val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val out = mutableListOf<SChapter>()
-        for (a in doc.select("a[href*=/issue-]")) {
+        for (row in doc.select("table.chapter-list tr")) {
+            val a = row.selectFirst("a[href*='/$slug/']") ?: continue
             val href = a.attr("abs:href")
-            val issuePath = href.removePrefix(base).trim('/')
-            if (!issuePath.contains("/issue-")) continue
-            val num = issuePath.substringAfter("/issue-", "")
-                .replace(Regex("[^0-9.].*$"), "").toFloatOrNull() ?: continue
+            val chapterPath = href.removePrefix(base).trim('/')
+            val chapSlug = chapterPath.substringAfter("$slug/", "")
+            if (chapSlug.isBlank() || chapSlug.contains('/')) continue
+            val baseNum = Regex("""(\d+(?:\.\d+)?)$""").find(chapSlug)?.value?.toFloatOrNull() ?: 0f
+            val offset = when {
+                chapSlug.startsWith("issue-") -> 0f
+                chapSlug.startsWith("annual-") -> 0.3f
+                chapSlug.startsWith("special-") || chapSlug.startsWith("one-shot") -> 0.5f
+                else -> 0.7f
+            }
             // datum vydání je ve stejném <tr> v <time datetime> - přímé parsování ISO data
-            val datetime = a.closest("tr")?.selectFirst("time")?.attr("datetime")
+            val datetime = row.selectFirst("time")?.attr("datetime")
             val date = datetime?.let { runCatching { df.parse(it)?.time }.getOrNull() } ?: 0L
             out += SChapter(
-                sourceId = id, mangaUrl = manga.url, url = "/$issuePath",
-                name = a.text().trim().ifBlank { "Issue #$num" },
-                chapterNumber = num, dateUpload = date,
+                sourceId = id, mangaUrl = manga.url, url = "/$chapterPath",
+                name = a.text().trim().ifBlank { "Issue #$baseNum" },
+                chapterNumber = baseNum + offset, dateUpload = date,
             )
+        }
+        if (out.isEmpty()) {
+            // one-shot bez tabulky kapitol - READ NOW `/{slug}/full`
+            val full = doc.selectFirst("a[href$='/$slug/full']")?.attr("abs:href")
+                ?: doc.selectFirst("a[href$='/full']")?.attr("abs:href")?.takeIf { it.contains("/$slug/") }
+            if (full != null) {
+                out += SChapter(
+                    sourceId = id, mangaUrl = manga.url, url = full.removePrefix(base),
+                    name = manga.title.ifBlank { "Full issue" }, chapterNumber = 1f, dateUpload = 0L,
+                )
+            }
         }
         out.distinctBy { it.url }.sortedBy { it.chapterNumber }
     }
@@ -169,7 +202,10 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
         val firstHtml = getRaw(firstUrl)
         val pageCount = Jsoup.parse(firstHtml, base).select("select[name=page_select] option")
             .mapNotNull { it.text().trim().toIntOrNull() }.maxOrNull() ?: 1
-        val imgRe = Regex("""https://comichubfree\.com/[^"'\s]+/issue-[^"'\s]+\.(?:jpg|jpeg|png|webp)""")
+        // obrázek stránky: `/{slug}/{kapitola}/{interni-id}/{strana}.jpg` - poznáme podle
+        // dvou číselných segmentů na konci cesty; logo/share/series img tento tvar nemají
+        // a `issue-` v cestě být nemusí (one-shoty čtou pod `/full/`).
+        val imgRe = Regex("""https://comichubfree\.com/[^"'\s/]+/[^"'\s/]+/\d+/\d+\.(?:jpg|jpeg|png|webp)""")
         val pages = mutableListOf<Page>()
         imgRe.find(firstHtml)?.let { pages += Page(index = 0, url = it.value) }
         if (pageCount > 1) {
