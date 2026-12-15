@@ -889,6 +889,12 @@ class SettingsViewModel @Inject constructor(
 
     fun setSaveAsCbz(enabled: Boolean) = viewModelScope.launch { settings.setSaveAsCbz(enabled) }
 
+    // ── Režim rozložení knihovny (nový vs. klasický) ─────────────────────────
+    val libraryLayoutMode: StateFlow<String> = settings.libraryLayoutMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.LibraryLayoutMode.MODERN)
+
+    fun setLibraryLayoutMode(mode: String) = viewModelScope.launch { settings.setLibraryLayoutMode(mode) }
+
     // ── Mřížka knihovny — počet sloupců ──────────────────────────────────────
     val libraryGridColumns: StateFlow<Int> = settings.libraryGridColumns
         .stateIn(viewModelScope, SharingStarted.Eagerly, 3)

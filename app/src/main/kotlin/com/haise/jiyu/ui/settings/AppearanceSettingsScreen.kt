@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.haise.jiyu.settings.LibraryLayoutMode
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.ui.theme.ACCENT_HUE_PREFIX
 import com.haise.jiyu.ui.theme.ACCENT_OPTIONS
@@ -102,6 +103,7 @@ fun AppearanceSettingsScreen(
         fontImportSnack.showSnackbar(message)
         viewModel.consumeFontImportResult()
     }
+    val libraryLayoutMode  by viewModel.libraryLayoutMode.collectAsStateWithLifecycle()
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
@@ -386,6 +388,23 @@ fun AppearanceSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_library_title)) {
+                    androidx.compose.material3.Text(
+                        text = stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_title),
+                        color = com.haise.jiyu.ui.theme.TextSecondary,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    listOf(
+                        LibraryLayoutMode.MODERN to stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_modern),
+                        LibraryLayoutMode.CLASSIC to stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_classic),
+                    ).forEach { (mode, label) ->
+                        GlassRadioRow(
+                            label = label,
+                            selected = libraryLayoutMode == mode,
+                            onClick = { viewModel.setLibraryLayoutMode(mode) },
+                        )
+                    }
+
                     androidx.compose.material3.Text(
                         text = stringResource(com.haise.jiyu.R.string.settings_appearance_grid_columns_title),
                         color = com.haise.jiyu.ui.theme.TextSecondary,

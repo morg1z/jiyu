@@ -119,6 +119,23 @@ class SettingsRepositoryRoundTripTest {
         assertNull("null musí klíč odebrat", s.defaultCategoryId.first())
     }
 
+    @Test
+    fun `library layout mode defaults to modern, round-trips and falls back safely`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
+
+        s.setLibraryLayoutMode(LibraryLayoutMode.CLASSIC)
+        assertEquals(LibraryLayoutMode.CLASSIC, s.libraryLayoutMode.first())
+
+        s.setLibraryLayoutMode(LibraryLayoutMode.MODERN)
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
+
+        // Neznámá nebo poškozená hodnota v DataStore bezpečně padne na výchozí modern.
+        store.edit { it[SettingsKeys.LIBRARY_LAYOUT_MODE] = "unknown_legacy" }
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
+    }
+
     // ── Čtečka ───────────────────────────────────────────────────────────────
 
     @Test

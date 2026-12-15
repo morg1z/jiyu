@@ -38,7 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +58,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.data.db.MangaChapterCount
 import com.haise.jiyu.data.db.entity.MangaEntity
+import com.haise.jiyu.settings.LibraryLayoutMode
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
@@ -65,7 +66,7 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Search
 
-/** Dashboard knihovny. Kategorizace, razeni a hromadne akce zustavaji v [MyListScreen]. */
+/** Dashboard knihovny (nový / klasický dle nastavení vzhledu). Kategorizace, řazení a hromadné akce zůstávají v [MyListScreen]. */
 @Composable
 fun LibraryScreen(
     onOpenManga: (String) -> Unit,
@@ -76,43 +77,99 @@ fun LibraryScreen(
     onOpenSection: (LibrarySection, String) -> Unit = { _, _ -> },
     viewModel: LibraryViewModel = hiltViewModel(),
 ) {
-    val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+    val layoutMode by viewModel.libraryLayoutMode.collectAsStateWithLifecycle()
     val chapterCounts by viewModel.chapterCounts.collectAsStateWithLifecycle()
-    val type by viewModel.contentTypeFilter.collectAsStateWithLifecycle()
     val query by viewModel.searchQuery.collectAsStateWithLifecycle()
-    // No need to fetch and sort every book just to display the shelves.
-    val results = if (query.isNotEmpty()) {
-        viewModel.libraryResults.collectAsStateWithLifecycle(initialValue = null).value
-    } else null
-    var pendingRemoval by remember { mutableStateOf<MangaEntity?>(null) }
+    // JIYU-52: potvrzení odebrání z knihovny přežije rotaci i process death.
+    var pendingRemovalId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRemovalTitle by rememberSaveable { mutableStateOf<String?>(null) }
     val focus = LocalFocusManager.current
     BackHandler(enabled = query.isNotEmpty()) {
         focus.clearFocus()
         viewModel.setSearchQuery("")
     }
 
-    LibraryContent(
-        dashboard = dashboard,
-        chapterCounts = chapterCounts,
-        query = query,
-        results = results,
-        type = type,
-        onQuery = viewModel::setSearchQuery,
-        onType = viewModel::setContentTypeFilter,
-        onOpenManga = onOpenManga,
-        onResume = { manga -> manga.lastReadChapterId?.let(onOpenChapter) ?: onOpenManga(manga.id) },
-        onOpenBrowse = onOpenBrowse,
-        onOpenSettings = onOpenSettings,
-        onOpenStats = onOpenStats,
-        onOpenSection = onOpenSection,
-        onFavorite = { viewModel.toggleFavorite(it.id, it.isFavorite) },
-        onRemove = { pendingRemoval = it },
-    )
-    pendingRemoval?.let { manga ->
+    val onResume: (MangaEntity) -> Unit = { manga ->
+        manga.lastReadChapterId?.let(onOpenChapter) ?: onOpenManga(manga.id)
+    }
+    val onFavorite: (MangaEntity) -> Unit = { viewModel.toggleFavorite(it.id, it.isFavorite) }
+    val onRemove: (MangaEntity) -> Unit = { manga ->
+        pendingRemovalId = manga.id
+        pendingRemovalTitle = manga.title
+    }
+
+    when (layoutMode) {
+        null -> LibraryLoading(Modifier.fillMaxSize())
+        LibraryLayoutMode.CLASSIC -> {
+            val continueReading by viewModel.continueReading.collectAsStateWithLifecycle()
+            val recentlyAdded by viewModel.recentlyAdded.collectAsStateWithLifecycle()
+            val completed by viewModel.completed.collectAsStateWithLifecycle()
+            val libraryCount by viewModel.libraryCount.collectAsStateWithLifecycle()
+            val favoriteCount by viewModel.favoriteCount.collectAsStateWithLifecycle()
+            val todayReadingMinutes by viewModel.todayReadingMinutes.collectAsStateWithLifecycle()
+            val classicResults = if (query.isNotEmpty()) {
+                viewModel.classicSearchResults.collectAsStateWithLifecycle(initialValue = null).value
+            } else null
+
+            LibraryClassicContent(
+                continueReading = continueReading,
+                recentlyAdded = recentlyAdded,
+                completed = completed,
+                chapterCounts = chapterCounts,
+                libraryCount = libraryCount,
+                favoriteCount = favoriteCount,
+                todayReadingMinutes = todayReadingMinutes,
+                searchQuery = query,
+                searchResults = classicResults,
+                onSearchQuery = viewModel::setSearchQuery,
+                onOpenManga = onOpenManga,
+                onResume = onResume,
+                onOpenBrowse = onOpenBrowse,
+                onOpenSettings = onOpenSettings,
+                onOpenStats = onOpenStats,
+                onOpenSection = { section -> onOpenSection(section, "ALL") },
+                onFavorite = onFavorite,
+                onRemove = onRemove,
+            )
+        }
+        else -> {
+            val dashboard by viewModel.dashboard.collectAsStateWithLifecycle()
+            val type by viewModel.contentTypeFilter.collectAsStateWithLifecycle()
+            // No need to fetch and sort every book just to display the shelves.
+            val results = if (query.isNotEmpty()) {
+                viewModel.libraryResults.collectAsStateWithLifecycle(initialValue = null).value
+            } else null
+
+            LibraryContent(
+                dashboard = dashboard,
+                chapterCounts = chapterCounts,
+                query = query,
+                results = results,
+                type = type,
+                onQuery = viewModel::setSearchQuery,
+                onType = viewModel::setContentTypeFilter,
+                onOpenManga = onOpenManga,
+                onResume = onResume,
+                onOpenBrowse = onOpenBrowse,
+                onOpenSettings = onOpenSettings,
+                onOpenStats = onOpenStats,
+                onOpenSection = onOpenSection,
+                onFavorite = onFavorite,
+                onRemove = onRemove,
+            )
+        }
+    }
+
+    val removalId = pendingRemovalId
+    val removalTitle = pendingRemovalTitle
+    if (removalId != null && removalTitle != null) {
         RemoveFromLibraryDialog(
-            mangaTitle = manga.title,
-            onConfirm = { viewModel.removeFromLibrary(manga.id) },
-            onDismiss = { pendingRemoval = null },
+            mangaTitle = removalTitle,
+            onConfirm = { viewModel.removeFromLibrary(removalId) },
+            onDismiss = {
+                pendingRemovalId = null
+                pendingRemovalTitle = null
+            },
         )
     }
 }

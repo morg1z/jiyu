@@ -144,6 +144,9 @@
     <string name="settings_appearance_theme_dark">Tmavé</string>
     <string name="settings_appearance_theme_true_black">Čistě černé (OLED)</string>
     <string name="settings_appearance_library_title">Knihovna</string>
+    <string name="settings_appearance_library_mode_title">Režim knihovny</string>
+    <string name="settings_appearance_library_mode_modern">Nový (hero a police)</string>
+    <string name="settings_appearance_library_mode_classic">Klasický</string>
     <string name="settings_appearance_grid_columns_title">Sloupce v mřížce</string>
     <string name="settings_appearance_columns_2">2 sloupce</string>
     <string name="settings_appearance_columns_3_default">3 sloupce (výchozí)</string>

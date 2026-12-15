@@ -134,6 +134,9 @@
     <string name="settings_appearance_theme_dark">Sombre</string>
     <string name="settings_appearance_theme_true_black">Noir pur (OLED)</string>
     <string name="settings_appearance_library_title">Bibliothèque</string>
+    <string name="settings_appearance_library_mode_title">Disposition de la bibliothèque</string>
+    <string name="settings_appearance_library_mode_modern">Nouveau (hero et étagères)</string>
+    <string name="settings_appearance_library_mode_classic">Classique</string>
     <string name="settings_appearance_grid_columns_title">Colonnes de la grille</string>
     <string name="settings_appearance_columns_2">2 colonnes</string>
     <string name="settings_appearance_columns_3_default">3 colonnes (par défaut)</string>
