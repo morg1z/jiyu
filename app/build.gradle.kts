@@ -98,6 +98,14 @@ android {
             // pak neni ten, ktery appka skutecne distribuuje (viz GitHub Actions, ktery
             // assembleRelease vubec nespousti).
             signingConfig = if (releaseKeystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            ndk {
+                // JIYU-43: release balik sideloaduje osobne uzivatel na vlastni telefon -
+                // vsechny moderni telefony (vcetne ciloveho Samsungu) jsou arm64-v8a.
+                // x86/x86_64 je ciste emulatorove ABI (~100 MB nativnich libek v baliku,
+                // viz mereni v trackeru) a armeabi-v7a legacy 32bit (~31 MB) - oboji v
+                // release zbytecne. Debug zachovava vsechna ABI kvuli x86_64 emulatoru.
+                abiFilters += listOf("arm64-v8a")
+            }
         }
         debug {
             isMinifyEnabled = false
