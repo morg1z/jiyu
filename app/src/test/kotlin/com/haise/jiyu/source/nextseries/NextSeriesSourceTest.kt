@@ -124,6 +124,32 @@ class NextSeriesSourceTest {
     }
 
     @Test
+    fun `divascans decodes absolute media subdomain URL inside next image wrapper`() = runTest {
+        val divaHtml = """
+            <html><body>
+            <a data-prefetch-policy="intent" href="/series/comic/hashtag?ref=browse">
+              <div class="cover-seal">
+                <img alt="Hashtag" src="/_next/image?url=https%3A%2F%2Fmedia.divascans.org%2Fapi%2Ff8feecb3b3070ba13f9ca5e0bf1327c0.webp&amp;w=1200&amp;q=75"/>
+              </div>
+            </a>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(divaHtml)
+        }
+        val diva = NextSeriesSource(
+            id = "divascans",
+            name = "DivaScans",
+            baseUrl = "https://divascans.org",
+            client = redirectingClient(server),
+        )
+        val list = diva.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("Hashtag", list[0].title)
+        assertEquals("https://media.divascans.org/api/f8feecb3b3070ba13f9ca5e0bf1327c0.webp", list[0].coverUrl)
+    }
+
+    @Test
     fun `empty catalog throws SourceParseException and HTTP 500 throws IOException`() {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("<html></html>")

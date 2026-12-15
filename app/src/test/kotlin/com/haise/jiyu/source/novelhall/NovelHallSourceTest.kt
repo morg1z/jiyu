@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.novelhall
 
+import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -8,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -16,6 +18,21 @@ class NovelHallSourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: NovelHallSource
+
+    private val homeHtml = """
+        <html><body>
+        <div class="section1">
+          <ul>
+            <li>
+              <div class="book-img">
+                <a href="/test-series-1/"><img src="https://www.novelhall.com/upload/images/article/test-series-1.jpg" alt="Test Series"/></a>
+              </div>
+              <div class="book-info"><h2><a href="/test-series-1/">Test Series</a></h2></div>
+            </li>
+          </ul>
+        </div>
+        </body></html>
+    """.trimIndent()
 
     private val listHtml = """
         <html><body>
@@ -70,6 +87,7 @@ class NovelHallSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
+                    path == "/" -> MockResponse().setBody(homeHtml)
                     path.startsWith("/lastupdate") -> MockResponse().setBody(listHtml)
                     path.startsWith("/ranking") -> MockResponse().setBody(listHtml)
                     path.startsWith("/search-keyword-") -> MockResponse().setBody(searchHtml)
@@ -89,14 +107,20 @@ class NovelHallSourceTest {
     }
 
     @Test
-    fun `getPopular parses title from table row`() = runTest {
+    fun `getPopular parses title from table row and enriches page 1 cover from homepage section1`() = runTest {
         val result = source.getPopular(1)
         assertEquals(1, result.size)
         assertEquals("Test Series", result[0].title)
+        assertEquals("https://www.novelhall.com/upload/images/article/test-series-1.jpg", result[0].coverUrl)
         // Zdroj je NOVEL, ale SManga() bez explicitniho contentType by tise
         // defaultoval na "MANGA" - presne bug, kvuli kteremu appka ukazovala
         // spatny stitek u novel titulu v knihovne (viz LibraryScreen).
         assertEquals("NOVEL", result[0].contentType)
+
+        // Latest (/lastupdate.html) obálky z homepage nepřebírá zbytečně
+        val latest = source.getPopular(1, MangaFilter(sortBy = "latest"))
+        assertEquals(1, latest.size)
+        assertNull(latest[0].coverUrl)
     }
 
     @Test

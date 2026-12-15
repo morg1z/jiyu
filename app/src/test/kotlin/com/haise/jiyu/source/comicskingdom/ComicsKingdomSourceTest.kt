@@ -18,7 +18,11 @@ class ComicsKingdomSourceTest {
     private lateinit var source: ComicsKingdomSource
 
     private val featuresJson = """
-        [{"id":706,"count":2878,"name":"Macanudo (Spanish)"}]
+        [{"id":706,"slug":"98896","count":2878,"name":"Macanudo (Spanish)"}]
+    """.trimIndent()
+
+    private val featureCoversJson = """
+        [{"id":98896,"_embedded":{"wp:featuredmedia":[{"source_url":"https://wp.comicskingdom.com/comicskingdom-redesign-uploads-production/1950/10/BlondieLogoRevampMaster_2024_KFS.jpg"}]}}]
     """.trimIndent()
 
     private val latestPostJson = """
@@ -54,6 +58,8 @@ class ComicsKingdomSourceTest {
                     path.startsWith("/wp-json/wp/v2/ck_feature_taxonomy") && path.contains("search=") ->
                         MockResponse().setBody(featuresJson)
                     path.startsWith("/wp-json/wp/v2/ck_feature_taxonomy") -> MockResponse().setBody(featuresJson)
+                    path.startsWith("/wp-json/wp/v2/ck_feature?") && path.contains("include=98896") ->
+                        MockResponse().setBody(featureCoversJson)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -68,11 +74,15 @@ class ComicsKingdomSourceTest {
     }
 
     @Test
-    fun `getPopular maps feature taxonomy terms to SManga with term id as url`() = runTest {
+    fun `getPopular maps feature taxonomy terms to SManga with term id as url and cover from ck_feature`() = runTest {
         val result = source.getPopular(1)
         assertEquals(1, result.size)
         assertEquals("Macanudo (Spanish)", result[0].title)
         assertEquals("/706", result[0].url)
+        assertEquals(
+            "https://wp.comicskingdom.com/comicskingdom-redesign-uploads-production/1950/10/BlondieLogoRevampMaster_2024_KFS.jpg",
+            result[0].coverUrl,
+        )
     }
 
     @Test
@@ -80,6 +90,27 @@ class ComicsKingdomSourceTest {
         val result = source.search("Macanudo", 1)
         assertEquals(1, result.size)
         assertEquals("/706", result[0].url)
+        assertEquals(
+            "https://wp.comicskingdom.com/comicskingdom-redesign-uploads-production/1950/10/BlondieLogoRevampMaster_2024_KFS.jpg",
+            result[0].coverUrl,
+        )
+    }
+
+    @Test
+    fun `getPopular still returns items when ck_feature cover batch fails`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return if (path.startsWith("/wp-json/wp/v2/ck_feature_taxonomy")) {
+                    MockResponse().setBody(featuresJson)
+                } else {
+                    MockResponse().setResponseCode(500)
+                }
+            }
+        }
+        val result = source.getPopular(1)
+        assertEquals(1, result.size)
+        assertEquals(null, result[0].coverUrl)
     }
 
     @Test
