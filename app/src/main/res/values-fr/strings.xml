@@ -1410,6 +1410,27 @@
     <string name="dup_evidence_same_scanlator">Même scanlator</string>
     <string name="dup_evidence_close_pages">Nombre de pages similaire (%1$d contre %2$d)</string>
     <string name="dup_evidence_same_window">Téléversé dans la même fenêtre</string>
+    <string name="detail_dup_marker_verified">Doublon vérifié</string>
+    <string name="detail_dup_marker_refuted">Doublon réfuté</string>
+    <string name="detail_dup_dialog_title_verified">Chapitre en double vérifié</string>
+    <string name="detail_dup_dialog_title_refuted">Doublon de chapitre réfuté</string>
+    <string name="detail_dup_status_verified">Doublon vérifié</string>
+    <string name="detail_dup_status_refuted">Réfuté</string>
+    <string name="detail_dup_status_inconclusive">Peu concluant</string>
+    <string name="detail_dup_status_unavailable">Indisponible</string>
+    <string name="dup_evidence_content_verified">Contenu vérifié : correspondance sur %1$d des %2$d pages intérieures (%3$d %%)</string>
+    <string name="dup_evidence_content_refuted">Réfuté par le contenu : seulement %1$d des %2$d pages intérieures correspondent</string>
+    <string name="dup_evidence_content_inconclusive">Contenu peu concluant (%1$d des %2$d pages comparées)</string>
+    <string name="detail_dup_verify_recommended">Vérification du contenu de plusieurs pages à la demande recommandée.</string>
+    <string name="detail_dup_progress_note">La progression de lecture n’est jamais déplacée automatiquement.</string>
+    <string name="detail_dup_verifying">Comparaison de plusieurs pages…</string>
+    <string name="detail_dup_verify_action">Vérifier le contenu des pages</string>
+    <string name="detail_dup_verify_retry">Réessayer la vérification</string>
+    <string name="detail_dup_unavailable_offline">Vérification indisponible : hors ligne et les deux chapitres ne sont pas téléchargés.</string>
+    <string name="detail_dup_unavailable_source">Vérification indisponible : la source ne fournit pas de pages directes à comparer.</string>
+    <string name="detail_dup_unavailable_not_image">Vérification indisponible : le chapitre n’est pas basé sur des images.</string>
+    <string name="detail_dup_unavailable_scrambled">Vérification indisponible : la source utilise des tuiles chiffrées.</string>
+    <string name="detail_dup_unavailable_fetch">Vérification actuellement indisponible : impossible de charger les pages.</string>
     <!-- JIYU-30: navigation inter-éditions et trous logiques indisponibles dans le lecteur -->
     <string name="reader_cross_edition_continue">Suite dans une autre édition : %1$s</string>
     <string name="reader_gap_missing_single">Le chapitre %1$d manque</string>

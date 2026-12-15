@@ -32,7 +32,12 @@ import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.db.entity.MangaNoteEntity
 import com.haise.jiyu.data.db.entity.MangaTagEntity
+import com.haise.jiyu.data.repository.DuplicateContentVerifier
 import com.haise.jiyu.data.repository.DuplicateMatch
+import com.haise.jiyu.data.repository.DuplicatePairKey
+import com.haise.jiyu.data.repository.DuplicateUnavailableReason
+import com.haise.jiyu.data.repository.DuplicateVerificationResult
+import com.haise.jiyu.data.repository.LogicalChapters
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.data.repository.chapterMatchKey
 import com.haise.jiyu.data.repository.englishOnlyChapters
@@ -65,6 +70,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -97,11 +103,19 @@ class MangaDetailViewModel @Inject constructor(
     private val crossSourceSearch: CrossSourceSearch,
     private val trackerSyncCoordinator: com.haise.jiyu.data.tracking.TrackerSyncCoordinator,
     private val chapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
+    private val duplicateVerifier: DuplicateContentVerifier,
 ) : ViewModel() {
 
     private val mangaId: String = checkNotNull(savedStateHandle["mangaId"])
 
     init {
+        // Načtení lokální cache výsledků obsahové verifikace duplicit (JIYU-36) –
+        // čistě lokální čtení z filesDir, nula sítě, žádné stahování stránek na pozadí.
+        viewModelScope.launch {
+            try { duplicateVerifier.preloadCache() } catch (e: Exception) {
+                e.report("detail:preloadDupVerifyCache")
+            }
+        }
         // Self-heal lastReadChapterId ukazujiciho na ne-EN radek (zapis z doby pred
         // EN preferenci) - namapuje se na EN radek tehoz cisla, jinak "Pokracovat"
         // i karta knihovny ukazuji spatnou kapitolu. Jednorazova DB operace.
@@ -404,6 +418,51 @@ class MangaDetailViewModel @Inject constructor(
                 }
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // ── On-demand obsahová verifikace duplicit kapitol (JIYU-36) ─────────────
+    // Definitivní výsledky (ověřená duplicita / vyvráceno / neprůkazné) žijí v
+    // sdílené perzistentní cache [duplicateVerifier.cachedResults]; přechodné
+    // stavy nedostupnosti (offline degradace) drží jen tahle session mapa, aby
+    // šlo ověření zkusit znovu po návratu připojení.
+    private val _transientDuplicateResults =
+        MutableStateFlow<Map<DuplicatePairKey, DuplicateVerificationResult>>(emptyMap())
+    private val _verifyingDuplicatePairs = MutableStateFlow<Set<DuplicatePairKey>>(emptySet())
+    val verifyingDuplicatePairs: StateFlow<Set<DuplicatePairKey>> = _verifyingDuplicatePairs.asStateFlow()
+
+    val duplicateVerifications: StateFlow<Map<DuplicatePairKey, DuplicateVerificationResult>> =
+        combine(duplicateVerifier.cachedResults, _transientDuplicateResults) { cached, transient ->
+            transient + cached
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Spustí on-demand multi-page obsahovou verifikaci kandidátského páru (JIYU-36).
+     * Výhradně na explicitní akci uživatele – nikdy se nevolá na pozadí a nikdy
+     * nemění čtenářský pokrok ani uživatelská data.
+     */
+    fun verifyDuplicateCandidate(candidate: LogicalChapters.DuplicationCandidate) {
+        val key = DuplicatePairKey.of(candidate)
+        if (key in _verifyingDuplicatePairs.value) return
+        viewModelScope.launch {
+            _verifyingDuplicatePairs.update { it + key }
+            try {
+                val result = duplicateVerifier.verify(candidate)
+                if (result is DuplicateVerificationResult.Unavailable) {
+                    _transientDuplicateResults.update { it + (key to result) }
+                } else {
+                    _transientDuplicateResults.update { it - key }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.report("detail:verifyDuplicate")
+                _transientDuplicateResults.update {
+                    it + (key to DuplicateVerificationResult.Unavailable(DuplicateUnavailableReason.FETCH_FAILED))
+                }
+            } finally {
+                _verifyingDuplicatePairs.update { it - key }
+            }
+        }
+    }
 
     /** Edice kanonické grupy BEZ aktuální - pro sekci "Další vydání" (JIYU-35). */
     val otherEditions: StateFlow<List<MangaEntity>> = manga.map { m ->

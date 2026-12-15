@@ -1391,6 +1391,27 @@
     <string name="dup_evidence_same_scanlator">Same scanlator</string>
     <string name="dup_evidence_close_pages">Similar page count (%1$d vs %2$d)</string>
     <string name="dup_evidence_same_window">Uploaded in the same window</string>
+    <string name="detail_dup_marker_verified">Verified duplicate</string>
+    <string name="detail_dup_marker_refuted">Duplicate refuted</string>
+    <string name="detail_dup_dialog_title_verified">Verified chapter duplicate</string>
+    <string name="detail_dup_dialog_title_refuted">Chapter duplicate refuted</string>
+    <string name="detail_dup_status_verified">Verified duplicate</string>
+    <string name="detail_dup_status_refuted">Refuted</string>
+    <string name="detail_dup_status_inconclusive">Inconclusive</string>
+    <string name="detail_dup_status_unavailable">Unavailable</string>
+    <string name="dup_evidence_content_verified">Verified content: matched %1$d of %2$d interior pages (%3$d%%)</string>
+    <string name="dup_evidence_content_refuted">Refuted by content: only %1$d of %2$d interior pages matched</string>
+    <string name="dup_evidence_content_inconclusive">Content inconclusive (%1$d of %2$d compared pages)</string>
+    <string name="detail_dup_verify_recommended">On-demand multi-page content verification is recommended.</string>
+    <string name="detail_dup_progress_note">Reading progress is never moved automatically.</string>
+    <string name="detail_dup_verifying">Comparing multiple pages…</string>
+    <string name="detail_dup_verify_action">Verify page content</string>
+    <string name="detail_dup_verify_retry">Try verification again</string>
+    <string name="detail_dup_unavailable_offline">Verification unavailable – offline and chapters are not both downloaded.</string>
+    <string name="detail_dup_unavailable_source">Verification unavailable – source has no direct pages to compare.</string>
+    <string name="detail_dup_unavailable_not_image">Verification unavailable – chapter is not image-based.</string>
+    <string name="detail_dup_unavailable_scrambled">Verification unavailable – source uses scrambled image tiles.</string>
+    <string name="detail_dup_unavailable_fetch">Verification currently unavailable – could not load pages.</string>
     <!-- JIYU-30: cross-edition navigation and unavailable logical gaps in reader -->
     <string name="reader_cross_edition_continue">Continuing in another edition: %1$s</string>
     <string name="reader_gap_missing_single">Chapter %1$d is missing</string>
