@@ -128,6 +128,31 @@ class LibraryViewModel @Inject constructor(
         chapterCounts,
         combine(sortOption, sortAscending, ::Pair),
     ) { list, query, counts, (sort, ascending) ->
+        filterAndSortLibrary(list, query, counts, sort, ascending)
+    }
+
+    /**
+     * Výsledky hledání pro klasický layout knihovny: hledá napříč celou knihovnou bez
+     * typového filtru (klasický režim filtry typu nenabízí, takže starý filtr z nového
+     * režimu nesmí tiše skrývat tituly), ale sdílí kanonické sloučení edic (JIYU-35)
+     * i stejné řazení jako [libraryResults].
+     */
+    internal val classicSearchResults: Flow<List<MangaEntity>> = combine(
+        repository.observeLibrary(),
+        searchQuery,
+        chapterCounts,
+        combine(sortOption, sortAscending, ::Pair),
+    ) { list, query, counts, (sort, ascending) ->
+        filterAndSortLibrary(list, query, counts, sort, ascending)
+    }
+
+    private fun filterAndSortLibrary(
+        list: List<MangaEntity>,
+        query: String,
+        counts: Map<String, com.haise.jiyu.data.db.MangaChapterCount>?,
+        sort: LibrarySortOption,
+        ascending: Boolean,
+    ): List<MangaEntity> {
         val filtered = if (query.isBlank()) list
             else list.filter { m ->
                 m.title.contains(query, ignoreCase = true) ||
@@ -148,7 +173,7 @@ class LibraryViewModel @Inject constructor(
             LibrarySortOption.DATE_ADDED   -> deduped.sortedByDescending { it.addedAt }
             LibrarySortOption.RANDOM       -> deduped.shuffled(Random(randomSeed))
         }
-        if (ascending) sorted else sorted.reversed()
+        return if (ascending) sorted else sorted.reversed()
     }
 
     val library = libraryResults.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -186,6 +211,20 @@ class LibraryViewModel @Inject constructor(
     val favoriteCount: StateFlow<Int?> = repository.observeFavoriteCount()
         .map { it as Int? }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Dnešní čas čtení v minutách — sdílený zdroj pravdy pro klasický i nový dashboard. */
+    val todayReadingMinutes: StateFlow<Int> = settings.todayReadingTimeMs
+        .map { ms -> (ms / 60_000L).toInt() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
+    /**
+     * Režim rozložení hlavní Knihovny ([com.haise.jiyu.settings.LibraryLayoutMode]):
+     * `null` dokud DataStore neemitoval první hodnotu (zabrání probliknutí nového
+     * layoutu při startu, když má uživatel zapnutý klasický režim).
+     */
+    val libraryLayoutMode: StateFlow<String?> = settings.libraryLayoutMode
+        .map<String, String?> { it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     // Keep the hero and totals global. Replace all three shelves together so a
     // quick series of taps cannot mix books from different filters.
