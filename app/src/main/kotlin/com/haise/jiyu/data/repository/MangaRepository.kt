@@ -746,21 +746,69 @@ class MangaRepository @Inject constructor(
      * backfill = addedAt mangy, takže záložka Novinky (`c.discoveredAt > m.addedAt`)
      * je taky neukazuje jako nové.
      */
-    suspend fun refreshChapters(mangaId: String, manga: SManga): List<ChapterEntity> {
+    suspend fun refreshChapters(mangaId: String, manga: SManga): List<ChapterEntity> =
+        refreshChaptersInternal(mangaId, manga, nowMs = System.currentTimeMillis(), forceFullScan = false)
+
+    internal suspend fun refreshChaptersInternal(
+        mangaId: String,
+        manga: SManga,
+        nowMs: Long = System.currentTimeMillis(),
+        forceFullScan: Boolean = false,
+    ): List<ChapterEntity> {
         val source = sourceManager.getById(manga.sourceId) ?: return emptyList()
-        // JIYU-112: detekce novinek podle mnoziny znamych dvojic (cislo, jazyk), ne jen
-        // maximalniho cisla. Scanlatori obcas doplni mezeru (143 az po 144) nebo vydaji
-        // novou jazykovou variantu znameho cisla - oboji je pro uzivatele skutecne novy
-        // obsah, zatimco reupload stejne dvojice novinka neni. Maximum samo o sobe by
-        // mezery pod nim navzdy umlcelo.
-        val knownKeys = chapterDao.getChapterKeys(mangaId)
-            .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+        val mangaEntity = mangaDao.getById(mangaId)
+        val baselineTs = mangaEntity?.addedAt ?: 0L
+
+        // JIYU-109/116: zdroje implementující IncrementalChapterSource (ComicK) dostanou
+        // známé lokální kapitoly + uložený watermark + případný comickHid, aby nemusely
+        // při každém refreshi stránkovat celý archiv. JIYU-112 detekce novinek (množina
+        // dvojic číslo+jazyk) zůstává beze změny napříč oběma cestami.
+        val knownKeys: HashSet<Pair<Float, String?>>
+        val chapters: List<SChapter>
+        val incrementalResult: com.haise.jiyu.source.IncrementalChapterResult?
+        if (source is com.haise.jiyu.source.IncrementalChapterSource) {
+            val hostMeta = chapterDao.getHostChapterMeta(mangaId)
+            knownKeys = hostMeta.mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+            val knownByUrl = HashMap<String, Float>(hostMeta.size)
+            for (row in hostMeta) {
+                knownByUrl[row.url] = row.chapterNumber
+            }
+            val savedState = chapterDao.getChapterFeedState(mangaId)
+            val watermark = savedState?.let {
+                com.haise.jiyu.source.ChapterFeedWatermark(
+                    lastFullScanAt = it.lastFullScanAt,
+                    lastRemoteTotal = it.lastRemoteTotal,
+                    lastRemoteTopChapter = it.lastRemoteTopChapter,
+                    lastRemotePage1Fingerprint = it.lastRemotePage1Fingerprint,
+                )
+            }
+            val result = source.getChapterListIncremental(
+                manga = manga,
+                context = com.haise.jiyu.source.IncrementalChapterContext(
+                    knownChaptersByUrl = knownByUrl,
+                    watermark = watermark,
+                    knownRemoteId = if (manga.sourceId == "comick") mangaEntity?.comickHid else null,
+                    nowMs = nowMs,
+                    forceFullScan = forceFullScan,
+                ),
+            )
+            incrementalResult = result
+            chapters = result.chapters
+        } else {
+            // JIYU-112: detekce novinek podle mnoziny znamych dvojic (cislo, jazyk), ne jen
+            // maximalniho cisla. Scanlatori obcas doplni mezeru (143 az po 144) nebo vydaji
+            // novou jazykovou variantu znameho cisla - oboji je pro uzivatele skutecne novy
+            // obsah, zatimco reupload stejne dvojice novinka neni. Maximum samo o sobe by
+            // mezery pod nim navzdy umlcelo.
+            knownKeys = chapterDao.getChapterKeys(mangaId)
+                .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+            incrementalResult = null
+            chapters = source.getChapterList(manga)
+        }
         val hadRows = knownKeys.isNotEmpty()
-        val baselineTs = mangaDao.getById(mangaId)?.addedAt ?: 0L
-        val chapters = source.getChapterList(manga)
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
-        val now = System.currentTimeMillis()
+        val now = nowMs
         val entities = chapters.map { chapter ->
             val key = chapter.chapterNumber to chapter.language?.lowercase()
             val isNew = hadRows && key !in knownKeys
@@ -782,8 +830,11 @@ class MangaRepository @Inject constructor(
         // Zdroj změnil schéma URL kapitol (nebo je uložené kapitoly z importu zálohy měly jinou
         // podobu URL): všechny by se vložily jako nové a staré řádky by zůstaly i se stavem čtení.
         // Přemapují se podle čísla kapitoly. Agregátory (víc skupin/jazyků na jedno číslo)
-        // se přeskakují - číslo tam není unikátní klíč a spárování by se spletlo.
-        val migratedIds = if (manga.sourceId in AGGREGATOR_SOURCE_IDS) emptySet() else migrateOrphanedChapters(mangaId, chapters)
+        // i částečný inkrementální výsledek (early-exit / nedokončený scan) se přeskakují -
+        // u částečného seznamu by starší kapitoly vypadaly falešně jako osiřelé.
+        val isPartialIncremental = incrementalResult != null &&
+            (incrementalResult.mode == com.haise.jiyu.source.ChapterFetchMode.INCREMENTAL_EARLY_EXIT || !incrementalResult.isComplete)
+        val migratedIds = if (manga.sourceId in AGGREGATOR_SOURCE_IDS || isPartialIncremental) emptySet() else migrateOrphanedChapters(mangaId, chapters)
         val toInsert = entities.filter { it.id !in migratedIds }
         val rowIds = chapterDao.insertNewOnly(toInsert)
         // insertNewOnly existujici radky ignoruje, takze se jazyk musi doplnit zvlast -
@@ -796,12 +847,22 @@ class MangaRepository @Inject constructor(
                 .map { ChapterLanguageUpdate(it.id, it.language) }
             if (langUpdates.isNotEmpty()) chapterDao.updateLanguages(langUpdates)
         }
-        // Razitko uspesneho refresh az PO dokonceni vsech DB zapisu - driv se psalo rovnou
-        // po fetchi, takze crash/selhani insertu zanechalo lastChapterRefreshAt nastavene,
-        // pritom data v DB nebyla (falesna cerstvost - auto-refresh-on-open by titul
-        // preskocil). I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi
-        // backfillovat donekonecna).
-        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
+        // Razitko uspesneho refresh i watermark az PO dokonceni vsech DB zapisu - driv se
+        // psalo rovnou po fetchi, takze crash/selhani insertu zanechalo falesnou cerstvost.
+        // I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi backfillovat
+        // donekonecna), ale watermark se u podezrele prazdne odpovedi/timeoutu neaktualizuje.
+        incrementalResult?.updatedWatermark?.let { wm ->
+            chapterDao.upsertChapterFeedState(
+                com.haise.jiyu.data.db.entity.ChapterFeedStateEntity(
+                    mangaId = mangaId,
+                    lastFullScanAt = wm.lastFullScanAt,
+                    lastRemoteTotal = wm.lastRemoteTotal,
+                    lastRemoteTopChapter = wm.lastRemoteTopChapter,
+                    lastRemotePage1Fingerprint = wm.lastRemotePage1Fingerprint,
+                )
+            )
+        }
+        mangaDao.setChapterRefreshAt(mangaId, nowMs)
         // Zadne zname dvojice = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic
         // se nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen dosud nezname
         // dvojice (cislo, jazyk), ktere navic vydal zdroj AZ PO pridani titulu
@@ -905,6 +966,7 @@ class MangaRepository @Inject constructor(
             // nahore a prepisoval i vse, co uzivatel mezitim zmenil (progres, inLibrary,
             // hodnoceni, MAL id) - audit nalez JIYU-DB-1.
             mangaDao.relinkManga(id = mangaId, url = match.url, title = match.title, coverUrl = match.coverUrl)
+            chapterDao.deleteChapterFeedState(mangaId)
         }
         return true
     }
@@ -970,6 +1032,7 @@ class MangaRepository @Inject constructor(
                 chapterDao.insertNewOnly(entities)
             }
             mangaDao.relinkMangaSource(id = mangaId, sourceId = target.sourceId, url = target.url, title = target.title, coverUrl = target.coverUrl)
+            chapterDao.deleteChapterFeedState(mangaId)
         }
         return true
     }
