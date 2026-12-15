@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.community
 
 import com.haise.jiyu.source.MangaSource
+import com.haise.jiyu.source.komaverse.KomaVerseSource
 import com.haise.jiyu.source.madara.MadaraSource
 import com.haise.jiyu.source.mangathemesia.MangaThemesiaSource
 import com.haise.jiyu.source.zeistmanga.ZeistMangaSource
@@ -124,9 +125,16 @@ object CommunitySources {
         t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id"),
         t("ext:kanzenin", "Kanzenin", "https://kanzenin.info", "id", adult = true),
         // KofiScans - isekaikomik.com 301 presmerovava vsechno na
-        // ch1.isekaikomik.site (audit 2026-10); primy zapis odolnejsi.
-        t("ext:kofiscans", "KofiScans", "https://ch1.isekaikomik.site", "id"),
-        t("ext:kombatch", "KomBatch", "https://kombatch.cc", "id", adult = true),
+        // ch1.isekaikomik.site (audit 2026-10); oba hosty dlouhodobe vraci
+        // Cloudflare HTTP 523 (origin unreachable, overeno 2026-12-14 i 2026-12-15).
+        t("ext:kofiscans", "KofiScans", "https://ch1.isekaikomik.site", "id", broken = "Origin nedostupny - ch1.isekaikomik.site i isekaikomik.com trvale vraci Cloudflare HTTP 523 (re-check 2026-12-15)"),
+        // KomBatch - kombatch.cc 301-> kumapoi.cc a presel z MangaThemesia na
+        // KomaVerse CSR SPA s verejnym JSON API (/api/latest, /api/series, /api/read).
+        // id "ext:kombatch" zustava kvuli kontinuite knihovnich zaznamu.
+        KomaVerseSource(
+            id = "ext:kombatch", name = "KomBatch (Kumapoi)", baseUrl = "https://kumapoi.cc",
+            client = client, languageOverride = "id", isAdultOverride = true, inGlobalSearch = false,
+        ),
         t("ext:komikindo_live", "Komikindo.live", "https://komikindo.live", "id", adult = true, date = "MMMM d, yyyy"),
         // KomikStation - WAF blokuje klasicke "?s=" (403), ale path search
         // "/search/{q}/" funguje (overeno zive, audit 2026-10).
@@ -143,14 +151,19 @@ object CommunitySources {
         // ext:mangatx_cc odstranen 2026-11 - mangatx.cc ma rozbitou SSL
         // konfiguraci (hostname not verified), domena mrtva.
         t("ext:miauscan", "LectorMiau", "https://leemiau.com", "es"),
-        t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr"),
+        t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr", broken = "Neplatny SSL certifikat originu - nirvanamanga.com trvale vraci Cloudflare HTTP 526 (re-check 2026-12-15)"),
         t("ext:noromax", "Noromax", "https://noromax02.my.id", "id"),
         t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt", broken = "Domena origami-orpheans.com je mrtva (NXDOMAIN, audit 2026-12)"),
         t("ext:rackusreads", "RackusReads", "https://rackusreads.com", "en"),
         t("ext:ravenscans", "RavenScans", "https://ravenscans.org", "en", date = "MMM d, yyyy"),
         t("ext:reapertrans", "ReaperTrans", "https://reapertrans.com", "th", broken = "Reaper Translations trvale ukonceno (NXDOMAIN; sestersky Reaper Scans dostal C&D od Kakao 2025-05, audit 2026-12)"),
         t("ext:sasangeyou", "Sasangeyou", "https://sasangeyou.net", "id", adult = true),
-        t("ext:sektedoujin", "SekteDoujin", "https://sektedoujin.cc", "id", adult = true, date = "MMM d, yyyy"),
+        // SekteDoujin - presel z MangaThemesia (/manga/ -> 404) na stejny
+        // KomaVerse CSR SPA engine jako kumapoi.cc (/api/latest, /api/series, /api/read).
+        KomaVerseSource(
+            id = "ext:sektedoujin", name = "SekteDoujin", baseUrl = "https://sektedoujin.cc",
+            client = client, languageOverride = "id", isAdultOverride = true, inGlobalSearch = false,
+        ),
         t("ext:sereinscan", "SereinScan", "https://sereinscan.com", "tr"),
         t("ext:shijiescans", "ShijieScans", "https://shijiescans.com", "tr", list = "seri"),
         t("ext:shojoscans", "ShojoScans", "https://violetscans.com", "en", list = "comics"),

@@ -194,6 +194,9 @@ internal val hotlinkRefererSuffixes = mapOf(
     // MangaDoom servi obrazky na nahodne pojmenovanych subdomenach redirectto.cc
     // (napr. 9giiu0g54k8c.redirectto.cc) - suffix match pokryje vsechny varianty.
     "redirectto.cc" to "https://manga-doom.com/",
+    // LikeManga -> Mgread.io: obrazky kapitol na mg.mgread.io (a starsi like.mgread.io)
+    // vraci HTTP 403 bez Refereru (overeno zive 2026-12-15).
+    "mgread.io" to "https://mgread.io/",
     // comix CDN (static.comix.li apod.) - pokryje hlavni domenu i subdomeny.
     // Domena se 2026-12 premistila z .to na .li (comix.to presmerovava na /user/domain-move).
     "comix.li" to "https://comix.li/",

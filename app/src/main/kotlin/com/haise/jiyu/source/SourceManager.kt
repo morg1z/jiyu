@@ -9,6 +9,7 @@ import com.haise.jiyu.source.hostednovel.HostedNovelSource
 import com.haise.jiyu.source.mangadenizi.MangaDeniziSource
 import com.haise.jiyu.source.manhuabuddy.ManhuaBuddySource
 import com.haise.jiyu.source.woopread.WoopReadSource
+import com.haise.jiyu.source.wuxiaworldsite.WuxiaWorldSiteSource
 import com.haise.jiyu.source.elftoon.ElfToonSource
 import com.haise.jiyu.source.domscraper.WebViewDomScraper
 import com.haise.jiyu.source.dynasty.DynastySource
@@ -375,13 +376,10 @@ class SourceManager @Inject constructor(
         MadaraSource("manhwanex",     "ManhwaNex",          "https://manhwanex.com",        client, contentTypeOverride = "MANHWA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
-        // wuxiaworldsite: audit 2026-07-27 zjistil, ze vychozi "/manga/page/N/"
-        // archiv vraci 404 - web ma vlastni taxonomy slug pro novely.
-        MadaraSource(
-            "wuxiaworldsite", "Wuxiaworld.site", "https://wuxiaworld.site", client,
-            contentTypeOverride = "NOVEL",
-            popularUrl = { root, page, orderby -> "$root/novels-list/page/$page/?m_orderby=$orderby" },
-        ),
+        // wuxiaworldsite: web presel z WordPress Madara (/novels-list/page/1/ -> 404)
+        // na Next.js App Router (/novels-list, /novel/{slug}/chapters?page=N,
+        // div.content-rendered p) - viz WuxiaWorldSiteSource (id zustava stejne).
+        WuxiaWorldSiteSource(client),
         // "demonscans" (demonscans.net) odstraneno 2026-07-24 - domena uplne prestala
         // existovat (DNS nerozresolvuje), nahrazeno DemonicScansSource (jiny tym/branding,
         // vlastni sablona - viz komentar ve tride).
@@ -438,7 +436,18 @@ class SourceManager @Inject constructor(
             isBroken = true, brokenReason = "Domena mangazin.org je mrtva (NXDOMAIN, audit 2026-12)",
         ),
         // Cocomic - yaoi/BL web s dominantne explicitnim katalogem (audit 2026-11).
-        MadaraSource("cocomic",       "Cocomic",            "https://cocomic.co",           client, contentTypeOverride = "MANHWA", isAdultOverride = true,
+        // 2026-12: vlastni Madara child theme (article.asura-card, .asura-chap-card,
+        // div.asura-stream-images img), vyhledavani dal pouziva .c-tabs-item__content.
+        MadaraSource(
+            "cocomic", "Cocomic", "https://cocomic.co", client,
+            selectors = MadaraSelectors(
+                listItem = "article.asura-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "a.asura-card-title, .post-title a, a[href]",
+                description = "div.asura-synopsis-content, div.summary__content, div.description-summary",
+                chapterList = ".asura-chap-card, li.wp-manga-chapter",
+                pageImage = "div.asura-stream-images img, div.reading-content img, div.page-break img",
+            ),
+            contentTypeOverride = "MANHWA", isAdultOverride = true,
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
         // MangaGG - dominantne adult manhwa agregator (audit 2026-11).
@@ -489,11 +498,9 @@ class SourceManager @Inject constructor(
         // curlem i realnym prohlizecem) - server je nedostupny, ne bot-detekce.
         // ── Francouzské zdroje 🇫🇷 ──────────────────────────────────────────
         japscanSource,
-        // animesama: doména anime-sama.fr mrtvá, přesunuto na anime-sama.to.
-        // Web byl kompletně přepsán a seznam kapitol/stránek se negeneruje
-        // ve statickém HTML - AnimeSamaSource proto místo Jsoup selektorů
-        // volá interní JSON API webu (/s2/scans/get_nb_chap_et_img.php),
-        // kterou používá jeho vlastní JS reader. Viz komentář u třídy.
+        // animesama: doména přesunuta z anime-sama.to (dříve .fr) na anime-sama.tv
+        // (2026-12-15); katalog je SSR (div.as-carte.as-carte-oeuvre, type[]=Scans),
+        // seznam kapitol/stránek čte interní JSON API (/s2/scans/get_nb_chap_et_img.php).
         animeSamaSource,
         scanVFSource,
         // ── Španělské a portugalské zdroje 🇪🇸🇧🇷 ──────────────────────────
@@ -555,7 +562,7 @@ class SourceManager @Inject constructor(
         // Hive Scans (hivescans.com) prebrandovano 2026-07-26 na hivetoons.org -
         // kompletni redesign (Astro + schema.org microdata), viz HiveToonsSource.
         hiveToonsSource,
-        // MangaWorld (IT, mangaworld.ac -> mangaworld.mx) nikdy nebylo Madara -
+        // MangaWorld (IT, mangaworld.mx -> mangaworld.me, 2026-12-15) -
         // vlastni Laravel frontend, viz MangaWorldSource.
         mangaWorldSource,
         // Void Scans (voidscans.net) - maly staticky Hugo web, nikdy nebyl Madara.
@@ -575,8 +582,8 @@ class SourceManager @Inject constructor(
         // komentar u tridy) - vcetne rozskladani zamichanych "tiled-v1"
         // dlazdic, viz TileScramble/TileScrambleBitmap.
         mangaDeniziSource,
-        // LikeManga (likemanga.ink) - vlastni sablona (ne Madara), kapitoly
-        // strankovane pres AJAX (load_list_chapter), obrazky na like.mgread.io.
+        // LikeManga (likemanga.ink -> mgread.io, 2026-12-15) - WP init-manga
+        // sablona + REST /wp-json/initmanga/v1/chapters, obrazky na mg.mgread.io.
         likeMangaSource,
         // (MangaGeko odstranen 2026-10: mangageko.com je zaparkovana domena -
         // parklogic.com redirect skript, zadny manga obsah.)

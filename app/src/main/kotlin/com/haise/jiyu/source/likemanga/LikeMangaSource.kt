@@ -1,202 +1,327 @@
 package com.haise.jiyu.source.likemanga
 
-import com.haise.jiyu.util.resolveSourceUrl
-import com.haise.jiyu.util.absoluteMediaUrl
-import com.haise.jiyu.source.SourceHttp
-import com.haise.jiyu.util.rethrowIfControl
-import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
-import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
-import com.haise.jiyu.source.fetchPagesBatched
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.TagListCache
+import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.fetchPagesBatched
+import com.haise.jiyu.util.SourceParseException
+import com.haise.jiyu.util.absoluteMediaUrl
+import com.haise.jiyu.util.lazySrc
+import com.haise.jiyu.util.parseChapterNumber
+import com.haise.jiyu.util.resolveSourceUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONException
 import org.json.JSONObject
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * likemanga.ink - vlastni sablona (ne Madara), sdili nekolik JS/ID konvenci
- * ("nt_listchapter", cookie "..._session") se starym MangaNato/NatoManga
- * rodinou sablon, ale nejde o stejny web. Ceka obrazky kapitol hostuje na
- * samostatne domene like.mgread.io.
+ * LikeManga → **Mgread.io** (overeno zive 2026-12-15: `likemanga.ink` 301-presmerovava
+ * primo na `https://mgread.io/`, stejny provozovatel, obrazky i driv bezely na `*.mgread.io`).
+ *
+ * Web presel na WordPress sablonu `init-manga` (UIkit):
+ * - Popularni: `/manga-ranking/` (`/manga-ranking/page/N/`) — karty `div.manga-item-grid`
+ * - Nejnovejsi: `/recently-updated/` (`/recently-updated/page/N/`) — karty `div.manga-item-grid`
+ * - Zanrovy filtr: `/advanced-filter/?genre[]={slug}&paged=N` — karty `div.manga-item-details`
+ * - Hledani: `/?s={query}&post_type=manga` (`/page/N/?s={query}&post_type=manga`) — `.blog-block article`
+ * - Detail: `/manga/{slug}/` (`h1#manga-title[data-id]`, `#manga-description`, `data-im-share-card` JSON)
+ * - Kapitoly: REST API `GET /wp-json/initmanga/v1/chapters?manga_id={id}&paged={N}&per_page=100`
+ * - Stranky: `div#chapter-content img` (`data-original-src` prednostne pred `src`, SVG placeholdery ignorovany)
  */
 @Singleton
 class LikeMangaSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
 
     override val id = "likemanga"
     override val name = "LikeManga"
-    override val supportsSortOrder: Boolean get() = false
     override val homepageUrl get() = base
-    override val supportsTagFilter = true
-    private val base = "https://likemanga.ink"
+    override val supportsSortOrder: Boolean get() = true
+    override val availableSorts: Set<String> get() = setOf("popular", "latest")
+    override val supportsTagFilter: Boolean get() = true
+    override val supportsMultiSelectFilters: Boolean get() = true
 
+    private val base = "https://mgread.io"
     private val tagListCache = TagListCache()
 
-    /**
-     * "/genres/" ma odkazy na 68 zanrovych archivu ("/genres/{slug}/"). Overeno
-     * zive, ze CDN cache webu ignoruje jakykoliv query string na techto
-     * archivnich strankach ("?act=search&f[genres]=...&pageNum=2" vraci
-     * bajtove identicky obsah jako strana 1 bez ohledu na parametry) - proto
-     * jde pouzit jen prvni stranka filtrovaneho vysledku, stejne jako uz
-     * existujici vzor u Hachirumi/EAHentai pro stranky bez funkcni strankovace.
-     */
-    override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        tagListCache.get()?.let { return@withContext it }
-        val tags = try {
-            val doc = Jsoup.parse(get("$base/genres/"))
-            doc.select("a.list-group-item-action-menu[href]").mapNotNull { a ->
-                val slug = a.attr("href").trim('/').substringAfterLast('/').ifBlank { return@mapNotNull null }
-                val label = a.text().trim().ifBlank { return@mapNotNull null }
-                FilterTag(id = slug, label = label)
-            }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); throw e }
-        tagListCache.put(tags)
-        tags
+    internal fun normalizeUrl(url: String): String {
+        val migrated = LEGACY_DOMAIN_REGEX.replace(url.trim(), base)
+        return resolveSourceUrl(base, migrated)
     }
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
-            .header("Referer", base)
+            .header("Referer", "$base/")
             .build()
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
-    /** Karty maji stejnou strukturu na "top-all"/genre/AJAX vyhledavani - .card obal, a.jtip odkaz, img.card-img-top obalka. */
-    private fun parseCard(el: Element): SManga? {
-        val link = el.selectFirst("p.title-manga a, a.jtip.card-img-top") ?: return null
-        val href = link.attr("href").ifBlank { return null }
-        val title = el.selectFirst("p.title-manga a")?.text()?.trim()
-            ?: link.attr("title").trim().takeIf { it.isNotBlank() }
+    override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
+        tagListCache.get()?.let { return@withContext it }
+        val url = "$base/advanced-filter/"
+        val doc = Jsoup.parse(get(url))
+        val tags = buildList {
+            doc.select("input[name=genre[]][value]").forEach { input ->
+                val slug = input.attr("value").trim().ifBlank { return@forEach }
+                val label = input.parent()?.text()?.trim()?.ifBlank { null }
+                    ?: slug.replace('-', ' ').replaceFirstChar { it.uppercaseChar() }
+                add(FilterTag(id = slug, label = label))
+            }
+            if (isEmpty()) {
+                doc.select("select[name=genre[]] option[value]").forEach { opt ->
+                    val slug = opt.attr("value").trim().ifBlank { return@forEach }
+                    val label = opt.text().trim().ifBlank { slug }
+                    add(FilterTag(id = slug, label = label))
+                }
+            }
+        }.distinctBy { it.id }
+        if (tags.isEmpty()) throw SourceParseException("Seznam žánrů Mgread.io nenalezen", url)
+        tagListCache.put(tags)
+        tags
+    }
+
+    private fun parseCardElement(el: Element): SManga? {
+        val headingLink = el.selectFirst("h2 a.uk-link-heading[href]")
+            ?: el.selectFirst("h3 a.uk-link-heading[href]")
+            ?: el.selectFirst("h2 a[href*=/manga/]")
+            ?: el.selectFirst("a[href*=/manga/]")
             ?: return null
-        // data-src prednostne pred src (lazy-loading placeholder) - stejny vzor jako u
-        // MangaMikan/Raw1001, kde "src" bylo prazdne/placeholder a skutecna URL byla v data-src.
-        val coverEl = el.selectFirst("img")
-        val coverRaw = coverEl?.attr("data-src")?.trim()?.ifBlank { null }
-            ?: coverEl?.attr("src")?.trim().orEmpty()
+        val href = headingLink.attr("href").trim().ifBlank { return null }
+        val img = el.selectFirst("img")
+        val title = headingLink.text().trim().ifBlank {
+            img?.attr("alt")?.trim()
+                ?.removePrefix("Cover image of ")
+                ?.removePrefix("Illustration: ")
+                .orEmpty()
+        }.ifBlank { return null }
+        val cover = img?.let { extractRealImgSrc(it) }
         return SManga(
             sourceId = id,
-            url = href,
+            url = normalizeUrl(href),
             title = title,
-            coverUrl = coverRaw.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else "$base/$it" },
+            coverUrl = cover,
             contentType = "MANGA",
         )
     }
 
+    private fun extractRealImgSrc(img: Element): String? {
+        val candidates = listOf(
+            img.attr("data-original-src"),
+            img.attr("data-src"),
+            img.attr("data-lazy-src"),
+            img.attr("src"),
+        )
+        for (raw in candidates) {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank() || trimmed.startsWith("data:")) continue
+            return absoluteMediaUrl(base, trimmed)
+        }
+        return null
+    }
+
+    internal fun parseListing(html: String, url: String, mustHaveItems: Boolean): List<SManga> {
+        val doc = Jsoup.parse(html)
+        val gridCards = doc.select("div.manga-item-grid, div.manga-item-details")
+        val items = if (gridCards.isNotEmpty()) {
+            gridCards.mapNotNull(::parseCardElement)
+        } else {
+            doc.select(".blog-block article").mapNotNull(::parseCardElement)
+        }.distinctBy { it.url }
+        if (mustHaveItems && items.isEmpty()) {
+            throw SourceParseException("Výpis titulů Mgread.io nenalezen (změněné HTML?)", url)
+        }
+        return items
+    }
+
+    private fun genreFilterUrl(genres: List<String>, page: Int): String = buildString {
+        append("$base/advanced-filter/?")
+        genres.forEachIndexed { idx, slug ->
+            if (idx > 0) append('&')
+            append("genre%5B%5D=").append(URLEncoder.encode(slug, "UTF-8"))
+        }
+        append("&paged=").append(page)
+    }
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
-            return@withContext try {
-                val doc = Jsoup.parse(get("$base/genres/${filter.genres.first()}/"))
-                doc.select("div.card-body.list-left-8-manga").mapNotNull { it.parent()?.let(::parseCard) }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val url = genreFilterUrl(filter.genres, page)
+            return@withContext parseListing(get(url), url, mustHaveItems = false)
         }
-        // "/search/top-all/N/" web ignoruje - stranka 2 vraci identicke tituly
-        // jako stranka 1 (audit DUP, overeno zive).
-        if (page > 1) return@withContext emptyList()
-        try {
-            val doc = Jsoup.parse(get("$base/search/top-all/$page/"))
-            doc.select("div.card-body.list-left-8-manga").mapNotNull { it.parent()?.let(::parseCard) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = if (filter.sortBy == "latest") "recently-updated" else "manga-ranking"
+        val url = if (page <= 1) "$base/$slug/" else "$base/$slug/page/$page/"
+        parseListing(get(url), url, mustHaveItems = page <= 1)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // Zanrovy archiv nema textove pole pro nazev (jen "/genres/{slug}/") - kdyz je
-        // vybrany zanr, chovame se stejne jako vzorovy MadaraSource ("Vzor B") a
-        // prepneme na zanrovy archiv misto textoveho hledani.
         if (filter.genres.isNotEmpty()) {
             return@withContext getPopular(page, filter)
         }
-        if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/?act=ajax&code=search_manga&keyword=$q"))
-            doc.select("li > a[href]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val title = a.selectFirst("h3")?.text()?.trim() ?: return@mapNotNull null
-                val coverRaw = a.selectFirst("img")?.attr("src")?.trim().orEmpty()
-                SManga(
-                    sourceId = id,
-                    url = href,
-                    title = title,
-                    coverUrl = coverRaw.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else "$base/$it" },
-                    contentType = "MANGA",
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = query.trim()
+        if (q.isBlank()) return@withContext getPopular(page, filter)
+        val encoded = URLEncoder.encode(q, "UTF-8")
+        val url = if (page <= 1) "$base/?s=$encoded&post_type=manga" else "$base/page/$page/?s=$encoded&post_type=manga"
+        parseListing(get(url), url, mustHaveItems = false)
+    }
+
+    private fun extractShareCardJson(doc: Document): JSONObject? {
+        val raw = doc.selectFirst("[data-im-share-card]")?.attr("data-im-share-card")?.trim()
+            ?.takeIf { it.startsWith("{") } ?: return null
+        return try {
+            JSONObject(raw)
+        } catch (_: JSONException) {
+            null
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val genres = doc.select("li.kind p.col-8 a").map { it.text().trim() }
-            manga.copy(
-                title = doc.selectFirst("h1.title-detail")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst(".col-image img")?.attr("src")?.trim()
-                    ?.takeIf { it.isNotBlank() }?.let { if (it.startsWith("http")) it else "$base/$it" }
-                    ?: manga.coverUrl,
-                description = doc.selectFirst("#summary_shortened")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                author = doc.selectFirst("li.author p.col-8")?.text()?.trim()?.takeIf { it.isNotBlank() && !it.equals("Updating", ignoreCase = true) },
-                genres = genres,
-                status = doc.selectFirst("li.status p.col-8")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                // Web sam typ (manga/manhwa/manhua) nikde primo neuvadi - odvozeno ze zanroveho stitku,
-                // stejny vzor jako u MadaraSource - viz project_jiyu_contenttype_default past.
-                contentType = genres.firstNotNullOfOrNull {
-                    when (it.lowercase()) {
-                        "manhwa" -> "MANHWA"
-                        "manhua" -> "MANHUA"
-                        else -> null
-                    }
-                } ?: "MANGA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = normalizeUrl(manga.url)
+        val doc = Jsoup.parse(get(url))
+        val share = extractShareCardJson(doc)
+
+        val genresFromDom = doc.select("a[href*=/genre/]").mapNotNull { a ->
+            a.text().trim().ifBlank { null }
+        }.distinct()
+        val genresFromShare = share?.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optString(i).trim().ifBlank { null } }
+        }.orEmpty()
+        val genres = genresFromShare.ifEmpty { genresFromDom }
+
+        val title = doc.selectFirst("h1#manga-title, h1")?.text()?.trim()?.ifBlank { null }
+            ?: share?.optString("title")?.trim()?.ifBlank { null }
+            ?: manga.title
+        val cover = share?.optString("cover_raw")?.trim()?.ifBlank { null }?.let { absoluteMediaUrl(base, it) }
+            ?: doc.selectFirst(".manga-cover img, img.image-3-4")?.let(::extractRealImgSrc)
+            ?: manga.coverUrl
+        val description = doc.selectFirst("#manga-description")?.text()?.trim()?.takeIf { it.isNotBlank() }
+            ?: share?.optString("desc")?.trim()?.takeIf { it.isNotBlank() }
+        val status = share?.optString("status")?.trim()?.lowercase()?.takeIf { it.isNotBlank() }
+            ?: manga.status
+        val altRaw = doc.selectFirst("#comic-othername")?.text()?.trim()
+            ?: share?.optString("alt")?.trim().orEmpty()
+        val altTitles = altRaw.split("/").map { it.trim() }.filter { it.isNotBlank() }
+        val rating = share?.optJSONObject("rating")?.optDouble("value")?.takeIf { !it.isNaN() && it > 0.0 }
+        val contentType = genres.firstNotNullOfOrNull {
+            when (it.lowercase()) {
+                "manhwa" -> "MANHWA"
+                "manhua" -> "MANHUA"
+                else -> null
+            }
+        } ?: when (share?.optString("type")?.trim()?.lowercase()) {
+            "novel" -> "NOVEL"
+            else -> "MANGA"
+        }
+
+        manga.copy(
+            title = title,
+            coverUrl = cover,
+            description = description,
+            genres = genres,
+            status = status,
+            alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
+            rating = rating ?: manga.rating,
+            contentType = contentType,
+        )
+    }
+
+    internal fun extractMangaId(doc: Document, html: String): String? {
+        doc.selectFirst("h1#manga-title[data-id]")?.attr("data-id")?.trim()?.takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
+            ?.let { return it }
+        doc.selectFirst("[data-post-id]")?.attr("data-post-id")?.trim()?.takeIf { it.all(Char::isDigit) && it.isNotEmpty() }
+            ?.let { return it }
+        WP_MANGA_ID_REGEX.find(html)?.groupValues?.get(1)?.let { return it }
+        return null
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val mangaId = Regex("""-(\d+)/?$""").find(manga.url)?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            // Seznam kapitol na detailu je strankovany po ~50 pres AJAX (viz
-            // load_list_chapter v custom_new.js) - prazdny list_chap = konec.
-            val chapters = fetchPagesBatched(maxPages = 100) { pageNum ->
-                val json = JSONObject(get("$base/?act=ajax&code=load_list_chapter&manga_id=$mangaId&page_num=$pageNum&chap_id=0&keyword="))
-                val items = Jsoup.parse(json.optString("list_chap"))
-                    .select("li.wp-manga-chapter a")
-                    .map { a ->
-                        val name = a.text().trim()
-                        SChapter(
-                            sourceId = id,
-                            mangaUrl = manga.url,
-                            url = a.attr("href"),
-                            name = name,
-                            chapterNumber = Regex("""[Cc]hapter\s*([\d.]+)""").find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f,
-                            dateUpload = 0L,
-                        )
-                    }
-                PageBatch(items, isLast = items.isEmpty())
+        val mangaUrl = normalizeUrl(manga.url).trimEnd('/')
+        val html = get("$mangaUrl/")
+        val doc = Jsoup.parse(html)
+        val mangaId = extractMangaId(doc, html)
+            ?: throw SourceParseException("ID mangy nenalezeno na detailu Mgread.io", mangaUrl)
+
+        val chapters = fetchPagesBatched(maxPages = 100) { pageNum ->
+            val apiUrl = "$base/wp-json/initmanga/v1/chapters?manga_id=$mangaId&paged=$pageNum&per_page=100"
+            val obj = try {
+                JSONObject(get(apiUrl))
+            } catch (_: JSONException) {
+                throw SourceParseException("Neplatný JSON ze seznamu kapitol Mgread.io", apiUrl)
             }
-            chapters
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val arr = obj.optJSONArray("items")
+                ?: throw SourceParseException("Chybí pole 'items' v REST odpovědi Mgread.io", apiUrl)
+            val totalPages = obj.optInt("total_pages", pageNum)
+            val items = (0 until arr.length()).mapNotNull { i ->
+                val c = arr.optJSONObject(i) ?: return@mapNotNull null
+                val slug = c.optString("slug").trim().ifBlank { return@mapNotNull null }
+                val numRaw = c.opt("number")?.toString()?.trim().orEmpty()
+                val num = numRaw.toFloatOrNull() ?: parseChapterNumber(slug) ?: 0f
+                val extraTitle = c.optString("title").trim()
+                val displayName = buildString {
+                    append("Chapter ")
+                    append(if (numRaw.isNotBlank()) numRaw else num.toString())
+                    if (extraTitle.isNotBlank()) append(": ").append(extraTitle)
+                }
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "$mangaUrl/$slug/",
+                    name = displayName,
+                    chapterNumber = num,
+                    dateUpload = parseMysqlDate(c.optString("created_at")),
+                )
+            }
+            PageBatch(items, isLast = items.isEmpty() || pageNum >= totalPages)
+        }
+        if (chapters.isEmpty()) {
+            throw SourceParseException("Seznam kapitol Mgread.io je prázdný", mangaUrl)
+        }
+        chapters
+    }
+
+    private fun parseMysqlDate(text: String?): Long {
+        if (text.isNullOrBlank()) return 0L
+        return try {
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }.parse(text.trim())?.time ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("div.page-chapter img").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = normalizeUrl(chapter.url)
+        val doc = Jsoup.parse(get(url))
+        val container = doc.selectFirst("#chapter-content")
+        val imgs = container?.select("img") ?: doc.select("div.page-chapter img")
+        val pages = imgs.mapNotNull { img ->
+            extractRealImgSrc(img)
+        }.mapIndexed { idx, imgUrl ->
+            Page(idx, imgUrl, imgUrl)
+        }
+        if (pages.isEmpty()) {
+            throw SourceParseException("Stránky kapitoly nenalezeny na Mgread.io (změněné HTML?)", url)
+        }
+        pages
+    }
+
+    companion object {
+        private val LEGACY_DOMAIN_REGEX = Regex("""^https?://(?:www\.)?likemanga\.ink(?=/|$)""", RegexOption.IGNORE_CASE)
+        private val WP_MANGA_ID_REGEX = Regex("""wp-json/wp/v2/manga/(\d+)""")
     }
 }

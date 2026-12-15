@@ -14,6 +14,7 @@ import com.haise.jiyu.source.freewebnovel.FreeWebNovelEngine
 import com.haise.jiyu.source.ifreedom.IFreedomSource
 import com.haise.jiyu.source.interceptor.CloudflareInterceptor
 import com.haise.jiyu.source.interceptor.DomainOverrides
+import com.haise.jiyu.source.komaverse.KomaVerseSource
 import com.haise.jiyu.source.lightnovelwp.LightNovelWpSource
 import com.haise.jiyu.source.madara.MadaraSource
 import com.haise.jiyu.source.mangacloud.MangaCloudSession
@@ -261,6 +262,7 @@ class LiveSourceInventoryAuditTest {
     private fun engineName(src: MangaSource): String = when (src) {
         is MadaraSource -> "MadaraSource"
         is MangaThemesiaSource -> "MangaThemesiaSource"
+        is KomaVerseSource -> "KomaVerseSource"
         is ZeistMangaSource -> "ZeistMangaSource"
         is ComicSiteSource -> "ComicSiteSource"
         is MeowingToonsSource -> "MeowingToonsSource"
@@ -1129,9 +1131,14 @@ class LiveSourceInventoryAuditTest {
     fun `full live inventory audit of all registered sources`() {
         assumeTrue("živý audit se spouští jen s -Djiyu.live=true", System.getProperty("jiyu.live") == "true")
 
-        val prefix = System.getProperty("jiyu.live.filter").orEmpty()
+        val filterRaw = System.getProperty("jiyu.live.filter").orEmpty().trim()
+        val filterTokens = filterRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
         val all = buildAllRegisteredSources()
-            .filter { prefix.isEmpty() || it.source.id.startsWith(prefix) }
+            .filter { reg ->
+                filterTokens.isEmpty() || filterTokens.any { tok ->
+                    reg.source.id == tok || reg.source.id.startsWith(tok)
+                }
+            }
 
         val startedAt = Instant.now().toString()
         println("=== JIYU-61 Full Source Inventory Audit ===")
