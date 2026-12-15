@@ -77,6 +77,8 @@ class HentaiPawSource @Inject constructor(
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         val tags = try {
+            // Záměrně sekvenční (neparalelizovat): hentaipaw.com uplatňuje HTTP 429
+            // rate-limit při rychlém stránkování /tags?page=N (ověřeno živým auditem).
             val out = mutableListOf<FilterTag>()
             var p = 1
             while (p <= 30) {

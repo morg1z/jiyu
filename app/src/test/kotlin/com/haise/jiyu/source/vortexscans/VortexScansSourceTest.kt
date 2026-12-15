@@ -185,6 +185,32 @@ class VortexScansSourceTest {
         assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp", pages[1].url)
     }
 
+    @Test
+    fun `getChapterList fetches multiple chapter pages in parallel and preserves exact order`() = runTest {
+        val multiPostJson = """
+            {"totalChapterCount": 250, "post": {"id": 999, "slug": "long-series", "chapters": []}}
+        """.trimIndent()
+        val page0 = """{"post":{"chapters":[{"id":3,"slug":"chapter-300","number":300,"title":"","createdAt":"2026-12-15T00:00:00Z"}]}}"""
+        val page1 = """{"post":{"chapters":[{"id":2,"slug":"chapter-200","number":200,"title":"","createdAt":"2026-12-14T00:00:00Z"}]}}"""
+        val page2 = """{"post":{"chapters":[{"id":1,"slug":"chapter-100","number":100,"title":"","createdAt":"2026-12-13T00:00:00Z"}]}}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/post?postSlug=long-series") -> MockResponse().setBody(multiPostJson)
+                    path.startsWith("/api/chapters?postId=999&skip=0&") -> MockResponse().setBody(page0)
+                    path.startsWith("/api/chapters?postId=999&skip=100&") -> MockResponse().setBody(page1)
+                    path.startsWith("/api/chapters?postId=999&skip=200&") -> MockResponse().setBody(page2)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val chapters = source.getChapterList(
+            com.haise.jiyu.source.SManga("vortexscans", "/series/long-series", "Long Series", null)
+        )
+        assertEquals(listOf(300f, 200f, 100f), chapters.map { it.chapterNumber })
+    }
+
     @Test(expected = SourceParseException::class)
     fun `locked chapter throws SourceParseException instead of silent empty list`() = runTest {
         val locked = SChapter(

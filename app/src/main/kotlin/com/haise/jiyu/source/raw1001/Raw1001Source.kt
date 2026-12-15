@@ -10,8 +10,10 @@ import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.fetchPagesBatched
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -104,14 +106,16 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
             if (query.isBlank()) return@withContext getPopular(page, filter)
             val needle = query.trim().lowercase()
             if (page > 1) return@withContext emptyList()
-            val out = mutableListOf<SManga>()
-            try {
-                for (p in 1..15) {
+            val out = try {
+                // Paralelně v dávkách po 4 (místo 15 sekvenčních RTT)
+                fetchPagesBatched(firstPage = 1, maxPages = 15, batchSize = 4) { p ->
                     val items = getPopular(p, MangaFilter(sortBy = "latest"))
-                    if (items.isEmpty()) break
-                    out += items.filter { it.title.lowercase().contains(needle) }
+                    PageBatch(
+                        items = items.filter { it.title.lowercase().contains(needle) },
+                        isLast = items.isEmpty(),
+                    )
                 }
-            } catch (e: Exception) { e.rethrowIfControl() }
+            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
             out.distinctBy { it.url }
         }
 

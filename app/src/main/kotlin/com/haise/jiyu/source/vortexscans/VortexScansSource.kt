@@ -4,11 +4,14 @@ import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.fetchPagesBatched
+import com.haise.jiyu.source.fetchPagesParallel
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.normalizeContentType
 import com.haise.jiyu.util.parseChapterDate
@@ -252,18 +255,29 @@ class VortexScansSource @Inject constructor(private val client: OkHttpClient) : 
                 return@withContext parseChaptersArray(embedded, manga.url, slug).distinctBy { it.url }
             }
 
-            val all = mutableListOf<SChapter>()
             val pageSize = 100
-            var skip = 0
-            for (pageIdx in 0 until 50) {
-                val resp = JSONObject(get("$apiBase/api/chapters?postId=$postId&skip=$skip&take=$pageSize&order=desc"))
-                val arr = resp.optJSONObject("post")?.optJSONArray("chapters")
-                    ?: resp.optJSONArray("chapters")
-                    ?: break
-                if (arr.length() == 0) break
-                all += parseChaptersArray(arr, manga.url, slug)
-                if (arr.length() < pageSize) break
-                skip += pageSize
+            // Paralelně v dávkách po 4: pokud API vrátí totalChapterCount, známe přesný
+            // počet stránek předem; jinak fallback přes fetchPagesBatched se zastavením na krátké stránce.
+            val all = if (totalCount > 0) {
+                val totalPages = ((totalCount + pageSize - 1) / pageSize).coerceIn(1, 50)
+                fetchPagesParallel(from = 0, toInclusive = totalPages - 1, parallelism = 4) { pageIdx ->
+                    val skip = pageIdx * pageSize
+                    val resp = JSONObject(get("$apiBase/api/chapters?postId=$postId&skip=$skip&take=$pageSize&order=desc"))
+                    val arr = resp.optJSONObject("post")?.optJSONArray("chapters")
+                        ?: resp.optJSONArray("chapters")
+                        ?: return@fetchPagesParallel emptyList()
+                    parseChaptersArray(arr, manga.url, slug)
+                }
+            } else {
+                fetchPagesBatched(firstPage = 0, maxPages = 50, batchSize = 4) { pageIdx ->
+                    val skip = pageIdx * pageSize
+                    val resp = JSONObject(get("$apiBase/api/chapters?postId=$postId&skip=$skip&take=$pageSize&order=desc"))
+                    val arr = resp.optJSONObject("post")?.optJSONArray("chapters")
+                        ?: resp.optJSONArray("chapters")
+                        ?: return@fetchPagesBatched PageBatch(emptyList(), isLast = true)
+                    val items = parseChaptersArray(arr, manga.url, slug)
+                    PageBatch(items, isLast = arr.length() < pageSize)
+                }
             }
             all.distinctBy { it.url }
         } catch (e: Exception) {
