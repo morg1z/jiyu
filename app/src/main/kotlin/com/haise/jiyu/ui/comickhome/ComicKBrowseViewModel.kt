@@ -33,6 +33,7 @@ import javax.inject.Inject
 @OptIn(FlowPreview::class)
 @HiltViewModel
 class ComicKBrowseViewModel @Inject constructor(
+    private val savedStateHandle: androidx.lifecycle.SavedStateHandle,
     private val comicKSource: ComicKSource,
     private val repository: MangaRepository,
     settings: SettingsRepository,
@@ -48,7 +49,9 @@ class ComicKBrowseViewModel @Inject constructor(
     val searchHistory: StateFlow<List<String>> = settings.comickSearchHistory
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _query = MutableStateFlow("")
+    // JIYU-52: dotaz persistovany v SavedStateHandle - po process death se obnovi
+    // a init loadFirstPage() rovnou nacte vysledky pro nej (ne prazdnou katalogovou stranku).
+    private val _query = MutableStateFlow(savedStateHandle.get<String>("browseQuery").orEmpty())
     val query: StateFlow<String> = _query.asStateFlow()
 
     private val _filters = MutableStateFlow(ComicKSearchFilters())
@@ -103,6 +106,7 @@ class ComicKBrowseViewModel @Inject constructor(
 
     fun setQuery(text: String) {
         _query.value = text
+        savedStateHandle["browseQuery"] = text
     }
 
     fun search() {
