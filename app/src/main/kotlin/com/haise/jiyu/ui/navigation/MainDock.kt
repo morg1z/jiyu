@@ -2,7 +2,6 @@ package com.haise.jiyu.ui.navigation
 
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -103,7 +102,7 @@ internal fun MainDock(
     LaunchedEffect(index, move) {
         val target = index.toFloat()
         if (!move) position.snapTo(target)
-        else position.animateTo(target, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
+        else position.animateTo(target, spring(dampingRatio = JiyuMotion.liquidDamping, stiffness = JiyuMotion.liquidStiffness))
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
@@ -130,7 +129,7 @@ internal fun MainDock(
                             // Kapka se natahne ve smeru letu a splostne na vysku (zachovani
                             // objemu); pri dosednuti velocity -> 0 a zase sedne. Cte se v
                             // bloku, ktery se kazdy snimek prepocte diky position.value.
-                            val stretch = if (!move) 1f else 1f + minOf(kotlin.math.abs(position.velocity) * 0.12f, 0.22f)
+                            val stretch = if (!move) 1f else 1f + minOf(kotlin.math.abs(position.velocity) * JiyuMotion.liquidStretchPerVelocity, JiyuMotion.liquidMaxStretch)
                             scaleX = stretch
                             scaleY = 1f - (stretch - 1f) * 0.5f
                         }
