@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.history.HistoryScreen
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -63,21 +65,25 @@ fun UpdatesHistoryScreen(
             .statusBarsPadding(),
     ) {
         if (useGlassStyle) {
-            GlassHeading(
-                stringResource(R.string.activity_heading), Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                page = true,
-            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                GlassHeading(
+                    stringResource(R.string.activity_heading), Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 12.dp),
+                    page = true,
+                )
+                StyleTogglePencil(Modifier.padding(end = 6.dp))
+            }
             GlassSegments(
                 stringResource(R.string.main_screen_tab_updates), stringResource(R.string.main_screen_tab_history),
                 segment == 1, { segment = if (it) 1 else 0 }, Modifier.padding(horizontal = 14.dp),
                 TablerIcons.Bell, TablerIcons.History,
             )
-        } else Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.Center,
-        ) {
+        } else Box(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
             Row(
                 modifier = Modifier
                     .glassPanel(CircleShape)
@@ -113,6 +119,8 @@ fun UpdatesHistoryScreen(
                     }
                 }
             }
+            }
+            StyleTogglePencil(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), tint = TextSecondary)
         }
 
         savedState.SaveableStateProvider(segment) {

@@ -96,6 +96,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -452,6 +453,7 @@ private fun SourceBrowseHeader(
                     )
                 }
             }
+            StyleTogglePencil(tint = TextSecondary)
         }
 
         // ── Hledání v rámci zdroje ────────────────────────────────────────────

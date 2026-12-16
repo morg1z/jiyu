@@ -87,6 +87,7 @@ import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.LibraryGlass
@@ -195,6 +196,7 @@ fun BrowseScreen(
                             style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             modifier = Modifier.padding(start = 8.dp),
                         )
+                        StyleTogglePencil(Modifier.align(Alignment.CenterEnd), tint = TextSecondary)
                     }
 
                     // Přepínač režimu hledání - viz komentář u [searchBySourceName].

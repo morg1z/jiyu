@@ -75,6 +75,7 @@ import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Bookmark
@@ -83,12 +84,11 @@ import compose.icons.tablericons.Clock
 import compose.icons.tablericons.Heart
 import compose.icons.tablericons.PlayerPlay
 import compose.icons.tablericons.Search
-import compose.icons.tablericons.Settings
 import compose.icons.tablericons.Stack
 import compose.icons.tablericons.X
 
 @Composable
-internal fun LibraryHeader(query: String, onQuery: (String) -> Unit, onSettings: () -> Unit) {
+internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
     val focus = LocalFocusManager.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -120,9 +120,7 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit, onSettings:
                 maxLines = 1,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            IconButton(onClick = onSettings) {
-                Icon(TablerIcons.Settings, stringResource(R.string.settings_title), Modifier.size(25.dp), LibraryGlass.secondary)
-            }
+            StyleTogglePencil()
         }
         val hint = stringResource(R.string.library_search_placeholder)
         val textStyle = MaterialTheme.typography.bodyMedium.copy(

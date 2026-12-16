@@ -212,7 +212,7 @@ internal fun LibraryContent(
                 contentPadding = PaddingValues(bottom = 20.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                fullRow("header") { LibraryHeader(query, onQuery, onOpenSettings) }
+                fullRow("header") { LibraryHeader(query, onQuery) }
                 if (query.isNotEmpty()) {
                     fullRow("filters") { LibraryFilters(type, onType) }
                     when {
