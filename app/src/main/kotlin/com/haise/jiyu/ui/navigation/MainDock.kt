@@ -1,8 +1,9 @@
 package com.haise.jiyu.ui.navigation
 
 import androidx.annotation.StringRes
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -92,11 +94,17 @@ internal fun MainDock(
     val navBottom = insets.asPaddingValues().calculateBottomPadding()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val index = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    val position = animateFloatAsState(
-        targetValue = index.toFloat(),
-        animationSpec = if (JiyuMotion.allowMovement()) JiyuMotion.selection else snap(),
-        label = "selected tab",
-    )
+    // Liquid pohyb: pruzina (ne tween) - rychle preklepnuti na jiny tab nese rychlost
+    // zpet do kapky misto restartu, a velocity z ni pohani squash-and-stretch nize.
+    // Pozice je v jednotkach indexu tabu (0..N-1), takze skok pres vice tabu kapku
+    // natahne vic - presne jako voda, co ma dalško letet.
+    val move = JiyuMotion.allowMovement()
+    val position = remember { Animatable(index.toFloat()) }
+    LaunchedEffect(index, move) {
+        val target = index.toFloat()
+        if (!move) position.snapTo(target)
+        else position.animateTo(target, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow))
+    }
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
         contentAlignment = Alignment.Center,
@@ -117,7 +125,15 @@ internal fun MainDock(
             Box(Modifier.matchParentSize().padding(vertical = if (tightLabels) 2.dp else 5.dp)) {
                 Box(
                     Modifier.fillMaxHeight().fillMaxWidth(1f / tabs.size)
-                        .graphicsLayer { translationX = direction * size.width * position.value }
+                        .graphicsLayer {
+                            translationX = direction * size.width * position.value
+                            // Kapka se natahne ve smeru letu a splostne na vysku (zachovani
+                            // objemu); pri dosednuti velocity -> 0 a zase sedne. Cte se v
+                            // bloku, ktery se kazdy snimek prepocte diky position.value.
+                            val stretch = if (!move) 1f else 1f + minOf(kotlin.math.abs(position.velocity) * 0.12f, 0.22f)
+                            scaleX = stretch
+                            scaleY = 1f - (stretch - 1f) * 0.5f
+                        }
                         .glassPanel(CircleShape, LibraryGlass.accentFill(0.65f), LibraryGlass.accentRim),
                 )
             }
