@@ -147,6 +147,7 @@
     <string name="app_style_title">Styl aplikace</string>
     <string name="app_style_original">Původní</string>
     <string name="app_style_glass">Skleněný</string>
+    <string name="app_style_per_page_hint">Globální výchozí styl. Tužka v hlavičce stránky přepíná styl jen té dané stránky – změna zdejší volby vše zase sjednotí.</string>
     <string name="app_style_toggle">Přepnout styl aplikace</string>
     <string name="settings_environment">Prostředí</string>
     <string name="settings_library_data">Knihovna a data</string>
