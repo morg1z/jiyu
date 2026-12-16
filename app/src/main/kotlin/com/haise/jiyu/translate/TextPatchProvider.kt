@@ -102,6 +102,7 @@ enum class RecoveryState {
  */
 @Singleton
 class TextPatchProvider @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val pageBitmapLoader: PageBitmapLoader,
     private val pageRegionSource: PageRegionSource,
 ) {
@@ -488,6 +489,52 @@ class TextPatchProvider @Inject constructor(
 
         pageRegionSource.withSession(pageUrl) { session -> runPatchLoop(session) }
             ?: runPatchLoop(null)
+
+        // Vizualni capture pro evaluaci kvality (debug; viz TranslationVisualCapture) - cte
+        // jen vysledne stavy, na pipeline nic nemeni a nikdy nesmi shodit preklad.
+        if (TranslationVisualCapture.enabled) runCatching {
+            val keys = (patches.keys + recovered.keys + patchDiag.keys + recoverable).toSet()
+            val captureBubbles = keys.mapNotNull { i ->
+                val blk = positioned.getOrNull(i)?.block ?: return@mapNotNull null
+                val rect = when {
+                    recovered[i]?.shape != null -> {
+                        val s = recovered[i]!!.shape!!
+                        floatArrayOf(s.minOf { it.leftF }, s.first().yF, s.maxOf { it.rightF }, s.last().yF)
+                    }
+                    plan[i] != null -> {
+                        val pr = plan[i]!!
+                        floatArrayOf(origX(pr.leftF), origY(pr.topF), origX(pr.rightF), origY(pr.bottomF))
+                    }
+                    else -> floatArrayOf(origX(blk.leftF), origY(blk.topF), origX(blk.rightF), origY(blk.bottomF))
+                }
+                TranslationVisualCapture.BubbleCapture(
+                    index = i,
+                    state = patchDiag[i]?.name ?: if (recovered.containsKey(i)) "RECOVERED_FILL" else "NOT_PLANNED",
+                    rectNorm = rect,
+                    shapeRecovered = recovered.containsKey(i),
+                    bgUniform = blk.bgUniform,
+                    kind = when {
+                        blk.isSfx -> "sfx"
+                        blk.isArtText -> "art_text"
+                        blk.isUntranslated -> "untranslated"
+                        else -> "normal"
+                    },
+                    rejectReason = recoveryRejects[i],
+                    patchNative = patches[i]?.first?.let { it.width > patchDims[i]?.first ?: 0 } ?: false,
+                    patchWidth = patchDims[i]?.first ?: 0,
+                    patchHeight = patchDims[i]?.second ?: 0,
+                    originalText = blk.originalText,
+                    translatedText = blk.translatedText,
+                )
+            }
+            TranslationVisualCapture.capture(
+                context = appContext,
+                pageUrl = pageUrl,
+                pageBitmap = bitmap,
+                bubbles = captureBubbles,
+                patches = patches.mapValues { it.value.first },
+            )
+        }
 
         return (patches.keys + recovered.keys + patchDiag.keys + recoverable).associateWith { i ->
             BubbleOverlayFix(

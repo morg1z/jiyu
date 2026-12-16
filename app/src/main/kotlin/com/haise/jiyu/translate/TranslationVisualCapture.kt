@@ -1,0 +1,203 @@
+package com.haise.jiyu.translate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Build
+import com.haise.jiyu.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+/**
+ * Vizualni capture prekladove pipeline - za behu uklada, co presne detekce/inpainting/render
+ * s realnym obsahem delaji, aby se kvalita dala hodnotit z DUKAZU a ne z hadani:
+ *
+ *   translation-capture/<timestamp>-<hash>/
+ *     overview.jpg      coarse stranka s anotovanymi boxy (barva = stav zaplaty)
+ *     b<NN>_before.png  originalni vyrez bubliny (co inpainting dostal na vstupu)
+ *     b<NN>_after.png   vysledna zaplata (co inpainting vyprodukoval)
+ *     meta.json         per-bublina: stav, duvod zamitnuti recovery, bgUniform, rozmery,
+ *                       orig/prepis textu, souvisejici pageUrl pro korelaci s JSONL diagnostikou
+ *
+ * Zapnute defaultne v debug buildu (uzivatel cte na nem - dukazy se sbiraji pri normalnim
+ * cteni), vypnuti/prepnuti pres [enabled]. Zapis nikdy nesmi shodit preklad - vse runCatching.
+ * Uloziste je omezene kruhove: po prekroceni [MAX_TOTAL_BYTES] se mazeji nejstarsi stranky.
+ */
+internal object TranslationVisualCapture {
+
+    const val DIRECTORY_NAME = "translation-capture"
+    private const val MAX_TOTAL_BYTES = 150L * 1024 * 1024
+    private const val MAX_BUBBLES_PER_PAGE = 30
+
+    @Volatile
+    var enabled: Boolean = BuildConfig.DEBUG
+
+    /**
+     * Jednovlakovy writer - capture NESMI zpomalovat preklad stranky (bezi jeste pred
+     * prvnim vykreslenim). Bitmapy jsou bezpecne: zaplaty ziji v LruCache a bitmapa stranky
+     * v loader cache, nic se nerecycluje. Kdyz writer nestiha (cteni rychle listuje),
+     * capture se pro danou stranku zahodi - dukazu je i tak dost, zpomalovat cteni se nesmi.
+     */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+        Thread(r, "visual-capture").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }
+    }
+    @Volatile private var queued = 0
+    private const val MAX_QUEUED_PAGES = 3
+
+    data class BubbleCapture(
+        val index: Int,
+        val state: String,
+        val rectNorm: FloatArray,   // left, top, right, bottom - v prostoru ORIGINALNI bitmapy
+        val shapeRecovered: Boolean,
+        val bgUniform: Boolean,
+        val kind: String,           // sfx / art_text / untranslated / normal
+        val rejectReason: String?,
+        val patchNative: Boolean,
+        val patchWidth: Int,
+        val patchHeight: Int,
+        val originalText: String,
+        val translatedText: String,
+    )
+
+    /** Barvy prehledu podle stavu - sdilene s legendou v meta.json. */
+    private const val COLOR_PATCHED = 0xFF3DDC84.toInt()     // zelena - zaplata v poradku
+    private const val COLOR_RECOVERED = 0xFF64B5F6.toInt()   // modra - obrys obnoven, flat-fill
+    private const val COLOR_REJECTED = 0xFFFF5252.toInt()    // cervena - recovery zamitnuto/prazdne
+    private const val COLOR_OTHER = 0xFFFFD54F.toInt()       // zluta - ostatni stavy
+
+    fun capture(
+        context: Context,
+        pageUrl: String,
+        pageBitmap: Bitmap,
+        bubbles: List<BubbleCapture>,
+        patches: Map<Int, Bitmap>,
+    ) {
+        if (!enabled || bubbles.isEmpty()) return
+        if (queued >= MAX_QUEUED_PAGES) return
+        queued++
+        writer.execute {
+            try {
+                writeCapture(context, pageUrl, pageBitmap, bubbles, patches)
+            } finally {
+                queued--
+            }
+        }
+    }
+
+    private fun writeCapture(
+        context: Context,
+        pageUrl: String,
+        pageBitmap: Bitmap,
+        bubbles: List<BubbleCapture>,
+        patches: Map<Int, Bitmap>,
+    ) {
+        runCatching {
+            val root = File(context.getExternalFilesDir(null), DIRECTORY_NAME) ?: return
+            val stamp = "${System.currentTimeMillis()}-${pageUrl.hashCode().toString(16)}"
+            val dir = File(root, stamp)
+            dir.mkdirs()
+
+            // -- prehled: coarse bitmapa + boxy -----------------------------------------
+            val overview = pageBitmap.copy(Bitmap.Config.ARGB_8888, true)
+            if (overview != null) {
+                val canvas = Canvas(overview)
+                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (overview.width / 400f).coerceAtLeast(1.5f)
+                }
+                val w = overview.width
+                val h = overview.height
+                for (b in bubbles) {
+                    paint.color = when {
+                        b.state == "PATCHED" -> COLOR_PATCHED
+                        b.shapeRecovered -> COLOR_RECOVERED
+                        b.rejectReason != null || b.state == "EMPTY" -> COLOR_REJECTED
+                        else -> COLOR_OTHER
+                    }
+                    canvas.drawRect(
+                        RectF(b.rectNorm[0] * w, b.rectNorm[1] * h, b.rectNorm[2] * w, b.rectNorm[3] * h),
+                        paint,
+                    )
+                }
+                File(dir, "overview.jpg").outputStream().use {
+                    overview.compress(Bitmap.CompressFormat.JPEG, 82, it)
+                }
+                overview.recycle()
+            }
+
+            // -- per-bublina before/after ------------------------------------------------
+            val captured = bubbles.take(MAX_BUBBLES_PER_PAGE)
+            for (b in captured) {
+                val l = (b.rectNorm[0] * pageBitmap.width).toInt().coerceIn(0, pageBitmap.width - 1)
+                val t = (b.rectNorm[1] * pageBitmap.height).toInt().coerceIn(0, pageBitmap.height - 1)
+                val r = (b.rectNorm[2] * pageBitmap.width).toInt().coerceIn(l + 1, pageBitmap.width)
+                val bt = (b.rectNorm[3] * pageBitmap.height).toInt().coerceIn(t + 1, pageBitmap.height)
+                runCatching {
+                    val crop = Bitmap.createBitmap(pageBitmap, l, t, r - l, bt - t)
+                    File(dir, "b%02d_before.png".format(b.index)).outputStream().use {
+                        crop.compress(Bitmap.CompressFormat.PNG, 100, it)
+                    }
+                    crop.recycle()
+                }
+                val patch = patches[b.index]
+                if (patch != null) {
+                    runCatching {
+                        File(dir, "b%02d_after.png".format(b.index)).outputStream().use {
+                            patch.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                    }
+                }
+            }
+            // -- metadata -----------------------------------------------------------------
+            val meta = JSONObject()
+            meta.put("pageUrl", pageUrl)
+            meta.put("capturedAt", System.currentTimeMillis())
+            meta.put("pageWidth", pageBitmap.width)
+            meta.put("pageHeight", pageBitmap.height)
+            meta.put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
+            meta.put("legend", JSONObject().apply {
+                put("green", "patched ok"); put("blue", "recovered shape flat-fill")
+                put("red", "rejected/empty"); put("yellow", "other")
+            })
+            val arr = JSONArray()
+            for (b in bubbles) {
+                arr.put(JSONObject().apply {
+                    put("index", b.index)
+                    put("state", b.state)
+                    put("rect", JSONArray(listOf(b.rectNorm[0], b.rectNorm[1], b.rectNorm[2], b.rectNorm[3])))
+                    put("shapeRecovered", b.shapeRecovered)
+                    put("bgUniform", b.bgUniform)
+                    put("kind", b.kind)
+                    if (b.rejectReason != null) put("rejectReason", b.rejectReason)
+                    put("patchNative", b.patchNative)
+                    put("patchSize", "${b.patchWidth}x${b.patchHeight}")
+                    put("original", b.originalText.take(120))
+                    put("translated", b.translatedText.take(160))
+                })
+            }
+            meta.put("bubbles", arr)
+            File(dir, "meta.json").writeText(meta.toString(2))
+
+            trimStorage(root)
+        }
+    }
+
+    /** Kruhovy limit uloziste - maze nejstarsi strankove adresare. */
+    private fun trimStorage(root: File) {
+        runCatching {
+            val dirs = root.listFiles()?.filter { it.isDirectory }?.sortedBy { it.name } ?: return
+            var total = dirs.sumOf { it.walkTopDown().filter { f -> f.isFile }.sumOf { f -> f.length() } }
+            val it = dirs.iterator()
+            while (total > MAX_TOTAL_BYTES && it.hasNext()) {
+                val victim = it.next()
+                val size = victim.walkTopDown().filter { f -> f.isFile }.sumOf { f -> f.length() }
+                victim.deleteRecursively()
+                total -= size
+            }
+        }
+    }
+}
