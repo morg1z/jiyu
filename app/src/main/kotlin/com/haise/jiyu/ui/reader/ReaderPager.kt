@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.translate.TranslatedBlock
+import com.haise.jiyu.ui.theme.Accent
 import compose.icons.TablerIcons
 import compose.icons.tablericons.DeviceFloppy
 import compose.icons.tablericons.Share
@@ -635,11 +636,11 @@ fun SharePageBottomSheet(pageUrl: String, referer: String? = null, onDismiss: ()
                     onDismiss()
                 },
                 modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.6f)),
+                border = BorderStroke(1.dp, Accent.copy(alpha = 0.6f)),
             ) {
-                Icon(TablerIcons.DeviceFloppy, contentDescription = null, tint = Color(0xFF8B5CF6), modifier = Modifier.size(18.dp))
+                Icon(TablerIcons.DeviceFloppy, contentDescription = null, tint = Accent, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.reader_save_to_gallery), color = Color(0xFF8B5CF6))
+                Text(stringResource(R.string.reader_save_to_gallery), color = Accent)
             }
             Spacer(Modifier.height(32.dp))
         }

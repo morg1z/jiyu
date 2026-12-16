@@ -44,6 +44,7 @@ import com.haise.jiyu.settings.ReadingMode
 import com.haise.jiyu.settings.ReaderTheme
 import com.haise.jiyu.translate.ArtTextTranslationMode
 import com.haise.jiyu.translate.SfxTranslationMode
+import com.haise.jiyu.ui.theme.Accent
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Check
 
@@ -200,8 +201,8 @@ fun ReaderSettingsSheet(
                 valueRange = 0.5f..3.0f,
                 modifier = Modifier.padding(horizontal = 8.dp),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF8B5CF6),
-                    activeTrackColor = Color(0xFF8B5CF6),
+                    thumbColor = Accent,
+                    activeTrackColor = Accent,
                     inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                 ),
             )
@@ -255,8 +256,8 @@ fun ReaderSettingsSheet(
                 valueRange = 0.7f..1.6f,
                 modifier = Modifier.padding(horizontal = 8.dp),
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF8B5CF6),
-                    activeTrackColor = Color(0xFF8B5CF6),
+                    thumbColor = Accent,
+                    activeTrackColor = Accent,
                     inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                 ),
             )
@@ -330,7 +331,7 @@ private fun SheetRadioRow(label: String, selected: Boolean, onClick: () -> Unit)
                 .size(18.dp)
                 .clip(CircleShape)
                 .background(
-                    if (selected) Color(0xFF8B5CF6)
+                    if (selected) Accent
                     else Color.White.copy(alpha = 0.15f),
                 ),
             contentAlignment = Alignment.Center,
@@ -375,8 +376,8 @@ private fun SheetToggleRow(title: String, checked: Boolean, onCheckedChange: (Bo
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = Color(0xFF8B5CF6),
-                checkedTrackColor = Color(0xFF8B5CF6).copy(alpha = 0.4f),
+                checkedThumbColor = Accent,
+                checkedTrackColor = Accent.copy(alpha = 0.4f),
                 uncheckedThumbColor = Color.White,
                 uncheckedTrackColor = Color.White.copy(alpha = 0.2f),
             ),
