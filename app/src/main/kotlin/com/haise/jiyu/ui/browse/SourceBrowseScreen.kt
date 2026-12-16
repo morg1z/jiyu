@@ -209,7 +209,7 @@ fun SourceBrowseScreen(
         // cimz ztratil fokus a klavesnice se zavrela uprostred psani (hlaseny bug).
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 110.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),

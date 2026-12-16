@@ -161,7 +161,7 @@ fun BrowseScreen(
     ) {
         LazyVerticalGrid(
             columns = if (useGlassStyle) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),

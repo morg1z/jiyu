@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -192,6 +194,7 @@ internal fun LibraryContent(
     onFavorite: (MangaEntity) -> Unit,
     onRemove: (MangaEntity) -> Unit,
 ) {
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val canvas = LibraryGlass.canvas
     val edge = if (canvas == Color.Black) canvas else lerp(canvas, LibraryGlass.surface, 0.24f)
     Box(
@@ -209,7 +212,7 @@ internal fun LibraryContent(
             // keystroke, zero matches and clearing the query.
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(bottom = 20.dp),
+                contentPadding = PaddingValues(bottom = 96.dp + navBottom),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 fullRow("header") { LibraryHeader(query, onQuery) }
