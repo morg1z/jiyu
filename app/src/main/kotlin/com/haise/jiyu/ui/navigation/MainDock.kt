@@ -103,7 +103,9 @@ internal fun MainDock(
     ) {
         val compact = maxHeight < 800.dp
         val tightLabels = maxWidth < 350.dp * LocalDensity.current.fontScale
-        val bottomGap = maxOf(navBottom + 8.dp, if (compact) 12.dp else 30.dp)
+        // Jen systemovy gest pas + maly oddechovy okraj. Drivek minimum 30 dp na vysokych
+        // telefonech tlacilo pilulku zbytecne vysoko a nechavalo pod ni mrtvy pas.
+        val bottomGap = maxOf(navBottom + 6.dp, if (compact) 8.dp else 10.dp)
         Box(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
                 .padding(start = 8.dp, end = 8.dp, top = if (compact) 8.dp else 16.dp, bottom = bottomGap)
