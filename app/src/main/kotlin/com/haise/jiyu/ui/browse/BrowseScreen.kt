@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -170,21 +169,14 @@ fun BrowseScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
-                        // bleedHorizontal (ne jen fillMaxWidth) - LazyGridItemScope nema
-                        // fillParentMaxWidth() jako LazyItemScope, takze by se fillMaxWidth
-                        // zmerilo jen proti jiz o contentPadding (12.dp z kazde strany)
-                        // zmensene dostupne sirce mrizky. Bez tohohle byl gradient pozadi
-                        // hlavicky uzsi nez cela obrazovka a na krajich pod stavovou listou
-                        // prosvital odlisny screenGradient jako viditelny pruh (nahlaseno
-                        // uzivatelem).
-                        .bleedHorizontal(12.dp)
+                        // Gradient pozadi hlavicky sahá pres sirku obsahoveho sloupce
+                        // (tedy minus 12.dp container padding z kazde strany). Plnohodnotny
+                        // edge-to-edge bleed pres lazy grid constraints neni mozny -
+                        // kontejner meri polozky tesne a negativni padding Compose zakazuje.
                         .background(Brush.verticalGradient(colors = listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
                         // Stejne odsazeni jako HistoryScreen/HistoryEntryRow hlavicka (20/16.dp) -
                         // drivejsich 4/12.dp delalo nadpis viditelne jinak vysoko nez na
                         // ostatnich obrazovkach (nahlaseno uzivatelem).
-                        // Hlavička sahá díky bleedHorizontal přes celou šířku; stejných 12 dp vlevo i vpravo jako
-                        // filtry a karty pod ní, takže vyhledávací pole je vystředěné (nadpis má 8 dp navíc, ať
-                        // sedí s nadpisy ostatních záložek).
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                 ) {
                     // 48dp řádek se středěným titulkem - stejná výška nadpisu jako Historie/Aktualizace/Seznam.
@@ -350,26 +342,6 @@ fun BrowseScreen(
     }
 }
 
-/**
- * "Vykrvácí" přes horizontální contentPadding rodičovské LazyVerticalGrid/LazyColumn -
- * na rozdíl od LazyItemScope (fillParentMaxWidth) LazyGridItemScope žádný ekvivalent
- * nemá. Rozšíří dostupnou šířku o 2×[inset] a posune vykreslení o [inset] doleva, takže
- * položka vizuálně sahá až na skutečný okraj obrazovky i uvnitř odsazené mřížky/seznamu.
- */
-private fun Modifier.bleedHorizontal(inset: Dp): Modifier = layout { measurable, constraints ->
-    val insetPx = inset.roundToPx()
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = constraints.minWidth + insetPx * 2,
-            maxWidth = constraints.maxWidth + insetPx * 2,
-        )
-    )
-    // Rozměr položky zůstává ŠÍŘKA BUŇKY (ne rozšířená šířka potomka): širší výsledek mřížka vystředila, takže se
-    // hlavička posunula o další [inset] doleva a vpravo zůstal odkrytý pruh jiné barvy.
-    layout(constraints.maxWidth, placeable.height) {
-        placeable.place(-insetPx, 0)
-    }
-}
 
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {

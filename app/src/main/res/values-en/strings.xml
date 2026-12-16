@@ -1150,6 +1150,7 @@
     <string name="mylist_filter_on_hold">On hold</string>
     <string name="mylist_filter_plan_to_read">Plan to read</string>
     <string name="mylist_filter_and_sort">Filter and sort</string>
+    <string name="mylist_filter_short">Filter</string>
     <string name="mylist_status_unset">In library</string>
     <string name="mylist_search">Search</string>
     <string name="mylist_sort_by">Sort by</string>

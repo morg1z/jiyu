@@ -1140,6 +1140,7 @@
     <string name="mylist_filter_on_hold">En pause</string>
     <string name="mylist_filter_plan_to_read">À lire</string>
     <string name="mylist_filter_and_sort">Filtrer et trier</string>
+    <string name="mylist_filter_short">Filtrer</string>
     <string name="mylist_status_unset">Dans la bibliothèque</string>
     <string name="mylist_search">Rechercher</string>
     <string name="mylist_sort_by">Trier par</string>
