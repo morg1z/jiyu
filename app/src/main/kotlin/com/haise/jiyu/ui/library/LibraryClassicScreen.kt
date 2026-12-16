@@ -86,6 +86,7 @@ import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
@@ -101,7 +102,6 @@ import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Heart
 import compose.icons.tablericons.PlayerPlay
 import compose.icons.tablericons.Search
-import compose.icons.tablericons.Settings
 import compose.icons.tablericons.X
 
 /**
@@ -355,13 +355,7 @@ private fun ClassicLibraryHeader(
                     .padding(start = 8.dp)
                     .semantics { heading() },
             )
-            IconButton(onClick = onOpenSettings) {
-                Icon(
-                    TablerIcons.Settings,
-                    contentDescription = stringResource(R.string.settings_title),
-                    tint = TextSecondary,
-                )
-            }
+            StyleTogglePencil(tint = TextSecondary)
         }
 
         // Klasické vyhledávací pole (zaoblený obdélník 14 dp, NightBlue, jemný okraj).
