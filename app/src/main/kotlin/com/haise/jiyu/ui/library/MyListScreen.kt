@@ -113,6 +113,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.CyanLight
+import com.haise.jiyu.ui.theme.GlassIconSegments
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
@@ -428,7 +429,18 @@ fun MyListScreen(
                 Spacer(Modifier.width(10.dp))
                 // Kompaktní sekundární přepínač Seznam/Mřížka: dvě samostatná zaoblená políčka 38 dp s mezerou 6 dp
                 // (celkem 82 dp), uvnitř 48dp pruhu filtru s odstupem od okrajů. Pořadí Mřížka, Seznam jako v referenčním návrhu. Aktivní je fialové, neaktivní jemně tmavé.
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (useGlassStyle) {
+                    // Glass varianta: klouzava liquid kapka ve spolecnem tracku (stejny
+                    // feel jako dock a ostatni prepinace), zabira stejnych 82.dp.
+                    GlassIconSegments(
+                        firstIcon = TablerIcons.LayoutGrid,
+                        firstDescription = stringResource(R.string.mylist_switch_to_grid),
+                        secondIcon = TablerIcons.List,
+                        secondDescription = stringResource(R.string.mylist_switch_to_list),
+                        secondSelected = !gridMode,
+                        onSelect = { list -> if (list == gridMode) viewModel.toggleGridMode() },
+                    )
+                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
