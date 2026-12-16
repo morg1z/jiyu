@@ -290,7 +290,16 @@ internal class HotlinkRefererInterceptor : Interceptor {
         // cdn.asurascans.com) odmitaji HTTP 403 (overeno zive: okhttp UA = 403, Chrome UA = 200).
         // Nastavujeme jen kdyz request vlastni User-Agent nema.
         if (request.header("User-Agent") == null) {
-            builder.header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            // api/uploads.mangadex.org posilaji browser UA na edge challenge (302 -> HTML,
+            // overeno zive 2026-12-16), takze pro ne plati opacne pravidlo nez pro obrazkova
+            // CDN scanlatem: nebrowser UA klienta, ktery MangaDex primo vyzaduje.
+            val host = request.url.host
+            val userAgent = if (host == "mangadex.org" || host.endsWith(".mangadex.org")) {
+                SourceHttp.USER_AGENT_APP
+            } else {
+                SourceHttp.USER_AGENT_DESKTOP
+            }
+            builder.header("User-Agent", userAgent)
             modified = true
         }
 
