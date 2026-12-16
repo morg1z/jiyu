@@ -138,6 +138,7 @@ fun AppearanceSettingsScreen(
                 GlassSegments(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
+                    compact = true,
                 )
                 Spacer(Modifier.height(16.dp))
                 GlassHeading(stringResource(R.string.settings_appearance_library_mode_title), Modifier.padding(bottom = 8.dp))
@@ -155,10 +156,10 @@ fun AppearanceSettingsScreen(
                             Modifier.weight(1f).glassPanel(shape)
                                 .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setLibraryLayoutMode(mode) })
-                                .padding(10.dp),
+                                .padding(8.dp),
                         ) {
                             LayoutPreview(modern = mode == LibraryLayoutMode.MODERN)
-                            Text(stringResource(label), color = TextPrimary, style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(label), color = TextPrimary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -562,7 +563,7 @@ private fun AccentHuePicker(
 private fun LayoutPreview(modern: Boolean) {
     val accent = LibraryGlass.highlight
     val ink = LibraryGlass.secondary
-    Canvas(Modifier.fillMaxWidth().height(94.dp).padding(bottom = 10.dp)) {
+    Canvas(Modifier.fillMaxWidth().height(52.dp).padding(bottom = 6.dp)) {
         val gap = 5.dp.toPx()
         val w = (size.width - 3 * gap) / 4
         val h = (size.height - gap) / 2
