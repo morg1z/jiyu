@@ -72,8 +72,8 @@ internal fun mainTabs(appMode: String) = remember(appMode) {
     listOf(
         NavTab(Routes.LIBRARY, R.string.main_screen_tab_library, TablerIcons.Book),
         NavTab(Routes.MY_LIST, R.string.main_screen_tab_list, TablerIcons.ListCheck),
-        NavTab(Routes.UPDATES, R.string.main_screen_tab_updates, TablerIcons.Bell),
         NavTab(Routes.browseRoute(appMode), R.string.main_screen_tab_browse, TablerIcons.Search),
+        NavTab(Routes.UPDATES, R.string.main_screen_tab_updates, TablerIcons.Bell),
         // Nastaveni zabralo slot po Historii - ta se presunula jako segment do
         // obrazovky Novinky (viz UpdatesHistoryScreen), deep linky na Routes.HISTORY dal funguji.
         NavTab(Routes.SETTINGS, R.string.main_screen_tab_settings, TablerIcons.Settings),
