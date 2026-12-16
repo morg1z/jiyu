@@ -95,6 +95,7 @@ import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.ui.theme.violetGlow
+import com.haise.jiyu.settings.StylePages
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Bookmark
@@ -358,7 +359,7 @@ private fun ClassicLibraryHeader(
                     .padding(start = 8.dp)
                     .semantics { heading() },
             )
-            StyleTogglePencil(tint = TextSecondary)
+            StyleTogglePencil(StylePages.LIBRARY, tint = TextSecondary)
         }
 
         // Klasické vyhledávací pole (zaoblený obdélník 14 dp, NightBlue, jemný okraj).

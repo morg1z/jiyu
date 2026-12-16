@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.LibraryLayoutMode
@@ -139,6 +140,11 @@ fun AppearanceSettingsScreen(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
                     compact = true, stretchCompact = true,
+                )
+                Text(
+                    stringResource(R.string.app_style_per_page_hint),
+                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(16.dp))
                 GlassHeading(stringResource(R.string.settings_appearance_library_mode_title), Modifier.padding(bottom = 8.dp))

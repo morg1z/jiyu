@@ -108,6 +108,7 @@ import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.settings.StylePages
 
 /** Obsah jednoho zdroje - Populární/Nejnovější, hledání v rámci zdroje, mřížka výsledků. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -453,7 +454,7 @@ private fun SourceBrowseHeader(
                     )
                 }
             }
-            StyleTogglePencil(tint = TextSecondary)
+            StyleTogglePencil(StylePages.CATALOG, tint = TextSecondary)
         }
 
         // ── Hledání v rámci zdroje ────────────────────────────────────────────

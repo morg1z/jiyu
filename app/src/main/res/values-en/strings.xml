@@ -140,6 +140,7 @@
     <string name="app_style_title">App style</string>
     <string name="app_style_original">Original</string>
     <string name="app_style_glass">Glass</string>
+    <string name="app_style_per_page_hint">Global default style. The pencil in a page header restyles just that page – changing this unifies everything again.</string>
     <string name="app_style_toggle">Switch app style</string>
     <string name="settings_environment">Interface</string>
     <string name="settings_library_data">Library and data</string>

@@ -39,6 +39,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.FeatureTipSheet
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -135,7 +136,25 @@ fun MainScreen(
             // Scrollovaci seznamy si proto same drzi spodni contentPadding (96dp + navBottom).
             if (showNavBar) {
                 Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-                    MainDock(
+                    // Styl docku sleduje styl stranky: glass = redesignovou plovouci pilulku,
+                    // puvodni styl = material NavigationBar jako pred redesignem.
+                    if (!useGlassStyle) ClassicDock(
+                        tabs = tabs,
+                        selectedRoute = currentTab ?: activeTabRoute,
+                        newChaptersCount = newChaptersCount,
+                        onBrowseLongClick = { showModeSheet = true },
+                        onSelect = { route ->
+                            val now = System.currentTimeMillis()
+                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                            val leftAt = tabLeftAt[route]
+                            activeTabRoute = route
+                            navController.navigate(route) {
+                                popUpTo(Routes.LIBRARY) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                            }
+                        },
+                    ) else MainDock(
                         tabs = tabs,
                         selectedRoute = currentTab ?: activeTabRoute,
                         newChaptersCount = newChaptersCount,

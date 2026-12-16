@@ -106,6 +106,7 @@ import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.settings.StylePages
 
 /** Hlavní obrazovka Procházet - mřížka zdrojů. Obsah konkrétního zdroje viz [SourceBrowseScreen]. */
 @Composable
@@ -188,7 +189,7 @@ fun BrowseScreen(
                             style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             modifier = Modifier.padding(start = 8.dp),
                         )
-                        StyleTogglePencil(Modifier.align(Alignment.CenterEnd), tint = TextSecondary)
+                        StyleTogglePencil(StylePages.BROWSE, Modifier.align(Alignment.CenterEnd), tint = TextSecondary)
                     }
 
                     // Přepínač režimu hledání - viz komentář u [searchBySourceName].
