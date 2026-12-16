@@ -1,14 +1,21 @@
 package com.haise.jiyu.ui.theme
 
+import android.provider.Settings
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,12 +27,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -33,8 +50,12 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.util.lerp
+import kotlin.math.roundToInt
 import com.haise.jiyu.R
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Clock
@@ -52,48 +73,102 @@ internal fun GlassSegments(
     firstIcon: ImageVector? = null,
     secondIcon: ImageVector? = null,
     compact: Boolean = false,
+    stretchCompact: Boolean = false,
 ) {
+    val density = LocalDensity.current
+    // Reduced-motion gate: animator_duration_scale == 0 znamena systemove vypnute animace.
+    // Posuv indikatoru sam o sobe je funkeni (ukazuje zmenu stavu), takze zustava jako
+    // rychly tween; dekorativni liquid natazeni se vypne.
+    val context = LocalContext.current
+    val motionScale = remember {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val iconsFit = maxWidth >= (if (compact) 260.dp else 310.dp) * LocalDensity.current.fontScale
-        val track = if (compact) Modifier.width(IntrinsicSize.Max)
-            else Modifier.fillMaxWidth().glassPanel(RoundedCornerShape(14.dp)).padding(4.dp)
-        Row(
-            track.selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 7.dp else 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            repeat(2) { index ->
-                val right = index == 1
-                val selected = right == secondSelected
-                val icon = if (right) secondIcon else firstIcon
-                val tint = if (selected) Color.White else LibraryGlass.secondary
-                val shape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
-                val panel = when {
-                    selected -> Modifier.glassPanel(shape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim)
-                    compact -> Modifier.glassPanel(shape)
-                    else -> Modifier.clip(shape)
+        val iconsFit = maxWidth >= (if (compact) 260.dp else 310.dp) * density.fontScale
+        // stretchCompact: nizka 36 dp varianta, ale natazena pres celou sirku s rovnomernymi
+        // polovicemi - nastaveni Vzhledu, kde samostatne male segmenty pusobi odtrzene.
+        val trackShape = RoundedCornerShape(if (compact) 12.dp else 14.dp)
+        val trackWidth = if (compact && !stretchCompact) Modifier.width(IntrinsicSize.Max)
+            else Modifier.fillMaxWidth()
+        // Jediny spojeny track - zadne samostatne pilulky. Indikator je jedina "kapa",
+        // ktera se mezi segmenty preleva.
+        Box(trackWidth.glassPanel(trackShape).selectableGroup()) {
+            Box(Modifier.padding(if (compact) 3.dp else 4.dp)) {
+                // Pozice segmentu vuci tomuto boxu - Row je jedine dite na (0,0), takze
+                // positionInParent segmentu sedi na souradnice indikatoru.
+                var firstBounds by remember { mutableStateOf<Rect?>(null) }
+                var secondBounds by remember { mutableStateOf<Rect?>(null) }
+                val fraction = remember { Animatable(if (secondSelected) 1f else 0f) }
+                LaunchedEffect(secondSelected) {
+                    val target = if (secondSelected) 1f else 0f
+                    if (motionScale == 0f) {
+                        fraction.snapTo(target)
+                    } else {
+                        // Spring kvuli prerusitelnosti - rychle preklepnuti zpet nese
+                        // rychlost zpet do kapky misto restartu z nuly.
+                        fraction.animateTo(
+                            target,
+                            spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                        )
+                    }
                 }
-                Row(
-                    Modifier.weight(1f)
-                        .clip(shape)
-                        .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelect(right) })
-                        // The compact panel is 36 dp high inside a 48 dp tap target.
-                        .padding(vertical = if (compact) 6.dp else 0.dp)
-                        .then(panel)
-                        .heightIn(min = if (compact) 36.dp else 48.dp)
-                        .padding(horizontal = if (compact) 14.dp else 6.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, Alignment.CenterHorizontally),
-                ) {
-                    if (iconsFit && icon != null) Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp), tint)
-                    Text(
-                        text = if (right) second else first,
-                        color = tint,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = if (compact) 13.sp else 14.sp,
-                        fontWeight = if (compact) FontWeight.SemiBold else if (selected) FontWeight.Bold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
+                val start = firstBounds
+                val end = secondBounds
+                if (start != null && end != null) {
+                    val f = fraction.value
+                    val x = lerp(start.left, end.left, f)
+                    val y = lerp(start.top, end.top, f)
+                    val w = lerp(start.width, end.width, f)
+                    val h = lerp(start.height, end.height, f)
+                    // Liquid squash-and-stretch z rychlosti pruziny: kapka se natahne ve
+                    // smeru letu a pri dosazeni cile (v -> 0) znovu sedne. Cte se uvnitr
+                    // bloku, ktery se kazdy snimek prepocte diky fraction.value.
+                    val velocity = kotlin.math.abs(fraction.velocity)
+                    val stretch = if (motionScale == 0f) 1f else 1f + minOf(velocity * 0.12f, 0.22f)
+                    val indicatorShape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
+                    Box(
+                        Modifier
+                            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+                            .width(with(density) { w.toDp() })
+                            .height(with(density) { h.toDp() })
+                            .graphicsLayer {
+                                scaleX = stretch
+                                scaleY = 1f - (stretch - 1f) * 0.5f
+                            }
+                            .glassPanel(indicatorShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim),
                     )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    repeat(2) { index ->
+                        val right = index == 1
+                        val selected = right == secondSelected
+                        val icon = if (right) secondIcon else firstIcon
+                        val tint = if (selected) Color.White else LibraryGlass.secondary
+                        val shape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
+                        Row(
+                            (if (compact && !stretchCompact) Modifier else Modifier.weight(1f))
+                                .onGloballyPositioned { coords ->
+                                    val rect = Rect(coords.positionInParent(), coords.size.toSize())
+                                    if (right) secondBounds = rect else firstBounds = rect
+                                }
+                                .clip(shape)
+                                .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelect(right) })
+                                .heightIn(min = if (compact) 36.dp else 48.dp)
+                                .padding(horizontal = if (compact) 14.dp else 6.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, Alignment.CenterHorizontally),
+                        ) {
+                            if (iconsFit && icon != null) Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp), tint)
+                            Text(
+                                text = if (right) second else first,
+                                color = tint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = if (compact) 13.sp else 14.sp,
+                                fontWeight = if (compact) FontWeight.SemiBold else if (selected) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
                 }
             }
         }
