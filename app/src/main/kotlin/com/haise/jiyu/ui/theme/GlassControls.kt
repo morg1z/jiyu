@@ -2,7 +2,6 @@ package com.haise.jiyu.ui.theme
 
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -108,7 +107,7 @@ internal fun GlassSegments(
                         // rychlost zpet do kapky misto restartu z nuly.
                         fraction.animateTo(
                             target,
-                            spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMediumLow),
+                            spring(dampingRatio = JiyuMotion.liquidDamping, stiffness = JiyuMotion.liquidStiffness),
                         )
                     }
                 }
@@ -124,7 +123,7 @@ internal fun GlassSegments(
                     // smeru letu a pri dosazeni cile (v -> 0) znovu sedne. Cte se uvnitr
                     // bloku, ktery se kazdy snimek prepocte diky fraction.value.
                     val velocity = kotlin.math.abs(fraction.velocity)
-                    val stretch = if (motionScale == 0f) 1f else 1f + minOf(velocity * 0.12f, 0.22f)
+                    val stretch = if (motionScale == 0f) 1f else 1f + minOf(velocity * JiyuMotion.liquidStretchPerVelocity, JiyuMotion.liquidMaxStretch)
                     val indicatorShape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
                     Box(
                         Modifier
