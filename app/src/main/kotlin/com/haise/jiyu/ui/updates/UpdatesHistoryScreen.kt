@@ -37,6 +37,7 @@ import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.settings.StylePages
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Bell
 import compose.icons.tablericons.History
@@ -70,7 +71,7 @@ fun UpdatesHistoryScreen(
                     stringResource(R.string.activity_heading), Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 12.dp),
                     page = true,
                 )
-                StyleTogglePencil(Modifier.padding(end = 6.dp))
+                StyleTogglePencil(StylePages.UPDATES, Modifier.padding(end = 6.dp))
             }
             GlassSegments(
                 stringResource(R.string.main_screen_tab_updates), stringResource(R.string.main_screen_tab_history),
@@ -120,7 +121,7 @@ fun UpdatesHistoryScreen(
                 }
             }
             }
-            StyleTogglePencil(Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), tint = TextSecondary)
+            StyleTogglePencil(StylePages.UPDATES, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), tint = TextSecondary)
         }
 
         savedState.SaveableStateProvider(segment) {

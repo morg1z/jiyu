@@ -131,6 +131,7 @@ import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.settings.StylePages
 
 /** Celá filtrovaná knihovna (dřív hlavní Knihovna) - vlastní tab, dashboard Knihovna teď žije v LibraryScreen.kt. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -283,7 +284,7 @@ fun MyListScreen(
                         )
                         Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
                     }
-                    StyleTogglePencil(tint = TextSecondary)
+                    StyleTogglePencil(StylePages.MY_LIST, tint = TextSecondary)
                     if (useGlassStyle) IconButton(onClick = onOpenStats) {
                         Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
                     } else IconButton(onClick = { searchExpanded = !searchExpanded }) {

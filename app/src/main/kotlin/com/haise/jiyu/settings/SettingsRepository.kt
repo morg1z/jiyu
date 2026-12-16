@@ -106,6 +106,8 @@ object SettingsKeys {
     /** Režim rozložení hlavní obrazovky Knihovny — viz [LibraryLayoutMode] (výchozí nový). */
     val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
     val GLASS_STYLE            = booleanPreferencesKey("glass_style")
+    /** Per-page prepis stylu stranky (tužka v hlavičce) - klic "glass_page_<page>", viz StylePages. */
+    fun glassPageKey(page: String) = booleanPreferencesKey("glass_page_$page")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
@@ -417,8 +419,30 @@ class SettingsRepository @Inject constructor(
 
     val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
 
+    /**
+     * Globální výchozí styl aplikace. Zápis je zároveň "sjednotit vše" - ruší per-page
+     * přepisy z tužky v hlavičkách, jinak by globální přepínač na přepsaných stránkách
+     * zdánlivě nefungoval a uživatel by nechápal proč.
+     */
     suspend fun setGlassStyle(enabled: Boolean) =
-        dataStore.edit { it[SettingsKeys.GLASS_STYLE] = enabled }
+        dataStore.edit { prefs ->
+            prefs[SettingsKeys.GLASS_STYLE] = enabled
+            StylePages.ALL.forEach { prefs.remove(SettingsKeys.glassPageKey(it)) }
+        }
+
+    /** Per-page přepis stylu; null = stránka nemá přepis a následuje globální výchozí. */
+    fun glassPageOverride(page: String): Flow<Boolean?> =
+        dataStore.data.map { it[SettingsKeys.glassPageKey(page)] }
+
+    /** Přepisy všech stránek najednou jako mapa page -> glass (jen stránky s přepisem). */
+    val glassPageOverrides: Flow<Map<String, Boolean>> = dataStore.data.map { prefs ->
+        StylePages.ALL.mapNotNull { page ->
+            prefs[SettingsKeys.glassPageKey(page)]?.let { page to it }
+        }.toMap()
+    }
+
+    suspend fun setGlassPageOverride(page: String, glass: Boolean) =
+        dataStore.edit { it[SettingsKeys.glassPageKey(page)] = glass }
 
     /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
     val headingFont: Flow<String> =

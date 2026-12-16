@@ -24,22 +24,30 @@ import javax.inject.Inject
 class StyleToggleViewModel @Inject constructor(
     private val settings: SettingsRepository,
 ) : ViewModel() {
-    fun toggleGlassStyle() = viewModelScope.launch {
-        settings.setGlassStyle(!settings.glassStyle.first())
+    /**
+     * Zapíše per-page přepis stylu. [currentlyGlass] je aktuální efektivní styl
+     * stránky, na které tužka visí - čte se z globálního `useGlassStyle`, který
+     * je na aktivní stránce vždy roven jejímu efektivnímu stylu (MainActivity
+     * aplikuje effective = override ?: global).
+     */
+    fun togglePageStyle(page: String, currentlyGlass: Boolean) = viewModelScope.launch {
+        settings.setGlassPageOverride(page, !currentlyGlass)
     }
 }
 
 /**
- * Tužka v hlavičce stránek — jedním klepnutím přepíná styl aplikace (skleněný ↔ původní).
+ * Tužka v hlavičce stránek — jedním klepnutím přepíná styl TÉHLE stránky (skleněný ↔ původní),
+ * nezávisle na globálním výchozím ve Vzhledu (který přepisy při změně ruší).
  * Musí být přítomná v obou variantách vzhledu, jinak by nešlo přepnout zpět.
  */
 @Composable
 internal fun StyleTogglePencil(
+    page: String,
     modifier: Modifier = Modifier,
     tint: Color = LibraryGlass.secondary,
     viewModel: StyleToggleViewModel = hiltViewModel(),
 ) {
-    IconButton(onClick = { viewModel.toggleGlassStyle() }, modifier = modifier) {
+    IconButton(onClick = { viewModel.togglePageStyle(page, useGlassStyle) }, modifier = modifier) {
         Icon(
             TablerIcons.Pencil,
             stringResource(R.string.app_style_toggle),

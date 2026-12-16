@@ -28,11 +28,19 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -54,7 +62,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.JiyuMotion
+import com.haise.jiyu.ui.theme.NightBlue
+import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
 import compose.icons.TablerIcons
@@ -190,3 +204,80 @@ internal fun MainDock(
         }
     }
 }
+
+private const val LONG_PRESS_MS = 450L
+
+/**
+ * Původní spodní panel (pre-redesign): material NavigationBar s NightBlue pozadim,
+ * fialovym indicator pill a popisky. Zobrazuje se na strankach v puvodnim stylu -
+ * redesignovou plovouci pilulku tvori MainDock. Dlouhy stisk na Prochazet otevira
+ * vyber rezimu stejne jako v pill variante; detekce z interakci podle puvodniho
+ * vzoru (item se docasne zakaze, aby release neodpalil normalni klik).
+ */
+@Composable
+internal fun ClassicDock(
+    tabs: List<NavTab>,
+    selectedRoute: String,
+    newChaptersCount: Int,
+    onBrowseLongClick: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    var browseItemEnabled by remember { mutableStateOf(true) }
+    val browseInteractionSource = remember { MutableInteractionSource() }
+    LaunchedEffect(browseInteractionSource) {
+        browseInteractionSource.interactions.collect { interaction ->
+            if (interaction is PressInteraction.Press) {
+                val ended = withTimeoutOrNull(LONG_PRESS_MS) {
+                    browseInteractionSource.interactions.first {
+                        it is PressInteraction.Release || it is PressInteraction.Cancel
+                    }
+                }
+                if (ended == null) {
+                    browseItemEnabled = false
+                    onBrowseLongClick()
+                    // Sheet je modalni - znovupovoleni zpozdene staci; release davno probehlo.
+                    delay(700)
+                    browseItemEnabled = true
+                }
+            }
+        }
+    }
+    NavigationBar(
+        containerColor = NightBlue.copy(alpha = 0.95f),
+        tonalElevation = 0.dp,
+    ) {
+        tabs.forEachIndexed { i, tab ->
+            val selected = tabs.indexOfFirst { it.route == selectedRoute } == i
+            val isBrowse = tab.label == R.string.main_screen_tab_browse
+            NavigationBarItem(
+                selected = selected,
+                enabled = !isBrowse || browseItemEnabled,
+                interactionSource = if (isBrowse) browseInteractionSource else remember { MutableInteractionSource() },
+                onClick = { onSelect(tab.route) },
+                icon = {
+                    val showBadge = tab.route == Routes.UPDATES && newChaptersCount > 0
+                    if (showBadge) {
+                        BadgedBox(badge = {
+                            Badge {
+                                Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount")
+                            }
+                        }) {
+                            Icon(tab.icon, contentDescription = null)
+                        }
+                    } else {
+                        Icon(tab.icon, contentDescription = null)
+                    }
+                },
+                label = { Text(stringResource(tab.label), fontSize = 10.sp) },
+                colors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = Accent,
+                    selectedTextColor = Accent,
+                    unselectedIconColor = TextSecondary,
+                    unselectedTextColor = TextSecondary,
+                    indicatorColor = Accent.copy(alpha = 0.15f),
+                ),
+            )
+        }
+    }
+}
+

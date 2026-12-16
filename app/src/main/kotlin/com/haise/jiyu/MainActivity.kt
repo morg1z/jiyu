@@ -27,7 +27,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.haise.jiyu.settings.StylePages
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.source.interceptor.CloudflareChallengeHost
@@ -141,7 +143,16 @@ class MainActivity : AppCompatActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont, glassStyle = glassStyle) {
+            // Per-page styly: navController je vyss nez theme, aby slo effective styl
+            // (override aktualni stranky ?: globalni vychozi) aplikovat jednotne pres
+            // applyPaletteMode v theme. Stranka bez prepisu / podstranky = globalni.
+            val navController = rememberNavController()
+            val backStackEntry by navController.currentBackStackEntryAsState()
+            val styleOverrides by settings.glassPageOverrides.collectAsStateWithLifecycle(initialValue = emptyMap())
+            val currentPageKey = StylePages.pageKeyForRoute(backStackEntry?.destination?.route)
+            val effectiveGlassStyle = currentPageKey?.let { styleOverrides[it] } ?: glassStyle
+
+            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont, glassStyle = effectiveGlassStyle) {
                 // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
                 if (onboardingCompleted != null) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,
@@ -151,7 +162,6 @@ class MainActivity : AppCompatActivity() {
                     // uplne celou fyzickou plochu (pod status barem, u cutoutu), prosvital by
                     // spatny root color jako viditelny pruh jine barvy (nahlaseno uzivatelem).
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        val navController = rememberNavController()
                         val pendingDeepLink by _pendingDeepLink.collectAsStateWithLifecycle()
                         LaunchedEffect(pendingDeepLink) {
                             val i = pendingDeepLink ?: return@LaunchedEffect

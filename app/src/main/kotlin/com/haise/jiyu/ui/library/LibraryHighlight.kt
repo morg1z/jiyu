@@ -75,6 +75,7 @@ import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
 import com.haise.jiyu.ui.theme.StyleTogglePencil
+import com.haise.jiyu.settings.StylePages
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Bookmark
@@ -107,7 +108,7 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
                 maxLines = 1,
                 modifier = Modifier.weight(1f).semantics { heading() },
             )
-            StyleTogglePencil()
+            StyleTogglePencil(StylePages.LIBRARY)
         }
         val hint = stringResource(R.string.library_search_placeholder)
         val textStyle = MaterialTheme.typography.bodyMedium.copy(
