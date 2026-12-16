@@ -3,7 +3,6 @@ package com.haise.jiyu.ui.theme
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -174,6 +172,82 @@ internal fun GlassSegments(
     }
 }
 
+/**
+ * Ikonkova dvojpolohova varianta liquid prepinace (napr. Seznam/Mrizka v MyList).
+ * Fixni geometrie - dva ctvercove sloty 38.dp s mezerou 6.dp - takze draha kapky
+ * je znama predem a cela animace je jeden graphicsLayer transform (GPU).
+ * Stopa zabira stejnych 82.dp jako puvodni dvojice samostatnych policek, takze
+ * zapadne presne do 48dp filtr-listy.
+ */
+@Composable
+internal fun GlassIconSegments(
+    firstIcon: ImageVector,
+    firstDescription: String,
+    secondIcon: ImageVector,
+    secondDescription: String,
+    secondSelected: Boolean,
+    onSelect: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val context = LocalContext.current
+    val motionScale = remember {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+    }
+    val slot = 38.dp
+    val gap = 6.dp
+    val slotShape = RoundedCornerShape(10.dp)
+    Box(modifier.glassPanel(RoundedCornerShape(12.dp)).selectableGroup()) {
+        Box(Modifier.padding(3.dp)) {
+            val fraction = remember { Animatable(if (secondSelected) 1f else 0f) }
+            LaunchedEffect(secondSelected) {
+                val target = if (secondSelected) 1f else 0f
+                if (motionScale == 0f) fraction.snapTo(target)
+                else fraction.animateTo(
+                    target,
+                    spring(dampingRatio = JiyuMotion.liquidDamping, stiffness = JiyuMotion.liquidStiffness),
+                )
+            }
+            val travelPx = with(density) { (slot + gap).toPx() }
+            Box(
+                Modifier
+                    .size(slot)
+                    .graphicsLayer {
+                        translationX = travelPx * fraction.value
+                        // Cte se v bloku, ktery se kazdy snimek prepocte diky fraction.value.
+                        val stretch = if (motionScale == 0f) 1f else 1f + minOf(
+                            kotlin.math.abs(fraction.velocity) * JiyuMotion.liquidStretchPerVelocity,
+                            JiyuMotion.liquidMaxStretch,
+                        )
+                        scaleX = stretch
+                        scaleY = 1f - (stretch - 1f) * 0.5f
+                    }
+                    .glassPanel(slotShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                repeat(2) { index ->
+                    val right = index == 1
+                    val selected = right == secondSelected
+                    val icon = if (right) secondIcon else firstIcon
+                    val description = if (right) secondDescription else firstDescription
+                    Box(
+                        Modifier
+                            .size(slot)
+                            .clip(slotShape)
+                            .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelect(right) }),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            icon, description, Modifier.size(20.dp),
+                            tint = if (selected) Color.White else LibraryGlass.secondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 internal fun CatalogSegments(latest: Boolean, onSelect: (Boolean) -> Unit, modifier: Modifier = Modifier) {
     GlassSegments(
@@ -192,16 +266,9 @@ internal fun GlassHeading(text: String, modifier: Modifier = Modifier, page: Boo
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        if (page) {
-            Canvas(Modifier.size(18.dp, 30.dp)) {
-                drawPath(Path().apply {
-                    moveTo(0f, size.height)
-                    lineTo(size.width * 0.6f, 0f)
-                    lineTo(size.width, 0f)
-                    close()
-                }, accent)
-            }
-        } else {
+        // U page nadpisu zadny ornament - sikma carka odstranena na prani uzivatele;
+        // malym podnadpisum zustava tenka svisla carecka.
+        if (!page) {
             Spacer(Modifier.size(4.dp, 18.dp).background(accent, CircleShape))
         }
         Text(
