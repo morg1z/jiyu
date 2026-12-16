@@ -122,28 +122,6 @@ fun MainScreen(
         // vychozi Scaffold.contentWindowInsets (systemBars) by to zdvojilo
         // a vytvorilo velkou prazdnou mezeru nahore na kazde obrazovce.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showNavBar) {
-                MainDock(
-                    tabs = tabs,
-                    selectedRoute = currentTab ?: activeTabRoute,
-                    newChaptersCount = newChaptersCount,
-                    onBrowseLongClick = { showModeSheet = true },
-                    onSelect = { route ->
-                        // A short detour to another tab should not discard an open detail.
-                        val now = System.currentTimeMillis()
-                        if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
-                        val leftAt = tabLeftAt[route]
-                        activeTabRoute = route
-                        navController.navigate(route) {
-                            popUpTo(Routes.LIBRARY) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
-                        }
-                    },
-                )
-            }
-        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -152,6 +130,31 @@ fun MainScreen(
                 .consumeWindowInsets(innerPadding),
         ) {
             JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+            // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
+            // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
+            // Scrollovaci seznamy si proto same drzi spodni contentPadding (96dp + navBottom).
+            if (showNavBar) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    MainDock(
+                        tabs = tabs,
+                        selectedRoute = currentTab ?: activeTabRoute,
+                        newChaptersCount = newChaptersCount,
+                        onBrowseLongClick = { showModeSheet = true },
+                        onSelect = { route ->
+                            // A short detour to another tab should not discard an open detail.
+                            val now = System.currentTimeMillis()
+                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                            val leftAt = tabLeftAt[route]
+                            activeTabRoute = route
+                            navController.navigate(route) {
+                                popUpTo(Routes.LIBRARY) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 

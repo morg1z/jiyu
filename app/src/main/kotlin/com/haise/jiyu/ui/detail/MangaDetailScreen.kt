@@ -321,7 +321,7 @@ fun MangaDetailScreen(
             LazyColumn(
                 state = scroll,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = navBottom),
+                contentPadding = PaddingValues(bottom = 96.dp + navBottom),
             ) {
 
                 // ── Top bar (zpět, detaily, sdílet, QR, knihovna) ──────────────

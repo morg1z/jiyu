@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -143,13 +145,14 @@ internal fun LibraryClassicContent(
             .statusBarsPadding()
             .imePadding(),
     ) {
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val emptyMinHeight = (maxHeight - 160.dp).coerceAtLeast(180.dp)
 
         // Společný scrollovaný kontejner drží hlavičku i při přechodu mezi dashboardem,
         // prázdným hledáním a výsledky — BasicTextField se nerozpojí a nezavře klávesnici.
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(bottom = 96.dp + navBottom),
             modifier = Modifier.fillMaxSize(),
         ) {
             classicFullRow("classic_header") {
