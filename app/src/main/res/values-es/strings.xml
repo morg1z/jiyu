@@ -137,6 +137,7 @@
     <string name="app_style_title">Estilo de la aplicación</string>
     <string name="app_style_original">Original</string>
     <string name="app_style_glass">Cristal</string>
+    <string name="app_style_toggle">Cambiar estilo de la aplicación</string>
     <string name="settings_environment">Interfaz</string>
     <string name="settings_library_data">Biblioteca y datos</string>
     <string name="settings_more_group">Más</string>

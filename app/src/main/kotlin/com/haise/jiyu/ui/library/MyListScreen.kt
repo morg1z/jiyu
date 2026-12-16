@@ -115,6 +115,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.CyanLight
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.Pink
@@ -306,6 +307,7 @@ fun MyListScreen(
                         )
                         Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
                     }
+                    StyleTogglePencil(tint = TextSecondary)
                     if (useGlassStyle) IconButton(onClick = onOpenStats) {
                         Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
                     } else IconButton(onClick = { searchExpanded = !searchExpanded }) {

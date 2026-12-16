@@ -138,7 +138,7 @@ fun AppearanceSettingsScreen(
                 GlassSegments(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
-                    compact = true,
+                    compact = true, stretchCompact = true,
                 )
                 Spacer(Modifier.height(16.dp))
                 GlassHeading(stringResource(R.string.settings_appearance_library_mode_title), Modifier.padding(bottom = 8.dp))
