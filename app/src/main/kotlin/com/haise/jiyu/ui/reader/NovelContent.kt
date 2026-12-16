@@ -59,6 +59,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Language
 import compose.icons.tablericons.Sun
+import com.haise.jiyu.ui.theme.Accent
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,7 +132,7 @@ fun NovelContent(
                         Icon(
                             TablerIcons.Language,
                             stringResource(R.string.reader_translate_chapter_desc),
-                            tint = if (translateMode) Color(0xFF8B5CF6) else Color(0xFFB0BEC5),
+                            tint = if (translateMode) Accent else Color(0xFFB0BEC5),
                         )
                     }
                 }
@@ -173,7 +174,7 @@ fun NovelContent(
                         Box {
                             Text(
                                 targetLanguage,
-                                color = Color(0xFF8B5CF6),
+                                color = Accent,
                                 fontSize = 13.sp,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
@@ -188,7 +189,7 @@ fun NovelContent(
                             }
                         }
                         TextButton(onClick = { showGlossarySheet = true }) {
-                            Text(stringResource(R.string.reader_glossary_button), color = Color(0xFF8B5CF6))
+                            Text(stringResource(R.string.reader_glossary_button), color = Accent)
                         }
                         TextButton(onClick = { onToggleTranslate(); showLangSettings = false }) {
                             Text(stringResource(if (translateMode) R.string.reader_original_toggle else R.string.reader_translate_toggle), color = Color(0xFF34D1BF))
@@ -262,7 +263,7 @@ fun NovelContent(
                     Slider(
                         value = lineSpacing, onValueChange = { lineSpacing = it },
                         valueRange = 1.0f..2.5f,
-                        colors = SliderDefaults.colors(thumbColor = Color(0xFF8B5CF6), activeTrackColor = Color(0xFF8B5CF6)),
+                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(
@@ -274,7 +275,7 @@ fun NovelContent(
                             TextButton(
                                 onClick = { bgColorIndex = i },
                                 colors = ButtonDefaults.textButtonColors(
-                                    contentColor = if (bgColorIndex == i) Color(0xFF8B5CF6) else Color(0xFFB0BEC5),
+                                    contentColor = if (bgColorIndex == i) Accent else Color(0xFFB0BEC5),
                                 ),
                             ) { Text(label, fontSize = 11.sp) }
                         }

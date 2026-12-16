@@ -108,6 +108,7 @@ import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
+import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.Blue
 import com.haise.jiyu.ui.theme.CyanLight
 import com.haise.jiyu.ui.theme.Danger
@@ -415,7 +416,7 @@ internal fun FilterSortBottomSheet(
             Text(stringResource(R.string.mylist_category_section), color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CategoryChip(label = stringResource(R.string.common_all), colorHex = "#8B5CF6", selected = selectedCategoryId == null, onClick = { onSelectCategory(null) })
+                CategoryChip(label = stringResource(R.string.common_all), colorHex = null, selected = selectedCategoryId == null, onClick = { onSelectCategory(null) })
                 categories.forEach { cat ->
                     CategoryChip(label = cat.name, colorHex = cat.colorHex, selected = selectedCategoryId == cat.id, onClick = { onSelectCategory(cat.id) })
                 }
@@ -516,9 +517,14 @@ private fun ContentTypeChip(label: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun CategoryChip(label: String, colorHex: String, selected: Boolean, onClick: () -> Unit) {
-    val color = remember(colorHex) {
-        try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) }
+private fun CategoryChip(label: String, colorHex: String?, selected: Boolean, onClick: () -> Unit) {
+    // Null hex = cip vlastnene appky (napr. "Vše") - sleduje akcent uzivatele.
+    // Stejne tak fallback pri necitelnem hexu - fialova hardcoded byla odporujici
+    // si s akcenty, ktere si uzivatel muze zvolit ve Vzhledu.
+    val accent = Accent
+    val color = remember(colorHex, accent) {
+        if (colorHex == null) accent
+        else try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { accent }
     }
     Box(
         modifier = Modifier

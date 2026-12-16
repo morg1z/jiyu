@@ -12,6 +12,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.launch
+import com.haise.jiyu.ui.theme.Accent
 
 /**
  * Sdílená infrastruktura home-screen widgetů Jiyu.
@@ -55,7 +56,7 @@ object WidgetColors {
     val surfaceVariant = ColorProvider(Color(0xFF1C2440))
     val text = ColorProvider(Color(0xFFE2E8F0))
     val textSecondary = ColorProvider(Color(0xFF94A3B8))
-    val accent = ColorProvider(Color(0xFF8B5CF6))
+    val accent = ColorProvider(Accent)
     val scrim = ColorProvider(Color(0x99000000))
     val coverPlaceholder = ColorProvider(Color(0xFF232B4A))
     val progressTrack = ColorProvider(Color(0xFF2A3355))
