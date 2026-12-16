@@ -39,6 +39,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.FeatureTipSheet
+import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -112,7 +113,10 @@ fun MainScreen(
         currentRoute != Routes.CATALOG
 
     Scaffold(
-        containerColor = if (currentRoute == Routes.LIBRARY) LibraryGlass.canvas else Color.Transparent,
+        // DeepSpace je tematicky adaptivni a screenGradient kazde obrazovky v nem konci -
+        // plocha pod dokem tak navazuje bez viditelneho cerneho pruhu (driv Transparent =
+        // cerné pozadi okna, ktere pod plovoucim dokem vypadalo jako nevyuzity pas).
+        containerColor = DeepSpace,
         // Kazda obrazovka uz sama resi status bar padding (statusBarsPadding()
         // v hlavicce) a bottom nav bar uz sam pocita navigationBars inset -
         // vychozi Scaffold.contentWindowInsets (systemBars) by to zdvojilo
