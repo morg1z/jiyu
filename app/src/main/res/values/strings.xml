@@ -799,6 +799,7 @@
     <string name="mylist_filter_on_hold">Odloženo</string>
     <string name="mylist_filter_plan_to_read">Plánuji číst</string>
     <string name="mylist_filter_and_sort">Filtrovat a řadit</string>
+    <string name="mylist_filter_short">Filtrovat</string>
     <string name="mylist_status_unset">V knihovně</string>
     <string name="mylist_search">Hledat</string>
     <string name="mylist_sort_by">Řadit podle</string>

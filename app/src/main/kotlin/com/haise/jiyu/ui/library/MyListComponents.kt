@@ -310,7 +310,7 @@ internal fun LibraryListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .glassCard()
+                .then(if (useGlassStyle) Modifier.padding(horizontal = 6.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp)) else Modifier)
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
                 .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) }
                 .padding(horizontal = if (useGlassStyle) 10.dp else 6.dp, vertical = 10.dp),
