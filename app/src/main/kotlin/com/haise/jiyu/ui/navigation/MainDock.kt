@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -39,7 +38,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -106,15 +104,11 @@ internal fun MainDock(
     ) {
         val compact = maxHeight < 800.dp
         val tightLabels = maxWidth < 350.dp * LocalDensity.current.fontScale
-        // Pridokovany panel: saha az ke spodni hrane displeje vcetne gest pasu, takze pod
-        // nim neni zadny mrtvy pruh pozadi. Ikony zustavaji nad gest zonou diky vnitrnimu
-        // spodnimu paddingu; sklo panelu pokracuje pod ne az na kraj.
-        val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        // Plne pruhledny dock: zadny panel ani pozadi za ikonami - ikony a popisky
+        // plyou primo nad pozadi obrazovky; viditelny je jen pohyblivy indikator vyberu.
         Box(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                .padding(top = if (compact) 8.dp else 16.dp)
-                .shadow(12.dp, barShape)
-                .glassPanel(barShape),
+                .padding(top = if (compact) 2.dp else 6.dp),
         ) {
             Column {
             Box(Modifier.padding(horizontal = if (tightLabels) 5.dp else 10.dp, vertical = 3.dp)) {
@@ -178,8 +172,8 @@ internal fun MainDock(
                 }
             }
             }
-            // Gest plocha pod ikonami - sklo panelu ji vyplni az ke spodni hrane displeje.
-            Spacer(Modifier.height(navBottom))
+            // Ikony jsou o kousek nad gest zonou; prostor pod nimi zustava pruhledny.
+            Spacer(Modifier.height(navBottom + 12.dp))
             }
         }
     }
