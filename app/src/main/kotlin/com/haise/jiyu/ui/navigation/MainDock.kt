@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -103,16 +106,18 @@ internal fun MainDock(
     ) {
         val compact = maxHeight < 800.dp
         val tightLabels = maxWidth < 350.dp * LocalDensity.current.fontScale
-        // Jen systemovy gest pas + maly oddechovy okraj. Drivek minimum 30 dp na vysokych
-        // telefonech tlacilo pilulku zbytecne vysoko a nechavalo pod ni mrtvy pas.
-        val bottomGap = maxOf(navBottom + 6.dp, if (compact) 8.dp else 10.dp)
+        // Pridokovany panel: saha az ke spodni hrane displeje vcetne gest pasu, takze pod
+        // nim neni zadny mrtvy pruh pozadi. Ikony zustavaji nad gest zonou diky vnitrnimu
+        // spodnimu paddingu; sklo panelu pokracuje pod ne az na kraj.
+        val barShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         Box(
             Modifier.widthIn(max = 560.dp).fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = if (compact) 8.dp else 16.dp, bottom = bottomGap)
-                .shadow(12.dp, CircleShape)
-                .glassPanel(CircleShape)
-                .padding(horizontal = if (tightLabels) 5.dp else 10.dp, vertical = 3.dp),
+                .padding(top = if (compact) 8.dp else 16.dp)
+                .shadow(12.dp, barShape)
+                .glassPanel(barShape),
         ) {
+            Column {
+            Box(Modifier.padding(horizontal = if (tightLabels) 5.dp else 10.dp, vertical = 3.dp)) {
             // Only the highlight moves. Hit regions, badge and labels never shift.
             Box(Modifier.matchParentSize().padding(vertical = if (tightLabels) 2.dp else 5.dp)) {
                 Box(
@@ -171,6 +176,10 @@ internal fun MainDock(
                         )
                     }
                 }
+            }
+            }
+            // Gest plocha pod ikonami - sklo panelu ji vyplni az ke spodni hrane displeje.
+            Spacer(Modifier.height(navBottom))
             }
         }
     }
