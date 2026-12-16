@@ -259,6 +259,7 @@ fun BrowseScreen(
                             firstIcon = TablerIcons.Book,
                             secondIcon = TablerIcons.Stack,
                             compact = true,
+                            stretchCompact = true,
                         )
                     }
                 }
