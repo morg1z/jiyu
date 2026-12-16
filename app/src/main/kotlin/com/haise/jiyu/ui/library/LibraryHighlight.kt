@@ -1,6 +1,5 @@
 package com.haise.jiyu.ui.library
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,18 +94,6 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
     val active = focused || query.isNotEmpty()
     Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 22.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            val slash = Brush.linearGradient(listOf(LibraryGlass.tint, Accent))
-            Canvas(Modifier.padding(start = 3.dp).size(20.dp, 32.dp)) {
-                drawPath(
-                    Path().apply {
-                        moveTo(0f, size.height)
-                        lineTo(size.width * 0.6f, 0f)
-                        lineTo(size.width, 0f)
-                        close()
-                    },
-                    slash,
-                )
-            }
             Text(
                 "JIYU",
                 style = MaterialTheme.typography.headlineMedium.copy(
