@@ -52,6 +52,23 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `uses app User-Agent instead of browser UA for MangaDex API and uploads CDN`() {
+        // 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
+        // challenge (HTML misto JSON/obrazku) - katalog i covery se pak nenactou. Nebrowser
+        // UA klienta projde 200. Regrese: vychozi desktop UA sem nesmi.
+        for (host in listOf("api.mangadex.org", "uploads.mangadex.org", "auth.mangadex.org")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/test").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", SourceHttp.USER_AGENT_APP, recorded.getHeader("User-Agent"))
+        }
+    }
+
+    @Test
     fun `preserves explicit User-Agent and matches WeebCentral suffix CDN`() {
         server.enqueue(MockResponse().setBody("ok"))
         val client = clientWithHostRewrite("scans-hot.planeptune.us")
