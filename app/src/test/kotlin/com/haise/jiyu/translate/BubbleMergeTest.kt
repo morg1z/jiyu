@@ -516,4 +516,51 @@ class BubbleMergeTest {
         val merged = mergeArtCaptionBlocks(blocks, emptyList())
         assertEquals(2, merged.size)
     }
+
+    @Test
+    fun `scattered shout fragments with large gaps do not caption-merge`() {
+        // Reprodukuje Chainsaw Man ch.5 finale: fragmenty roztroušených výkřiků na
+        // double-spreadu ("FUCKIN' RESOLUTION", "MURDER THAT IMPURE YET GENUINE!",
+        // "DEVIL!") lezí mimo YOLO boxy (spiky bubliny detektor minul) a sedí náhodou
+        // ve volném sloupci - caption merge je spojil v jeden nesmysl
+        // "...RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL!" a preklad vysel
+        // jako gulas napul cesky napul anglicky v jedne obri zaplate.
+        // Mezery mezi fragmenty jsou radove vetsi nez sazba captionu (fragmenty v
+        // ruznych panelech), navrhovane zostreni CAPTION_MAX_GAP_LINES je musi vetovat.
+        // Mezery 1.0-1.1x vyska radku: fragmenty v sousednich panelech - pod starym
+        // prahem 1.2 se sloucily, pod zostrenym 0.7 se nesmi.
+        val a = block("FUCKIN' RESOLUTION", 0.30f, 0.100f, 0.70f, 0.140f)
+        val b = block("MURDER THAT IMPURE YET GENUINE!", 0.28f, 0.183f, 0.72f, 0.225f)
+        val c = block("DEVIL!", 0.42f, 0.265f, 0.58f, 0.303f)
+
+        val merged = mergeArtCaptionBlocks(listOf(a, b, c), emptyList())
+
+        assertEquals(3, merged.size)
+    }
+
+    @Test
+    fun `caption rows with normal typeset leading still merge`() {
+        // Kontrolni polozka zostreneho prahu: skutecny caption strip ma fadky tesne
+        // za sebou (leading 0.1-0.4 vysky radku) - zostreny prah 0.7 je musi porad
+        // spojit. Viz `caption fragments outside every box merge into one sentence`.
+        val blocks = listOf(
+            block("FOR THE FIRST TIME IN", 0.20f, 0.10f, 0.80f, 0.14f),
+            block("MY LIFE...", 0.30f, 0.155f, 0.70f, 0.19f),
+            block("I KILLED SOMEONE", 0.22f, 0.205f, 0.78f, 0.24f),
+        )
+        val merged = mergeArtCaptionBlocks(blocks, emptyList())
+        assertEquals(1, merged.size)
+    }
+
+    @Test
+    fun `shout ending with bang does not absorb the next fragment below`() {
+        // Horni fragment konci vykricnikem - v caption stripu konci vykricnikem az
+        // posledni radek, takze bang uprostred "sloupce" je dukaz samostatne repliky.
+        val a = block("DEVIL!", 0.40f, 0.100f, 0.60f, 0.135f)
+        val b = block("CHAINSAW MAN", 0.38f, 0.150f, 0.62f, 0.185f)
+
+        val merged = mergeArtCaptionBlocks(listOf(a, b), emptyList())
+
+        assertEquals(2, merged.size)
+    }
 }
