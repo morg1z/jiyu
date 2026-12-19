@@ -106,6 +106,7 @@ class LibraryLocalRenderTest {
         ui.mainClock.advanceTimeBy(800)
         ui.waitForIdle()
         val image = ui.runOnIdle { ui.activity.findViewById<View>(android.R.id.content).drawToBitmap() }
+        output.mkdirs()
         File(output, "$name.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         loader.shutdown()
     }
