@@ -2662,8 +2662,17 @@ class TranslateRepository @Inject constructor(
          *   veskere kratke CJK repliky (<=6 znaku = pro CJK cela veta) nad kresbou. Audit
          *   manhuy: '这是哪儿'/'最后力战而亡'/'好厉害' se jako SFX nikdy neprelozily.
          *   Zmena klasifikace → invalidace (SFX se cachuje v blocich).
+         * v56: auto-detekce CZK rozpoznavace - kana-ratio brana pro japanstinu (0.15,
+         *   mereno na realnych strankach: halucinace 0.6-6% vs realna japanstina 20%+),
+         *   brana se hodnoti na celostrankovem souctu (ne per-blok), poradi Chinese
+         *   pred Korean, cinsko-korejsky par se vzdy dohodnoti bez early-breaku
+         *   (korejsky model halucinuje 25 hangul na cinske strance, cinsky zase cte
+         *   hangul jako han - early-break by ukradl vyhru halucinaci). Mereno
+         *   CjkRecognizerProbeTest na Twmanga yaoshenji: driv se cinska manhua
+         *   rozpoznala jako japanstina/korejstina a OCR bylo neprelozitelne rusivo
+         *   ('F대호표E물교곱거'). Zmena OCR vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 55
+        internal const val PIPELINE_VERSION = 56
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
