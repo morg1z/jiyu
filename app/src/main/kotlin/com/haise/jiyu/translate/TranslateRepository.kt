@@ -2580,8 +2580,15 @@ class TranslateRepository @Inject constructor(
          *   ("grand") a propouští angličtinu. Versálkový vstup se normalizuje
          *   na lowercase (GT pak pozná slang: "grand"→"tisíc"). Nový provider
          *   mění výstupy → invalidace.
+         * v48: mergeArtCaptionBlocks zostřen - mezera max 0.7 řádku (z 1.2) a veto
+         *   při terminálním bang horního fragmentu. Roztroušené výkřiky mimo
+         *   YOLO boxy (spiky bubliny detektor minul) sedí občas ve volném sloupci
+         *   a slučovaly se do obřího bloku - překlad vycházel jako guláš napůl
+         *   česky/napůl anglicky v jedné záplatě (Chainsaw Man ch.5 finale:
+         *   "FUCKIN' RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL!").
+         *   Změna mergedText → invalidace.
          */
-        internal const val PIPELINE_VERSION = 47
+        internal const val PIPELINE_VERSION = 48
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

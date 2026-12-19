@@ -483,6 +483,16 @@ internal fun mergeArtCaptionBlocks(
             // (Chainsaw Man ch.1, strip 273x652). Geometrie osy sama nerozlisi
             // "radky tehoz captionu" od "sousednich boxu v panelovem sloupci".
             if (!noWallBetween(a, b)) continue
+            // Vykricnik/otaznik na konci HORNIHO fragmentu = samostatna replika, ne
+            // radek captionu - typeset strip ma terminalni interpunkci az na poslednim
+            // radku. Roztrousene vykriky na double-spreadu sedi obcas ve volnem sloupci
+            // a bez veta se slouci do jednoho obriho bloku: preklad pak vychazi jako
+            // gulas napul cesky/napul anglicky v jedne zaplate (Chainsaw Man ch.5 finale:
+            // "FUCKIN' RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL! CHAINSAWMAN").
+            // Caption strip s bang uprostred radku je vzacny a i kdyby se rozdelil,
+            // obe casti se prelozi cele - skoda neumerne mensi nez gulas.
+            val upper = if (a.topF <= b.topF) a else b
+            if (upper.text.trimEnd().endsWithTerminalBang()) continue
             val ri = find(orphans[i].index)
             val rj = find(orphans[j].index)
             if (ri != rj) parent[ri] = rj
@@ -494,11 +504,25 @@ internal fun mergeArtCaptionBlocks(
     }
 }
 
+
+/** Terminalni vykricna interpunkce repliky - toleruje zaverecne uvozovky/zavorky. */
+private fun String.endsWithTerminalBang(): Boolean {
+    val t = trimEnd()
+    for (ch in t.reversed()) {
+        when (ch) {
+            '!', '?', '‼', '⁉' -> return true
+            '"', '\'', ')', ']', '”', '’', '…', '.' -> continue
+            else -> return false
+        }
+    }
+    return false
+}
+
 /** Viz [mergeArtCaptionBlocks] - caption řádky stejného fontu mají téměř stejnou výšku. */
 private const val CAPTION_HEIGHT_RATIO = 1.6f
 
 /** Viz [mergeArtCaptionBlocks] - řádky jednoho captionu jdou těsně za sebou. */
-private const val CAPTION_MAX_GAP_LINES = 1.2f
+private const val CAPTION_MAX_GAP_LINES = 0.7f
 
 /**
  * Sestaví jeden blok z členů téže bubliny - stejné zásady jako skupinový merge v
