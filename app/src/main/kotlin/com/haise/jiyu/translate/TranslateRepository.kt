@@ -1215,7 +1215,11 @@ class TranslateRepository @Inject constructor(
             onOcrProgress(doneCount, uncached.size)
             PageOcrResult(
                 pageIndex,
-                if (dense) cls.map { it.asPreservedBlock() } else cls,
+                // Stejné per-block pojistky jako translatePage - obří text dumpy
+                // (credits/letters comicsu) zůstávají v originále, jinak by dávková
+                // cesta pro ně slepě překládala guláš a maskovala půl stránky.
+                if (dense) cls.map { it.asPreservedBlock() }
+                else cls.map { if (isOversizedTextDump(it)) it.asPreservedBlock() else it },
                 ocrOutcome, raw.size, dense,
             )
         }
@@ -2650,8 +2654,16 @@ class TranslateRepository @Inject constructor(
          *   se neprekladaji ani nemaskuji - zustavaji v originale misto gulase a destruktivni
          *   masky. (b) digit-fix v normalizeMtInput - comics lettering cte O jako 0
          *   ("D0"/"G0"/"B0T" jsou pro GT neprelozitelne). Zmena vystupu → invalidace.
+         * v54: isOversizedTextDump zapojen i do DAVKOVE cesty kapitoly - v53 ho mela jen
+         *   interaktivni translatePage, takze comics credits stranky se prelozily do gulase
+         *   i po oprave (overeno na zarizeni: Invincible #144 credits stale znicena).
+         * v55: latinkovy scope bgUniform SFX pravidla v BubbleClassifier - bez nej podminka
+         *   "zadna latinska samohlaska" platila pro kazdy ciste CJK text a pravidlo spolklo
+         *   veskere kratke CJK repliky (<=6 znaku = pro CJK cela veta) nad kresbou. Audit
+         *   manhuy: '这是哪儿'/'最后力战而亡'/'好厉害' se jako SFX nikdy neprelozily.
+         *   Zmena klasifikace → invalidace (SFX se cachuje v blocich).
          */
-        internal const val PIPELINE_VERSION = 53
+        internal const val PIPELINE_VERSION = 55
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
