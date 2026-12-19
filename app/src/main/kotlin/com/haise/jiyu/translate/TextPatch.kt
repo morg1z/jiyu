@@ -64,6 +64,7 @@ internal fun buildTextPatch(
     meanTextArgbOut: IntArray? = null,
     insidePolygon: BooleanArray? = null,
     neuralFill: ((pixels: IntArray, mask: BooleanArray, w: Int, h: Int) -> IntArray?)? = null,
+    maskOut: BooleanArray? = null,
 ): IntArray {
     val x0 = left.coerceIn(0, imageWidth)
     val y0 = top.coerceIn(0, imageHeight)
@@ -256,6 +257,12 @@ internal fun buildTextPatch(
 
     if (meanTextArgbOut != null && meanTextArgbOut.isNotEmpty()) {
         meanTextArgbOut[0] = coreTextArgb(pixels, luminance, isText)
+    }
+
+    // Diagnostický výstup finální masky (před fill kaskádou, která ji postupně odebírá) -
+    // host-side harness i on-device capture ji používají k posouzení, co přesně se maskovalo.
+    if (maskOut != null && maskOut.size == w * h) {
+        isText.copyInto(maskOut)
     }
 
     // Flat-fill uvnitř PROKÁZANÉHO bublinového polygonu (port koharu

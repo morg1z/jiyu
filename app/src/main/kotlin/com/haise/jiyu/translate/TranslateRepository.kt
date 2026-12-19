@@ -2468,8 +2468,19 @@ class TranslateRepository @Inject constructor(
          *   EN napůl CS), (4) slovníkový lint umí číslice->písmena jen přes
          *   přímý slovníkový hit ("SAYL3"), (5) TranslatedBlock.degraded flag -
          *   nové persistované pole. Všechno mění uložená data → invalidace.
+         * v45: Řazení řádků uvnitř merge skupiny respektuje laloky (x-překryv
+         *   shlukování, sloupce zprava doleva) - dvoj-oblačkové bubliny se dřív
+         *   propletly podle Y ("MY RIGHT 300 EYE WAS... GRAND.") a překlad byl
+         *   nesmysl. MergedText je vstup překladu uložený v cache → invalidace.
+         * v46: mergeArtCaptionBlocks respektuje zed (hasWallBetween) - tři
+         *   samostatné narační boxy ve vertikálním sloupci panelů (Chainsaw Man
+         *   ch.1: "STILL, IS IT REALLY OKAY..." / "THING IS..." / "WON'T JUST
+         *   LET YAKUZA...") se sloučily v jeden vysoký úzký pás 273x652 px,
+         *   čeština se vysázela jako sloupec jednoslovných řádků. Černá
+         *   panelová čára mezi boxy teď sloučení vetuje. Změna mergedText →
+         *   invalidace.
          */
-        internal const val PIPELINE_VERSION = 44
+        internal const val PIPELINE_VERSION = 46
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

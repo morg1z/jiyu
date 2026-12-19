@@ -75,13 +75,14 @@ internal object TranslationVisualCapture {
         pageBitmap: Bitmap,
         bubbles: List<BubbleCapture>,
         patches: Map<Int, Bitmap>,
+        masks: Map<Int, Triple<BooleanArray, Int, Int>> = emptyMap(),
     ) {
         if (!enabled || bubbles.isEmpty()) return
         if (queued >= MAX_QUEUED_PAGES) return
         queued++
         writer.execute {
             try {
-                writeCapture(context, pageUrl, pageBitmap, bubbles, patches)
+                writeCapture(context, pageUrl, pageBitmap, bubbles, patches, masks)
             } finally {
                 queued--
             }
@@ -94,6 +95,7 @@ internal object TranslationVisualCapture {
         pageBitmap: Bitmap,
         bubbles: List<BubbleCapture>,
         patches: Map<Int, Bitmap>,
+        masks: Map<Int, Triple<BooleanArray, Int, Int>>,
     ) {
         runCatching {
             val root = File(context.getExternalFilesDir(null), DIRECTORY_NAME) ?: return
@@ -149,6 +151,20 @@ internal object TranslationVisualCapture {
                         File(dir, "b%02d_after.png".format(b.index)).outputStream().use {
                             patch.compress(Bitmap.CompressFormat.PNG, 100, it)
                         }
+                    }
+                }
+                // Finalni maska pisma v rozliseni zaplaty - klicovy diagnosticky dukaz,
+                // co presne se maskovalo (maskovane = bile).
+                val maskTriple = masks[b.index]
+                if (maskTriple != null) {
+                    runCatching {
+                        val (mask, mw, mh) = maskTriple
+                        val px = IntArray(mw * mh) { i -> if (mask[i]) 0xFFFFFFFF.toInt() else 0xFF000000.toInt() }
+                        val maskBmp = Bitmap.createBitmap(px, mw, mh, Bitmap.Config.ARGB_8888)
+                        File(dir, "b%02d_mask.png".format(b.index)).outputStream().use {
+                            maskBmp.compress(Bitmap.CompressFormat.PNG, 100, it)
+                        }
+                        maskBmp.recycle()
                     }
                 }
             }
