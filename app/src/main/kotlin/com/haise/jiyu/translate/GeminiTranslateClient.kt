@@ -246,6 +246,15 @@ class GeminiTranslateClient internal constructor(
         throw e
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
+    } catch (e: java.net.UnknownHostException) {
+        // DNS hosta nezna - proxy projekt je smazany/pozastaveny (zmereeno 2026-12:
+        // NXDOMAIN na unanujppbymtbnyhbmsa.supabase.co). Zkouset znovu tentyz host
+        // pres vsechny providery v retezci stoji ~7s na kazde davce kapitoly a nikdy
+        // to nemuze vyjit - odstavi se VSICHNI proxy provideri najednou (sdili jednoho
+        // hosta), retezec pak rychle padne na keyless/offline zalohy. Offline zarizeni
+        // dopadne stejne - GT/ML Kit obslouzi a prodleva se sama uvolni.
+        providerHealth.markAllUnavailable()
+        ProxyOutcome.ProviderDown
     } catch (_: IOException) {
         ProxyOutcome.Retryable // síť/timeout - druhý pokus o chvíli později běžně projde
     } catch (e: Exception) {
