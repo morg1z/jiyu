@@ -2687,8 +2687,12 @@ class TranslateRepository @Inject constructor(
          *   (offline / GT throttling) porad prekladalo s okrajovou pipe z OCR.
          *   Echo porovnani jede proti normalizovanemu vstupu v obou tierech.
          *   Zmena vystupu → invalidace.
+         * v59: strip zpetnych lomitek z MT vstupu v han kontextu - OCR cte tahy kresby
+         *   jako '\\' uvnitr CJK textu ('到了过去 \\!不是梦') a GT je kopiruje do prekladu
+         *   ('ZURUCKGEKEHRT \\! ES IST'). Latinka zustava netknuta (systemove cesty).
+         *   Zmena vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 58
+        internal const val PIPELINE_VERSION = 59
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
