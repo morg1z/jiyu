@@ -102,13 +102,56 @@ s `thought_level: "xhigh"` (extra effort).
 
 ## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
 
-- **Stíny znaků v husté CJK sazbě na textuře** (top long-tail): produkční capture
-  dokazuje, že uniformní bubliny se mažou čistě, ale text na textuře (pergamen,
-  kresba) zůstává jako čitelný duch. Mechanismus: maska kryje tahy (harness měří
-  0% nepokrytých tmavých pixelů), ale (a) suppressTextureNoise rollback se na
-  hustých sloupcích kanji nad texturou stále aktivuje — uniformity gate kryje jen
-  uniformní interiéry, textura gate chybí — a (b) antialiasingové haldy kolem tahů
-  kontaminují fill donory, takže inpaint rekonstruuje šedou stopu ve tvaru znaků.
+- **Stíny znaků v husté CJK sazbě — uniformní bubliny OPRAVENO (v61)**:
+  root cause nebyl fill/donory, ale komponentní filtr suppressTextureNoise.
+  Per-stage probe na produkčním native cropu (yaoshenji str.3 b01): markTextPixels
+  chytí 96% inkoustu, ale komponentní filtr (minArea až 64px + thin-long 2x8)
+  zahodí disjunktní tenké tahy CJK — syntetika 0/336 přežije — a poškozená maska
+  je zapečetěná v konzervativní větvi rollbacku. Fix: na prokazatelně uniformním
+  podkladu se komponentní filtr přeskáče (textura tam z principu není). Uniformita
+  se měří near-median podílem PLUS prostorovou koherencí (papír 76-88% vs
+  checkerboard/rastr ~0-3% — bez koherence by near-median testem prošla i binární
+  textura a filtr by se přeskočil i u ní). Device-verifikováno: pokrytí inkoustu
+  maskou 74%→99%, after čisté bez duchů.
+- **Stíny znaků v husté CJK sazbě NA TEXTUŘE (art stripy) — stále otevřené**:
+  pergamen/narration stripy (yaoshenji str.8 capture: pokrytí jen 41-48%). Jiný
+  mechanizmus než bubliny: markTextPixels na textuře slije tahy+texturu do JEDINÉ
+  obří komponenty (area 11540 z 142 komponent celkem, p50 area=1 speck) — po
+  polarity split zůstanou fragmenty, které komponentní filtr zase zahodí.
+  Strip měří skutečně nonuniform (near 10-21%, koherence 20-34%), takže skip
+  nepomůže — potřebný je scale-aware diskriminator uvnitř filtru (thin-long
+  relativní k glyph scale, ne fixní 8px; glyph scale z regionH/8 je pro
+  víceřádkové regiony špatně). Měřicí infrastruktura: DenseCjkMaskProbeTest
+  (probeArtStripComponents), native crops /tmp/mh/p8b5.rgb p8b7.rgb.
+  Příbuzný případ **pergamenové bubliny** (yaoshenji str.8 b3, krémový gradient):
+  near-median jen 32% (práh 40) ale koherence 62% — interiér je hladký, jen ne
+  těsný u mediánu (histogram: inkoust 24%, zbytek široký krémový gradient).
+  Masakr filtru tu bije nejvíc horní řádky (26-53% pokrytí vs 84-95% ve
+  středu). **Vyvrácená hypotéza**: coherence jako primární diskriminator
+  NEFUNGUJE — změřeno napříč croapy: pergamen b3 coherence 61% vs scanlation
+  credits (tmavé art pozadí) 62% — téměř identické, žádná separace; b02 52%.
+  Credits pod uniformitu spadnout nesmí (katastrofický overmasking artu).
+  Stejně tak near-median nerozliší pergamen (31%) od credits (16%) dostatečně.
+  Jednoduché statistické diskriminátory jsou vyčerpány — další iterace potřebuje
+  buď shape-aware logiku (b3 je detekovaná bublina s polygonem — overmasking
+  uvnitř polygonu je bezpečný, interiér se stejně filluje), nebo analýzu
+  prostorové pravidelnosti inkoustu (text = řady/sloupce, art = nepravidelný).
+  Změřená tabulka v /tmp — reprodukovat z crops /tmp/mh/*.rgb.
+  Alternativa: minArea filtru je strukturálně slepá vůči fragmentům po polarity
+  split (tahy existují jako kousky menší než glyphScale² — změřeno: plochy
+  tahů 12-30px vs minArea 25-64).
+  **Druhý mechanismus pergamenového případu (b3) — clipping, ne filtr**: pásmová
+  analýza masky ukazuje horní ~10% výšky maskované 0.5% (téměř NULOVĚ, ne
+  řídce) — první řádek textu leží mimo restrictToTextRegion obdélník. Zónové
+  pokrytí inkoustu: horní řada 26-53%, střed 79-92%, spodek 53-95%. Padding je
+  height/4 capovaný na 12px, takže klip znamená, že OCR box top je hluboko
+  uvnitř záplaty (expanze/layout?) nebo OCR box poddimenzuje první řádek
+  (velké kaligrafické glyfy vs OCR box dopočtený z menších řádků). Overlay
+  důkaz: /tmp/b3_coverage_overlay.png (červená = inkoust mimo masku — celé
+  glyfy horních řádků). Příští iterace musí nejdřív zjistit, proč je textový
+  region menší než skutečný otisk textu — filtr tu situaci nezhoršuje, maska
+  tam vůbec nevznikne. Meta záznam b3: shapeRecovered=false,
+  rejectReason=no_dominant_color, OCR text zkorumpovaný (chybějící znaky).
   Harness MaskHarnessTest nemá pro iteraci dostatečnou věrnost (donory z okrajů
   cropu dominují) — iterovat je třeba přes produkční capture crops.
 - **OCR šum v CJK překladech**: ML Kit plete podobné znaky (烈焰→烈炮='KANONE',

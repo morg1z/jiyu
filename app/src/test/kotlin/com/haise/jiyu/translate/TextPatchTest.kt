@@ -393,4 +393,83 @@ class TextPatchTest {
             erased * 100 >= checked * 90,
         )
     }
+
+    @Test
+    fun `disjoint glyph strokes survive texture suppression on uniform background`() {
+        // Model huste CJK sazby: tahy glyfu se NEDOTYKAJI (na rozdil od mrizky v
+        // regresnim testu rollbacku). Kazdy tah je samostatna komponenta - tenka
+        // (2px), kratka (glyf-scale). Realny capture yaoshenji str.3: takove tahy
+        // suppressTextureNoise zahodil jako "texture noise" (plocha 2x10=20 < minArea
+        // 64, tenko-dlouhe 2x10) a vysledna maska kryla jen 81% inkoustu - duchove
+        // pod prekladem. Na UNIFORMNIM podkladu (interier bubliny) je filtrovani
+        // komponent zbytecne a skodlive: textura tam z principu neni a pretizeni
+        // masky fill nic nestoji - tahy se maji zachovat.
+        val w = 80
+        val h = 60
+        val rl = 6; val rt = 6; val rr = w - 6; val rb = h - 6
+        val lum = IntArray(w * h) { 250 }
+        val mask = BooleanArray(w * h)
+        // glyfy: sloupce x = 10,24,38,52; radky y = 8,26 - kazdy glyf 3 disjunktni tahy
+        for (gx in listOf(10, 24, 38, 52)) {
+            for (gy in listOf(8, 26)) {
+                // vertikalni tah 2x9
+                for (dx in 0..1) for (dy in 0..8) {
+                    val x = gx + dx; val y = gy + dy
+                    mask[y * w + x] = true; lum[y * w + x] = 10
+                }
+                // horizontalni tah 6x2 (posunuty, nedotika se vertikalniho - mezera 2px)
+                for (dx in 4..9) for (dy in 3..4) {
+                    val x = gx + dx; val y = gy + dy
+                    mask[y * w + x] = true; lum[y * w + x] = 10
+                }
+                // kratky vertikalni tah 2x6 vpravo
+                for (dx in 8..9) for (dy in 7..12) {
+                    val x = gx + dx; val y = gy + dy
+                    if (x < w && y < h) { mask[y * w + x] = true; lum[y * w + x] = 10 }
+                }
+            }
+        }
+        val strokesBefore = mask.count { it }
+        assertTrue("synteticky vstup ma obsahovat tahy", strokesBefore > 200)
+
+        suppressTextureNoise(mask, lum, w, h, rl, rt, rr, rb, enabled = true, uniformBackground = true)
+
+        val strokesAfter = mask.count { it }
+        assertTrue(
+            "na uniformnim podkladu se tahy glyfu nemaji filtrovat jako textura " +
+                "(zbylo $strokesAfter/$strokesBefore)",
+            strokesAfter * 100 >= strokesBefore * 90,
+        )
+    }
+
+    @Test
+    fun `crosshatch texture is still filtered when background is not uniform`() {
+        // Regresni kontrola: srafovaci/crosshatch pole (tenke dlouhe cary + drobne
+        // komponenty) se na NEuniformnim podkladu filtrovat ma - jinak fill premaluje
+        // kresbu (audit barcode pruhu). Vstup: huste tenke cary pres cely region.
+        val w = 80
+        val h = 60
+        val rl = 6; val rt = 6; val rr = w - 6; val rb = h - 6
+        val lum = IntArray(w * h) { 250 }
+        val mask = BooleanArray(w * h)
+        // crosshatch: diagonalni carry 1px s periodou 4 v obou smerech - na bilem poli,
+        // ale pozadi deklarovane jako neuniformni (uniformBackground=false)
+        for (y in rt until rb) {
+            for (x in rl until rr) {
+                if ((x + y) % 4 == 0 || (x - y + 400) % 4 == 0) {
+                    mask[y * w + x] = true; lum[y * w + x] = 30
+                }
+            }
+        }
+        val before = mask.count { it }
+        assertTrue("crosshatch vstup je husty", before > 300)
+
+        suppressTextureNoise(mask, lum, w, h, rl, rt, rr, rb, enabled = true, uniformBackground = false)
+
+        val after = mask.count { it }
+        assertTrue(
+            "crosshatch textura se ma odfiltrovat (zbylo $after/$before)",
+            after * 100 <= before * 30,
+        )
+    }
 }
