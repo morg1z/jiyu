@@ -2136,9 +2136,14 @@ class TranslateRepository @Inject constructor(
         val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
         if (toTranslate.isEmpty()) return classified.map { sfxBlock(it) }
 
+        // Stejna vstupni normalizace jako GT tier (protazene letteringove znaky, pomlcky,
+        // okrajove pipe artefakty z OCR obrysu) - ML Kit je stejne citlivy na zkuseny vstup
+        // a bez ni kopiroval '|' z okraje bubliny do prekladu ('|烈焰妖狐' -> '|Flammendämonenfuchs').
+        val enWords = enFullWordlist()
+        val mlInputs = toTranslate.map { normalizeMtInput(it.raw.text, enWords) }
         val translations = try {
             onDeviceTranslator.translate(
-                texts = toTranslate.map { it.raw.text },
+                texts = mlInputs,
                 sourceLanguage = sourceLanguage,
                 targetLanguage = targetLanguage,
                 glossary = glossaryFor(mangaId, targetLanguage),
@@ -2163,10 +2168,11 @@ class TranslateRepository @Inject constructor(
                 sfxBlock(c)
             } else {
                 val rawEcho = translations.getOrNull(ti)?.trim()
+                val mlInput = mlInputs.getOrNull(ti).orEmpty()
                 ti++
                 // Stejna verbatim-echo pojistka jako GT tier - ML Kit na necitelny vstup
                 // obcas odpovi echem; bez detekce by se original zbytecne prepsal.
-                val raw = if (rawEcho != null && isMtVerbatimEcho(c.raw.text, rawEcho)) null else rawEcho
+                val raw = if (rawEcho != null && isMtVerbatimEcho(mlInput, rawEcho)) null else rawEcho
                 val isUntranslated = raw.isNullOrEmpty()
                 val translated = raw ?: c.raw.text
                 TranslatedBlock(
@@ -2671,8 +2677,18 @@ class TranslateRepository @Inject constructor(
          *   CjkRecognizerProbeTest na Twmanga yaoshenji: driv se cinska manhua
          *   rozpoznala jako japanstina/korejstina a OCR bylo neprelozitelne rusivo
          *   ('F대호표E물교곱거'). Zmena OCR vystupu → invalidace.
+         * v57: (a) rohovy mikrotext (h<1% stranky u okraje, watermark typu 'Image'/
+         *   'wkjbound cam') klasifikovan jako sum misto dialogu; (b) strip okrajovych
+         *   pipe artefaktu z MT vstupu - OCR cte tenky tah obrysu bubliny jako '|'
+         *   slepeny s textem ('|烈焰妖狐' -> '|FLAMMENDAMONENFUCHS' v prekladu).
+         *   Zmena vystupu → invalidace.
+         * v58: normalizeMtInput zapojena i do ML Kit tieru (translateOnDevice) -
+         *   v57 stripovala pipy jen pro GoogleWeb, takze zarizeni na ML Kit fallbacku
+         *   (offline / GT throttling) porad prekladalo s okrajovou pipe z OCR.
+         *   Echo porovnani jede proti normalizovanemu vstupu v obou tierech.
+         *   Zmena vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 57
+        internal const val PIPELINE_VERSION = 58
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
