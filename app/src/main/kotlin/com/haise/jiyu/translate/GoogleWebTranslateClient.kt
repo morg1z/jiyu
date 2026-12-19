@@ -279,6 +279,7 @@ class GoogleWebTranslateClient @Inject constructor(
             "Japanese" -> "ja"
             "Korean" -> "ko"
             "Chinese" -> "zh-CN"
+            "Chinese (Traditional)" -> "zh-TW"
             "German" -> "de"
             "French" -> "fr"
             "Spanish" -> "es"

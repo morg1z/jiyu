@@ -786,10 +786,8 @@ class ReaderViewModel @Inject constructor(
             _novelTranslating.value = false
             return
         }
-        if (!translateRepository.isApiKeyConfigured) {
-            _translationError.value = context.getString(R.string.reader_error_missing_supabase_url)
-            return
-        }
+        // Pozor: tady záměrně NENÍ guard na isApiKeyConfigured - GoogleWeb úroveň v
+        // translateNovelChapter je keyless, takže novely se překládají i bez LLM klíčů.
         _novelTranslateMode.value = true
         val chapterId = currentChapter?.id ?: return
         val text = _novelText.value

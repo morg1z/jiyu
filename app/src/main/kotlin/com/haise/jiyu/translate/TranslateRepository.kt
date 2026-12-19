@@ -2624,8 +2624,13 @@ class TranslateRepository @Inject constructor(
          *   cesky/napul anglicky. Stat-box a zduraznene prvni slovo vety zustavaji
          *   jednim blokem (velky cluster jednoradkovy / blocky Y rozlozeni).
          *   Zmena mergedText → invalidace.
+         * v51: novely - GoogleWeb fallback za mrtvou LLM chain (groq/openrouter/mistral
+         *   jedou pres odstavenou supabase proxy → novely se neprekladaly vubec a
+         *   zobrazoval se anglicky original) + GT kod pro Chinese (Traditional), ktery
+         *   v toGoogleCode chybel → pro zh-TW se cely GT tier preskakoval.
+         *   Zmena prekladovych vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 50
+        internal const val PIPELINE_VERSION = 51
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -2781,7 +2786,10 @@ class TranslateRepository @Inject constructor(
         forceRefresh: Boolean = false,
     ): String? {
         if (!forceRefresh) getCachedNovel(chapterId, targetLanguage, sourceLanguage, text)?.let { return it }
-        if (!groqClient.isConfigured) return null
+        // Pozor: tady záměrně NENÍ dřívější guard `if (!groqClient.isConfigured) return null`.
+        // Nezkonfigurovaný/mrtvý LLM řetězec padá rychle a zdarma (prázdná odpověď bez sítě,
+        // případně markAllUnavailable skip v řádu ms) a poslední úroveň - GoogleWeb - je
+        // keyless, takže novely se překládají i bez jakékoli LLM konfigurace.
 
         val paragraphs = text.split("\n").filter { it.isNotBlank() }
         if (paragraphs.isEmpty()) return null
@@ -2838,6 +2846,17 @@ class TranslateRepository @Inject constructor(
             }
             if (isBadBatch(translated)) {
                 translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "mistral", mangaContext = mangaContext, previousLines = previousLines)
+            }
+            // Poslední úroveň před originálem: keyless GoogleWeb. Bez něj novely při mrtvé
+            // LLM chain (odstavená proxy) zůstaly komplet anglicky - přitom právě novela
+            // je pro GT nejvděčnější obsah: celé věty, žádný OCR šum, žádné versálky.
+            // Poziční kontrakt je stejný jako u LLM dávek (1 odstavec = 1 položka), takže
+            // se výsledek zapojí do existujícího isBadBatch/reconstruction toku beze změn.
+            if (isBadBatch(translated)) {
+                val gtResult = googleWebClient.translate(texts, sourceLanguage, targetLanguage, glossary)
+                if (gtResult != null && gtResult.size == chunk.size && gtResult.all { !it.isNullOrBlank() }) {
+                    translated = gtResult.filterNotNull()
+                }
             }
             // Strukturalni selhani na VSECH providerech (spatny pocet odstavcu v odpovedi) -
             // drive `return null` zahodilo i vsechny uz uspesne prelozene predchozi chunky
