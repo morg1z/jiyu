@@ -119,7 +119,8 @@ class LibraryClassicContentTest {
     @Test
     fun `hero, stats, carousels, section links and settings route to the expected callbacks`() {
         render()
-        ui.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        // Ozubené kolo nastavení bylo z hlavičky nahrazeno tužkou stylu (nastavení
+        // žije v docku) - proto test routuje přímo přes pokračování.
         ui.onNodeWithText(text(R.string.detail_continue_short)).performClick()
         ui.onNodeWithContentDescription(text(R.string.detail_add_favorite)).performClick()
         scrollGridTo("classic_stats")
@@ -134,7 +135,6 @@ class LibraryClassicContentTest {
 
         assertEquals(
             listOf(
-                "settings",
                 "resume:a",
                 "favorite:a",
                 "stats",
