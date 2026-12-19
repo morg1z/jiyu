@@ -79,6 +79,7 @@ class ShapeMigrationManualEditTest {
             novelDao = mockk(relaxed = true),
             manualDao = manualDao,
             byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
         )
     }
 

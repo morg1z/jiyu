@@ -65,7 +65,8 @@ class DegradedModelCacheTest {
             dao = dao,
             novelDao = mockk(relaxed = true),
             manualDao = mockk(relaxed = true),
-            byokClient = mockk(relaxed = true), // isConfigured() -> false -> žádný vision OCR rozpočet
+            byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true), // isConfigured() -> false -> žádný vision OCR rozpočet
         )
     }
 

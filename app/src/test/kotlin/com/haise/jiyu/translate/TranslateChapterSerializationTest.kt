@@ -73,6 +73,7 @@ class TranslateChapterSerializationTest {
             novelDao = novelDao,
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
         )
     }
 

@@ -103,6 +103,7 @@ class SfxArtTextPolicyTest {
         novelDao = mockk(relaxed = true),
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
     )
 
     // ── Výchozí hodnoty a parsování klíčů ────────────────────────────────────
