@@ -19,62 +19,226 @@ package com.haise.jiyu.translate
 fun manualEditId(chapterId: String, pageIndex: Int, targetLanguage: String, originalText: String): String =
     "$chapterId::$pageIndex::$targetLanguage::${normalizeOriginal(originalText)}"
 
+/**
+ * Geometry/ordinal-aware varianta [manualEditId] (JIYU-06). Dve bubliny se stejnym textem
+ * na jedne strance by bez diskriminatoru produkovaly stejny primary key a druha oprava by
+ * prepisala prvni - proto pozice/ordinal jako suffix id. Skutecna data pro parovani nesou
+ * sloupce entity (centerX/centerY/occurrenceOrdinal), suffix je tu jen pro unikatnost klice;
+ * kvantizace na 0.001 stranky - dve ruzne bubliny se nikdy nepriblizi na 0.1 % stranky,
+ * takze kolize z kvantizace nehrozi. Pozice se NEzasifrovava pred text - zustava suffix,
+ * aby relinkChapter prefix-strip fungoval stejne jako u legacy formatu.
+ */
+fun manualEditIdAware(
+    chapterId: String,
+    pageIndex: Int,
+    targetLanguage: String,
+    originalText: String,
+    centerX: Float?,
+    centerY: Float?,
+    occurrenceOrdinal: Int?,
+): String {
+    val base = manualEditId(chapterId, pageIndex, targetLanguage, originalText)
+    return when {
+        centerX != null && centerY != null ->
+            "$base::g${(centerX * 1000).toInt()}x${(centerY * 1000).toInt()}"
+        occurrenceOrdinal != null -> "$base::o$occurrenceOrdinal"
+        else -> base
+    }
+}
+
 /** Sjednotí mezery a zalomení - viz [manualEditId]. */
 internal fun normalizeOriginal(text: String): String =
     text.trim().replace(Regex("\\s+"), " ")
 
+
+// ── Geometry/ordinal-aware párování (JIYU-06) ─────────────────────────────────
+
 /**
- * Naparuje ruční opravy na čerstvě přeložené bloky.
+ * Jeden uložený ruční edit tak, jak je potřeba pro párování - pozice bubliny
+ * (relativní střed 0..1) u manga bublin, occurrence ordinal u novel odstavců.
  *
- * Bloky, ke kterým oprava není, zůstávají beze změny. Opravy, ke kterým se nenašel blok
- * (OCR přečetlo stránku jinak), se tiše ignorují - nikdy se nesmí přiřadit "nejbližší" bloku,
- * to by přepsalo cizí bublinu.
- *
- * @param edits mapa `normalizovaný původní text -> ruční text`
+ * centerX/centerY null = LEGACY záznam z doby před geometrickou identitou. Ten se
+ * naparuje JEN když je jeho text na stránce unikátní - u duplicit by se nechal jen
+ * hádat, kterou bublinu uživatel myslel, a migrace nesmí potichu přiřadit opravu
+ * špatné replice (akceptační kritérium JIYU-06).
  */
-fun applyManualEdits(blocks: List<TranslatedBlock>, edits: Map<String, String>): List<TranslatedBlock> {
+data class ManualEditMatch(
+    val originalText: String,
+    val text: String,
+    val centerX: Float? = null,
+    val centerY: Float? = null,
+    val occurrenceOrdinal: Int? = null,
+    val offsetXDp: Float? = null,
+    val offsetYDp: Float? = null,
+)
+
+/** Maximální vzdálenost středů (v relativních souřadnicích stránky), při které se
+ *  uložená pozice ještě páruje s kandidátem. OCR mezi verzemi pipeline u stejného
+ *  obrázku driftuje typicky v jednotkách procent; 0.15 pokryje i velké driftění,
+ *  ale dvě Sousední bubliny se stejným textem (typicky 0.2+ stránky od sebe)
+ *  nespojí. */
+internal const val MANUAL_EDIT_MATCH_THRESHOLD = 0.15f
+
+/**
+ * Geometry/ordinal-aware náhrada [applyManualEdits] (JIYU-06).
+ *
+ * Původní párování čistě podle textu přepsalo opravou VŠECHNY bloky se stejným
+ * originálním textem na stránce - u duplicitních replik ("...", "Eh?", sfx), které
+ * jsou v manze běžné, tak edit jedné bubliny přepsal i ty ostatní a dvě nezávislé
+ * opravy vůbec nešly uložit (kolize primárního klíče).
+ *
+ * Algoritmus:
+ * 1. Edity s pozicí se naparují na nejbližší nepřiřazený blok se stejným textem
+ *    v okruhu [matchThreshold] - geometrie je stabilní napříč OCR přepočty (stejný
+ *    obrázek -> stejné boxy s drobným driftem), na rozdíl od indexu/ordinálu, který
+ *    se rozbije při změně detekce.
+ * 2. Edity s occurrence ordinálem (novely - pozice neexistuje, ale zdrojový text je
+ *    deterministický) se naparují na N-tý výskyt téhož textu.
+ * 3. Legacy edity bez pozice i ordinálu se naparují JEN při unikátním textu na
+ *    stránce - u duplicit zůstávají dormannti, nikdy se nepřiřadí naslepo.
+ * 4. Přiřazení je 1:1 - jeden blok nikdy nedostane dvě opravy a jedna oprava
+ *    nikdy nepřepíše dva bloky.
+ *
+ * @return bloky s aplikovanými opravami textu i ručních posunů (jeden průchod).
+ */
+fun applyManualEditsAware(
+    blocks: List<TranslatedBlock>,
+    edits: List<ManualEditMatch>,
+    matchThreshold: Float = MANUAL_EDIT_MATCH_THRESHOLD,
+): List<TranslatedBlock> {
     if (edits.isEmpty()) return blocks
-    return blocks.map { block ->
-        val manual = edits[normalizeOriginal(block.originalText)] ?: return@map block
-        // displayText nese měkké rozdělovníky ze strojového překladu; ruční text žádné nemá,
-        // takže se nastavuje na tutéž hodnotu - jinak by se dál zalamoval podle staré verze.
-        block.copy(translatedText = manual, displayText = manual, isUntranslated = false)
+
+    // Kandidati: normalizovany text -> indexy bloku (v poradi stranky).
+    val candidatesByText = mutableMapOf<String, MutableList<Int>>()
+    blocks.forEachIndexed { i, block ->
+        candidatesByText.getOrPut(normalizeOriginal(block.originalText)) { mutableListOf() }.add(i)
+    }
+    val claimed = BooleanArray(blocks.size)
+    // Vysledne prirazeni: index bloku -> edit
+    val assignment = mutableMapOf<Int, ManualEditMatch>()
+
+    // 1) pozicni edity - nejblizsi nepřiřazeny kandidat v okruhu
+    edits.filter { it.centerX != null && it.centerY != null }.forEach { edit ->
+        val candidates = candidatesByText[normalizeOriginal(edit.originalText)] ?: return@forEach
+        var bestIdx = -1
+        var bestDist = Float.MAX_VALUE
+        for (idx in candidates) {
+            if (claimed[idx]) continue
+            val block = blocks[idx]
+            val bx = (block.leftF + block.rightF) / 2f
+            val by = (block.topF + block.bottomF) / 2f
+            val dx = bx - edit.centerX!!
+            val dy = by - edit.centerY!!
+            val dist = dx * dx + dy * dy
+            if (dist < bestDist) {
+                bestDist = dist
+                bestIdx = idx
+            }
+        }
+        if (bestIdx >= 0 && bestDist <= matchThreshold * matchThreshold) {
+            claimed[bestIdx] = true
+            assignment[bestIdx] = edit
+        }
+    }
+
+    // 2) ordinalni edity - Nty vyskyt tehoz textu v PLNE sekvenci (viz novel varianta -
+    // ordinal je absolutni pozice, ne index mezi neobsazenymi)
+    edits.filter { it.centerX == null && it.occurrenceOrdinal != null }.forEach { edit ->
+        val candidates = candidatesByText[normalizeOriginal(edit.originalText)] ?: return@forEach
+        val target = candidates.getOrNull(edit.occurrenceOrdinal!!) ?: return@forEach
+        if (claimed[target]) return@forEach
+        claimed[target] = true
+        assignment[target] = edit
+    }
+
+    // 3) legacy edity - jen unikatni text na strance (migracni bezpeci)
+    edits.filter { it.centerX == null && it.occurrenceOrdinal == null }.forEach { edit ->
+        val candidates = candidatesByText[normalizeOriginal(edit.originalText)] ?: return@forEach
+        if (candidates.size != 1) return@forEach
+        val idx = candidates[0]
+        if (claimed[idx]) return@forEach
+        claimed[idx] = true
+        assignment[idx] = edit
+    }
+
+    if (assignment.isEmpty()) return blocks
+    return blocks.mapIndexed { i, block ->
+        val edit = assignment[i] ?: return@mapIndexed block
+        block.copy(
+            translatedText = edit.text,
+            displayText = edit.text,
+            isUntranslated = false,
+            offsetXDp = edit.offsetXDp ?: block.offsetXDp,
+            offsetYDp = edit.offsetYDp ?: block.offsetYDp,
+        )
     }
 }
 
 /**
- * Novel varianta [applyManualEdits] - přeložená kapitola je prostý `String`, ne seznam bloků
- * s vlastním `originalText`, takže se identita (normalizovaný původní text) hledá podle POZICE
- * v [originalParagraphs] místo v datovém modelu bloku. Rozjetý počet odstavců (pipeline mezitím
- * rozdělila text jinak) znamená, že indexy už bezpečně neodpovídají - radši nic nepřepsat
- * naslepo, stejný princip jako u bublin.
+ * Novel varianta s occurrence ordinály (JIYU-06). Odstavce nemaji geometrii, ale
+ * zdrojovy text novel je deterministicky (parser, ne OCR), takze ordinal vyskytu
+ * tehoz textu je stabilni identita - na rozdil od manga bublin.
  *
- * @param edits mapa `normalizovaný původní text odstavce -> ruční text`
+ * Pravidla: ordinalni edit se naparuje na Nty vyskyt tehoz textu; legacy edit
+ * (bez ordinálu) jen pri unikátním textu; pri nesouladu poctu odstavcu se nic
+ * nemení (stejny princip jako driv - indexy uz bezpecne neodpovidaji).
  */
-fun applyManualEditsToNovelParagraphs(
+fun applyManualEditsToNovelParagraphsAware(
     translatedParagraphs: List<String>,
     originalParagraphs: List<String>,
-    edits: Map<String, String>,
+    edits: List<ManualEditMatch>,
 ): List<String> {
     if (edits.isEmpty() || translatedParagraphs.size != originalParagraphs.size) return translatedParagraphs
-    return translatedParagraphs.mapIndexed { i, translated ->
-        edits[normalizeOriginal(originalParagraphs[i])] ?: translated
+
+    // indexy odstavcu podle normalizovaneho textu
+    val candidatesByText = mutableMapOf<String, MutableList<Int>>()
+    originalParagraphs.forEachIndexed { i, orig ->
+        candidatesByText.getOrPut(normalizeOriginal(orig)) { mutableListOf() }.add(i)
     }
+    val claimed = BooleanArray(originalParagraphs.size)
+    val assignment = mutableMapOf<Int, String>()
+
+    edits.filter { it.occurrenceOrdinal != null }.forEach { edit ->
+        val candidates = candidatesByText[normalizeOriginal(edit.originalText)] ?: return@forEach
+        // Ordinal je ABSOLUTNI pozice v poradi dokumentu, ne index mezi neobsazenymi -
+        // dvojice editu tehoz textu ma z PK unikatni ordinaly, takze se o cil nikdy
+        // neperou a filtrovani obsazenych by jen zavedlo zavislost na poradi editu
+        // (ordinal-1 pred ordinal-2 by posunul vysledek = flaky chyba podle DB poradi).
+        val target = candidates.getOrNull(edit.occurrenceOrdinal!!) ?: return@forEach
+        claimed[target] = true
+        assignment[target] = edit.text
+    }
+    edits.filter { it.occurrenceOrdinal == null }.forEach { edit ->
+        val candidates = candidatesByText[normalizeOriginal(edit.originalText)] ?: return@forEach
+        if (candidates.size != 1) return@forEach
+        val idx = candidates[0]
+        if (claimed[idx]) return@forEach
+        claimed[idx] = true
+        assignment[idx] = edit.text
+    }
+
+    if (assignment.isEmpty()) return translatedParagraphs
+    return translatedParagraphs.mapIndexed { i, translated -> assignment[i] ?: translated }
 }
 
 /**
- * Naparuje uložené ruční posuny pozice (viz [com.haise.jiyu.data.db.entity.ManualTranslationEntity.offsetXDp]/
- * `offsetYDp`) na čerstvě přeložené bloky - stejná identita (normalizovaný původní text) jako
- * [applyManualEdits], ale SAMOSTATNÁ funkce/mapa, aby původní text-only cesta (a její testy)
- * zůstaly beze změny - posun a text jsou na sobě nezávislé (viz komentář u entity).
+ * Spocita occurrence ordinal daneho textu v seznamu - kolikaty vyskyt tehoz
+ * (normalizovaneho) textu [target] je, pocitano od 0. -1 kdyz v seznamu neni.
+ * Pouziva se pri ukladani novel editu (viz ReaderViewModel).
  */
-internal fun applyManualPositionOffsets(
-    blocks: List<TranslatedBlock>,
-    offsets: Map<String, Pair<Float, Float>>,
-): List<TranslatedBlock> {
-    if (offsets.isEmpty()) return blocks
-    return blocks.map { block ->
-        val (offsetX, offsetY) = offsets[normalizeOriginal(block.originalText)] ?: return@map block
-        block.copy(offsetXDp = offsetX, offsetYDp = offsetY)
+fun occurrenceOrdinalOf(paragraphs: List<String>, targetIndex: Int): Int {
+    if (targetIndex !in paragraphs.indices) return -1
+    val target = normalizeOriginal(paragraphs[targetIndex])
+    var ordinal = -1
+    var seen = -1
+    for (i in paragraphs.indices) {
+        if (normalizeOriginal(paragraphs[i]) == target) {
+            seen++
+            if (i == targetIndex) {
+                ordinal = seen
+                break
+            }
+        }
     }
+    return ordinal
 }

@@ -196,8 +196,7 @@ fun MyListScreen(
             else -> {}
         }
     }
-    val unreadCounts       by viewModel.unreadCounts.collectAsStateWithLifecycle()
-    val totalCounts        by viewModel.totalCounts.collectAsStateWithLifecycle()
+    val chapterCounts      by viewModel.chapterCounts.collectAsStateWithLifecycle()
     val downloadedPerManga by viewModel.downloadedPerManga.collectAsStateWithLifecycle()
 
     var showManageDialog          by remember { mutableStateOf(false) }
@@ -497,8 +496,8 @@ fun MyListScreen(
                                     if (selectionMode) viewModel.selectAll()
                                     else viewModel.enterSelectionMode(manga.id)
                                 },
-                                unreadCount = unreadCounts[manga.id] ?: 0,
-                                totalCount = totalCounts[manga.id] ?: 0,
+                                unreadCount = chapterCounts?.get(manga.id)?.unread ?: 0,
+                                totalCount = chapterCounts?.get(manga.id)?.total ?: 0,
                                 hasDownloads = (downloadedPerManga[manga.id] ?: 0) > 0,
                             )
                             if (!selectionMode) {
@@ -549,8 +548,8 @@ fun MyListScreen(
                                     else viewModel.enterSelectionMode(manga.id)
                                 },
                                 onMoreClick = { dropdownExpanded = true },
-                                unreadCount = unreadCounts[manga.id] ?: 0,
-                                totalCount = totalCounts[manga.id] ?: 0,
+                                unreadCount = chapterCounts?.get(manga.id)?.unread ?: 0,
+                                totalCount = chapterCounts?.get(manga.id)?.total ?: 0,
                                 hasDownloads = (downloadedPerManga[manga.id] ?: 0) > 0,
                             )
                             if (!selectionMode) {

@@ -26,4 +26,14 @@ class SourceExceptionsTest {
         IllegalArgumentException("bad url").rethrowIfControl()
         assertEquals(true, true)
     }
+
+    @Test
+    fun `cloudflare exceptions propagate so the UI can offer manual solve`() {
+        assertThrows(CloudflareProtectedException::class.java) {
+            CloudflareProtectedException("example.com", "https://example.com").rethrowIfControl()
+        }
+        assertThrows(CloudflareBlockedException::class.java) {
+            CloudflareBlockedException("example.com", "https://example.com").rethrowIfControl()
+        }
+    }
 }

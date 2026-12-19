@@ -55,4 +55,20 @@ data class ManualTranslationEntity(
      */
     val offsetXDp: Float? = null,
     val offsetYDp: Float? = null,
+    /**
+     * Relativni stred bubliny na strance (0..1) v okamzik ukladani opravy - geometricka
+     * identita pro rozliseni duplicitnich replik se stejnym textem (JIYU-06). Geometrie je
+     * napric OCR prepocu stabilnejsi nez index (detekce se muze preusporadat), paruje se
+     * nearest-neighbor v okruhu, ne presnou shodou. NULL = legacy zaznam z doby pred
+     * geometrii - ten se naparuje jen pri unikatnim textu na strance, u duplicit zustava
+     * dormantni (migrace nesmi potichu priradit nejednoznacnou opravu jinam).
+     */
+    val centerX: Float? = null,
+    val centerY: Float? = null,
+    /**
+     * Occurrence ordinal (0-based) odstavce mezi vyskyty tehoz textu - identita pro novel
+     * opravy, kde geometrie neexistuje, ale zdrojovy text je deterministicky (parser,
+     * ne OCR). NULL = manga bublina nebo legacy novel zaznam.
+     */
+    val occurrenceOrdinal: Int? = null,
 )

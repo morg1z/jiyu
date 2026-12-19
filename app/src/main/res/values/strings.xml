@@ -270,7 +270,7 @@
     <string name="settings_downloads_delay_3_days">3 dny</string>
     <string name="settings_downloads_delay_7_days">7 dní</string>
     <string name="settings_downloads_export_cbz_title">Exportovat jako CBZ</string>
-    <string name="settings_downloads_export_cbz_desc">Po stažení vytvoří .cbz soubor vedle složky s obrázky</string>
+    <string name="settings_downloads_export_cbz_desc">Po stažení vytvoří .cbz soubor ve složce kapitoly; archiv se zachová i při smazání stažených obrázků</string>
     <string name="settings_downloads_parallel_title">Paralelní stahování</string>
     <string name="settings_downloads_parallel_1">1 (postupně)</string>
     <string name="settings_downloads_parallel_2">2 naráz</string>
@@ -1047,6 +1047,8 @@
     <string name="downloads_manager_error_status">Chyba</string>
     <string name="downloads_manager_error_desc">Stahování selhalo, klepnutím odstranit</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Smaže staženou kapitolu „%1$s“ z úložiště.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">„%1$s“ je lokální import – původní kopie importovaného souboru. Smazání z úložiště je trvalé a nejde ho vzít zpět.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">Skupina obsahuje lokální importy. Ty jsou původní kopie importovaných souborů a jejich smazání je trvalé.</string>
 
     <!-- Duplikáty -->
     <string name="duplicates_title">Duplikáty</string>

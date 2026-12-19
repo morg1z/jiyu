@@ -269,11 +269,10 @@ class ChapterDaoTest {
             ),
         )
 
-        val total = dao.observeTotalCounts().first().single { it.mangaId == "manga-1" }.count
-        val unread = dao.observeUnreadCounts().first().single { it.mangaId == "manga-1" }.count
+        val counts = dao.observeChapterCounts().first().single { it.mangaId == "manga-1" }
 
-        assertEquals(3, total)  // dvě bezčíselné + jedna kapitola 5
-        assertEquals(2, unread) // kapitola 5 je díky přečtené kopii přečtená
+        assertEquals(3, counts.total)  // dvě bezčíselné + jedna kapitola 5
+        assertEquals(2, counts.unread) // kapitola 5 je díky přečtené kopii přečtená
     }
 
     private fun manga(id: String, inLibrary: Boolean) = com.haise.jiyu.data.db.entity.MangaEntity(

@@ -41,6 +41,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -105,8 +106,7 @@ fun LibraryScreen(
     val continueReading   by viewModel.continueReading.collectAsStateWithLifecycle()
     val recentlyAdded      by viewModel.recentlyAdded.collectAsStateWithLifecycle()
     val completed           by viewModel.completed.collectAsStateWithLifecycle()
-    val unreadCounts         by viewModel.unreadCounts.collectAsStateWithLifecycle()
-    val totalCounts           by viewModel.totalCounts.collectAsStateWithLifecycle()
+    val chapterCounts         by viewModel.chapterCounts.collectAsStateWithLifecycle()
     val libraryCount            by viewModel.libraryCount.collectAsStateWithLifecycle()
     val favoriteCount             by viewModel.favoriteCount.collectAsStateWithLifecycle()
     val todayReadingMinutes        by viewModel.todayReadingMinutes.collectAsStateWithLifecycle()
@@ -209,8 +209,16 @@ fun LibraryScreen(
                     }
                 }
             }
-        } else if (continueReading.isEmpty() && recentlyAdded.isEmpty() && completed.isEmpty()) {
-            // ── Prázdný stav ─────────────────────────────────────────────────
+        } else if (continueReading == null || recentlyAdded == null || completed == null || libraryCount == null) {
+            // ── Nacitani (JIYU-101) ─────────────────────────────────────────
+            // Room jeste neemitoval - bez teto vetve by se v tomto okne vykreslil
+            // falesny prazdny stav "Tva knihovna ceka" i uzivateli s plnou knihovnou.
+            header()
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = GlowViolet)
+            }
+        } else if (libraryCount == 0) {
+            // ── Prázdný stav - az po potvrzeni, ze knihovna je opravdu prazdna ──
             header()
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(horizontal = 40.dp)) {
@@ -245,11 +253,14 @@ fun LibraryScreen(
             // ── Karusely ─────────────────────────────────────────────────────
             Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
                 header()
-                val heroItem = continueReading.firstOrNull()
+                val continueReadingItems = continueReading.orEmpty()
+                val recentlyAddedItems = recentlyAdded.orEmpty()
+                val completedItems = completed.orEmpty()
+                val heroItem = continueReadingItems.firstOrNull()
                 if (heroItem != null) {
                     HeroContinueReadingCard(
                         item = heroItem,
-                        progressPercent = progressPercentFor(heroItem, unreadCounts, totalCounts),
+                        progressPercent = progressPercentFor(heroItem, chapterCounts),
                         onFavoriteToggle = { viewModel.toggleFavorite(heroItem.manga.id, heroItem.manga.isFavorite) },
                         onOpenDetail = { onOpenManga(heroItem.manga.id) },
                         onContinue = {
@@ -267,16 +278,16 @@ fun LibraryScreen(
                     modifier = Modifier.padding(top = 14.dp),
                 )
 
-                if (continueReading.isNotEmpty()) {
+                if (continueReadingItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_continue_reading),
                         onShowAll = { onOpenSection(LibrarySection.CONTINUE_READING) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(continueReading, key = { it.manga.id }) { item ->
+                            items(continueReadingItems, key = { it.manga.id }) { item ->
                                 ContinueReadingCard(
                                     item = item,
-                                    progressPercent = progressPercentFor(item, unreadCounts, totalCounts),
+                                    progressPercent = progressPercentFor(item, chapterCounts),
                                     onOpenDetail = { onOpenManga(item.manga.id) },
                                     onContinue = {
                                         val chapterId = item.manga.lastReadChapterId
@@ -288,13 +299,13 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (recentlyAdded.isNotEmpty()) {
+                if (recentlyAddedItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_recently_added),
                         onShowAll = { onOpenSection(LibrarySection.RECENTLY_ADDED) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(recentlyAdded, key = { it.id }) { manga ->
+                            items(recentlyAddedItems, key = { it.id }) { manga ->
                                 SimpleMangaCard(
                                     manga = manga,
                                     onClick = { onOpenManga(manga.id) },
@@ -304,13 +315,13 @@ fun LibraryScreen(
                         }
                     }
                 }
-                if (completed.isNotEmpty()) {
+                if (completedItems.isNotEmpty()) {
                     CarouselSection(
                         title = stringResource(R.string.library_completed),
                         onShowAll = { onOpenSection(LibrarySection.COMPLETED) },
                     ) {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(completed, key = { it.id }) { manga ->
+                            items(completedItems, key = { it.id }) { manga ->
                                 SimpleMangaCard(
                                     manga = manga,
                                     onClick = { onOpenManga(manga.id) },
@@ -342,7 +353,10 @@ fun LibraryScreen(
  * Bez známého počtu stranek (staré záznamy z dob, kdy se verifiedPageCount ještě neukládal)
  * se vrať na dřívější podíl přečtených kapitol - lepší odhad než 0 %.
  */
-internal fun progressPercentFor(item: ContinueReadingItem, unreadCounts: Map<String, Int>, totalCounts: Map<String, Int>): Int {
+internal fun progressPercentFor(
+    item: ContinueReadingItem,
+    chapterCounts: Map<String, com.haise.jiyu.data.db.MangaChapterCount>?,
+): Int? {
     if (item.lastChapterRead == true) return 100
     val pageCount = item.lastPageCount ?: 0
     if (pageCount > 0) {
@@ -350,9 +364,13 @@ internal fun progressPercentFor(item: ContinueReadingItem, unreadCounts: Map<Str
         // Rozctena kapitola nemuze ukazat 100 % - to patri jen read=true (viz vyse).
         return ((lastPage + 1).toFloat() / pageCount.toFloat() * 100f).toInt().coerceIn(0, 99)
     }
-    val total = totalCounts[item.manga.id] ?: 0
+    // Fallback pres pomer prectenych kapitol potrebuje atomicky counts par. null mapa
+    // = jeste nenacteno -> null procento (unknown), NE 0 - nula je platna hodnota
+    // "nic precteno" a nesmi se vykreslit, dokud ji data nepotvrdi (JIYU-21).
+    val counts = chapterCounts ?: return null
+    val total = counts[item.manga.id]?.total ?: 0
     if (total <= 0) return 0
-    val unread = unreadCounts[item.manga.id] ?: 0
+    val unread = counts[item.manga.id]?.unread ?: 0
     val read = (total - unread).coerceAtLeast(0)
     return ((read.toFloat() / total.toFloat()) * 100f).toInt().coerceIn(0, 100)
 }
@@ -381,7 +399,7 @@ private fun DashboardEmptyState(text: String, subtitle: String) {
 @Composable
 private fun HeroContinueReadingCard(
     item: ContinueReadingItem,
-    progressPercent: Int,
+    progressPercent: Int?,
     onFavoriteToggle: () -> Unit,
     onOpenDetail: () -> Unit,
     onContinue: () -> Unit,
@@ -441,16 +459,18 @@ private fun HeroContinueReadingCard(
                     fontSize = 12.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(progressPercent / 100f)
-                            .fillMaxHeight()
-                            .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan)), RoundedCornerShape(50)),
-                    )
+                if (progressPercent != null) {
+                    Box(modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(progressPercent / 100f)
+                                .fillMaxHeight()
+                                .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan)), RoundedCornerShape(50)),
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(stringResource(R.string.library_percent_read, progressPercent), color = TextSecondary, fontSize = 11.sp)
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(stringResource(R.string.library_percent_read, progressPercent), color = TextSecondary, fontSize = 11.sp)
                 Spacer(Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -480,8 +500,8 @@ private fun HeroContinueReadingCard(
  */
 @Composable
 private fun LibraryStatsRow(
-    libraryCount: Int,
-    favoriteCount: Int,
+    libraryCount: Int?,
+    favoriteCount: Int?,
     todayReadingMinutes: Int,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -493,14 +513,14 @@ private fun LibraryStatsRow(
         StatBox(
             icon = TablerIcons.Book,
             tint = Violet,
-            value = "$libraryCount",
+            value = libraryCount?.toString() ?: "–",
             label = stringResource(R.string.library_stats_books),
             modifier = Modifier.weight(1f),
         )
         StatBox(
             icon = TablerIcons.Heart,
             tint = Pink,
-            value = "$favoriteCount",
+            value = favoriteCount?.toString() ?: "–",
             label = stringResource(R.string.library_stats_favorites),
             modifier = Modifier.weight(1f),
         )
@@ -570,7 +590,7 @@ private fun CarouselSection(title: String, onShowAll: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int, onOpenDetail: () -> Unit, onContinue: () -> Unit, onLongPress: () -> Unit) {
+private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int?, onOpenDetail: () -> Unit, onContinue: () -> Unit, onLongPress: () -> Unit) {
     Column(
         modifier = Modifier
             .width(130.dp)
@@ -632,17 +652,19 @@ private fun ContinueReadingCard(item: ContinueReadingItem, progressPercent: Int,
                     )
                 }
             }
-            Text(
-                text = "$progressPercent %",
-                color = Color.White,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 11.dp),
-            )
+            if (progressPercent != null) {
+                Text(
+                    text = "$progressPercent %",
+                    color = Color.White,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 7.dp, bottom = 11.dp),
+                )
+            }
             Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.15f))) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(progressPercent / 100f)
+                        .fillMaxWidth((progressPercent ?: 0) / 100f)
                         .fillMaxHeight()
                         .background(Brush.horizontalGradient(listOf(GlowViolet, GlowCyan))),
                 )

@@ -271,4 +271,116 @@ class AppDatabaseMigrationTest {
         db.close()
         context.deleteDatabase(name)
     }
+
+    @Test
+    fun `MIGRATION_49_50 backfills progress and library-state timestamps without losing user data`() = runTest {
+        val context = context()
+        val name = "v50-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 49, name)
+
+        // Data pred migraci: prectena kapitola (lastReadAt 5000), unread s vynulovanym
+        // lastReadAt, manga v knihovne s addedAt a manga mimo knihovnu.
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(49) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        // NOT NULL sloupce bez defaultu ve v49 scheme musi INSERT pokryt vsechny.
+        val mangaCols = "id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, addedAt, genres, contentType, " +
+            "contentTypeVerified, autoDownload, excludeFromUpdates, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles"
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manga ($mangaCols) " +
+                "VALUES ('m-in', 'src', '/m-in', 'In Lib', 1, 0, 0, 7000, '', 'MANGA', 0, 0, 0, 0, 0, 0, 0, 0, '')"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manga ($mangaCols) " +
+                "VALUES ('m-out', 'src', '/m-out', 'Out Lib', 0, 0, 0, 0, '', 'MANGA', 0, 0, 0, 0, 0, 0, 0, 0, '')"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, read, lastPageRead, downloadStatus, pageCount, lastReadAt, lastScrollOffset, discoveredAt, isFallbackSource) " +
+                "VALUES ('ch-read', 'm-in', 'src', '/c1', 'C1', 1, 0, 1, 3, 'NOT_DOWNLOADED', 10, 5000, 0, 0, 0)"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, read, lastPageRead, downloadStatus, pageCount, lastReadAt, lastScrollOffset, discoveredAt, isFallbackSource) " +
+                "VALUES ('ch-unread', 'm-in', 'src', '/c2', 'C2', 2, 0, 0, 0, 'NOT_DOWNLOADED', 0, 0, 0, 0, 0)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        // Backfill: prectena kapitola dedi odhad casu zmeny z lastReadAt; unread s nulovym
+        // lastReadAt zustava na 0 = "nevim" (konzervativni pro LWW, ne destruktivni).
+        val readCh = db.chapterDao().getById("ch-read")!!
+        assertEquals(5000L, readCh.progressUpdatedAt)
+        assertEquals("", readCh.progressWriterId)
+        // Zadna uzivatelska data se nesmela zmenit:
+        assertEquals(true, readCh.read)
+        assertEquals(3, readCh.lastPageRead)
+        assertEquals(5000L, readCh.lastReadAt)
+
+        val unreadCh = db.chapterDao().getById("ch-unread")!!
+        assertEquals(0L, unreadCh.progressUpdatedAt)
+
+        // Manga v knihovne: libraryStateChangedAt z addedAt; mimo knihovnu zustava 0.
+        val inLib = db.mangaDao().getById("m-in")!!
+        assertEquals(7000L, inLib.libraryStateChangedAt)
+        assertEquals("", inLib.libraryStateWriterId)
+        assertEquals(true, inLib.inLibrary)
+        val outLib = db.mangaDao().getById("m-out")!!
+        assertEquals(0L, outLib.libraryStateChangedAt)
+
+        db.close()
+        context.deleteDatabase(name)
+    }
+    @Test
+    fun `MIGRATION_50_51 adds identity columns as NULL without touching legacy manual edits`() = runTest {
+        val context = context()
+        val name = "v51-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 50, name)
+
+        // Legacy radek z v50 - bez pozice i ordinalu. Migrace ho nesmi priradit
+        // zadne bubline (null sloupce = legacy parovani jen pri unikatnim textu).
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(50) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manual_translation (id, chapterId, pageIndex, targetLanguage, originalText, text, updatedAt) " +
+                "VALUES ('ch1::0::Czech::HELLO', 'ch1', 0, 'Czech', 'HELLO', 'AHOJ', 123456)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        val row = db.manualTranslationDao().forPage("ch1", 0, "Czech").single()
+        assertEquals("ch1::0::Czech::HELLO", row.id)
+        assertEquals("AHOJ", row.text)
+        assertEquals(123456L, row.updatedAt)
+        // Klicove pro JIYU-06: migrace NESMI naslepo priradit identitu - null = legacy.
+        assertEquals(null, row.centerX)
+        assertEquals(null, row.centerY)
+        assertEquals(null, row.occurrenceOrdinal)
+
+        // Nove sloupce jsou zapisovatelne.
+        db.manualTranslationDao().upsert(row.copy(centerX = 0.5f, centerY = 0.25f, occurrenceOrdinal = 2))
+        val updated = db.manualTranslationDao().forPage("ch1", 0, "Czech").single()
+        assertEquals(0.5f, updated.centerX!!, 0.0001f)
+        assertEquals(0.25f, updated.centerY!!, 0.0001f)
+        assertEquals(2, updated.occurrenceOrdinal)
+        db.close()
+    }
+
 }

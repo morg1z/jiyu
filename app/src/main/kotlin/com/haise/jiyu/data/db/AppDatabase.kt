@@ -46,7 +46,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 49,
+    version = 51,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -482,6 +482,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-02/05: oddeleni casu semanticke zmeny progressu od lastReadAt + writer
+                // tie-break pro deterministickou synchronizaci. Nedestruktivni - ctyri plain
+                // ADD COLUMN s defaulty, zadny rebuild tabulek. Backfill progressUpdatedAt z
+                // lastReadAt je nejlepsi dostupny odhad (starsi data presny cas zmeny nemaji);
+                // u unread/resetovanych radek (lastReadAt=0) zustava 0 = "nevim", coz je pro
+                // LWW konzervativni, ne destruktivni. libraryStateChangedAt se backfilluje
+                // z addedAt jen u titulu v knihovne - u ostatnich zustava 0 (nevim).
+                db.execSQL("ALTER TABLE chapter ADD COLUMN progressUpdatedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE chapter ADD COLUMN progressWriterId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE chapter SET progressUpdatedAt = lastReadAt WHERE lastReadAt > 0")
+                db.execSQL("ALTER TABLE manga ADD COLUMN libraryStateChangedAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE manga ADD COLUMN libraryStateWriterId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("UPDATE manga SET libraryStateChangedAt = addedAt WHERE inLibrary = 1 AND addedAt > 0")
+            }
+        }
+
+        val MIGRATION_50_51 = object : Migration(50, 51) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
+                // duplicitnich replik se stejnym textem. Nedestruktivni - nullable sloupce,
+                // existujici radky zustavaji legacy (NULL) a paruji se jen pri unikatnim
+                // textu, takze migrace sama nicemu opravu nepreriadi.
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN centerX REAL")
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN centerY REAL")
+                db.execSQL("ALTER TABLE manual_translation ADD COLUMN occurrenceOrdinal INTEGER")
+            }
+        }
+
         /**
          * VŠECHNY migrace v pořadí - jediný zdroj pravdy pro [com.haise.jiyu.di.AppModule] i testy. Dřív je
          * AppModule i migrační test vypisovaly každý zvlášť, takže zapomenutá migrace v jednom místě prošla
@@ -534,6 +564,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_46_47,
             MIGRATION_47_48,
             MIGRATION_48_49,
+            MIGRATION_49_50,
+            MIGRATION_50_51,
         )
     }
 }

@@ -131,7 +131,7 @@ fun WebtoonReader(
     // prostor, takze bez nej by tap na bublinu v odscrollanem segmentu psal do
     // aktualni kapitoly (audit RD-4/RD-10).
     onToggleBubbleFlip: (chapterId: String, pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _, _ -> },
-    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _, _ -> },
+    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _, _ -> },
     /** Per-chapter stránky s NEÚSPĚŠNÝM překladem (viz ReaderViewModel.translateFailedPages) -
      *  klíčované chapterId stejně jako translatedPagesByChapter (lokální indexy per segment). */
     translateFailedPagesByChapter: Map<String, Set<Int>> = emptyMap(),
@@ -562,7 +562,7 @@ private fun LazyListScope.webtoonSegmentItems(
     cropBorders: Boolean,
     flippedBubbles: Set<String>,
     onToggleBubbleFlip: (chapterId: String, pageIndex: Int, bubbleIndex: Int) -> Unit,
-    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit,
+    onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit,
     translateFailedPages: Set<Int>,
     onRetranslatePage: (pageIndex: Int) -> Unit,
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit,
@@ -586,7 +586,7 @@ private fun LazyListScope.webtoonSegmentItems(
             cropBorders = cropBorders,
             flippedBubbles = segmentFlipped,
             onToggleBubbleFlip = { pi, bi -> onToggleBubbleFlip(segment.chapterId, pi, bi) },
-            onEditBubble = { pi, ot, ct, x, y -> onEditBubble(segment.chapterId, pi, ot, ct, x, y) },
+            onEditBubble = { pi, ot, ct, x, y, cx, cy -> onEditBubble(segment.chapterId, pi, ot, ct, x, y, cx, cy) },
             translationFailed = index in translateFailedPages,
             onRetranslate = { onRetranslatePage(index) },
             onPermanentFailure = { onPagePermanentlyFailed(index) },
@@ -708,7 +708,7 @@ private fun WebtoonPage(
     cropBorders: Boolean = false,
     flippedBubbles: Set<String> = emptySet(),
     onToggleBubbleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _ -> },
-    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _ -> },
+    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _ -> },
     /** true = překlad stránky SELHAL (OCR error / provider nedal výsledek) - retry chip
      *  (viz ReaderViewModel.translateFailedPages); bez něj byla chyba k nerozeznání od
      *  legitimní "stránky bez textu" (hlášená str. 13 Vagabond ch7). */

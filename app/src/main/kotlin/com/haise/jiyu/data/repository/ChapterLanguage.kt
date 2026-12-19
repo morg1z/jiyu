@@ -49,6 +49,25 @@ fun List<ChapterEntity>.englishOnlyChapters(): List<ChapterEntity> =
  *
  * Poradi se zachovava - vola se na uz serazeny seznam.
  */
+
+/**
+ * Rank otevřitelnosti jazykové varianty pro výběr reprezentanta (JIYU-111) - sdílená
+ * logika workeru i zrcadlo SQL v [com.haise.jiyu.data.db.ChapterDao.observeUpdates]:
+ * explicitní EN (0) před neznámým jazykem (1 - strict gate ho propouští, zdroj jazyk
+ * nerozlišuje) před explicitně cizojazyčnou variantou (2). Bez sdíleného ranku by worker
+ * závisel na pořadí řádků (`firstOrNull { isEnglishChapter() }` bere null jako EN, takže
+ * u skupiny [null, en] zalezí na náhodě, který je dřív v seznamu).
+ */
+fun languageOpenRank(lang: String?): Int {
+    val fam = languageFamily(lang) ?: return 1
+    return if (fam == "en") 0 else 2
+}
+
+/** Komparator pro výběr reprezentanta kapitoly - viz [languageOpenRank]. Uvnitř stejného
+ *  ranku rozhoduje dřívější objevení, aby byl výběr stabilní. */
+fun compareChapterVariants(): Comparator<ChapterEntity> =
+    compareBy<ChapterEntity> { languageOpenRank(it.language) }.thenBy { it.discoveredAt }.thenBy { it.id }
+
 fun List<ChapterEntity>.preferEnglishChapters(): List<ChapterEntity> {
     if (mapNotNullTo(HashSet()) { languageFamily(it.language) }.size < 2) return this
     return groupBy { if (it.chapterNumber > 0f) it.chapterNumber else null }

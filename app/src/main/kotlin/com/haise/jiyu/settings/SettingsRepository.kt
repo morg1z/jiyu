@@ -58,6 +58,7 @@ object SettingsKeys {
     val PENDING_REMOVED_MANGA_IDS = stringSetPreferencesKey("pending_removed_manga_ids")
     val SYNC_LAST_CHAPTER_PUSH_AT = longPreferencesKey("sync_last_chapter_push_at")
     val LOCAL_DATA_OWNER_ID = stringPreferencesKey("local_data_owner_id")
+    val SYNC_WRITER_ID = stringPreferencesKey("sync_writer_id")
     val COMICK_UPD_COUNTRIES   = stringSetPreferencesKey("comick_upd_countries")
     val COMICK_UPD_DEMOGRAPHICS = stringSetPreferencesKey("comick_upd_demographics")
     val COMICK_UPD_MATURE      = stringSetPreferencesKey("comick_upd_mature")
@@ -552,6 +553,27 @@ class SettingsRepository @Inject constructor(
     val syncLastChapterPushAt: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] ?: 0L }
 
     suspend fun setSyncLastChapterPushAt(millis: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] = millis }
+
+    /**
+     * Stabilní identita TOHOTO zařízení pro deterministický tie-break synchronizace
+     * (JIYU-05) - generuje se jednou a drží napříč syncy; dvě zařízení se rozhodují
+     * podle (updatedAt, writerId) lexikograficky, takže i milisekundově shodné zápisy
+     * konvergují ke stejnému stavu. Není to tajné ani uživatelské id - jen losovací mince.
+     */
+    val syncWriterId: Flow<String?> = dataStore.data.map { it[SettingsKeys.SYNC_WRITER_ID] }
+
+    suspend fun getOrCreateSyncWriterId(): String {
+        var existing: String? = null
+        dataStore.edit { prefs ->
+            existing = prefs[SettingsKeys.SYNC_WRITER_ID]
+            if (existing == null) {
+                val created = java.util.UUID.randomUUID().toString()
+                prefs[SettingsKeys.SYNC_WRITER_ID] = created
+                existing = created
+            }
+        }
+        return existing ?: error("sync writer id se nepodařilo zapsat")
+    }
 
     suspend fun addPendingRemovedMangaId(mangaId: String) = dataStore.edit { prefs ->
         val cleaned = (prefs[SettingsKeys.PENDING_REMOVED_MANGA_IDS] ?: emptySet())

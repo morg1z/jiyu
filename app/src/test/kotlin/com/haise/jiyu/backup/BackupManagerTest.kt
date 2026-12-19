@@ -281,9 +281,10 @@ class BackupManagerTest {
         assertEquals(listOf("m1" to "cat1"), parsed.categoryAssignments)
         assertEquals(1, parsed.skippedCount)
     }
-    private fun chapter(id: String, read: Boolean, lastReadAt: Long, lastPageRead: Int = 0) = ChapterEntity(
+    private fun chapter(id: String, read: Boolean, lastReadAt: Long, lastPageRead: Int = 0, progressUpdatedAt: Long = lastReadAt) = ChapterEntity(
         id = id, mangaId = "m1", sourceId = "src", url = "/$id", name = id, chapterNumber = 1f,
         dateUpload = 0L, read = read, lastPageRead = lastPageRead, lastReadAt = lastReadAt,
+        progressUpdatedAt = progressUpdatedAt,
     )
 
     @Test
@@ -299,6 +300,21 @@ class BackupManagerTest {
         assertEquals(true, merged.getValue("c1").read)
         assertEquals(7, merged.getValue("c1").lastPageRead)
         assertEquals(false, merged.getValue("c2").read)
+    }
+
+    @Test
+    fun `JIYU-02 - a fresh local unread survives a restore of an older backup`() {
+        // Lokální "označit nepřečteno" nuluje lastReadAt, ale progressUpdatedAt nese skutečný
+        // čas změny - stará záloha se stale-read stavem ho nesmí tiše vrátit zpět na přečteno.
+        val backup = listOf(chapter("c1", read = true, lastReadAt = 500L, progressUpdatedAt = 500L))
+        val local = mapOf(
+            "c1" to chapter("c1", read = false, lastReadAt = 0L, progressUpdatedAt = 900L),
+        )
+
+        val merged = keepNewerLocalProgress(backup, local).associateBy { it.id }
+
+        assertEquals(false, merged.getValue("c1").read)
+        assertEquals(900L, merged.getValue("c1").progressUpdatedAt)
     }
 
     @Test

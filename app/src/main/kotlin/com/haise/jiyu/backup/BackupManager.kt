@@ -25,6 +25,7 @@ import com.haise.jiyu.data.db.entity.ReadHistoryEntity
 import com.haise.jiyu.data.db.entity.SourceResolutionEntity
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.translate.manualEditId
+import com.haise.jiyu.translate.manualEditIdAware
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -214,6 +215,8 @@ class BackupManager @Inject constructor(
                 f("contentTypeVerified", m.contentTypeVerified)
                 f("detailFetchedAt",     m.detailFetchedAt)
                 f("lastChapterRefreshAt", m.lastChapterRefreshAt)
+                f("libraryStateChangedAt", m.libraryStateChangedAt)
+                f("libraryStateWriterId", m.libraryStateWriterId)
                 name("categoryIds").beginArray()
                 (d.categoryIdsByManga[m.id] ?: emptyList()).forEach { value(it) }
                 endArray()
@@ -242,6 +245,8 @@ class BackupManager @Inject constructor(
                 f("verifiedPageCount", c.verifiedPageCount ?: -1)
                 f("isFallbackSource", c.isFallbackSource)
                 f("fallbackChapterId", c.fallbackChapterId ?: "")
+                f("progressUpdatedAt", c.progressUpdatedAt)
+                f("progressWriterId", c.progressWriterId)
             }
 
             w.array("notes", d.notes) { n ->
@@ -283,6 +288,9 @@ class BackupManager @Inject constructor(
                 f("updatedAt",    t.updatedAt)
                 t.offsetXDp?.let { f("offsetXDp", it.toDouble()) }
                 t.offsetYDp?.let { f("offsetYDp", it.toDouble()) }
+                t.centerX?.let { f("centerX", it.toDouble()) }
+                t.centerY?.let { f("centerY", it.toDouble()) }
+                t.occurrenceOrdinal?.let { f("occurrenceOrdinal", it) }
             }
 
             w.array("readHistory", d.history) { h ->
@@ -393,7 +401,7 @@ class BackupManager @Inject constructor(
     private fun validateDownloadedChapters(chapters: List<ChapterEntity>): List<ChapterEntity> = chapters.map { c ->
         val localPath = c.localPath
         if (c.downloadStatus == DownloadStatus.DOWNLOADED && localPath != null &&
-            ChapterStorage.listPageUrls(context, localPath).isEmpty()
+            (!ChapterStorage.isManagedStoragePath(context, localPath) || ChapterStorage.listPageUrls(context, localPath).isEmpty())
         ) {
             c.copy(downloadStatus = DownloadStatus.NOT_DOWNLOADED, localPath = null, pageCount = 0)
         } else {
@@ -432,21 +440,24 @@ internal fun mergeCategoriesByName(
 }
 
 /**
- * Když má lokální kapitola novější `lastReadAt` než ta ze zálohy, ponechá se lokální stav čtení
- * (`read`, `lastPageRead`, `lastReadAt`, `lastScrollOffset`) - záloha se obnovuje typicky starší
- * než to, co uživatel mezitím přečetl.
+ * Když má lokální kapitola novější změnu progresu (`progressUpdatedAt` - JIYU-02) než ta ze zálohy,
+ * ponechá se lokální stav čtení - záloha se obnovuje typicky starší než to, co uživatel mezitím
+ * přečetl. Dřív se porovnávalo `lastReadAt` - jenže "označit nepřečteno" ho nuluje, takže čerstvé
+ * lokální UNREAD prohrálo proti starší záloze se stale-read stavem a obnova ho tiše vrátila zpět.
  */
 internal fun keepNewerLocalProgress(
     backupChapters: List<ChapterEntity>,
     localById: Map<String, ChapterEntity>,
 ): List<ChapterEntity> = backupChapters.map { b ->
     val local = localById[b.id]
-    if (local != null && local.lastReadAt > b.lastReadAt) {
+    if (local != null && local.progressUpdatedAt > b.progressUpdatedAt) {
         b.copy(
             read = local.read,
             lastPageRead = local.lastPageRead,
             lastReadAt = local.lastReadAt,
             lastScrollOffset = local.lastScrollOffset,
+            progressUpdatedAt = local.progressUpdatedAt,
+            progressWriterId = local.progressWriterId,
         )
     } else {
         b
@@ -575,6 +586,11 @@ internal fun parseBackupJson(json: String): ParsedBackup {
                 contentTypeVerified     = m.optBoolean("contentTypeVerified", false),
                 detailFetchedAt         = m.optLong("detailFetchedAt", 0L),
                 lastChapterRefreshAt    = m.optLong("lastChapterRefreshAt", 0L),
+                // Zalohy pred v50 tato pole nemaji - 0/"" je bezpecny default:
+                // effectiveLibraryStateChangedAt() padne zpet na addedAt, stejne
+                // jako backfill v MIGRATION_49_50.
+                libraryStateChangedAt   = m.optLong("libraryStateChangedAt", 0L),
+                libraryStateWriterId    = m.optString("libraryStateWriterId", ""),
             )
         val ids = m.optJSONArray("categoryIds") ?: JSONArray()
         entity to (0 until ids.length()).map { j -> entity.id to ids.getString(j) }
@@ -610,6 +626,10 @@ internal fun parseBackupJson(json: String): ParsedBackup {
             verifiedPageCount = c.optInt("verifiedPageCount", -1).takeIf { it >= 0 },
             isFallbackSource = c.optBoolean("isFallbackSource", false),
             fallbackChapterId = c.optString("fallbackChapterId").ifBlank { null },
+            // Zaloha pred v50: semanticke razitko zmeny progresu neznamena - backfill
+            // z lastReadAt (stejna konvence jako MIGRATION_49_50), writer neznamy.
+            progressUpdatedAt = c.optLong("progressUpdatedAt", c.optLong("lastReadAt", 0L)),
+            progressWriterId  = c.optString("progressWriterId", ""),
         )
     }
 
@@ -669,11 +689,18 @@ internal fun parseBackupJson(json: String): ParsedBackup {
         // cilem appky, stejne jako dela MIGRATION_43_44 pro existujici DB radky.
         val lang = t.optString("targetLanguage", "").ifEmpty { "Czech" }
         val orig = t.getString("originalText")
+        // JIYU-06: pozicni/ordinalni identita se prenasi v zaloze - bez ni by restore
+        // prepocital legacy id a dve nezavisle opravy duplicitnich replik by zkolabovaly
+        // do jedineho zaznamu (upsert REPLACE). Zalohy z verze <51 pole nemaji - radky
+        // zustanou legacy, coz odpovida jejich pivodni semantice.
+        val cx = if (t.has("centerX")) t.getDouble("centerX").toFloat() else null
+        val cy = if (t.has("centerY")) t.getDouble("centerY").toFloat() else null
+        val ord = if (t.has("occurrenceOrdinal")) t.getInt("occurrenceOrdinal") else null
         ManualTranslationEntity(
             // id se NEcte ze zalohy, ale prepocita z poli - stary zaznam ma id bez
             // jazyka, takze by ho delete podle manualEditId v novem formatu minul
             // a oprava by sla aplikovat, ale ne odstranit.
-            id           = manualEditId(t.getString("chapterId"), t.getInt("pageIndex"), lang, orig),
+            id           = manualEditIdAware(t.getString("chapterId"), t.getInt("pageIndex"), lang, orig, cx, cy, ord),
             chapterId    = t.getString("chapterId"),
             pageIndex    = t.getInt("pageIndex"),
             targetLanguage = lang,
@@ -682,6 +709,9 @@ internal fun parseBackupJson(json: String): ParsedBackup {
             updatedAt    = t.optLong("updatedAt", 0L),
             offsetXDp    = if (t.has("offsetXDp")) t.getDouble("offsetXDp").toFloat() else null,
             offsetYDp    = if (t.has("offsetYDp")) t.getDouble("offsetYDp").toFloat() else null,
+            centerX      = cx,
+            centerY      = cy,
+            occurrenceOrdinal = ord,
         )
     }
 

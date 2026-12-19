@@ -41,7 +41,9 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
     private fun get(url: String): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            // Web blokuje desktop UA (403 na vsech listing strankach - audit 2026-12-12),
+            // mobilni Android UA projde: listing/detail/obrazky vse 200 (overeno zive).
+            .header("User-Agent", SourceHttp.USER_AGENT_ANDROID)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8")
             .header("Accept-Language", "en-US,en;q=0.9")
             .build()
@@ -50,7 +52,12 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
 
     private fun parseListing(doc: Document): List<SManga> =
         doc.select("div.cbpLline").mapNotNull { row ->
-            val link = row.selectFirst("a[itemprop=name]") ?: return@mapNotNull null
+            // Web 2026-12 prenesl itemprop="name" z <a> do <span> uvnitr odkazu tridy "ya"
+            // (audit: listing 200/OK, ale parsovani vracelo 0). Primarni selektor je novy
+            // tvar, fallback stary pro pripadne archivni stranky v puvodnim markupu.
+            val link = row.selectFirst("a.ya[href*=dlid]")
+                ?: row.selectFirst("a[itemprop=name]")
+                ?: return@mapNotNull null
             val href = link.attr("href").ifBlank { return@mapNotNull null }
             val dlid = Regex("""dlid=(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
             SManga(
