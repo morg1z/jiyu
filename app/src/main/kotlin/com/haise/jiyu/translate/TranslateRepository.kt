@@ -2672,7 +2672,7 @@ class TranslateRepository @Inject constructor(
          *   rozpoznala jako japanstina/korejstina a OCR bylo neprelozitelne rusivo
          *   ('F대호표E물교곱거'). Zmena OCR vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 56
+        internal const val PIPELINE_VERSION = 57
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

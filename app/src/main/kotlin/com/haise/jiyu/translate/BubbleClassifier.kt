@@ -447,6 +447,23 @@ object BubbleClassifier {
      *     bublina takhle nevypadá ani u dlouhé replity.
      */
     private fun looksLikeWatermark(raw: RawTextBlock, core: String): Boolean {
+        // Rohový mikrotext: jednořádkový nápis s výškou řádku pod 1% stránky těsně u
+        // horního/dolního okraje a bez obrysu bubliny. Vydavatelské/scanlační microtagy
+        // ("RATED T+", corner-logo čtené jako "Image", zkomoleniny watermarku) - legitimní
+        // dialog v tehle velikosti a poloze nikdy nestojí: v produkční diagnostice
+        // (2000+ bublin přes mangu/manhwu/manhua i comics) pravidlo trefilo jen tenhle
+        // šum. Bez `shape` podmínky - skutečná bublina s obrysem je obsah, ne nálepka.
+        // Pozice se meri na stred radky: mikrotext vypaleny do spodniho okraje typicky
+        // zacina az uvnitr pasma (topF 94.2%, bottomF 94.9%), takze podminka "bottomF za
+        // hranici pasma" by ho minula o desetiny procenta.
+        val centerY = (raw.topF + raw.bottomF) / 2f
+        if (raw.shape == null && raw.lineCount == 1 &&
+            raw.nativeLineHeightF > 0f && raw.nativeLineHeightF < EDGE_MICROTEXT_MAX_LINE_HEIGHT &&
+            (centerY < EDGE_MICROTEXT_EDGE_FRACTION || centerY > 1f - EDGE_MICROTEXT_EDGE_FRACTION)
+        ) {
+            return true
+        }
+
         // Doména jako souvislý token v textu SE mezerami ("SIRENSCANS.COM" samotnou bublinu
         // tvoří). Zřetězený tvar sem nesmí jako první: vznikla by z něj falešná doména tam,
         // kde věta končí tečkou a další začíná slovem shodným s TLD - "FORGET THIS. I OWE
@@ -478,6 +495,12 @@ object BubbleClassifier {
         }
         return false
     }
+
+    /** Smycka [looksLikeWatermark]: maximalni vyska radky (zlomek stranky) rohoveho mikrotextu. */
+    private const val EDGE_MICROTEXT_MAX_LINE_HEIGHT = 0.01f
+
+    /** Smycka [looksLikeWatermark]: jak blizko horniho/dolniho okraje musi mikrotext byt. */
+    private const val EDGE_MICROTEXT_EDGE_FRACTION = 0.06f
 
     private const val WATERMARK_MIN_OVERLAP_CHARS = 4
     private const val WATERMARK_MAX_NORMALIZED_LENGTH = 24
