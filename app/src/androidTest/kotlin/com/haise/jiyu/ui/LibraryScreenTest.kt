@@ -91,14 +91,13 @@ class LibraryScreenTest {
     }
 
     @Test
-    fun bottomNavigation_showsFiveDestinations_andSettingsInHeader() {
+    fun bottomNavigation_showsFiveDestinations() {
         composeRule.awaitText(text(R.string.library_search_placeholder))
         composeRule.onNodeWithText(text(R.string.main_screen_tab_library)).assertIsSelected()
         composeRule.onNodeWithText(text(R.string.main_screen_tab_list)).assertIsDisplayed()
         composeRule.onNodeWithText(text(R.string.main_screen_tab_updates)).assertIsDisplayed()
         composeRule.onAllNodesWithText(text(R.string.main_screen_tab_browse)).onFirst().assertExists()
         composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().assertExists()
-        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).assertIsDisplayed()
     }
 
     @Test
@@ -150,7 +149,7 @@ class LibraryScreenTest {
     @Test
     fun navigateToSettings_works() {
         composeRule.awaitText(text(R.string.library_search_placeholder))
-        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().performClick()
         val sources = text(R.string.settings_main_sources_title)
         composeRule.awaitText(sources)
         composeRule.onNodeWithText(sources).assertIsDisplayed()
@@ -160,7 +159,7 @@ class LibraryScreenTest {
     fun switchingStyle_keepsLayoutAndUpdatesWithoutRecreatingActivity() {
         composeRule.awaitText(text(R.string.library_search_placeholder))
         val activity = composeRule.activity
-        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().performClick()
         composeRule.awaitText(text(R.string.settings_main_appearance_title))
         composeRule.onNodeWithText(text(R.string.settings_main_appearance_title)).performClick()
         composeRule.awaitText(text(R.string.app_style_glass))
@@ -205,7 +204,7 @@ class LibraryScreenTest {
         composeRule.awaitText(search)
         val settings = composeRule.activity.settings
         val initial = runBlocking { settings.libraryLayoutMode.first() }
-        composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+        composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().performClick()
         val appearance = text(R.string.settings_main_appearance_title)
         composeRule.awaitText(appearance)
         composeRule.onNodeWithText(appearance).performClick()
@@ -222,7 +221,7 @@ class LibraryScreenTest {
             composeRule.onNode(hasText(text(R.string.main_screen_tab_library)) and hasClickAction()).performClick()
             composeRule.awaitText(search)
             composeRule.onNodeWithText(search).assertIsDisplayed()
-            composeRule.onNodeWithContentDescription(text(R.string.settings_title)).performClick()
+            composeRule.onAllNodesWithText(text(R.string.main_screen_tab_settings)).onFirst().performClick()
             composeRule.awaitText(appearance)
             composeRule.onNodeWithText(appearance).performClick()
             awaitSelection(other)
