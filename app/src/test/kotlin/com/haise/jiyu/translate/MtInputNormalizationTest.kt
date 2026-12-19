@@ -123,6 +123,19 @@ class MtInputNormalizationTest {
         assertEquals("|", normalizeMtInput("|", enWords))
     }
 
+    @Test
+    fun `backslash noise inside CJK text is stripped`() {
+        // Zivy nalez (yaoshenji str. 7): OCR cte tahy kresby jako zpetna lomitka uvnitr
+        // CJK textu ('我居然回! 到了过去 \\!不是梦 吧?') a GT je kopiruje do prekladu
+        // ('ZURUCKGEKEHRT \! ES IST KEIN TRAUM'). Zpetne lomitko v bezne CJK mozne
+        // vubec neexistuje - v latince ho stripovat nesmime (cesty/regex v systemovych
+        // mangach), proto scope jen na texty s han znaky.
+        assertEquals("我居然回! 到了过去 !不是梦 吧?", normalizeMtInput("我居然回! 到了过去 \\!不是梦 吧?", enWords))
+        assertEquals("这是哪儿", normalizeMtInput("这\\是哪儿", enWords))
+        // Latinka zustava netknuta.
+        assertEquals("C:\\TEMP", normalizeMtInput("C:\\TEMP", enWords))
+    }
+
 }
 
 class MtVerbatimEchoTest {
