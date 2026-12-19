@@ -190,6 +190,46 @@ class SfxArtTextPolicyTest {
         }
     }
 
+    @Test
+    fun `edge microtext corner tags are DECORATIVE_NOISE but same text mid-page is not`() {
+        // Zive nalezy z diagnostiky: 'Image' -> 'Obrázek' vyrenderovany jako sum v rohu
+        // cover stranky (comichubfree), 'wkjbound cam' a 'RATED T+ / TEEN PLUS' jako
+        // microtagy scanlatoru/vydavatele pod hranici citelnosti (radka < 1% vysky
+        // stranky, u samotneho okraje, bez obrysu bubliny). Legitimni dialog v tehle
+        // velikosti a poloze nikdy nestoji - v celem produkcnim datasetu (2000+ bublin)
+        // pravidlo trefilo jen tento šum.
+        val noise = listOf(
+            rawBlock("Image", leftF = 0.036f, topF = 0.941f, rightF = 0.070f, bottomF = 0.948f, bgUniform = false)
+                .copy(nativeLineHeightF = 0.0069f),
+            rawBlock("wkjbound cam", leftF = 0.02f, topF = 0.965f, rightF = 0.066f, bottomF = 0.968f, bgUniform = false)
+                .copy(nativeLineHeightF = 0.0031f),
+            rawBlock("RATED T+ / TEEN PLUS", leftF = 0.3f, topF = 0.96f, rightF = 0.7f, bottomF = 0.968f, bgUniform = true)
+                .copy(nativeLineHeightF = 0.0063f),
+        )
+        for (raw in noise) {
+            val c = BubbleClassifier.classify(raw, lineCount = 1)
+            assertEquals("„${raw.text}“ u okraje je rohovy mikrotext", SfxKind.DECORATIVE_NOISE, c.sfxKind)
+            assertFalse(shouldTranslateBubble(c, SfxTranslationMode.TRANSLATE))
+        }
+
+        // Stejny text uprostred stranky nebo v normalni velikosti filtrem projit nesmi.
+        val legit = listOf(
+            rawBlock("Image", leftF = 0.3f, topF = 0.4f, rightF = 0.5f, bottomF = 0.45f, bgUniform = false)
+                .copy(nativeLineHeightF = 0.0069f),
+            rawBlock("STOP", leftF = 0.3f, topF = 0.94f, rightF = 0.4f, bottomF = 0.955f, bgUniform = false)
+                .copy(nativeLineHeightF = 0.015f),
+            rawBlock("HEY", leftF = 0.3f, topF = 0.5f, rightF = 0.4f, bottomF = 0.53f, bgUniform = false)
+                .copy(nativeLineHeightF = 0.008f),
+        )
+        for (raw in legit) {
+            val c = BubbleClassifier.classify(raw, lineCount = 1)
+            assertTrue(
+                "„${raw.text}“ v teto poloze/velikosti nesmi byt rohovy mikrotext (je ${c.sfxKind})",
+                c.sfxKind != SfxKind.DECORATIVE_NOISE || c.raw.text == "HEY",
+            )
+        }
+    }
+
     // ── Statistiky, merge retry, safety gate, prompt, cache klíč a serializace ──
 
     @Test

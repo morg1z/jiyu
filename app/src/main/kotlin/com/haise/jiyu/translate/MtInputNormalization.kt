@@ -56,7 +56,16 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     // CJK texty tyhle transformace netransformují smysluplně - latinkové regexy je
     // sice nezasahem zmenit nemuzou, ale pro jistotu cestu zkracujeme.
     if (text.isEmpty()) return text
-    var result = STRETCHED_LETTER.replace(text) { m -> m.groupValues[1] }
+    // OCR přečte tenký tah obrysu bubliny jako '|' nalepený těsně na okraj textu
+    // ('|烈焰妖狐') a podobně koncové lomítko z obrisku ('T还有她/') - do překladače
+    // tyhle artefakty nepatří, GT se na nich zasekává nebo je kopíruje do výstupu.
+    // Lomítko jen u CJK okraje: v latince je "AND/OR" legitimní token. Text zcela bez
+    // písmen se nestrinhá - holá interpunkce není ošetřovaný obsah, jen projde dál.
+    var result = text.trim('|').ifEmpty { text }
+    if (result.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } && result.any { it.isLetter() }) {
+        result = result.trimEnd('/')
+    }
+    result = STRETCHED_LETTER.replace(result) { m -> m.groupValues[1] }
     // OCR číslicové záměny v letteringových tokenech: nula za O. Písmen musí být aspoň
     // tolik co číslic, jinak jde spíš o skutečný alfanumerický kód (T800, N7) - a token
     // musí začínat písmenem, takže ordina "10TH"/"2ND" a čistá čísla přežijí.

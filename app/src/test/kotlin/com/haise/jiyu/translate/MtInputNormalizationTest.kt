@@ -105,6 +105,24 @@ class MtInputNormalizationTest {
         // konzervativne jen velka pismena (comics lettering) - lowercase mix nechame
         assertEquals("g0", normalizeMtInput("g0", enWords))
     }
+    @Test
+    fun `edge pipes from border misreads are stripped before translation`() {
+        // Zive nalezy: OCR cte tenky tah obrysu bubliny jako '|' nalepeny na okraj textu
+        // ('|烈焰妖狐' v manhua, '|FLAMMENDAMONENFUCHS' pak v prekladu), podobne lomitko
+        // z obrisku ('T还有她/'). Znak zustane v originale pro flip, ale do prekladace
+        // nema co posilat - GT se nad nim zasekava nebo ho kopiruje do vysledku.
+        assertEquals("烈焰妖狐", normalizeMtInput("|烈焰妖狐", enWords))
+        assertEquals("FLAME FOX", normalizeMtInput("|FLAME FOX", enWords))
+        assertEquals("烈焰妖狐", normalizeMtInput("烈焰妖狐|", enWords))
+        assertEquals("哇", normalizeMtInput("||哇|", enWords))
+        // Lomitko jen na okraji CJK bloku - uvnitr latinkoveho textu ("AND/OR", "1/2") zustava.
+        assertEquals("这是哪儿", normalizeMtInput("这是哪儿/", enWords))
+        assertEquals("AND/OR", normalizeMtInput("AND/OR", enWords))
+        assertEquals("1/2", normalizeMtInput("1/2", enWords))
+        // Samotna interpunkce bez pismen se nestrinha - neni co prekladat, ale tvar zustane.
+        assertEquals("|", normalizeMtInput("|", enWords))
+    }
+
 }
 
 class MtVerbatimEchoTest {
@@ -135,5 +153,6 @@ class MtVerbatimEchoTest {
         assertFalse(isMtVerbatimEcho("...", "..."))
         assertFalse(isMtVerbatimEcho("123", "123"))
     }
+
 
 }
