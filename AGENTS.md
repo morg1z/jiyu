@@ -100,6 +100,24 @@ s `thought_level: "xhigh"` (extra effort).
 - Známé meze: roztroušená drama sazba má neopravitelný OCR šum (ONENMELMING,
   AINTOHH2) — vyžadovalo by vision LLM; text-na-kresbě se občas maskuje neúplně.
 
+## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
+
+- **Stíny znaků v husté CJK sazbě na textuře** (top long-tail): produkční capture
+  dokazuje, že uniformní bubliny se mažou čistě, ale text na textuře (pergamen,
+  kresba) zůstává jako čitelný duch. Mechanismus: maska kryje tahy (harness měří
+  0% nepokrytých tmavých pixelů), ale (a) suppressTextureNoise rollback se na
+  hustých sloupcích kanji nad texturou stále aktivuje — uniformity gate kryje jen
+  uniformní interiéry, textura gate chybí — a (b) antialiasingové haldy kolem tahů
+  kontaminují fill donory, takže inpaint rekonstruuje šedou stopu ve tvaru znaků.
+  Harness MaskHarnessTest nemá pro iteraci dostatečnou věrnost (donory z okrajů
+  cropu dominují) — iterovat je třeba přes produkční capture crops.
+- **OCR šum v CJK překladech**: ML Kit plete podobné znaky (烈焰→烈炮='KANONE',
+  捕捉→'VON TOM GEFANGENEN'). Žádná levná oprava — slovníkový lint jednoslovné
+  chyby nechytí. Reálnou opravou je jen lepší recognizer/vision LLM.
+- **Art-text inflace (OPRAVENO v commitu layout fix)**: layoutHeuristic vertikální
+  expanze k sousedovi zahazovala bgUniform diskriminaci — text-na-kresbě se
+  roztáhl přes celý panel a záplata ho zničila. Teď nonuniform=malá rezerva vždy.
+
 ## Testovací workflow na telefonu (adb ADB_DEVICE)
 
 - Debug balíček `com.haise.jiyu.debug` — release `com.haise.jiyu` je bez logů!

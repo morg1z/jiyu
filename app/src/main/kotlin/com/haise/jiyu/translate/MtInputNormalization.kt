@@ -62,8 +62,16 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     // Lomítko jen u CJK okraje: v latince je "AND/OR" legitimní token. Text zcela bez
     // písmen se nestrinhá - holá interpunkce není ošetřovaný obsah, jen projde dál.
     var result = text.trim('|').ifEmpty { text }
-    if (result.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN } && result.any { it.isLetter() }) {
+    val hasHan = result.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+    if (hasHan && result.any { it.isLetter() }) {
         result = result.trimEnd('/')
+    }
+    // OCR čte tahy kresby jako zpětná lomítka uvnitř CJK textu ('到了过去 \\!不是梦') a GT
+    // je kopíruje do překladu ('ZURÜCKGEKEHRT \! ES IST'). Zpětné lomítko v běžné CJK
+    // sazbě neexistuje - na rozdíl od lomítka, které se v CJK interpunkci občas objeví.
+    // Scope jen na han kontext: v latince může jít o cestu/regex v systémových mangach.
+    if (hasHan) {
+        result = result.replace("\\", "")
     }
     result = STRETCHED_LETTER.replace(result) { m -> m.groupValues[1] }
     // OCR číslicové záměny v letteringových tokenech: nula za O. Písmen musí být aspoň
