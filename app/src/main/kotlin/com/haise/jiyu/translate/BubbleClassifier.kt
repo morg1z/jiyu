@@ -347,7 +347,14 @@ object BubbleClassifier {
         // ("CRASH", "FWOOSH", "RUMBLE") chytá pořád seznam sfxWords/collapsedSfxWords výš;
         // krátké zvuky ("THUD", "POW", "BANG") a všechny bezesamohláskové (viz pravidlo výš)
         // zůstávají chycené tady.
+        // Latinkovy scope je nezbytny stejne jako u pravidla o samohlaskach vyse -
+        // bez nej podminka "zadna latinska samohlaska" plati pro KAZDY ciste CJK text
+        // (hanzi/kana/hangul latinskou samohlasku nemaji nikdy) a pravidlo spolkne
+        // veskere kratke CJK repliky nad kresbou. Pro CJK je <=6 znaku cela veta
+        // - audit manhuy (Twmanga yaoshenji): '这是哪儿', '最后力战而亡', '好厉害' se
+        // klasifikovaly jako SFX a nikdy neputovaly do prekladu.
         if (!raw.bgUniform && letters.isNotEmpty() && letters.length <= 6 && !core.contains(' ') &&
+            letters.all { it.code <= MAX_LATIN_CODE } &&
             upperCore !in commonShortWordsNotSfx &&
             (letters.length <= 4 || letters.none { it.uppercaseChar() in LATIN_VOWELS })
         ) {
