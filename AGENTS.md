@@ -79,18 +79,26 @@ s `thought_level: "xhigh"` (extra effort).
   (gemini/openrouter/groq/mistral) je nedostupná. Překlady obsluhuje **keyless
   Google Translate web tier** (`GoogleWebTranslateClient`), poslední záchrana ML Kit.
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
-- PIPELINE_VERSION=50 — bumpnutí invaliduje cache překladů, nutné při změně
-  mergedText/překladových výstupů. Changelog je u konstanty v TranslateRepository.
+- PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
+  mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
+  POZOR: layout/render geometrie (TranslationLayout, fitter) se počítá render-time,
+  změny tam bump nepotřebují.
 - **normalizeMtInput**: GT potřebuje slovníkové tvary — protáhlá písmena kolabují
   ("PAAATHETIC"→"PATHETIC"), pomlčkové dělení se spojuje s důkazem z
   `assets/en_wordlist_full.txt` (76k tvarů; 20k frekvenční slovník nestačí).
+  Stripuje i okrajové pipe/lomítko artefakty z OCR tahů obrysu ('|烈焰妖狐') —
+  používá se v GT i ML Kit tieru (v58).
 - Versálkový vstup se lowercasuje před GT (slang/idiomy), český lint zahazuje
   podezřelé výstupy (1/3+ tokenů mimo slovník) — u krátkých textů citlivé.
 - mergeNearbyLines: split proplatených výškových clusterů (drama stránky),
   stat-box/emphasis zůstávají; mergeArtCaptionBlocks má bang-veto a gap 0,7 řádku.
+- CJK matice (v51–v56): GT fallback pro novely, zh-TW kód, verbatim echo detekce,
+  bgUniform SFX pravidlo jen pro latinku (CJK krátké repliky jinak nepreložené),
+  auto-detekce recognizeru s kana-gate (čínská manhua dřív padla do japonštiny).
+- Maska husté CJK sazby: uniformity-gate rollbacku vybuchu masky (TextPatch) —
+  bez ní tahy kanji prostupovaly záplatou.
 - Známé meze: roztroušená drama sazba má neopravitelný OCR šum (ONENMELMING,
-  AINTOHH2) — vyžadovalo by vision LLM; watermark micro-fragmenty (MANGA STREAM)
-  občas projdou jako minibubliny.
+  AINTOHH2) — vyžadovalo by vision LLM; text-na-kresbě se občas maskuje neúplně.
 
 ## Testovací workflow na telefonu (adb ADB_DEVICE)
 
