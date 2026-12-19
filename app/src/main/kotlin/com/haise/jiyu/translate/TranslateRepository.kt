@@ -561,8 +561,11 @@ class TranslateRepository @Inject constructor(
             }
         }
         // Když jsou odstavení všichni cloud provideři, nemá smysl volat jejich řetězec,
-        // ale on-device překlad (ML Kit) se zkusí jako poslední možnost, když je k dispozici.
-        if (providerHealth.allUnavailable() && groqClient.isConfigured) throw RateLimitedException()
+        // ale on-device překlad (ML Kit) a keyless Google Web se zkusí jako poslední možnost.
+        // Dřív se tu házelo RateLimitedException - to zabíjelo překlad i tehdy, když keyless
+        // zálohy mohly normálně obsloužit (GT/ML Kit proxy vůbec nepoužívají). Kroky řetězce
+        // se díky ProviderHealth přeskočí samy až na ty keyless, takže žádná hlídka není
+        // potřeba - zde záměrně nic neházíme.
 
         // Stejný strop jako v translateChapter - bez něj by jedna zaseklá síťová odpověď
         // (viz komentář tam, až 180s na jeden obrázek) nechala appku bez zpětné vazby
@@ -1182,7 +1185,9 @@ class TranslateRepository @Inject constructor(
                 englishWords = enOcrDictionary(),
             )
             val dense = isDenseTextPage(cls)
-            onOcrProgress(ocrDone.incrementAndGet(), uncached.size)
+            val doneCount = ocrDone.incrementAndGet()
+            Log.d("TranslateRepository", "ocr page $pageIndex: outcome=$ocrOutcome bubbles=${cls.size} ($doneCount/${uncached.size})")
+            onOcrProgress(doneCount, uncached.size)
             PageOcrResult(
                 pageIndex,
                 if (dense) cls.map { it.asPreservedBlock() } else cls,
@@ -1258,13 +1263,18 @@ class TranslateRepository @Inject constructor(
         var chapterUntranslated = 0
 
         chunkPages(translatable, bubblesByPage).forEachIndexed { chunkIndex, chunk ->
-            // Zbytek kapitoly by jen rychle "doběhl" s prázdnými výsledky - radši srozumitelná
-            // hláška o limitu. Viz [ProviderHealth.allUnavailable]. Check musi byt PRED
-            // delay(800) - s mrtvym retezcem se zbytecne cekalo 800 ms na kazdy chunk
-            // (audit TR-15).
-            if (providerHealth.allUnavailable() && groqClient.isConfigured) throw RateLimitedException()
+            // Dřív tu bývalo throw RateLimitedException při allUnavailable - to po opravě
+            // DNS-odstavování (UnknownHost -> markAllUnavailable) zabíjelo celou kapitolu
+            // hned po první dávce, přestože keyless zálohy (GT/ML Kit) mohou překládat dál:
+            // první chain-walk odstavil všechny proxy providery, druhá dávka na guardu
+            // chcípla a kapitola zamrzla (změřeno: 1 batch hotový, pak mrtvo). Kroky na
+            // odstavené providery se přeskakují samy přes ProviderHealth, takže zbytek
+            // kapitoly nikdy "nedoběhne naprázdno" - dojde na GT/ML Kit, které proxy
+            // nesdílejí. 800ms prodleva mezi dávky zůstává jako šetrnost k keyless GT.
+            // Skutečné 429 proxy se hlásí z klientů přímo (RateLimitedException výjimkou).
             if (chunkIndex > 0) delay(800L)
             val flatBubbles = chunk.flatMap { bubblesByPage.getValue(it) }
+            Log.d("TranslateRepository", "chapter batch $chunkIndex start: pages=$chunk bubbles=${flatBubbles.size}")
 
             // Stejný fallback řetězec jako translatePage - viz komentář tam ("ultra" prompt
             // přes Groq schválně vynechaný kvůli malému dennímu tokenovému rozpočtu
@@ -1323,6 +1333,7 @@ class TranslateRepository @Inject constructor(
             // s prázdným obsahem a chyba byla neviditelná (hlášená stránka s dialogem,
             // co "prostě neměla překlad"). Do cache se nic nezapíše - další běh je
             // zkusí znovu jako uncached.
+            Log.d("TranslateRepository", "chapter batch $chunkIndex chain done: ${chainBlocks.size} blocks")
             if (chainBlocks.isEmpty()) {
                 for (pageIndex in chunk) {
                     TranslationDiagnostics.recordPage(context, chapterId, pageIndex, targetLanguage, bubblesByPage[pageIndex].orEmpty(), emptyList(), note = "chain_empty", ocrRawCount = ocrRawCounts[pageIndex] ?: 0)

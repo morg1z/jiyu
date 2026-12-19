@@ -48,8 +48,23 @@ import org.json.JSONArray
  */
 @Singleton
 class GoogleWebTranslateClient @Inject constructor(
-    @TranslateProxyHttpClient private val httpClient: OkHttpClient,
+    @TranslateProxyHttpClient baseHttpClient: OkHttpClient,
 ) {
+
+    /**
+     * Odvozený klient s TĚSNÝMI timeouty - sdílí connection pool se základním, ale
+     * nezdědí jeho 120s readTimeout laděný na pomalé LLM odpovědi proxy. Keyless GT
+     * endpoint při throttlingu umí spojení přijmout a nikdy neodpovědět - se zděděným
+     * timeoutem by jediný chunk visel 2x150s na dávku a překlad kapitoly se tvářil
+     * mrtvě. Zdravá odpověď gtx je řádově stovky ms (změřeno 0.74s z telefonu i s
+     * režií), takže 20s strop je velkorysý a přitom odsekne mrtvá spojení.
+     */
+    private val httpClient: OkHttpClient = baseHttpClient.newBuilder()
+        .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+        .readTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+        .writeTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+        .build()
 
     /**
      * Přeloží sadu textů. Vrací seznam stejné délky jako vstup (null = konkrétní řetězec
