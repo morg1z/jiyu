@@ -354,8 +354,21 @@ tasks.register("buildRustCore") {
             logger.warn("buildRustCore: NDK llvm bin nenalezen: $ndkBin - preskakuji")
             return@doLast
         }
+        // Android targety se instaluji pres `rustup target add` - CI runnery ani vyvojarske
+        // stroje je nemusi mit (cargo build pak spadne s E0463 "can't find crate for core").
+        // Stejne jako chybejici cargo/NDK/linker je to opportunisticky skip, ne hard fail.
+        // Kdyz rustup vubec neni (systemove balickovany rust), build se zkusmo pokusi -
+        // target mohl byt nainstalovan jinak.
+        val installedTargets = try {
+            val p = ProcessBuilder("rustup", "target", "list", "--installed").start()
+            if (p.waitFor() == 0) p.inputStream.bufferedReader().readText() else null
+        } catch (_: Exception) { null }
         rustAbiMap.forEach { (abi, pair) ->
             val (triple, linker) = pair
+            if (installedTargets != null && !installedTargets.lines().any { it.trim() == triple }) {
+                logger.warn("buildRustCore: rust target $triple neni nainstalovany (rustup target add $triple) - ABI $abi preskakuji")
+                return@forEach
+            }
             val linkerPath = File(ndkBin, linker)
             if (!linkerPath.exists()) {
                 logger.warn("buildRustCore: linker $linker nenalezen - ABI $abi preskakuji")
