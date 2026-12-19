@@ -92,6 +92,28 @@ internal fun isUsableTranslation(translation: GeminiBubbleTranslation?, expected
 }
 
 /**
+ * Verbatim echo pro MT tier (GoogleWeb): keyless endpoint na velmi krátké CJK fragmenty
+ * ("哇", "好厉害", "黄金") občas odpoví echem vstupu místo překladu. Latinkové cíle
+ * nikdy legitimně neobsahují hanzi/kana/hangul, takže na CJK vstupu je přesná shoda
+ * nepřeklad v JAKÉKOLI délce - delkový floor [MIN_VERBATIM_LENGTH] platí jen pro
+ * latinku, kde krátké tokeny ("OK") echo legitimně používají.
+ */
+internal fun isMtVerbatimEcho(input: String, output: String): Boolean {
+    val o = input.trim()
+    val t = output.trim()
+    if (t.isEmpty() || !o.any { it.isLetter() }) return false
+    if (o == t && o.any { c ->
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.HAN, Character.UnicodeScript.HIRAGANA,
+                Character.UnicodeScript.KATAKANA, Character.UnicodeScript.HANGUL -> true
+                else -> false
+            }
+        }
+    ) return true
+    return isSuspiciousVerbatimCopy(o, t)
+}
+
+/**
  * "Přeložený" text je (až na velikost písmen/okrajové mezery) doslova stejný jako originál -
  * u českého cíle to skoro nikdy neni skutečný překlad, spíš znamka, že model text jen
  * zkopíroval, aniž by dodržel "ŠEST PRAVIDEL" z promptu (viz GeminiUltraPrompt sekce
