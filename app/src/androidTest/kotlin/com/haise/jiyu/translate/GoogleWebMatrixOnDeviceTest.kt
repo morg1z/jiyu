@@ -42,7 +42,14 @@ class GoogleWebMatrixOnDeviceTest {
             )
             val first = result?.firstOrNull()
             Log.i("GTMatrix", "en->$target: $first")
-            if (first.isNullOrBlank() || first == "The sword is not for revenge.") {
+            // en->en je degenerovaný pár: "překlad" do stejného jazyka JE originál a prázdná/
+            // null odpověď by byla chyba. U ostatních cílů verbatim echo znamená neúspěch.
+            val ok = if (target == "English") {
+                !first.isNullOrBlank()
+            } else {
+                !first.isNullOrBlank() && first != "The sword is not for revenge."
+            }
+            if (!ok) {
                 failures += "$target -> ${first ?: "null"}"
             }
         }
