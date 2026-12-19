@@ -1282,7 +1282,8 @@ class TranslateRepository @Inject constructor(
             val chunkModels = mutableListOf<String>()
             val onModel: (String?) -> Unit = { m -> if (m != null) chunkModels += m }
             val chainBlocks = if (!groqClient.isConfigured) {
-                translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) ?: emptyList()
+                translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx)
+                    ?: translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) ?: emptyList()
             } else if (targetLanguage == "Czech") {
                 translateChain(
                     // První Gemini krok degradovaný model ODMÍTNE, když je po cestě
@@ -1302,6 +1303,7 @@ class TranslateRepository @Inject constructor(
                     // lepší než žádný - skipHealthCheck, protože první krok providera
                     // za degradaci mohl odstavit.
                     { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                    { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                     { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
             } else {
@@ -1310,6 +1312,7 @@ class TranslateRepository @Inject constructor(
                     { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                    { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                     { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
             }
@@ -2019,6 +2022,7 @@ class TranslateRepository @Inject constructor(
         val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
         if (toTranslate.isEmpty()) return classified.map { sfxBlock(it) }
 
+        android.util.Log.d("GoogleWebTranslate", "tier entered: ${toTranslate.size} bubbles target=$targetLanguage")
         val translations = try {
             googleWebClient.translate(
                 texts = toTranslate.map { it.raw.text },
@@ -2031,7 +2035,11 @@ class TranslateRepository @Inject constructor(
         } catch (e: Exception) {
             e.report("translate:googleweb")
             return null
-        } ?: return null
+        } ?: run {
+            android.util.Log.d("GoogleWebTranslate", "tier result: null (client global failure)")
+            return null
+        }
+        android.util.Log.d("GoogleWebTranslate", "tier result: ${translations.count { !it.isNullOrBlank() }}/${translations.size} nonblank")
         if (translations.all { it.isNullOrBlank() }) return null
         // Poziční párování - stejná pojistka jako translateOnDevice (TR-7).
         if (translations.size != toTranslate.size) return null
