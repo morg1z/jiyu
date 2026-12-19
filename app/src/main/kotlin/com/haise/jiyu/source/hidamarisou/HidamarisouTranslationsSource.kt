@@ -23,6 +23,7 @@ import org.jsoup.Jsoup
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 /**
  * hidamarisoutranslations.com - obycejny WordPress blog (NE manga tema), kazda
@@ -239,7 +240,7 @@ class HidamarisouTranslationsSource @Inject constructor(private val client: OkHt
         try {
             val json = org.json.JSONObject(get("${chapter.url}?_fields=content"))
             val html = json.optJSONObject("content")?.optString("rendered").orEmpty()
-            val text = Jsoup.parse(html).text().trim()
+            val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

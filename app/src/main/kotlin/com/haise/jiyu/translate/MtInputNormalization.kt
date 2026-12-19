@@ -12,6 +12,12 @@ package com.haise.jiyu.translate
  *     na 1 písmeno dává slovníkový tvar ("pathetic" -> "ubohý"). Běžná anglická/česká slova
  *     nemají trojnásobná písmena, takže kolaps je bezpečný (dvojité "ll"/"tt" se nesahejí).
  *
+ *  3) ČÍSLICE MÍSTO PÍSMEN ve velkých letteringových tokenech ("D0", "G0", "B0T") -
+ *     comics fonty (CC WildWords a spol.) ML Kit čte O jako 0. GT "D0" nezná a vrátí
+ *     verbatim, zatímco "DO" přeloží. Opravuje se jen nula a jen v tokenu začínajícím
+ *     písmenem, kde písmen není méně než číslic - "T800" (1 písmeno, 3 číslice) ani
+ *     ordina "10TH" (začíná číslicí) se opravou nezasáhnou.
+ *
  *  2) POMLČKOVÉ DĚLENÍ SLOV ("KID-NAPPED" ze zalomení "KID-"/"NAPPED") - letteringové
  *     zalomení přežije OCR merge jako jeden token s pomlčkou. LLM to přečte, ale GT
  *     "kid-napped" přeloží nesmyslně ("podřimovaný"!), zatímco "kidnapped" správně
@@ -32,6 +38,13 @@ package com.haise.jiyu.translate
  */
 private val STRETCHED_LETTER = Regex("([A-Za-z])\\1{2,}", RegexOption.IGNORE_CASE)
 
+/**
+ * Letteringový token: začíná VELKÝM latinkovým písmenem a pokračuje jen velkými
+ * písmeny/číslicemi. Záměrně uppercase-only - comics lettering je all-caps a v lowercase
+ * textu je riziko zásahu do legitimního identifikátoru (např. "sha256sum") větší než přínos.
+ */
+private val ALNUM_UPPER_TOKEN = Regex("\\b[A-Z][A-Z0-9]*\\b")
+
 /** Token s jedinou pomlčkou uvnitř (ne na okraji) - kandidát na zalomené slovo. */
 private val HYPHENATED_TOKEN = Regex("(?<![^\\s\\p{L}])(\\p{L}{2,})-(\\p{L}{2,})(?![\\p{L}])")
 
@@ -44,6 +57,15 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     // sice nezasahem zmenit nemuzou, ale pro jistotu cestu zkracujeme.
     if (text.isEmpty()) return text
     var result = STRETCHED_LETTER.replace(text) { m -> m.groupValues[1] }
+    // OCR číslicové záměny v letteringových tokenech: nula za O. Písmen musí být aspoň
+    // tolik co číslic, jinak jde spíš o skutečný alfanumerický kód (T800, N7) - a token
+    // musí začínat písmenem, takže ordina "10TH"/"2ND" a čistá čísla přežijí.
+    result = ALNUM_UPPER_TOKEN.replace(result) { m ->
+        val token = m.value
+        val letters = token.count { it in 'A'..'Z' }
+        val digits = token.count { it.isDigit() }
+        if ('0' in token && letters >= digits) token.replace('0', 'O') else token
+    }
     if (enWords.isNotEmpty()) {
         result = HYPHENATED_TOKEN.replace(result) { m ->
             val left = m.groupValues[1]

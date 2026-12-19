@@ -1,6 +1,8 @@
 package com.haise.jiyu.translate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -73,4 +75,65 @@ class MtInputNormalizationTest {
         val out = normalizeMtInput("Kid-Napped", enWords)
         assertEquals("KidNapped", out)
     }
+
+    @Test
+    fun `digit zero in uppercase word becomes letter O`() {
+        // Evidence comics OCR (Invincible #144): ML Kit cte comics lettering a zamenuje
+        // O za 0 - "D0", "G0", "B0T" pro GT neprelozitelne tokeny.
+        assertEquals("DO", normalizeMtInput("D0", enWords))
+        assertEquals("GO SAVE THE UNIVERSE", normalizeMtInput("G0 SAVE THE UNIVERSE", enWords))
+        assertEquals("BOT", normalizeMtInput("B0T", enWords))
+        assertEquals("NOT", normalizeMtInput("N0T", enWords))
+        assertEquals("WOW", normalizeMtInput("W0W", enWords))
+    }
+
+    @Test
+    fun `pure numbers and ordinals survive digit fix`() {
+        assertEquals("100", normalizeMtInput("100", enWords))
+        assertEquals("10TH", normalizeMtInput("10TH", enWords))
+        assertEquals("HE WAS 10 YEARS OLD", normalizeMtInput("HE WAS 10 YEARS OLD", enWords))
+    }
+
+    @Test
+    fun `digit-heavy tokens survive digit fix`() {
+        // T800: 1 pismeno vs 2+ nuly - terminatori zustanou
+        assertEquals("T800", normalizeMtInput("T800", enWords))
+    }
+
+    @Test
+    fun `lowercase tokens are not touched by digit fix`() {
+        // konzervativne jen velka pismena (comics lettering) - lowercase mix nechame
+        assertEquals("g0", normalizeMtInput("g0", enWords))
+    }
+}
+
+class MtVerbatimEchoTest {
+
+    @Test
+    fun `short cjk echo is verbatim at any length`() {
+        // GT na velmi kratke CJK fragmenty obcas odpovi echem - v latinkovem cili nikdy
+        // neexistuje legitimni preklad obsahujici hanzi, takze delkovy floor 4 neplati.
+        assertTrue(isMtVerbatimEcho("哇", "哇"))
+        assertTrue(isMtVerbatimEcho("好厉害", "好厉害"))
+        assertTrue(isMtVerbatimEcho("黄金", "黄金"))
+    }
+
+    @Test
+    fun `cjk input with real translation is not echo`() {
+        assertFalse(isMtVerbatimEcho("好厉害", "úžasné"))
+        assertFalse(isMtVerbatimEcho("哇", "páni"))
+    }
+
+    @Test
+    fun `latin echo keeps the length floor - short ok tokens stay legit`() {
+        assertFalse(isMtVerbatimEcho("OK", "OK"))
+        assertTrue(isMtVerbatimEcho("STOP", "STOP"))
+    }
+
+    @Test
+    fun `blank or letterless input is never echo`() {
+        assertFalse(isMtVerbatimEcho("...", "..."))
+        assertFalse(isMtVerbatimEcho("123", "123"))
+    }
+
 }

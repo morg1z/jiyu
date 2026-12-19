@@ -22,6 +22,7 @@ import java.net.URLEncoder
 import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 /**
  * skythewood.blogspot.com (puvodni ".sg" adresa v uzivatelove tabulce 302
@@ -241,7 +242,7 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
         try {
             val entry = JSONObject(get(chapter.url)).optJSONObject("entry") ?: return@withContext emptyList()
             val html = entry.optJSONObject("content")?.optString("\$t").orEmpty()
-            val text = Jsoup.parse(html).text().trim()
+            val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

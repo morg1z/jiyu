@@ -649,7 +649,11 @@ class TranslateRepository @Inject constructor(
         val classified = if (densePage) {
             classifiedRaw.map { it.asPreservedBlock() }
         } else {
-            classifiedRaw
+            // Per-block pojistka proti obřím sloučeninám drobného textu (credits/letters
+            // stránky comicsu - audit Invincible #144: 27řádková sloučenina přes třetinu
+            // stránky dostala destruktivní masku a překlad-guláš jmen). Merge je zlepil
+            // do JEDNoho bloku, takže stránková dense pojistka výš nic nepozná.
+            classifiedRaw.map { if (isOversizedTextDump(it)) it.asPreservedBlock() else it }
         }
         // Registr jmen stránky (WP13) - zdrojové kandidáty jmen pro kanonický tvar
         // (včetně tvarů z titulku s diakritikou, "TAKEZŌ").
@@ -2085,8 +2089,13 @@ class TranslateRepository @Inject constructor(
             if (!shouldTranslateBubble(c, translateSfx)) {
                 sfxBlock(c)
             } else {
-                val raw = translations.getOrNull(ti)?.trim()
+                val rawEcho = translations.getOrNull(ti)?.trim()
+                val mtInput = mtInputs.getOrNull(ti).orEmpty()
                 ti++
+                // Verbatim echo (typicky kratke CJK fragmenty, ktere GT vrati neprelozene)
+                // se chova jako chybejici preklad - jinak by se original zbytecne inpaintnul
+                // a prepsal stejnym textem spatnym fontem, navic bez pokusu o opravu.
+                val raw = if (rawEcho != null && isMtVerbatimEcho(mtInput, rawEcho)) null else rawEcho
                 val isUntranslated = raw.isNullOrEmpty()
                 val translated = raw ?: c.raw.text
                 TranslatedBlock(
@@ -2149,8 +2158,11 @@ class TranslateRepository @Inject constructor(
             if (!shouldTranslateBubble(c, translateSfx)) {
                 sfxBlock(c)
             } else {
-                val raw = translations.getOrNull(ti)?.trim()
+                val rawEcho = translations.getOrNull(ti)?.trim()
                 ti++
+                // Stejna verbatim-echo pojistka jako GT tier - ML Kit na necitelny vstup
+                // obcas odpovi echem; bez detekce by se original zbytecne prepsal.
+                val raw = if (rawEcho != null && isMtVerbatimEcho(c.raw.text, rawEcho)) null else rawEcho
                 val isUntranslated = raw.isNullOrEmpty()
                 val translated = raw ?: c.raw.text
                 TranslatedBlock(
@@ -2629,8 +2641,17 @@ class TranslateRepository @Inject constructor(
          *   zobrazoval se anglicky original) + GT kod pro Chinese (Traditional), ktery
          *   v toGoogleCode chybel → pro zh-TW se cely GT tier preskakoval.
          *   Zmena prekladovych vystupu → invalidace.
+         * v52: verbatim-echo detekce v GT/ML Kit tieru - kratke CJK fragmenty ("哇",
+         *   "好厉害") GT obcas vrati echem a bez detekce se original zbytecne inpaintnul
+         *   a prepsal stejnym textem spatnym fontem. Echo = untranslated → repair cesta.
+         *   Zmena prekladovych vystupu → invalidace.
+         * v53: (a) isOversizedTextDump - obri slouceniny drobneho textu (credits/letters
+         *   stranky comicsu, evidence Invincible #144: 13-54 radku pres 9-36 % stranky)
+         *   se neprekladaji ani nemaskuji - zustavaji v originale misto gulase a destruktivni
+         *   masky. (b) digit-fix v normalizeMtInput - comics lettering cte O jako 0
+         *   ("D0"/"G0"/"B0T" jsou pro GT neprelozitelne). Zmena vystupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 51
+        internal const val PIPELINE_VERSION = 53
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

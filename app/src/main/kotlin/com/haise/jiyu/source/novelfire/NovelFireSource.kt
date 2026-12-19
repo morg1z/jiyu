@@ -23,6 +23,7 @@ import org.jsoup.Jsoup
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 /**
  * Novel Fire (driv novelfire.net, dnes novelphoenix.com) - server-rendered
@@ -239,14 +240,18 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val url = resolveSourceUrl(base, chapter.url)
             var text = try {
-                Jsoup.parse(get(url)).selectFirst("div#content")?.text()?.trim().orEmpty()
+                Jsoup.parse(get(url)).selectFirst("div#content")?.let { c ->
+                    c.novelText().ifBlank { c.text().trim() }
+                }.orEmpty()
             } catch (e: Exception) { e.rethrowIfControl(); "" }
             if (text.isBlank()) {
                 // Stejny CF fallback jako getChapterList - challenge stranka se
                 // sparsuje, ale #content v ni neni, takze vysledek je prazdny.
                 text = try {
                     Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID))
-                        .selectFirst("div#content")?.text()?.trim().orEmpty()
+                        .selectFirst("div#content")?.let { c ->
+                            c.novelText().ifBlank { c.text().trim() }
+                        }.orEmpty()
                 } catch (e: Exception) { e.rethrowIfControl(); "" }
             }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
