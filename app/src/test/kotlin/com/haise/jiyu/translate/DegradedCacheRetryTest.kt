@@ -83,6 +83,7 @@ class DegradedCacheRetryTest {
             novelDao = mockk(relaxed = true),
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
         )
     }
 
