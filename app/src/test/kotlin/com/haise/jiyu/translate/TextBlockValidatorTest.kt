@@ -94,6 +94,39 @@ class TextBlockValidatorTest {
     }
 
     @Test
+    fun `dense CJK caption rows are accepted despite high coverage`() {
+        // Ziva reprodukce (yaoshenji str. 10, v59): husta cinska sazba v caption stripu
+        // a male bubliny mela coverage 64-69% a filtr ji zabil jako "texture_field" -
+        // skutezny text zmizel bez prekladu. Hustota je legitimni vlastnost han glyfu
+        // (ctvercove, tluste tahy, tesne radky) - saturujici textura (crosshatch/rastr)
+        // poznavame podle 95-100% pokryti jedinou komponentou, ne podle 60%.
+        val w = 160; val h = 56
+        val px = IntArray(w * h) { white }
+        // Dva radky hustych glyphu: dutiny ctverec (han ma vnitrni prosvity), mezery 2px,
+        // radkova mezera 4px - pokryti vychazi ~55-70% jako v produkcnim mereni.
+        for (row in 0..1) {
+            val top = 4 + row * 26
+            var x = 4
+            while (x + 18 < w - 2) {
+                for (y in top until top + 20) {
+                    for (gx in x until x + 16) {
+                        val edge = y in top until top + 3 || y >= top + 17 || gx in x until x + 3 || gx >= x + 13
+                        if (edge) px[y * w + gx] = black
+                    }
+                }
+                x += 18
+            }
+        }
+        val reason = mutableListOf<String>()
+        var stats: TextBlockStats? = null
+        val ok = isPlausibleTextBlock(
+            sourceOf(px, w), w, h, 0f, 0f, 1f, 1f,
+            onStats = { stats = it },
+        ) { reason += it }
+        assertTrue("husta CJK sazba ma projit (reason=$reason stats=$stats)", ok)
+    }
+
+    @Test
     fun `tiny box is not evaluated`() {
         val w = 80; val h = 60
         val px = IntArray(w * h) { white }

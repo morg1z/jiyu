@@ -114,6 +114,18 @@ s `thought_level: "xhigh"` (extra effort).
 - **OCR šum v CJK překladech**: ML Kit plete podobné znaky (烈焰→烈炮='KANONE',
   捕捉→'VON TOM GEFANGENEN'). Žádná levná oprava — slovníkový lint jednoslovné
   chyby nechytí. Reálnou opravou je jen lepší recognizer/vision LLM.
+  Změřeno OcrRecallProbeTest 2026-12-19 na yaoshenji str. 10: 2x upscale
+  před OCR **nepomáhá** — malé glyfy (~15px) jsou zkorumpované už ve zdrojovém
+  JPEG, recognizer vrací halucinované znaky v každém měřítku; velké glyfy
+  (20px+) čte skoro bezchybně. Detection recall samotný je dobrý — ztráty
+  vznikaly až ve filtrech, ne v ML Kit detekci.
+- **texture_field filtr (v60)**: původní práh coverage 60% zabíjel hustou CJK
+  sazbu — produkční logy OcrBlockFilter: reálné texty 54-85% coverage, ze
+  4 zamítnutí vůbec žádné true-positive. Sondou změřeno, že saturující textura
+  (crosshatch) jde na 95-100% jedinou komponentou, zatímco text má vždy
+  prosvity — práh 92 leží mezi režimy. Při ladění filtru pozor: rescue cesta
+  přes YOLO existuje jen pro bubliny, art captiony a useknuté bubliny na okraji
+  slice YOLO nepotvrdí, takže na ně měl filtr slepou skvrnu.
 - **Art-text inflace (OPRAVENO v commitu layout fix)**: layoutHeuristic vertikální
   expanze k sousedovi zahazovala bgUniform diskriminaci — text-na-kresbě se
   roztáhl přes celý panel a záplata ho zničila. Teď nonuniform=malá rezerva vždy.
