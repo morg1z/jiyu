@@ -173,7 +173,7 @@ s `thought_level: "xhigh"` (extra effort).
   expanze k sousedovi zahazovala bgUniform diskriminaci — text-na-kresbě se
   roztáhl přes celý panel a záplata ho zničila. Teď nonuniform=malá rezerva vždy.
 
-## Testovací workflow na telefonu (adb ADB_DEVICE)
+## Testovací workflow na telefonu
 
 - Debug balíček `com.haise.jiyu.debug` — release `com.haise.jiyu` je bez logů!
 - Překlad: reader → tap střed → ikona 文A v docku → switch vpravo na řádku

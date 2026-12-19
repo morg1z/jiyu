@@ -42,7 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "cs-w384dp-h832dp-xxhdpi")
 class LibraryLocalRenderTest {
     @get:Rule val ui = createAndroidComposeRule<ComponentActivity>()
-    private val output = File("REPO_ROOT/app/build/outputs/library-review")
+    private val output = File("build/outputs/library-review")
 
     @Test fun dark() = render("dark", ThemeOption.DARK)
     @Test fun oled() = render("oled", ThemeOption.TRUE_BLACK, heading = UiFont.DOTO)
