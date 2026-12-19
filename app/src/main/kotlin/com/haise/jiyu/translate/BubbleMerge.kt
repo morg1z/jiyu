@@ -131,51 +131,124 @@ internal fun mergeNearbyLines(
         }
     }
 
-    return lines.indices.groupBy { find(it) }.map { (_, idxs) ->
+    return lines.indices.groupBy { find(it) }.flatMap { (_, idxs) ->
         val members = idxs.map { lines[it] }
-        // Svislé sloupce se řadí ZPRAVA DOLEVA (japonské pořadí čtení), vodorovné řádky
-        // shora dolů jako dosud. Bez toho by se text bubliny složil pozpátku a model by
-        // dostal větu s prohozenými částmi.
         val vertical = members.all { it.isVertical }
-        val group = if (vertical) {
-            members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
+        // Roztrousene vykrky/captiony na dramaticke strance: tranzitivni union-find spoji
+        // maly caption s velkym vykrilkem do jedne skupiny, protoze kazdy par zvlast je
+        // geometricky blizko. Kdyz se vyskové clustery radku v Y PROPLATAJI (maly, velky,
+        // maly - na rozdil od zdurazneneho prvniho slova vety, kde je jeden velky radek
+        // navrchu a pak same male), nejde o jednu bublinu - rozdelit na clustery zvlast,
+        // at kazdy preklad vstupuje jako souvisly text (Chainsaw Man ch.5 finale gulas).
+        val subGroups = if (!vertical && members.size >= STRUCTURED_FIELD_MIN_LINES) {
+            splitInterleavedHeightClusters(members)
         } else {
-            orderHorizontalByLobes(members)
+            listOf(members)
         }
-        // Svisle sazenym sloupcum (japonstina) je "vyska" na jinou notu nez sirka - pomer
-        // vysek by tam nedaval smysl. Struktura poli se navic tyka jen vodorovneho letteringu
-        // (herni UI boxy), takze u sloupcu se poznamka o strukturovanych polich neresi vubec.
-        val heights = if (vertical) emptyList() else group.map { it.bottomF - it.topF }
-        val minHeight = heights.minOrNull() ?: 0f
-        val maxHeight = heights.maxOrNull() ?: 0f
-        val isStructuredFields = !vertical && group.size >= STRUCTURED_FIELD_MIN_LINES && minHeight > 0f &&
-            (maxHeight / minHeight) >= STRUCTURED_FIELD_HEIGHT_RATIO
-        if (isStructuredFields) onStructuredFieldMerge(maxHeight / minHeight)
-        val joiner = if (isStructuredFields) "\n" else " "
-        RawTextBlock(
-            text = group.joinToString(joiner) { it.text },
-            leftF = group.minOf { it.leftF },
-            topF = group.minOf { it.topF },
-            rightF = group.maxOf { it.rightF },
-            bottomF = group.maxOf { it.bottomF },
-            lineCount = group.size,
-            isVertical = vertical,
-            // Prumer vysky JEDNOTLIVYCH puvodnich radku (kazdy prvek "lines" je jeste jeden
-            // radek z ML Kit, pred timhle slouceni) - NE vyska cele sloucene bubliny. Zaklad
-            // pro "nativni" velikost pisma, kterou se render pokusi napodobit - viz
-            // [TranslatedBlock.nativeLineHeightF].
-            //
-            // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA: velikost písma určuje
-            // to, jak je sloupec široký, kdežto jeho výška říká jen, kolik znaků v něm je.
-            // Bez tohohle rozlišení by render u svislé bubliny odvodil velikost písma z délky
-            // celého sloupce a nasadil obří text.
-            nativeLineHeightF = if (vertical) {
-                group.map { it.rightF - it.leftF }.average().toFloat()
-            } else {
-                group.map { it.bottomF - it.topF }.average().toFloat()
-            },
-        )
+        subGroups.map { sub -> buildMergedBlock(sub, vertical, onStructuredFieldMerge) }
     }
+}
+
+/**
+ * Rozdeli radky skupiny podle vyskovych clusteru, POKUD se clustery v poradi osy Y
+ * proplataji. Nerusime "blocky" rozlozeni - zduraznene prvni slovo vety (velky radek
+ * navrchu, pod nim same male) nebo stat-box (pole pod sebou) zustanou jednim blokem.
+ *
+ * Clustering: razeni sestupne podle vysky, greedy - radek patri do clusteru, kdyz je
+ * jeho vyska aspon [HEIGHT_CLUSTER_RATIO] nasobkem nejvetsiho v clusteru. Proplatanost:
+ * seradit radky podle topF a spocitat prechody clusteru - "blocky" rozlozeni ma nejvys
+ * (pocetClusteru - 1) prechodu, proplatene ma vyrazne vic.
+ *
+ * @return seznam podskupin - bud puvodni jedna skupina (nesplit), nebo clustery zvlast.
+ */
+private fun splitInterleavedHeightClusters(members: List<RawTextBlock>): List<List<RawTextBlock>> {
+    val byHeight = members.sortedByDescending { it.bottomF - it.topF }
+    val clusterOf = HashMap<RawTextBlock, Int>()
+    val clusterMax = ArrayList<Float>()
+    for (line in byHeight) {
+        val h = line.bottomF - line.topF
+        var assigned = -1
+        for (c in clusterMax.indices) {
+            if (h >= clusterMax[c] * HEIGHT_CLUSTER_RATIO) { assigned = c; break }
+        }
+        if (assigned < 0) {
+            assigned = clusterMax.size
+            clusterMax += h
+        }
+        clusterOf[line] = assigned
+    }
+    if (clusterMax.size < 2) return listOf(members)
+
+    val clusters = members.groupBy { clusterOf.getValue(it) }.values
+    // Split jen kdyz aspon DVA clustery maji 2+ radky - stat-box ("popisek/JMENO/podtitul")
+    // ma vyskovy vzor maly-velky-maly, ale velky cluster je jednoradkovy a zduraznene prvni
+    // slovo vety je take jeden velky radek; obojí ma zustat jednim blokem. Roztrousene
+    // drama sazby (caption strip proti vice-radkovemu vykrku) maji vice radku v obou
+    // populacich - a ty se v Y stridaji, takze by se text prolhl.
+    if (clusters.count { it.size >= 2 } < 2) return listOf(members)
+
+    val byY = members.sortedBy { it.topF }
+    var transitions = 0
+    for (i in 1 until byY.size) {
+        if (clusterOf[byY[i]] != clusterOf[byY[i - 1]]) transitions++
+    }
+    // "Blocky" rozlozeni (vsechny radky jednoho clusteru pohromade v Y) je neškodne -
+    // kazda veta zustava souvisla. Split jen pri alternaci (2+ prechodu).
+    if (transitions < 2) return listOf(members)
+
+    return clusters.toList()
+}
+
+/** Radek patri do vyskového clusteru, kdyz ma aspon tolikrat vysku nejvetsiho radku v nem. */
+private const val HEIGHT_CLUSTER_RATIO = 0.62f
+
+/** Slozi finální RawTextBlock z radku jedne (pod)skupiny - text, box, metrika. */
+private fun buildMergedBlock(
+    members: List<RawTextBlock>,
+    vertical: Boolean,
+    onStructuredFieldMerge: (Float) -> Unit,
+): RawTextBlock {
+    // Svislé sloupce se řadí ZPRAVA DOLEVA (japonské pořadí čtení), vodorovné řádky
+    // shora dolů jako dosud. Bez toho by se text bubliny složil pozpátku a model by
+    // dostal větu s prohozenými částmi.
+    val group = if (vertical) {
+        members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
+    } else {
+        orderHorizontalByLobes(members)
+    }
+    // Svisle sazenym sloupcum (japonstina) je "vyska" na jinou notu nez sirka - pomer
+    // vysek by tam nedaval smysl. Struktura poli se navic tyka jen vodorovneho letteringu
+    // (herni UI boxy), takze u sloupcu se poznamka o strukturovanych polich neresi vubec.
+    val heights = if (vertical) emptyList() else group.map { it.bottomF - it.topF }
+    val minHeight = heights.minOrNull() ?: 0f
+    val maxHeight = heights.maxOrNull() ?: 0f
+    val isStructuredFields = !vertical && group.size >= STRUCTURED_FIELD_MIN_LINES && minHeight > 0f &&
+        (maxHeight / minHeight) >= STRUCTURED_FIELD_HEIGHT_RATIO
+    if (isStructuredFields) onStructuredFieldMerge(maxHeight / minHeight)
+    val joiner = if (isStructuredFields) "\n" else " "
+    return RawTextBlock(
+        text = group.joinToString(joiner) { it.text },
+        leftF = group.minOf { it.leftF },
+        topF = group.minOf { it.topF },
+        rightF = group.maxOf { it.rightF },
+        bottomF = group.maxOf { it.bottomF },
+        lineCount = group.size,
+        isVertical = vertical,
+        // Prumer vysky JEDNOTLIVYCH puvodnich radku (kazdy prvek "lines" je jeste jeden
+        // radek z ML Kit, pred timhle slouceni) - NE vyska cele sloucene bubliny. Zaklad
+        // pro "nativni" velikost pisma, kterou se render pokusi napodobit - viz
+        // [TranslatedBlock.nativeLineHeightF].
+        //
+        // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA: velikost písma určuje
+        // to, jak je sloupec široký, kdežto jeho výška říká jen, kolik znaků v něm je.
+        // Bez tohohle rozlišení by render u svislé bubliny odvodil velikost písma z délky
+        // celého sloupce a nasadil obří text.
+        nativeLineHeightF = if (vertical) {
+            group.map { it.rightF - it.leftF }.average().toFloat()
+        } else {
+            group.map { it.bottomF - it.topF }.average().toFloat()
+        },
+    )
 }
 
 /**
