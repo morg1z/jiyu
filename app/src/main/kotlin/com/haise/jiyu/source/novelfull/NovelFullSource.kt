@@ -23,6 +23,7 @@ import org.jsoup.nodes.Document
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 @Singleton
 class NovelFullSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
@@ -167,7 +168,8 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
             doc.select("#chapter-content script, #chapter-content .ads-holder").remove()
-            val text = doc.selectFirst("#chapter-content")?.text()?.trim() ?: ""
+            val content = doc.selectFirst("#chapter-content")
+            val text = content?.novelText()?.ifBlank { content.text().trim() } ?: ""
             if (text.isBlank()) emptyList()
             else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
