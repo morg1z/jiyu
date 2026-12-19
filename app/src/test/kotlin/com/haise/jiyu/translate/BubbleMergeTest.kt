@@ -72,6 +72,49 @@ class BubbleMergeTest {
     }
 
     @Test
+    fun `does not merge caption boxes separated by a black panel border`() {
+        // Reprodukuje Chainsaw Man ch.1: tri vodorovne naracni boxy ("STILL, IS IT REALLY
+        // OKAY...", "THING IS, A REAL DEVIL HUNTER...", "WON'T JUST LET YAKUZA...") ve
+        // vertikalnim sloupci panelu, oddelene cernymi panelovymi carami. mergeArtCaptionBlocks
+        // je sloucil do jednoho vysokeho pasu 273x652 a cestina se vysazela jako sloupec
+        // jednoslovnych radku - neciteltne. Cerna cara mezi nimi je zed - nesmi se sloucit.
+        // YOLO boxy zadne (naracni boxy nejsou speech bubliny) - bloky jsou orphans.
+        val canvas = FakeCanvas(1000, 1600, 0xFFFFFFFF.toInt())
+        // cerna panelova cara mezi boxy na y = 0.295*1600 az 0.315*1600
+        canvas.fillRect(0, 472, 999, 504, 0xFF000000.toInt())
+        val a = block("STILL, IS IT REALLY OKAY TO HIRE", 0.45f, 0.20f, 0.69f, 0.27f)
+        val b = block("THING IS, A REAL DEVIL HUNTER,", 0.45f, 0.33f, 0.69f, 0.40f)
+
+        val merged = mergeArtCaptionBlocks(
+            listOf(a, b),
+            emptyList(),
+            noWallBetween = { x, y ->
+                !hasWallBetween(canvas, 1000, 1600, x, y)
+            },
+        )
+
+        assertEquals(2, merged.size)
+    }
+
+    @Test
+    fun `still merges caption rows of one continuous caption strip`() {
+        // Radky tehoz captionu - zadna zed mezi nimi - sloucit jako driv.
+        val canvas = FakeCanvas(1000, 1600, 0xFFFFFFFF.toInt())
+        val a = block("THE WORLD HE", 0.45f, 0.20f, 0.69f, 0.24f)
+        val b = block("WAS BORN INTO", 0.46f, 0.25f, 0.68f, 0.29f)
+
+        val merged = mergeArtCaptionBlocks(
+            listOf(a, b),
+            emptyList(),
+            noWallBetween = { x, y ->
+                !hasWallBetween(canvas, 1000, 1600, x, y)
+            },
+        )
+
+        assertEquals(1, merged.size)
+    }
+
+    @Test
     fun `merges a bold emphasis word with the normal-size rest of the same bubble`() {
         // Reprodukuje uzivatelskou zpetnou vazbu (Vagabond kap. 2, str. 10): bublina
         // "WHY DON'T YOU ASK ME ANYTHING?" ma prvni slovo VYSAZENE VETSIM/TUCNYM pismem

@@ -148,7 +148,11 @@ class TextPatchProvider @Inject constructor(
                     (!b.isSfx || (sfxMode == SfxTranslationMode.TRANSLATE && b.sfxTranslated))
             }
             .map { it.index }
-        if (plan.isEmpty() && recoverable.isEmpty()) return emptyMap()
+        if (plan.isEmpty() && recoverable.isEmpty()) {
+            if (BuildConfig.DEBUG) Log.d("PatchCapture", "skip: plan+recoverable empty url=${pageUrl.takeLast(40)}")
+            return emptyMap()
+        }
+        if (BuildConfig.DEBUG) Log.d("PatchCapture", "plan=${plan.size} recoverable=${recoverable.size} url=${pageUrl.takeLast(40)}")
 
         // Klíč pokrývá VŠECHNY bloky i aktivní režimy (JIYU-94) - obrys souseda (přes
         // clampShapeToOwnLobe), heuristické boxy i volba záplat ovlivňují výsledek, takže
@@ -281,6 +285,8 @@ class TextPatchProvider @Inject constructor(
         val patches = HashMap<Int, Pair<Bitmap, Int?>>()
         val patchDiag = HashMap<Int, PatchState>()
         val patchDims = HashMap<Int, Pair<Int, Int>>()
+        // Diagnostické masky (jen pro visual capture) - finální maska písma před fill kaskádou.
+        val patchMasks = HashMap<Int, Pair<BooleanArray, Pair<Int, Int>>>()
 
         // Rasterizace scanline-obrysu ([BubbleShapePoint] yF+leftF/rightF, normované
         // souřadnice PŮVODNÍ bitmapy) do patch-lokální BooleanArray pro flat-fill
@@ -419,6 +425,7 @@ class TextPatchProvider @Inject constructor(
                                     toY = { ((it * session.height - cTop) / sample).toInt() },
                                 ),
                                 neuralFill = neuralFill,
+                                maskOut = BooleanArray(tileW * tileH).also { maskBuf -> patchMasks[index] = maskBuf to (tileW to tileH) },
                             )
                             tile.recycle()
                             if (out.isNotEmpty()) {
@@ -457,6 +464,11 @@ class TextPatchProvider @Inject constructor(
                             toY = { (it * h).toInt() - py0 },
                         ),
                         neuralFill = neuralFill,
+                        maskOut = run {
+                            val mw = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
+                            val mh = (bottom.coerceIn(0, h) - top.coerceIn(0, h)).coerceAtLeast(0)
+                            if (mw > 0 && mh > 0) BooleanArray(mw * mh).also { patchMasks[index] = it to (mw to mh) } else null
+                        },
                     )
                     argbW = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
                 }
@@ -501,6 +513,7 @@ class TextPatchProvider @Inject constructor(
 
         // Vizualni capture pro evaluaci kvality (debug; viz TranslationVisualCapture) - cte
         // jen vysledne stavy, na pipeline nic nemeni a nikdy nesmi shodit preklad.
+        if (BuildConfig.DEBUG) Log.d("PatchCapture", "buildFixes done patches=${patches.size} enabled=${TranslationVisualCapture.enabled}")
         if (TranslationVisualCapture.enabled) runCatching {
             val keys = (patches.keys + recovered.keys + patchDiag.keys + recoverable).toSet()
             val captureBubbles = keys.mapNotNull { i ->
@@ -542,6 +555,7 @@ class TextPatchProvider @Inject constructor(
                 pageBitmap = bitmap,
                 bubbles = captureBubbles,
                 patches = patches.mapValues { it.value.first },
+                masks = patchMasks.mapValues { (_, v) -> Triple(v.first, v.second.first, v.second.second) },
             )
         }
 
