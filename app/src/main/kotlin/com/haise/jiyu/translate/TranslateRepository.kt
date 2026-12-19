@@ -47,6 +47,7 @@ class TranslateRepository @Inject constructor(
     private val novelDao: TranslatedNovelDao,
     private val manualDao: ManualTranslationDao,
     private val byokClient: ByokTranslateClient,
+    private val googleWebClient: GoogleWebTranslateClient,
 ) {
     val isApiKeyConfigured: Boolean get() = groqClient.isConfigured
 
@@ -660,7 +661,12 @@ class TranslateRepository @Inject constructor(
         val usedModels = mutableListOf<String>()
         val onModel: (String?) -> Unit = { m -> if (m != null) usedModels += m }
         val chainBlocks = if (!groqClient.isConfigured) {
-            translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) ?: emptyList()
+            // Bez proxy nebezi zadna LLM cesta, ale keyless Google Translate web tier
+            // nepotrebuje zadnou konfiguraci - je o tridu lepsi nez ML Kit fallback
+            // (viz komentar GoogleWebTranslateClient), ML Kit zustava offline zachrana.
+            translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx)
+                ?: translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx)
+                ?: emptyList()
         } else if (targetLanguage == "Czech") {
             // 1) Gemini. 2) Stejný "ultra" prompt (komprese/sylabické dělení), ale přes OpenRouter
             //    free-tier model (provider="openrouter") - zachytí Gemini-specifické selhání
@@ -698,6 +704,7 @@ class TranslateRepository @Inject constructor(
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
                 { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
         } else {
@@ -711,6 +718,7 @@ class TranslateRepository @Inject constructor(
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
         }
@@ -1994,6 +2002,73 @@ class TranslateRepository @Inject constructor(
      * Kvalita je nižší než u modelových API, ale nepotřebuje žádný klíč ani Supabase.
      * Vrací null, když ML Kit buď nepodporuje daný jazykový pár, nebo selhal úplně všechen text.
      */
+    /**
+     * Keyless Google Translate web tier - viz [GoogleWebTranslateClient]. Sedí v řetězci
+     * před on-device ML Kit: když je celá proxy/LLM cesta mrtvá (smazaný Supabase projekt,
+     * nevyplněné local.properties), je tahle vrstva jediná online záloha a kvalitativně
+     * výrazně předčí ML Kit (slang "grand"->"tisíc", idiomy, slovosled). Výstup má stejnou
+     * semantiku jako [translateOnDevice] - null = celá cesta selhala, jinak poziční bloky.
+     */
+    private suspend fun translateWithGoogleWeb(
+        classified: List<ClassifiedBubble>,
+        targetLanguage: String,
+        sourceLanguage: String,
+        mangaId: String,
+        translateSfx: Boolean = false,
+    ): List<TranslatedBlock>? {
+        val toTranslate = classified.filter { shouldTranslateBubble(it, translateSfx) }
+        if (toTranslate.isEmpty()) return classified.map { sfxBlock(it) }
+
+        val translations = try {
+            googleWebClient.translate(
+                texts = toTranslate.map { it.raw.text },
+                sourceLanguage = sourceLanguage,
+                targetLanguage = targetLanguage,
+                glossary = glossaryFor(mangaId, targetLanguage),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("translate:googleweb")
+            return null
+        } ?: return null
+        if (translations.all { it.isNullOrBlank() }) return null
+        // Poziční párování - stejná pojistka jako translateOnDevice (TR-7).
+        if (translations.size != toTranslate.size) return null
+
+        var ti = 0
+        return classified.map { c ->
+            if (!shouldTranslateBubble(c, translateSfx)) {
+                sfxBlock(c)
+            } else {
+                val raw = translations.getOrNull(ti)?.trim()
+                ti++
+                val isUntranslated = raw.isNullOrEmpty()
+                val translated = raw ?: c.raw.text
+                TranslatedBlock(
+                    originalText = c.raw.text,
+                    translatedText = translated,
+                    leftF = c.raw.leftF,
+                    topF = c.raw.topF,
+                    rightF = c.raw.rightF,
+                    bottomF = c.raw.bottomF,
+                    displayText = if (isUntranslated) translated else ensureFallbackHyphens(translated),
+                    bgColorArgb = c.raw.bgColorTopArgb,
+                    bgColorBottomArgb = c.raw.bgColorBottomArgb,
+                    isSfx = c.isSfx,
+                    sfxTranslated = c.isSfx,
+                    isArtText = !c.isSfx && !isUntranslated && isArtTextEcho(c.raw.text, translated),
+                    lineCount = c.lineCount,
+                    shape = c.raw.shape,
+                    bubbleType = c.bubbleType,
+                    isUntranslated = isUntranslated,
+                    bgUniform = c.raw.bgUniform,
+                    nativeLineHeightF = c.raw.nativeLineHeightF,
+                )
+            }
+        }
+    }
+
     private suspend fun translateOnDevice(
         classified: List<ClassifiedBubble>,
         targetLanguage: String,
@@ -2479,8 +2554,15 @@ class TranslateRepository @Inject constructor(
          *   čeština se vysázela jako sloupec jednoslovných řádků. Černá
          *   panelová čára mezi boxy teď sloučení vetuje. Změna mergedText →
          *   invalidace.
+         * v47: GoogleWebTranslateClient - keyless Google Translate web tier před
+         *   ML Kit. Celá LLM proxy cesta byla mrtvá (Supabase projekt smazaný,
+         *   NXDOMAIN) a všechny překlady padaly na on-device ML Kit, který
+         *   kalkuje ("the other day"→"druhý den"), nechává slang nepřeložený
+         *   ("grand") a propouští angličtinu. Versálkový vstup se normalizuje
+         *   na lowercase (GT pak pozná slang: "grand"→"tisíc"). Nový provider
+         *   mění výstupy → invalidace.
          */
-        internal const val PIPELINE_VERSION = 46
+        internal const val PIPELINE_VERSION = 47
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

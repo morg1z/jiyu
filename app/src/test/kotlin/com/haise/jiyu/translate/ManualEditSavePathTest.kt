@@ -46,6 +46,7 @@ class ManualEditSavePathTest {
             novelDao = db.translatedNovelDao(),
             manualDao = db.manualTranslationDao(),
             byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
         )
     }
 

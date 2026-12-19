@@ -31,6 +31,7 @@ class NovelSourceHashValidationTest {
         novelDao = novelDao,
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
     )
 
     private fun rowWithHash(repo: TranslateRepository, text: String, hash: String) = TranslatedNovelEntity(

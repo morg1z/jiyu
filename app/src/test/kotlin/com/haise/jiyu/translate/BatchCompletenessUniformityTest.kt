@@ -102,6 +102,7 @@ class BatchCompletenessUniformityTest {
         novelDao = mockk(relaxed = true),
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
+        googleWebClient = mockk(relaxed = true),
     )
 
     @Test
@@ -149,6 +150,7 @@ class BatchCompletenessUniformityTest {
         novelDao = mockk(relaxed = true),
         manualDao = mockk(relaxed = true),
         byokClient = byokClient,
+        googleWebClient = mockk(relaxed = true),
     )
 
     @Test
