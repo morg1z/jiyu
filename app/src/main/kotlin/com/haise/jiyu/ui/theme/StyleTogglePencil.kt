@@ -4,11 +4,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import android.content.ContextWrapper
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.compose.ui.platform.LocalContext
+import dagger.hilt.internal.GeneratedComponent
+import dagger.hilt.internal.GeneratedComponentManager
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.R
@@ -45,8 +50,29 @@ internal fun StyleTogglePencil(
     page: String,
     modifier: Modifier = Modifier,
     tint: Color = LibraryGlass.secondary,
-    viewModel: StyleToggleViewModel = hiltViewModel(),
 ) {
+    // hiltViewModel() vyzaduje hostitelskou aktivitu s hilt grafem. V compose UI
+    // testech (plain ComponentActivity) ani v previews zadny neni a samotne volani
+    // by vybuchlo - tuzka se tam vykresli inertne, prepinani stylu testuji jine vrstvy.
+    // Detekce jde pres retez ContextWrapperu presne jako hilt - v produkci
+    // (NavBackStackEntry owner) je owner entry, ne aktivita, takze owner samotny nestaci.
+    val context = LocalContext.current
+    val hiltReady = remember(context) {
+        generateSequence(context) { (it as? ContextWrapper)?.baseContext }
+            .any { it is GeneratedComponentManager<*> || it is GeneratedComponent }
+    }
+    if (!hiltReady) {
+        IconButton(onClick = {}, modifier = modifier) {
+            Icon(
+                TablerIcons.Pencil,
+                stringResource(R.string.app_style_toggle),
+                Modifier.size(23.dp),
+                tint,
+            )
+        }
+        return
+    }
+    val viewModel: StyleToggleViewModel = hiltViewModel()
     IconButton(onClick = { viewModel.togglePageStyle(page, useGlassStyle) }, modifier = modifier) {
         Icon(
             TablerIcons.Pencil,
