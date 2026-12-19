@@ -73,3 +73,33 @@ architektury projektu.
 Náročné úkoly (překlady, OCR/LaMa evaluace a podobné heavy lifting) deleguj
 v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).
+## Překladová pipeline — stav po opravách (2026-12-19)
+
+- **Supabase proxy je mrtvá** (projekt smazaný, NXDOMAIN) — celá LLM chain
+  (gemini/openrouter/groq/mistral) je nedostupná. Překlady obsluhuje **keyless
+  Google Translate web tier** (`GoogleWebTranslateClient`), poslední záchrana ML Kit.
+- Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
+- PIPELINE_VERSION=50 — bumpnutí invaliduje cache překladů, nutné při změně
+  mergedText/překladových výstupů. Changelog je u konstanty v TranslateRepository.
+- **normalizeMtInput**: GT potřebuje slovníkové tvary — protáhlá písmena kolabují
+  ("PAAATHETIC"→"PATHETIC"), pomlčkové dělení se spojuje s důkazem z
+  `assets/en_wordlist_full.txt` (76k tvarů; 20k frekvenční slovník nestačí).
+- Versálkový vstup se lowercasuje před GT (slang/idiomy), český lint zahazuje
+  podezřelé výstupy (1/3+ tokenů mimo slovník) — u krátkých textů citlivé.
+- mergeNearbyLines: split proplatených výškových clusterů (drama stránky),
+  stat-box/emphasis zůstávají; mergeArtCaptionBlocks má bang-veto a gap 0,7 řádku.
+- Známé meze: roztroušená drama sazba má neopravitelný OCR šum (ONENMELMING,
+  AINTOHH2) — vyžadovalo by vision LLM; watermark micro-fragmenty (MANGA STREAM)
+  občas projdou jako minibubliny.
+
+## Testovací workflow na telefonu (adb ADB_DEVICE)
+
+- Debug balíček `com.haise.jiyu.debug` — release `com.haise.jiyu` je bez logů!
+- Překlad: reader → tap střed → ikona 文A v docku → switch vpravo na řádku
+  "Přeložit kapitolu" (x≈1280, y≈2340). Dock auto-hide — tapovat v jednom řetězci.
+- Diagnostika: `/storage/emulated/0/Android/data/com.haise.jiyu.debug/files/translation-diagnostics/translation.jsonl`
+  — page/render rows s páry original→translated per bublina.
+- Logy: `adb logcat -s TranslateRepository:D GoogleWebTranslate:D` — heartbeat
+  batchů, GT tier entered/result.
+- adb pull kazí mtime — capture soubory řadit podle timestampu v názvu.
+- Test kapitola: Chainsaw Man ch.5 "The Way to Feel Breasts" (20 str., různorodé).
