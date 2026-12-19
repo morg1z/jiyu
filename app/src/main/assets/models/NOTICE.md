@@ -68,3 +68,21 @@ textu pro japonštinu (nahrazuje ML Kit Japanese recognizer) - viz
 jednotlivé bubliny, kde tenhle model selže, vyprší timeout, nebo výstup vypadá jako
 zdegenerovaná smyčka ([com.haise.jiyu.translate.MangaOcrGarbageFilter]) či má nízkou
 průměrnou pravděpodobnost tokenů.
+
+## migan_inpaint.onnx
+
+- Zdroj: https://huggingface.co/andraniksargsyan/migan (pre-converted pipeline ONNX,
+  upstream projekt https://github.com/Picsart-AI-Research/MI-GAN)
+- Autor: Picsart AI Research (PAIR) / Andranik Sargsyan
+- Licence: MIT License (https://github.com/Picsart-AI-Research/MI-GAN/blob/main/LICENSE)
+- Architektura: MI-GAN (Mobile Inpainting GAN, ICCV 2023) - ~6M parametru, navrzeny
+  primo pro mobilni zarizeni. Pipeline varianta obsahuje pre/post-processing v grafu:
+  vstup uint8 RGB obrazek + uint8 maska (255=zname, 0=maskovane), interne orizne okolo
+  masky, resize na 512x512, inference, resize zpet a blending - nemaskovane pixely
+  zustavaji originalni.
+- Zadna modifikace vah, stazeno jako hotovy ONNX export.
+
+Pouziva se v [com.haise.jiyu.translate.NeuralInpaint] jako neuralni tier zakresleni pro
+textury/kresbu pod textem, kde klasicke Voronoi/resample naplneni vytvari rozmazane
+skvrny - viz evaluace na realnych capturech (docs/inpaint-eval). Jednobarevne bubliny
+dale resi levnejsi flat-fill klasicka cesta.
