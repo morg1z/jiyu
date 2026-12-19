@@ -646,10 +646,57 @@ async function handleGemini(payload: Record<string, unknown>): Promise<Response>
  *   GROQ_FALLBACK_MODEL) - viz poznámku o poli "model" v handleGeminiApi.
  */
 async function callChatCompletion(
-  provider: "groq" | "openrouter" | "cerebras" | "mistral",
+  provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh",
   system: string,
   userContent: string,
 ): Promise<{ content: string | null; error?: string; retryAfterSeconds?: number; model?: string }> {
+  // OVHcloud AI Endpoints - anonymní veřejné API, ŽÁDNÝ klíč ani účet (2 req/min per IP
+  // per model, proto rotace přes víc modelů v rámci jednoho volání: každý má vlastní
+  // minutový košík). Je to jediný textový lane, který funguje i když jsou všechny
+  // ostatní klíče mrtvé nebo vyčerpané - proto ho appka řadí jako poslední LLM před
+  // keyless Google Translate. gpt-oss-120b ověřen živě 2026-12-19: český manga dialog
+  // se správným skloňováním, LLM kvalita zdarma bez karty.
+  // Reasoning modely (Qwen3.5-397B, Qwen3.6-27B) se SCHVÁLNĚ vynechávají - reasoning
+  // žere output tokeny a pro krátkou dávku bublin občas nevrátí finální content vůbec.
+  if (provider === "ovh") {
+    let sawRateLimit = false;
+    let sawError = false;
+    for (const model of OVH_TEXT_MODELS) {
+      const resp = await upstreamFetch(OVH_BASE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          frequency_penalty: 0.3,
+          max_tokens: 4096,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: userContent },
+          ],
+        }),
+      });
+      if (!resp.ok) {
+        console.error(`ovh ${model} call failed`, resp.status, await resp.text());
+        if (resp.status === 429) sawRateLimit = true; else sawError = true;
+        continue;
+      }
+      const data = await resp.json();
+      const content: string = data?.choices?.[0]?.message?.content ?? "";
+      if (!content.trim()) {
+        console.error(`ovh ${model} returned empty content`);
+        sawError = true;
+        continue;
+      }
+      return { content, model };
+    }
+    // Všechny modely v rotaci selhaly. Když aspoň jeden 429, hlásíme rate limit -
+    // appka lane odstaví s backoffem místo marného opakování; jinak obecná chyba.
+    return {
+      content: null,
+      error: sawRateLimit ? "upstream_rate_limited" : sawError ? "upstream_error" : "upstream_error",
+    };
+  }
   if (provider === "cerebras") {
     if (!CEREBRAS_API_KEY) {
       console.error("CEREBRAS_API_KEY secret není nastavený na tomto projektu");
@@ -803,10 +850,11 @@ async function callChatCompletion(
 }
 
 async function handleGroq(payload: Record<string, unknown>, mode: "manga" | "novel"): Promise<Response> {
-  const provider: "groq" | "openrouter" | "cerebras" | "mistral" =
+  const provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh" =
     payload.provider === "openrouter" ? "openrouter"
     : payload.provider === "cerebras" ? "cerebras"
     : payload.provider === "mistral" ? "mistral"
+    : payload.provider === "ovh" ? "ovh"
     : "groq";
 
   const texts: unknown = payload.texts;
@@ -930,6 +978,15 @@ const VISION_MAX_OUTPUT_TOKENS = 2_048;
 
 const OVH_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
 const OVH_VISION_MODEL = "Qwen2.5-VL-72B-Instruct";
+/**
+ * Rotace textových modelů pro provider "ovh" - pořadí podle ověřené české kvality
+ * (gpt-oss-120b živě ověřen 2026-12-19 jako nejlepší), každý má vlastní 2 req/min košík.
+ */
+const OVH_TEXT_MODELS = [
+  "gpt-oss-120b",
+  "DeepSeek-V4.1-Flash-1017",
+  "Meta-Llama-3_3-70B-Instruct",
+];
 const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
 const GEMINI_VISION_DEFAULT_MODEL = "gemini-3.5-flash-lite";
 const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";

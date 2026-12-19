@@ -75,9 +75,13 @@ v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).
 ## Překladová pipeline — stav po opravách (2026-12-19)
 
-- **Supabase proxy je mrtvá** (projekt smazaný, NXDOMAIN) — celá LLM chain
-  (gemini/openrouter/groq/mistral) je nedostupná. Překlady obsluhuje **keyless
-  Google Translate web tier** (`GoogleWebTranslateClient`), poslední záchrana ML Kit.
+- **Supabase proxy žije** (auto-pauza free tieru, ne smazání — ověřeno 2026-12-19,
+  všech 5 LLM klíčů nastavených, v67). LLM chain: gemini→openrouter→groq→mistral
+  →**ovh** (keyless anonymní OVHcloud, rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B —
+  poslední LLM před GT, funguje bez jakéhokoli klíče)→keyless GT→ML Kit.
+  Vision OCR eskalace (v62): keyless OVH Qwen2.5-VL-72B + rotace 4 vision modelů
+  →proxy gemini-flash-lite/groq/openrouter — čte bloky, kde ML Kit halucinuje
+  (malé CJK glyfy <19px, drama sazba).
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
