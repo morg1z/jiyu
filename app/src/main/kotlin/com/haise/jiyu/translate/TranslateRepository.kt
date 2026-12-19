@@ -739,6 +739,10 @@ class TranslateRepository @Inject constructor(
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
                 { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                // OVH keyless LLM lane (provider="ovh" v proxy - anonymni OVHcloud endpoint,
+                // rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B, zadny klic ani ucet). Posledni LLM
+                // kvalita pred padem na Google Translate - funguje i kdyz jsou VSECHNY klice mrtve.
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
@@ -753,6 +757,8 @@ class TranslateRepository @Inject constructor(
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                // OVH keyless LLM lane - viz komentar v ceske vetvi. Pro neceske cile jediny LLM bez klice.
+                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                 { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
             )
@@ -1349,6 +1355,8 @@ class TranslateRepository @Inject constructor(
                     // lepší než žádný - skipHealthCheck, protože první krok providera
                     // za degradaci mohl odstavit.
                     { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                    // OVH keyless LLM lane - viz komentar u strankove cesty.
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                     { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
@@ -1358,6 +1366,8 @@ class TranslateRepository @Inject constructor(
                     { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                    // OVH keyless LLM lane - viz komentar u strankove cesty.
+                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
                     { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                     { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
                 )
@@ -2939,6 +2949,12 @@ class TranslateRepository @Inject constructor(
             }
             if (isBadBatch(translated)) {
                 translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "mistral", mangaContext = mangaContext, previousLines = previousLines)
+            }
+            // OVH keyless LLM lane - posledni LLM uroven pred GoogleWeb, funguje bez
+            // jakehokoli klice (viz komentar u manga cesty). Pro novelu o to cennejsi:
+            // dlhe souvisle vety jsou presne obsah, kde LLM predci Google Translate nejvic.
+            if (isBadBatch(translated)) {
+                translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "ovh", mangaContext = mangaContext, previousLines = previousLines)
             }
             // Poslední úroveň před originálem: keyless GoogleWeb. Bez něj novely při mrtvé
             // LLM chain (odstavená proxy) zůstaly komplet anglicky - přitom právě novela
