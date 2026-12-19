@@ -48,6 +48,13 @@ class TranslateRepository @Inject constructor(
     private val manualDao: ManualTranslationDao,
     private val byokClient: ByokTranslateClient,
     private val googleWebClient: GoogleWebTranslateClient,
+    /**
+     * Free vision OCR chaina (OVH direct -> proxy gemini/groq/openrouter) pro eskalaci
+     * podezřelých bloků - viz [visionOcrFallbackFor]. Null výchozí jen kvůli JVM testům,
+     * které repository konstruují napřímo bez Hiltu a eskalaci nepotřebují (v produkci
+     * ho Hilt vždycky naplní).
+     */
+    private val visionOcrClient: VisionOcrClient? = null,
 ) {
     val isApiKeyConfigured: Boolean get() = groqClient.isConfigured
 
@@ -1882,14 +1889,21 @@ class TranslateRepository @Inject constructor(
      * bezpečný proti souběhu.
      */
     private suspend fun newVisionOcrBudgetIfConfigured(): AtomicInteger? =
-        if (byokClient.isConfigured()) AtomicInteger(MAX_VISION_OCR_FALLBACKS_PER_CHAPTER) else null
+        if (visionOcrClient != null || byokClient.isConfigured()) AtomicInteger(MAX_VISION_OCR_FALLBACKS_PER_CHAPTER) else null
 
-    /** Lambda pro [OcrEngine.recognize] - null (rovnou, nebo když rozpočet dojde) = appka se chová jako bez fallbacku vůbec. */
+    /**
+     * Lambda pro [OcrEngine.recognize] - null (rovnou, nebo když rozpočet dojde) = appka se
+     * chová jako bez fallbacku vůbec. Pořadí lanes: free chaina ([VisionOcrClient] - OVH
+     * direct + proxy gemini/groq/openrouter) je primární, protože nic nestojí; BYOK endpoint
+     * uživatele je poslední dobrovolná záloha (je to jeho případný placený klíč, free lanes
+     * ho mají šetřit, ne naopak).
+     */
     private fun visionOcrFallbackFor(budget: AtomicInteger?): (suspend (Bitmap) -> String?)? {
         if (budget == null) return null
         return fallback@{ crop ->
             if (budget.getAndDecrement() <= 0) return@fallback null
-            byokClient.readBubbleText(bitmapToPngBytes(crop))
+            visionOcrClient?.readText(crop)?.takeIf { it.isNotBlank() }
+                ?: if (byokClient.isConfigured()) byokClient.readBubbleText(bitmapToPngBytes(crop)) else null
         }
     }
 
@@ -2697,8 +2711,17 @@ class TranslateRepository @Inject constructor(
          *   (crosshatch/rastr) jde na 95-100% jedinou komponentou; (b) leading slash
          *   strip v han kontextu (OCR levi obrys bubliny jako '/' na zacatku radku).
          *   Zmena detekce → invalidace.
+         * v61: uniformity-gate rollbacku masky - na prokazatelne uniformnim podkladu
+         *   se komponentni filtr (minArea/thin-long) preskakuje, protoze tam textura
+         *   z principu neni; bez nej zahodil disjunktni tenke tahy huste CJK sazby
+         *   a poskozena maska se zapekakovala v konzervativni vetvi rollbacku
+         *   (pokryti inkoustu maskou 74%→99%). Zmena masky → invalidace.
+         * v62: vision OCR eskalační post-pass - bloky s malými CJK glyfy (<19px,
+         *   měřená halucinační zóna ML Kit) a zkomolenou drama sazbou se přečtou
+         *   znovu free vision chainou (OVH Qwen2.5-VL-72B → proxy gemini/groq/
+         *   openrouter) a jejich text se nahradí. Změna OCR vstupu → invalidace.
          */
-        internal const val PIPELINE_VERSION = 61
+        internal const val PIPELINE_VERSION = 62
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -2789,12 +2812,14 @@ class TranslateRepository @Inject constructor(
         )
 
         /**
-         * EXPERIMENT (plán položka 18) - kolikrát nejvíc se za JEDNU kapitolu smí zkusit
-         * vision-LLM OCR fallback (viz [visionOcrFallbackFor]). Malé záměrně: jde o placené
-         * volání uživatelova vlastního BYOK klíče, appka ho nesmí sama od sebe roztočit na
-         * desítky bublin jen proto, že třeba celá stránka je nekvalitní sken.
+         * Kolikrát nejvíc se za JEDNU kapitolu smí zkusit vision OCR eskalaci/fallback
+         * (viz [visionOcrFallbackFor]). Od přepnutí na free chainu už nejde o placené
+         * volání, takže rozpočet kryje i hustě typesetou manhuu (yaoshenji: desítky
+         * maloglyfových CJK bublin) - strop pořád existuje jako pojistka proti rozjeté
+         * stránce, kde by "podezřelé" skončilo skoro každý blok (nekvalitní sken),
+         * a protože OVH lane má 2 req/min per IP (zbytek chainy se doplní přes Gemini).
          */
-        private const val MAX_VISION_OCR_FALLBACKS_PER_CHAPTER = 5
+        private const val MAX_VISION_OCR_FALLBACKS_PER_CHAPTER = 40
 
         /**
          * Asset s ~20k nejčastějšími anglickými slovy (jedno na řádek, lowercase) -

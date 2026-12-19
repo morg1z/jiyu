@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CancellationException
@@ -73,6 +76,27 @@ internal fun isVerticalAngle(angle: Float): Boolean {
 
 /** Výsledek [OcrEngine.sampleBackgroundColor] - dvě barvy (gradient) + signál rovnoměrnosti pro [TranslatedBlock.bgUniform]. */
 private data class BgSample(val topArgb: Int, val bottomArgb: Int, val uniform: Boolean)
+
+/**
+ * Ořízne bitmapu podle finálního bboxu [RawTextBlock] - pro vision eskalační post-pass
+ * (viz [OcrEngine.recognize]), kde už žádný DetectedBubbleBox nemusí existovat (bloky po
+ * merge řádků ve všech ne-japonských větvích). Okraj je o něco větší než u
+ * [cropBubbleBoxWithMargin] - vision model čte líp s kontextem kolem bubliny a na rozdíl
+ * od per-pixel maskování tu větší výřez ničemu nevadí.
+ */
+internal fun cropBlockWithMargin(bitmap: Bitmap, block: RawTextBlock, marginFraction: Float = 0.12f): Bitmap {
+    val w = bitmap.width
+    val h = bitmap.height
+    val boxW = (block.rightF - block.leftF) * w
+    val boxH = (block.bottomF - block.topF) * h
+    val marginX = boxW * marginFraction
+    val marginY = boxH * marginFraction
+    val left = ((block.leftF * w) - marginX).toInt().coerceIn(0, w - 1)
+    val top = ((block.topF * h) - marginY).toInt().coerceIn(0, h - 1)
+    val right = ((block.rightF * w) + marginX).toInt().coerceIn(left + 1, w)
+    val bottom = ((block.bottomF * h) + marginY).toInt().coerceIn(top + 1, h)
+    return Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+}
 
 /**
  * Čistá funkce (bez Bitmap) - body na obvodu OCR boxu s okrajem [margin], odkud je
@@ -246,6 +270,14 @@ internal const val MANGA_OCR_PER_BUBBLE_TIMEOUT_MILLIS = 8000L
 internal const val VISION_OCR_FALLBACK_TIMEOUT_MILLIS = 15_000L
 
 /**
+ * Strop jednoho vision eskalačního volání (viz post-pass v [OcrEngine.recognize]) - delší než
+ * blank-rescue, protože cloudové vision modely (72B) na hustém cropu běží řádově vteřin až
+ * desítek vteřin a zkrácený timeout by chainu umrtvil dřív, než stačí odpovědět.
+ */
+internal const val VISION_OCR_ESCALATION_TIMEOUT_MILLIS = 30_000L
+    private const val VISION_ESCALATION_PARALLELISM = 3
+
+/**
  * Vybere rozpoznávač pro [AUTO_LANGUAGE]: zkouší kandidáty popořadě a bere ten, který našel
  * nejvíc textu. Jakmile některý překročí [AUTO_CONFIDENT_CHARS], zbytek se už nespouští.
  *
@@ -414,6 +446,21 @@ class OcrEngine @Inject constructor(
     private val chineseRecognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
     private val koreanRecognizer by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
     private val latinRecognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+    /**
+     * Anglický slovník (76k tvarů, sdílený asset s MT normalizací) pro slovníkový trigger
+     * vision eskalace - roztroušená drama sazba dává versálkové tokeny, které ve slovníku
+     * nejsou (ONENMELMING), zatímco legitimní caps-lock lettering mangy jsou normální slova.
+     * Načítá se lazy až při první stránce s aktivní eskalací; selhání čtení = trigger ztichne
+     * (bezpečná degradace - eskalace pak běží jen na geometrické signály).
+     */
+    private val enOcrWordlist: Set<String>? by lazy {
+        runCatching {
+            context.assets.open("en_wordlist_full.txt").bufferedReader().use { reader ->
+                reader.readLines().mapTo(HashSet()) { it.trim() }
+            }
+        }.getOrNull()
+    }
 
     private fun recognizerFor(language: String) = when (language) {
         "Japanese" -> japaneseRecognizer
@@ -622,16 +669,74 @@ class OcrEngine @Inject constructor(
         } else {
             mergedBase
         }
+        // Vision eskalační post-pass: bloky, jejichž rozpoznaný text je podezřelý
+        // (malé CJK glyfy - změřená halucinační zóna ML Kit, zkomolená drama sazba -
+        // viz [VisionOcrEscalation.shouldEscalate]), se přečtou znovu vision LLM chainou
+        // a jejich text se nahradí. Na rozdíl od blank-rescue (který chytá jen "nic
+        // nerozpoznáno") tahle cesta řeší horší režim selhání: recognizer sebevědomě
+        // vrátil ŠPATNÝ text. Eskalace běží až po kompletním merge - geometrically
+        // finální bloky, jediný crop na blok, žádná duplicitní práce za sloučené řádky.
+        // Null lambda (výchozí) = vypnuto, stránka se chová přesně jako dřív.
+        val escalated = if (visionOcrFallback == null) {
+            merged
+        } else {
+            val wordlist = enOcrWordlist
+            val isKnownWord: (String) -> Boolean = { w -> wordlist == null || wordlist.contains(w) }
+            // Eskalace běží paralelně s omezenou mírou - sériově by hustá manhua stránka
+            // (10+ podezřelých bloků) přes 2 req/min anonymní OVH lanes trvala minuty.
+            // Rate limity jednotlivých lanes hlídá ProviderHealth, takže souběžnost jen
+            // zrychluje čekání, ne porušuje kvóty (429 lane odstaví, chaina jede dál).
+            val indexed = merged.mapIndexedNotNull { index, block ->
+                val heightPx = (block.bottomF - block.topF) * h
+                if (VisionOcrEscalation.shouldEscalate(block.text, heightPx, block.lineCount, block.isVertical, isKnownWord)) {
+                    index to block
+                } else {
+                    null
+                }
+            }
+            if (indexed.isEmpty()) {
+                merged
+            } else {
+                val semaphore = kotlinx.coroutines.sync.Semaphore(VISION_ESCALATION_PARALLELISM)
+                val replacements = coroutineScope {
+                    indexed.map { (index, block) ->
+                        async {
+                            semaphore.withPermit {
+                                val crop = cropBlockWithMargin(bitmap, block)
+                                val visionText = try {
+                                    withTimeoutOrNull(VISION_OCR_ESCALATION_TIMEOUT_MILLIS) { visionOcrFallback(crop) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    if (BuildConfig.DEBUG) Log.d("OcrEngine", "vision escalation failed: ${e.message}")
+                                    null
+                                }
+                                if (!visionText.isNullOrBlank() && visionText != block.text) {
+                                    if (BuildConfig.DEBUG) {
+                                        Log.d("OcrEngine", "vision escalation replaced \"${block.text.take(30)}\" -> \"${visionText.take(30)}\"")
+                                    }
+                                    index to visionText
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    }.map { it.await() }
+                }
+                val replacementMap = replacements.filterNotNull().toMap()
+                merged.mapIndexed { index, block -> replacementMap[index]?.let { block.copy(text = it) } ?: block }
+            }
+        }
         // Kompletni slouceny seznam (pred anotaci barev/tvaru) - posledni a nejlepsi
         // castecny vysledek, ktery pri timeoutu jeste muze poslouzit (OCR-3).
-        onPartial?.invoke(merged)
-        logIfSuspiciousReadingOrder(merged)
+        onPartial?.invoke(escalated)
+        logIfSuspiciousReadingOrder(escalated)
         // Prvni pruchod: klasicke (flood-fill / edge-aware) pokusy o tvar pro kazdy blok. Bloky,
         // kde OBA selzaly, se sesbiraji do `needsMaskSegmenter` - GPL model (viz nize) se pak
         // spusti nejvyse JEDNOU za celou stranku, ne opakovane za kazdou takovou bublinu (ktera
         // by jinak sdileny OCR timeout mohla vycerpat, viz TranslateRepository.PAGE_OCR_TIMEOUT_MILLIS).
         data class Pending(val block: RawTextBlock, val bgSample: BgSample, val others: List<RawTextBlock>, val shapeFromClassic: List<BubbleShapePoint>?)
-        val pending = merged.mapIndexed { index, block ->
+        val pending = escalated.mapIndexed { index, block ->
             val bgSample = sampleBackgroundColor(bitmap, block)
             val detected = BubbleShapeDetector.detectShape(
                 source = pixelSource,
@@ -653,7 +758,7 @@ class OcrEngine @Inject constructor(
             // jeste jednodussi paprskovy fallback, ktery najde hranici bubliny pres barevnou
             // zmenu okolo OCR boxu - viz [BubbleShapeDetector.edgeAwareShape].
             val bgColor = averageArgb(bgSample.topArgb, bgSample.bottomArgb)
-            val others = merged.filterIndexed { i, _ -> i != index }
+            val others = escalated.filterIndexed { i, _ -> i != index }
             val shapeFromClassic = when {
                 detected != null -> clampShapeToOwnLobe(shape = detected, own = block, others = others)
                 bgSample.uniform -> BubbleShapeDetector.edgeAwareShape(
