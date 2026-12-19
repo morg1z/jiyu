@@ -19,6 +19,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
 
 /**
  * Testy obnovy ze zálohy.
@@ -202,4 +203,85 @@ class BackupRestoreTest {
         assertEquals(null, restored.localPath)
         assertEquals(0, restored.pageCount)
     }
+    @Test
+    fun `a legitimate internal downloaded chapter survives restore validation`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dir = File(context.filesDir, "downloads/src/Test Manga/0001 - Ch 1")
+        try {
+            dir.mkdirs()
+            File(dir, "001.jpg").writeBytes(byteArrayOf(1))
+            val backup = downloadedChapterBackup(dir.absolutePath)
+            val slot = slot<List<ChapterEntity>>()
+            coEvery { repository.upsertAllChapters(capture(slot)) } returns Unit
+
+            val result = manager.importFromJson(backup)
+
+            assertTrue(result.isSuccess)
+            val restored = slot.captured.single()
+            assertEquals(DownloadStatus.DOWNLOADED, restored.downloadStatus)
+            assertEquals(dir.absolutePath, restored.localPath)
+            assertEquals(20, restored.pageCount)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a malicious backup pointing at an existing foreign directory is downgraded on restore`() = runTest {
+        val foreign = java.nio.file.Files.createTempDirectory("jiyu-backup-foreign").toFile()
+        try {
+            File(foreign, "important.txt").writeText("keep")
+            val slot = slot<List<ChapterEntity>>()
+            coEvery { repository.upsertAllChapters(capture(slot)) } returns Unit
+
+            val result = manager.importFromJson(downloadedChapterBackup(foreign.absolutePath))
+
+            assertTrue(result.isSuccess)
+            val restored = slot.captured.single()
+            assertEquals(DownloadStatus.NOT_DOWNLOADED, restored.downloadStatus)
+            assertEquals(null, restored.localPath)
+            assertEquals(0, restored.pageCount)
+            assertTrue(File(foreign, "important.txt").isFile)
+        } finally {
+            foreign.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a malicious backup pointing at the downloads parent directory is downgraded on restore`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val root = File(context.filesDir, "downloads")
+        val canary = File(root, "restore-canary.jpg")
+        try {
+            root.mkdirs()
+            canary.writeBytes(byteArrayOf(1))
+            val slot = slot<List<ChapterEntity>>()
+            coEvery { repository.upsertAllChapters(capture(slot)) } returns Unit
+
+            val result = manager.importFromJson(downloadedChapterBackup(root.absolutePath))
+
+            assertTrue(result.isSuccess)
+            val restored = slot.captured.single()
+            assertEquals(DownloadStatus.NOT_DOWNLOADED, restored.downloadStatus)
+            assertEquals(null, restored.localPath)
+            assertTrue(canary.isFile)
+        } finally {
+            canary.delete()
+        }
+    }
+
+    private fun downloadedChapterBackup(path: String) = """
+        {
+          "version": 4,
+          "categories": [], "customSources": [], "manga": [],
+          "chapters": [ {
+            "id": "c1", "mangaId": "m1", "sourceId": "src", "url": "/c1", "name": "Ch 1",
+            "chapterNumber": 1.0, "dateUpload": 0, "read": false, "lastPageRead": 0,
+            "downloadStatus": "DOWNLOADED", "localPath": ${org.json.JSONObject.quote(path)},
+            "pageCount": 20
+          } ],
+          "notes": [], "tags": [], "readHistory": []
+        }
+    """.trimIndent()
+
 }

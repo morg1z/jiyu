@@ -9,8 +9,6 @@ import com.haise.jiyu.data.db.CustomSourceDao
 import com.haise.jiyu.data.db.MangaCategoryMapping
 import com.haise.jiyu.data.db.MangaDao
 import com.haise.jiyu.data.db.MangaDownloadedCount
-import com.haise.jiyu.data.db.MangaTotalCount
-import com.haise.jiyu.data.db.MangaUnreadCount
 import com.haise.jiyu.data.db.ManualTranslationDao
 import com.haise.jiyu.data.db.ReadHistoryDao
 import com.haise.jiyu.data.db.TranslatedNovelDao
@@ -142,12 +140,13 @@ class MangaRepository @Inject constructor(
     /** Dávkuje po 400, aby nenarazila na SQLite strop na počet parametrů (999). */
     suspend fun getChaptersByIds(ids: List<String>): List<ChapterEntity> =
         ids.chunked(400).flatMap { chapterDao.getByIds(it) }
+    /** Atomické počty kapitol (total+unread z jednoho scanu) - viz ChapterDao.
+     *  Nahrazuje dřívější oddělené observeUnreadCounts/observeTotalCounts, jejichž
+     *  nezávislá invalidace+debounce uměla transienně vydat nekompatibilní pár
+     *  (JIYU-21). */
     @OptIn(FlowPreview::class)
-    fun observeUnreadCounts(): Flow<List<MangaUnreadCount>> =
-        chapterDao.observeUnreadCounts().debounce(AGGREGATE_DEBOUNCE_MS)
-    @OptIn(FlowPreview::class)
-    fun observeTotalCounts(): Flow<List<MangaTotalCount>> =
-        chapterDao.observeTotalCounts().debounce(AGGREGATE_DEBOUNCE_MS)
+    fun observeChapterCounts(): Flow<List<com.haise.jiyu.data.db.MangaChapterCount>> =
+        chapterDao.observeChapterCounts().debounce(AGGREGATE_DEBOUNCE_MS)
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>> = chapterDao.observeDownloadedCountPerManga()
     fun observeNonEmptyDownloads(): Flow<List<ChapterEntity>> = chapterDao.observeNonEmptyDownloads()
     fun observeDownloadedCount(): Flow<Int> = chapterDao.observeDownloadedCount()
@@ -228,13 +227,17 @@ class MangaRepository @Inject constructor(
     suspend fun registerPreview(manga: SManga): String =
         upsertMangaMetadata(manga, forceInLibrary = false)
 
-    /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny. */
-    suspend fun addExistingToLibrary(mangaId: String) {
+    /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny.
+     *  `stateChangedAt`/`writerId` předává jen sync pull s hodnotami vzdálené změny -
+     *  lokální přidání nechává výchozí "teď a z tohoto zařízení". */
+    suspend fun addExistingToLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
         val existing = mangaDao.getById(mangaId) ?: return
         mangaDao.upsert(
             existing.copy(
                 inLibrary = true,
                 addedAt = if (existing.addedAt == 0L) System.currentTimeMillis() else existing.addedAt,
+                libraryStateChangedAt = stateChangedAt,
+                libraryStateWriterId = writerId,
             )
         )
     }
@@ -263,6 +266,10 @@ class MangaRepository @Inject constructor(
                     // přepsat ani zdrojový per-title parse, oracle je autoritativnější.
                     contentType = if (existing.contentTypeVerified || manga.contentType.isBlank() || (manga.contentType == "MANGA" && existing.contentType != "MANGA")) existing.contentType else manga.contentType,
                     addedAt = if (forceInLibrary && existing.addedAt == 0L) System.currentTimeMillis() else existing.addedAt,
+                    // Prechod do knihovny je zmena stavu - razitkuje se pro sync LWW.
+                    // Uz v knihovne / dal mimo knihovnu = beze zmeny.
+                    libraryStateChangedAt = if (!existing.inLibrary && forceInLibrary) System.currentTimeMillis() else existing.libraryStateChangedAt,
+                    libraryStateWriterId = if (!existing.inLibrary && forceInLibrary) "" else existing.libraryStateWriterId,
                 )
             )
         } else {
@@ -282,6 +289,7 @@ class MangaRepository @Inject constructor(
                     year = manga.year,
                     contentType = manga.contentType,
                     addedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
+                    libraryStateChangedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
                 )
             )
         }
@@ -301,7 +309,7 @@ class MangaRepository @Inject constructor(
             .filter { it.sourceId != excludeSourceId && normalizeMangaTitle(it.title) == normalized }
         if (matches.isEmpty()) return emptyList()
         // Jeden batched count misto N+1 (countForManga volaneho zvlast pro kazdou shodu -
-        // audit nalez), stejny GROUP BY vzor jako ChapterDao.observeTotalCounts().
+        // audit nalez), stejny GROUP BY vzor jako ChapterDao.observeChapterCounts().
         val counts = chapterDao.countForMangas(matches.map { it.id }).associateBy({ it.mangaId }, { it.count })
         return matches.map { entity ->
             DuplicateMatch(
@@ -357,17 +365,19 @@ class MangaRepository @Inject constructor(
     // db.withTransaction - 3 nezavisle zapisy bez ni mohly pri pádu appky uprostred nechat
     // nekonzistentni stav (napr. inLibrary=false, ale stary read progress nesmazany -
     // nahlaseno v auditu).
-    suspend fun removeFromLibrary(mangaId: String) {
+    suspend fun removeFromLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
         val downloadedPaths = db.withTransaction {
-            val paths = chapterDao.getAllForManga(mangaId)
+            val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
-                .mapNotNull { it.localPath }
-            mangaDao.setInLibrary(mangaId, false)
+            val deletableDownloads = downloadedChapters.filter {
+                !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
+            }
+            mangaDao.setInLibrary(mangaId, false, stateChangedAt, writerId)
             mangaDao.resetReadProgress(mangaId)
             chapterDao.resetProgressForManga(mangaId)
             // Bez tohohle zůstaly kapitoly "stažené" s localPath na smazané soubory.
-            chapterDao.resetDownloadsForManga(mangaId)
-            paths
+            deletableDownloads.forEach { chapterDao.resetDownloadForChapter(it.id) }
+            deletableDownloads.mapNotNull { it.localPath }
         }
         // Soubory až PO úspěšné transakci - když spadne zápis do DB, o stažené kapitoly nepřijdeme.
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -623,9 +633,6 @@ class MangaRepository @Inject constructor(
         val previousMax = chapterDao.getMaxChapterNumber(mangaId)
         val baselineTs = mangaDao.getById(mangaId)?.addedAt ?: 0L
         val chapters = source.getChapterList(manga)
-        // Razitko uspesneho fetchu - i prazdny vysledek je platna odpoved (titul bez
-        // kapitol se nesmi backfillovat donekonecna).
-        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
         val now = System.currentTimeMillis()
@@ -663,6 +670,12 @@ class MangaRepository @Inject constructor(
                 .map { ChapterLanguageUpdate(it.id, it.language) }
             if (langUpdates.isNotEmpty()) chapterDao.updateLanguages(langUpdates)
         }
+        // Razitko uspesneho refresh az PO dokonceni vsech DB zapisu - driv se psalo rovnou
+        // po fetchi, takze crash/selhani insertu zanechalo lastChapterRefreshAt nastavene,
+        // pritom data v DB nebyla (falesna cerstvost - auto-refresh-on-open by titul
+        // preskocil). I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi
+        // backfillovat donekonecna).
+        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
         // NULL previousMax = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic se
         // nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen cisla nad maximem,
         // ktera navic vydal zdroj AZ PO pridani titulu (viz doc - 2023 archiv neni novinka).
@@ -1220,9 +1233,7 @@ class MangaRepository @Inject constructor(
          * `dateUpload` s denní přesností (půlnoc), takže kapitola vydaná tentýž den, kdy
          * uživatel titul přidal, nesmí gatem propadnout. 2023 archiv tohle nikdy neprojde. */
         const val NEW_CHAPTER_UPLOAD_GRACE_MS = 24L * 60 * 60 * 1000
-        /** Agregátory s více řádky na jedno číslo kapitoly (skupiny/jazyky) - u nich
-         * číslo není unikátní klíč, takže [migrateOrphanedChapters] se přeskakuje. */
-        private val AGGREGATOR_SOURCE_IDS = setOf("comick", "comickart")
+
     }
 
     fun mangaId(sourceId: String, url: String) = "$sourceId::$url"
@@ -1268,3 +1279,14 @@ internal fun deserializeChapterGroups(json: String?): List<SGroup> {
         emptyList()
     }
 }
+
+/** Agregator s vice radky na jedno cislo kapitoly (scanlacni skupiny/jazyky)?
+ *  Sdilena brana pro detail i migrace - driv detail testoval jen `== "comick"`,
+ *  takze comickart tituly mely v detailu surove pocty radku a v knihovne dedup
+ *  pocty cisel (JIYU-21 nesrovnalost). Mnozina je interni; pripadny novy agregator
+ *  se prida na jednom miste. */
+/** Agregátory s více řádky na jedno číslo kapitoly (skupiny/jazyky) - u nich
+ * číslo není unikátní klíč, takže [MangaRepository.migrateOrphanedChapters] se přeskakuje
+ * a detail/knihovna počítají dedup počty. Jediná množina pro celou appku. */
+private val AGGREGATOR_SOURCE_IDS = setOf("comick", "comickart")
+fun isAggregatorSourceId(sourceId: String): Boolean = sourceId in AGGREGATOR_SOURCE_IDS

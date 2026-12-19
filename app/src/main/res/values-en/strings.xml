@@ -239,7 +239,7 @@
     <string name="settings_downloads_delay_3_days">3 days</string>
     <string name="settings_downloads_delay_7_days">7 days</string>
     <string name="settings_downloads_export_cbz_title">Export as CBZ</string>
-    <string name="settings_downloads_export_cbz_desc">Creates a .cbz file next to the image folder after downloading</string>
+    <string name="settings_downloads_export_cbz_desc">Creates a .cbz file inside the chapter folder after downloading; the archive is kept even when downloaded pages are deleted</string>
     <string name="settings_downloads_parallel_title">Parallel downloads</string>
     <string name="settings_downloads_parallel_1">1 (sequential)</string>
     <string name="settings_downloads_parallel_2">2 at once</string>
@@ -967,6 +967,8 @@
     <string name="downloads_manager_error_status">Error</string>
     <string name="downloads_manager_error_desc">Download failed, tap to remove</string>
     <string name="downloads_manager_delete_chapter_confirm_body">Deletes the downloaded chapter "%1$s" from storage.</string>
+    <string name="downloads_manager_delete_local_import_confirm_body">"%1$s" is a local import — the original copy of an imported file. Deleting it from storage is permanent and cannot be undone.</string>
+    <string name="downloads_manager_delete_group_local_import_warning">This group contains local imports. They are original copies of imported files and deleting them is permanent.</string>
 
     <!-- Duplicates -->
     <string name="duplicates_title">Duplicates</string>

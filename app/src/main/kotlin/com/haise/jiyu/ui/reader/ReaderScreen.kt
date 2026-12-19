@@ -459,8 +459,8 @@ fun ReaderScreen(
                 onShowComments = { viewModel.loadChapterComments() },
                 flippedBubbles = flippedBubbles,
                 onToggleBubbleFlip = { chId, pageIndex, bubbleIndex -> viewModel.toggleBubbleFlip(chId, pageIndex, bubbleIndex) },
-                onEditBubble = { chId, pageIndex, originalText, currentText, offsetXDp, offsetYDp ->
-                    bubbleEdit = BubbleEditState(chId, pageIndex, originalText, currentText, offsetXDp, offsetYDp)
+                onEditBubble = { chId, pageIndex, originalText, currentText, offsetXDp, offsetYDp, centerX, centerY ->
+                    bubbleEdit = BubbleEditState(chId, pageIndex, originalText, currentText, offsetXDp, offsetYDp, centerX, centerY)
                 },
                 translateFailedPages = translateFailedPages,
                 onRetranslatePage = { chId, pageIndex -> viewModel.retranslatePage(chId, pageIndex) },
@@ -528,7 +528,7 @@ fun ReaderScreen(
                 initialOffsetYDp = edit.offsetYDp,
                 onDismiss = { bubbleEdit = null },
                 onSave = { newText, offsetXDp, offsetYDp ->
-                    viewModel.saveBubbleEdit(edit.chapterId, edit.pageIndex, edit.originalText, newText, offsetXDp, offsetYDp)
+                    viewModel.saveBubbleEdit(edit.chapterId, edit.pageIndex, edit.originalText, newText, offsetXDp, offsetYDp, edit.centerX, edit.centerY)
                     bubbleEdit = null
                 },
                 onRetranslatePage = {
@@ -660,13 +660,19 @@ private data class BubbleEditState(
     val currentText: String,
     val offsetXDp: Float,
     val offsetYDp: Float,
+    // Relativni stred bubliny - geometricka identita pro rozliseni duplicitnich
+    // replik se stejnym textem (JIYU-06).
+    val centerX: Float,
+    val centerY: Float,
 ) {
     companion object {
         val Saver: Saver<BubbleEditState?, Any> = listSaver(
-            save = { state -> if (state == null) emptyList() else listOf(state.chapterId, state.pageIndex, state.originalText, state.currentText, state.offsetXDp, state.offsetYDp) },
+            save = { state -> if (state == null) emptyList() else listOf(state.chapterId, state.pageIndex, state.originalText, state.currentText, state.offsetXDp, state.offsetYDp, state.centerX, state.centerY) },
             restore = { list ->
-                if (list.isEmpty()) null
-                else BubbleEditState(list[0] as String, list[1] as Int, list[2] as String, list[3] as String, list[4] as Float, list[5] as Float)
+                // Defensivne na velikost - stav ulozeny starsi verzi bez centerX/Y by
+                // jinak po upgrade spadl na indexu mimo rozsah; zahodit dialog je levnejsi.
+                if (list.size < 8) null
+                else BubbleEditState(list[0] as String, list[1] as Int, list[2] as String, list[3] as String, list[4] as Float, list[5] as Float, list[6] as Float, list[7] as Float)
             },
         )
     }

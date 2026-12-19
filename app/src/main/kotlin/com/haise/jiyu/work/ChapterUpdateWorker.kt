@@ -13,7 +13,6 @@ import androidx.work.WorkerParameters
 import com.haise.jiyu.MainActivity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.repository.MangaRepository
-import com.haise.jiyu.data.repository.isEnglishChapter
 import com.haise.jiyu.download.DownloadQueue
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.source.SManga
@@ -75,12 +74,17 @@ class ChapterUpdateWorker @AssistedInject constructor(
                                 // prekladatelskymi skupinami zaraz - kazda je samostatny radek,
                                 // bez dedup by tak jedna nova kapitola znamenala 2-3 upozorneni
                                 // (nahlaseno uzivatelem).
-                                // Per-cislo preferujeme EN radek, ne slepe prvni: comick.art
-                                // (agregator, multijazycny) muze vydat ne-EN variantu driv v
-                                // poradi a auto-download by ji stahl misto anglicke (audit #15).
+                                // Per-cislo preferujeme EN/otevritelnou variantu podle
+                                // languageOpenRank: comick.art (agregator, multijazycny) muze
+                                // vydat ne-EN variantu driv v poradi a auto-download by ji stahl
+                                // misto anglicke (audit #15).
                                 val uniqueNewChapters = newChapters
                                     .groupBy { it.chapterNumber }
-                                    .map { (_, rows) -> rows.firstOrNull { it.isEnglishChapter() } ?: rows.first() }
+                                    // JIYU-111: sdileny rank s feedem (languageOpenRank) - drive
+                                    // firstOrNull{isEnglish} bral null jako EN, takze u skupiny
+                                    // [null-lang, explicitni-en] zalezalo na nahodnem poradi radku
+                                    // a notifikace/auto-download mohly cilit jinou variantu nez feed.
+                                    .map { (_, rows) -> rows.minWithOrNull(com.haise.jiyu.data.repository.compareChapterVariants())!! }
                                 if (uniqueNewChapters.isNotEmpty()) {
                                     val latest = uniqueNewChapters.maxByOrNull { it.chapterNumber }
                                     updatedManga.add(UpdatedMangaInfo(manga.title, manga.id, uniqueNewChapters.size, latest?.id))

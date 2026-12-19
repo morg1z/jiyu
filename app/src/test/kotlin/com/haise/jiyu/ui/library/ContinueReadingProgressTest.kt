@@ -31,35 +31,57 @@ class ContinueReadingProgressTest {
 
     @Test
     fun `fully read chapter shows 100 percent`() {
-        assertEquals(100, progressPercentFor(item(read = true), emptyMap(), emptyMap()))
+        assertEquals(100, progressPercentFor(item(read = true), emptyMap()))
     }
 
     @Test
     fun `one page into a 30-page chapter shows a few percent, not 100`() {
-        assertEquals(3, progressPercentFor(item(read = false, lastPageRead = 0, pageCount = 30), emptyMap(), emptyMap()))
+        assertEquals(3, progressPercentFor(item(read = false, lastPageRead = 0, pageCount = 30), emptyMap()))
     }
 
     @Test
     fun `half-read chapter shows its real progress`() {
         // 0-based index 14 ze 30 = přečteno 15 stránek = 50 %.
-        assertEquals(50, progressPercentFor(item(read = false, lastPageRead = 14, pageCount = 30), emptyMap(), emptyMap()))
+        assertEquals(50, progressPercentFor(item(read = false, lastPageRead = 14, pageCount = 30), emptyMap()))
     }
 
     @Test
     fun `in-progress chapter never reports 100 percent even at the last index`() {
-        assertEquals(99, progressPercentFor(item(read = false, lastPageRead = 29, pageCount = 30), emptyMap(), emptyMap()))
+        assertEquals(99, progressPercentFor(item(read = false, lastPageRead = 29, pageCount = 30), emptyMap()))
     }
 
     @Test
     fun `unknown page count falls back to fraction of read chapters`() {
         // Staré záznamy bez verifiedPageCount/pageCount - zachováno dřívější chování.
-        val unread = mapOf("m1" to 1)
-        val total = mapOf("m1" to 12)
-        assertEquals(91, progressPercentFor(item(read = false, lastPageRead = 5, pageCount = null), unread, total))
+        // Atomicky par: 12 celkem, 1 neprectena -> 11/12 = 91 %.
+        val counts = mapOf("m1" to com.haise.jiyu.data.db.MangaChapterCount("m1", total = 12, unread = 1))
+        assertEquals(91, progressPercentFor(item(read = false, lastPageRead = 5, pageCount = null), counts))
     }
 
     @Test
     fun `no chapter data and no counts shows zero`() {
-        assertEquals(0, progressPercentFor(item(), emptyMap(), emptyMap()))
+        assertEquals(0, progressPercentFor(item(), emptyMap()))
+    }
+
+    @Test
+    fun `unknown counts produce unknown percent, not zero`() {
+        // JIYU-21: null mapa = counts se jeste nacetly. Fallback pres kapitoly v tehle
+        // chvili NEZNA data - vykreslit 0 % by tvrdilo nepravdu ("nic precteno"),
+        // proto null. Bez page-count dat je vysledek vzdy unknown.
+        assertEquals(null, progressPercentFor(item(read = false), null))
+    }
+
+
+    @Test
+    fun `page-based progress does not need counts at all`() {
+        // Primarni cesta (pocet stranek) je nezavisla na counts - funguje i behem
+        // nacitani, takze hero karta vubec nemusi cekat na agregace.
+        assertEquals(50, progressPercentFor(item(read = false, lastPageRead = 14, pageCount = 30), null))
+    }
+
+    @Test
+    fun `chapter ratio fallback uses the atomic pair`() {
+        val counts = mapOf("m1" to com.haise.jiyu.data.db.MangaChapterCount("m1", total = 10, unread = 4))
+        assertEquals(60, progressPercentFor(item(read = false), counts))
     }
 }

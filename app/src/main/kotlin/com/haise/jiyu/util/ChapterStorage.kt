@@ -2,10 +2,12 @@ package com.haise.jiyu.util
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import com.haise.jiyu.util.report
@@ -19,7 +21,99 @@ import com.haise.jiyu.util.report
  */
 object ChapterStorage {
 
+    internal enum class ManagedStorageKind { DOWNLOAD, LOCAL_IMPORT }
+
     private fun isSaf(path: String) = path.startsWith("content://")
+
+    internal fun managedStorageKind(context: Context, path: String): ManagedStorageKind? {
+        if (path.isBlank() || isSaf(path)) return null
+        val candidate = try {
+            File(path).absoluteFile.toPath().normalize().toFile()
+        } catch (_: Exception) {
+            return null
+        }
+        if (!candidate.isAbsolute) return null
+        return managedFileKindInRoot(File(context.filesDir, "downloads"), candidate, ManagedStorageKind.DOWNLOAD)
+            ?: managedFileKindInRoot(File(context.filesDir, "local"), candidate, ManagedStorageKind.LOCAL_IMPORT)
+    }
+
+    private fun managedFileKindInRoot(root: File, candidate: File, kind: ManagedStorageKind): ManagedStorageKind? {
+        return try {
+            val rawRoot = root.absoluteFile.toPath().normalize()
+            val rawCandidate = candidate.absoluteFile.toPath().normalize()
+            if (rawCandidate == rawRoot || !rawCandidate.startsWith(rawRoot)) return null
+
+            val canonicalRoot = root.canonicalFile.toPath()
+            val canonicalCandidate = candidate.canonicalFile.toPath()
+            if (canonicalCandidate == canonicalRoot || !canonicalCandidate.startsWith(canonicalRoot)) return null
+            if (containsSymlinkBelowRoot(rawRoot, rawCandidate)) return null
+            if (candidate.exists() && !candidate.isDirectory) return null
+
+            val relative = canonicalRoot.relativize(canonicalCandidate).map { it.toString() }
+            val validShape = when (kind) {
+                ManagedStorageKind.DOWNLOAD -> isManagedDownloadRelativePath(relative)
+                ManagedStorageKind.LOCAL_IMPORT -> relative.size == 1
+            }
+            if (validShape) kind else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun containsSymlinkBelowRoot(root: java.nio.file.Path, candidate: java.nio.file.Path): Boolean {
+        var current: java.nio.file.Path? = candidate
+        while (current != null && current != root) {
+            if (Files.isSymbolicLink(current)) return true
+            current = current.parent
+        }
+        return false
+    }
+
+    internal fun isManagedDownloadRelativePath(relativeSegments: List<String>): Boolean =
+        relativeSegments.size in 2..3 || relativeSegments.joinToString("/").contains("::")
+
+    internal fun relativeSafPathSegments(treeDocumentId: String, documentId: String): List<String>? {
+        val tree = treeDocumentId.trimEnd('/')
+        if (tree.isBlank() || documentId.isBlank()) return null
+        if (documentId == tree) return emptyList()
+        val relative = when {
+            tree.endsWith(":") && documentId.startsWith(tree) -> documentId.removePrefix(tree)
+            documentId.startsWith("$tree/") -> documentId.removePrefix("$tree/")
+            else -> return null
+        }
+        val segments = relative.split('/').filter { it.isNotEmpty() }
+        if (segments.any { it == "." || it == ".." }) return null
+        return segments
+    }
+
+    private fun isManagedSafChapterPath(context: Context, path: String): Boolean {
+        return try {
+            val uri = Uri.parse(path)
+            if (!DocumentsContract.isTreeUri(uri)) return false
+            val treeDocumentId = DocumentsContract.getTreeDocumentId(uri)
+            val documentId = DocumentsContract.getDocumentId(uri)
+            val relative = relativeSafPathSegments(treeDocumentId, documentId) ?: return false
+            if (!isManagedDownloadRelativePath(relative)) return false
+            DocumentFile.fromTreeUri(context, uri)?.let { it.exists() && it.isDirectory } == true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun isManagedStoragePath(context: Context, path: String): Boolean {
+        if (path.isBlank()) return false
+        return if (isSaf(path)) {
+            isManagedSafChapterPath(context, path)
+        } else {
+            managedStorageKind(context, path) != null
+        }
+    }
+
+    fun isLocalImportPath(context: Context, path: String?): Boolean =
+        path != null && managedStorageKind(context, path) == ManagedStorageKind.LOCAL_IMPORT
+
+    fun isProtectedLocalImport(context: Context, sourceId: String, path: String?): Boolean =
+        sourceId == "local" || isLocalImportPath(context, path)
 
     /**
      * Očistí název mangy/kapitoly na bezpečný název souboru/složky - dřív se stažená
@@ -194,33 +288,51 @@ object ChapterStorage {
      * `.tmp` (viz [writePage] - dočasný název před dokončením zápisu) se vždy vyřadí, i kdyby
      * nějaký osiřelý zůstal ležet z přerušeného pokusu před touhle opravou. */
     fun listPageUrls(context: Context, dirPath: String): List<String> {
+        // JIYU-10: natural sort - lokalni importy si drzi puvodni nepadded nazvy z archivu
+        // (1.jpg, 10.jpg, 2.jpg by lexikalni sort rozbil). .cbz se vyraďuje v obou rezimech,
+        // protoze archiv je od JIYU-08 konzistentne uvnitr slozky kapitoly.
         return if (isSaf(dirPath)) {
             DocumentFile.fromTreeUri(context, Uri.parse(dirPath))
                 ?.listFiles()
                 ?.filter { it.name?.endsWith(".cbz") != true && it.name?.contains(".tmp") != true }
-                ?.sortedBy { it.name ?: "" }
+                ?.sortedWith(compareBy(NaturalSortComparator) { it.name ?: "" })
                 ?.map { it.uri.toString() }
                 ?: emptyList()
         } else {
             File(dirPath).listFiles()
-                ?.filter { !it.name.contains(".tmp") }
-                ?.sortedBy { it.name }
+                ?.filter { it.isFile && !it.name.endsWith(".cbz") && !it.name.contains(".tmp") }
+                ?.sortedWith(compareBy(NaturalSortComparator) { it.name })
                 ?.map { "file://${it.absolutePath}" }
                 ?: emptyList()
         }
     }
 
-    /** Vytvoří .cbz archiv se všemi stránkami kapitoly (uvnitř stejné složky u SAF, jako sourozenec u File) pod čitelným jménem [cbzBaseName] (bez přípony). */
+    /**
+     * Vytvoří .cbz archiv se všemi stránkami kapitoly pod čitelným jménem [cbzBaseName] (bez přípony).
+     *
+     * JIYU-07/08: archiv lezi UVNITR slozky kapitoly v obou rezimech (SAF ani nemuze zapisovat
+     * do rodice - tree URI je az na urovni kapitoly). Tim je vyresena kolize jmen strukturalne:
+     * kazda kapitola ma vlastni namespace, takze dve ruzne kapitoly nikdy neprepisou cizi archiv,
+     * i kdyby se jejich sanitizovane nazvy shodovaly. Existujici archiv se pred zapisem smaze -
+     * jde o regeneraci odvozeného artefaktu teze kapitoly, ne o ztratu dat. Stranky se bali
+     * v natural sort poradi, aby externi ctecky dodrzely poradi cteni.
+     */
     fun createCbz(context: Context, dirPath: String, cbzBaseName: String) {
         val safeName = sanitizeFileName(cbzBaseName)
         if (isSaf(dirPath)) {
             val dir = DocumentFile.fromTreeUri(context, Uri.parse(dirPath)) ?: return
+            // Deterministicka regenerace: SAF provideri se u duplicitnich jmen chovaji ruzne
+            // (nekteri tise vytvori "name (1).cbz", jini prepisi) - existujici archiv smazeme
+            // explicitne, at je vysledek vsude stejny.
+            dir.listFiles()
+                .filter { it.name == "$safeName.cbz" }
+                .forEach { it.delete() }
             val cbzFile = dir.createFile("application/vnd.comicbook+zip", "$safeName.cbz") ?: return
             context.contentResolver.openOutputStream(cbzFile.uri)?.use { out ->
                 ZipOutputStream(BufferedOutputStream(out)).use { zip ->
                     dir.listFiles()
-                        .filter { it.uri != cbzFile.uri }
-                        .sortedBy { it.name ?: "" }
+                        .filter { it.uri != cbzFile.uri && it.name?.endsWith(".cbz") != true && it.name?.contains(".tmp") != true }
+                        .sortedWith(compareBy(NaturalSortComparator) { it.name ?: "" })
                         .forEach { child ->
                             zip.putNextEntry(ZipEntry(child.name ?: "page"))
                             context.contentResolver.openInputStream(child.uri)?.use { it.copyTo(zip) }
@@ -230,13 +342,17 @@ object ChapterStorage {
             }
         } else {
             val chapterDir = File(dirPath)
-            val cbzFile = File(chapterDir.parent, "$safeName.cbz")
+            val cbzFile = File(chapterDir, "$safeName.cbz")
+            if (cbzFile.exists()) cbzFile.delete()
             ZipOutputStream(BufferedOutputStream(FileOutputStream(cbzFile))).use { zip ->
-                chapterDir.listFiles()?.sortedBy { it.name }?.forEach { file ->
-                    zip.putNextEntry(ZipEntry(file.name))
-                    file.inputStream().use { it.copyTo(zip) }
-                    zip.closeEntry()
-                }
+                chapterDir.listFiles()
+                    ?.filter { it.isFile && !it.name.endsWith(".cbz") && !it.name.contains(".tmp") }
+                    ?.sortedWith(compareBy(NaturalSortComparator) { it.name })
+                    ?.forEach { file ->
+                        zip.putNextEntry(ZipEntry(file.name))
+                        file.inputStream().use { it.copyTo(zip) }
+                        zip.closeEntry()
+                    }
             }
         }
     }
@@ -255,15 +371,48 @@ object ChapterStorage {
         } catch (_: Exception) { 0L }
     }
 
-    fun deleteRecursively(context: Context, dirPath: String) {
-        try {
+    /**
+     * Smaze obsah stazene kapitoly. JIYU-08: .cbz archivy se ZACHOVAVAJI - vznikaji jen pri
+     * explicitne zapnute volbe saveAsCbz, takze jsou to uzivatelsky zamyslene artefakty,
+     * ne interni cache. Mazani downloadu je primarni nastroj pro uvolneni mista, ale prepsani
+     * archivu, o ktery uzivatel explicitne pozadal, by byla ticha ztrata dat. Kdo chce misto
+     * zpet i za cenu archivu, smaze je ve spravci souboru - jsou videt ve slozce kapitoly.
+     */
+    fun deleteRecursively(context: Context, dirPath: String): Boolean {
+        if (!isManagedStoragePath(context, dirPath)) {
+            IllegalStateException("Odmítnuto mazání cesty mimo spravované úložiště kapitol").report("storage:unsafeDeleteBlocked")
+            return false
+        }
+        return try {
             if (isSaf(dirPath)) {
-                DocumentFile.fromTreeUri(context, Uri.parse(dirPath))?.delete()
+                val dir = DocumentFile.fromTreeUri(context, Uri.parse(dirPath)) ?: return false
+                var ok = true
+                dir.listFiles().forEach { child ->
+                    if (child.name?.endsWith(".cbz") == true) return@forEach
+                    if (!child.delete()) ok = false
+                }
+                // Prazdny koren kapitoly (nezadny zachovany archiv) zmizí cely, stejne jako ve File vetvi
+                val remaining = dir.listFiles()
+                if (remaining.isEmpty() && !dir.delete()) ok = false
+                ok
             } else {
-                File(dirPath).deleteRecursively()
+                val root = File(dirPath)
+                if (!root.exists()) return true
+                var ok = true
+                root.walkBottomUp().forEach { f ->
+                    if (f.isFile && f.name.endsWith(".cbz")) return@forEach
+                    // Slozky se mazej jen kdyz zbyly prazdne - slozka obsahujici zachovany
+                    // .cbz zustane stát (a s ni cela cesta k ni).
+                    if (f.isDirectory && (f.listFiles()?.isNotEmpty() == true)) return@forEach
+                    if (!f.delete()) {
+                        if (f.exists() && f.isFile) ok = false
+                    }
+                }
+                ok
             }
         } catch (e: Exception) {
             e.report("storage:deleteChapterFiles")
+            false
         }
     }
 }

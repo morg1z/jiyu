@@ -270,7 +270,7 @@ fun BubbleOverlayLayer(
     cropBorders: Boolean = false,
     flippedBubbles: Set<String> = emptySet(),
     onToggleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _ -> },
-    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _ -> },
+    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
     // Bloky se remapuji na prostor UZ OŘÍZNUTÉHO obrázku PŘED layoutem - tak se stejná
     // korekce automaticky projeví i do heuristické expanze (TranslationLayout.kt) a do
@@ -402,7 +402,7 @@ fun BubbleOverlayLayer(
                 customFontFile = customFontFile,
                 onTap = { onToggleFlip(pageIndex, bubbleIndex) },
                 onLongPress = {
-                    onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp)
+                    onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp, (pos.block.leftF + pos.block.rightF) / 2f, (pos.block.topF + pos.block.bottomF) / 2f)
                 },
             )
         } else {

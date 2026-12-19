@@ -10,8 +10,13 @@ import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import kotlinx.coroutines.flow.Flow
 
-data class MangaUnreadCount(val mangaId: String, val count: Int)
 data class MangaTotalCount(val mangaId: String, val count: Int)
+
+/** Atomicky par poctu pro titul - total i unread vzniknou z JEDNOHO scanu tabulky
+ *  chapter, takže na rozdíl od dřívějších dvou nezávislých dotazů (každý s vlastní
+ *  invalidací/debounce) nemůže UI nikdy vidět total čerstvější než unread - transient
+ *  "total - 0 = plně přečteno" (JIYU-21). */
+data class MangaChapterCount(val mangaId: String, val total: Int, val unread: Int)
 data class MangaDownloadedCount(val mangaId: String, val count: Int)
 
 /** Parcialni update jen sloupce `language` - backfill pro existujici radky, ktere
@@ -65,14 +70,19 @@ interface ChapterDao {
      * vždy posílá skutečný čas, takže čtení první stránky offset nesmaže.
      * `pageCount > 0` (čtečka zná skutečný počet vykreslených stránek) se zapíše do
      * `verifiedPageCount` - reálná verze "online ověření" počtu stránek, potřebná pro
-     * % průběhu kapitoly na kartách "Pokračovat ve čtení". */
+     * % průběhu kapitoly na kartách "Pokračovat ve čtení".
+     * `progressChangedAt` = čas SÉMANTICKÉ změny stavu pro synchronizaci (JIYU-02) - u čtečky
+     * shodný s `lastReadAt`, u "označit nepřečteno" (lastReadAt=0) je to právě teď, aby unread
+     * v LWW neprohrál jen kvůli nulovému času. `progressWriterId` se resetuje na '' = změna
+     * z tohoto zařízení (viz ChapterEntity.progressWriterId). */
     @Query(
         "UPDATE chapter SET read = :read, lastPageRead = :lastPageRead, lastReadAt = :lastReadAt, " +
             "verifiedPageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE verifiedPageCount END, " +
-            "lastScrollOffset = CASE WHEN :lastPageRead = 0 AND :lastReadAt = 0 THEN 0 ELSE lastScrollOffset END " +
+            "lastScrollOffset = CASE WHEN :lastPageRead = 0 AND :lastReadAt = 0 THEN 0 ELSE lastScrollOffset END, " +
+            "progressUpdatedAt = MAX(:progressChangedAt, progressUpdatedAt + 1), progressWriterId = '' " +
             "WHERE id = :id"
     )
-    suspend fun updateProgress(id: String, read: Boolean, lastPageRead: Int, lastReadAt: Long, pageCount: Int = 0)
+    suspend fun updateProgress(id: String, read: Boolean, lastPageRead: Int, lastReadAt: Long, pageCount: Int = 0, progressChangedAt: Long = if (lastReadAt > 0) lastReadAt else System.currentTimeMillis())
 
     /** Propagace postupu čtení na kapitoly, které na [resolvedChapterId] přesměrovávají přes
      * `fallbackChapterId` - typicky metadatová ComicK kapitola, kterou appka při výběru zdroje
@@ -82,7 +92,8 @@ interface ChapterDao {
      * aby % na kartách fungovalo i pro ComicK tituly. */
     @Query(
         "UPDATE chapter SET read = MAX(read, :read), lastPageRead = :lastPageRead, lastReadAt = :lastReadAt, " +
-            "verifiedPageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE verifiedPageCount END " +
+            "verifiedPageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE verifiedPageCount END, " +
+            "progressUpdatedAt = MAX(:lastReadAt, progressUpdatedAt + 1), progressWriterId = '' " +
             "WHERE fallbackChapterId = :resolvedChapterId AND sourceId = 'comick'"
     )
     suspend fun propagateProgressToFallbackParents(
@@ -169,8 +180,8 @@ interface ChapterDao {
     // MangaDao.setInLibrary) - bez tohohle resetu by opetovne pridani te same mangy tise
     // "zdedilo" stary stav cteni (read/lastPageRead) z doby pred odebranim, takže by cerstve
     // pridany titul vypadal jako uz kompletne precteny.
-    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0 WHERE mangaId = :mangaId")
-    suspend fun resetProgressForManga(mangaId: String)
+    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId = :mangaId")
+    suspend fun resetProgressForManga(mangaId: String, nowAt: Long = System.currentTimeMillis())
 
     @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED', localPath = NULL, pageCount = 0 WHERE mangaId = :mangaId AND downloadStatus = 'DOWNLOADED'")
     suspend fun resetDownloadsForManga(mangaId: String)
@@ -210,7 +221,7 @@ interface ChapterDao {
     fun observeReadCount(): Flow<Int>
 
     /** Jednorázové deduplikované počty pro obrazovku Statistik - stejná logika slučování
-     * skupinových duplicit jako [observeTotalCounts]/[observeUnreadCounts] (agregátorské zdroje
+     * skupinových duplicit jako [observeChapterCounts] (agregátorské zdroje
      * typu ComicK mají řádek na skupinu, ne na kapitolu), jen sjednocené do jednoho čísla
      * napříč knihovnou. */
     @Query(
@@ -249,29 +260,27 @@ interface ChapterDao {
     // (tam je group by no-op). Kapitoly s číslem 0 (parser číslo nenašel) se NESLUČUJÍ -
     // každá je samostatná (klíč = id), jinak by se všechny "bezčíselné" kapitoly titulu
     // počítaly jako jedna.
+    // Atomická náhrada dřívějších observeUnreadCounts/observeTotalCounts (JIYU-21):
+    // jeden scan, stejná dedup sémantika (chapterNumber>0 -> exact číslo, jinak id;
+    // bezčíselné kapitoly se neslčují). unread = dedup klíče, kde ŽÁDNÁ verze není
+    // přečtená; total = všechny dedup klíče. Kromě atomičnosti je to i rychlejší -
+    // jeden průchod tabulkou místo dvou.
     @Query(
         """
-        SELECT mangaId, COUNT(*) as count FROM (
-            SELECT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
+        SELECT mangaId,
+               COUNT(*) AS total,
+               SUM(CASE WHEN anyRead = 0 THEN 1 ELSE 0 END) AS unread
+        FROM (
+            SELECT mangaId,
+                   (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey,
+                   MAX(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS anyRead
             FROM chapter
             GROUP BY mangaId, chapterKey
-            HAVING SUM(CASE WHEN read = 1 THEN 1 ELSE 0 END) = 0
         )
         GROUP BY mangaId
         """
     )
-    fun observeUnreadCounts(): Flow<List<MangaUnreadCount>>
-
-    @Query(
-        """
-        SELECT mangaId, COUNT(*) as count FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter
-        )
-        GROUP BY mangaId
-        """
-    )
-    fun observeTotalCounts(): Flow<List<MangaTotalCount>>
+    fun observeChapterCounts(): Flow<List<MangaChapterCount>>
 
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE downloadStatus = 'DOWNLOADED' GROUP BY mangaId")
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>>
@@ -297,36 +306,83 @@ interface ChapterDao {
     //    knihovny) zaplavila Novinky celym archivem, jako by slo o 8 novych vydani
     //    (nahlaseno uzivatelem). Porovnanim s `addedAt` (kdy uzivatel mangu pridal) zustanou
     //    ve feedu jen kapitoly objevene AZ POTOM - tedy skutecne nove.
-    // 2) `c.id = (SELECT ... ORDER BY discoveredAt ASC LIMIT 1)` - u agregovanych zdroju
+    // 2) dedup na jednoho reprezentanta cisla kapitoly - u agregovanych zdroju
     //    (ComicK) muze stejne cislo kapitoly vydat vic prekladatelskych skupin zvlast, kazda
     //    jako samostatny radek - bez tehle podminky by kazda skupina znamenala vlastni
-    //    polozku ve feedu (uzivatel hlasil 3 upozorneni na stejnou kapitolu). Vybere se jen
-    //    NEJDRIV objevena skupina jako zastupce cisla kapitoly.
+    //    polozku ve feedu (uzivatel hlasil 3 upozorneni na stejnou kapitolu). Reprezentant
+    //    se vybira jazykove aware (EN > neznamy > ne-EN, viz window ORDER BY), ne slepe
+    //    nejdriv objeveny - jinak feed ukazoval cizojazycne titulky (JIYU-111).
     // 3) `c.discoveredAt > MIN(discoveredAt)` - prvni objevena davka je vzdy zakladni
     //    naplneni titulu (kapitoly vlozene jednim refresem sdili stejny timestamp), tudiz
     //    nikdy "novinka". Bez tehle podminky by ve feedu visely stare kapitoly z manga,
     //    jejichz baseline se naplnil AZ PO pridani (selhany prvni fetch, obnovena zaloha,
     //    smazane a znovu nactene kapitoly) - tj. presne nahlasene "stare oznameni z 2024",
     //    protoze baseline radky meli discoveredAt par ms PO addedAt.
+    // Prepis na window funkce (JIYU-107): puvodni korelovane subdotazy bezely PER-ROW pres
+    // celou tabulku - na knihovne s ~160k kapitolami ~10 s na hostovskem SQLite, ~5x zrychleni
+    // na ~2 s bit-identickym vysledkem. Logika v CTE:
+    //  - first_rows/chapterRowNumber = reprezentant cisla kapitoly (nejdriv objeveny radek;
+    //    tie-break id ASC je deterministicky - originalni ORDER BY discoveredAt ASC LIMIT 1
+    //    zadny nemel). Original seskupoval duplicity epsilon-toleranci ABS(cn2-cn1)<0.001,
+    //    tady presna shoda chapterNumber - v praxi sdili skupinove duplicity presne stejny
+    //    float z jednoho API parse, takze rozdil je meritelny jen u teoretickeho
+    //    epsilon-clusteru, jehoz puvodni chovani bylo samo o sobe sporne definovane.
+    //  - minDiscoveredAt = baseline titulu (podminka 3).
+    //  - newer_counts = pocet NOVEJSICH cisel kapitol nad danou radkou v ramci titulu
+    //    (podminka "< 20 nejnovejsich"); eligible uz je dedupovane - pocet radku na
+    //    novejsich timestampoch = pocet DISTINCT chapterNumber, a baseline radky do nej
+    //    nikdy nepatri (nejstarsi mozny timestamp), takze vysledek je ekvivalentni
+    //    originalnimu COUNT(DISTINCT ...).
     @Query("""
-        SELECT c.id as chapterId, c.name as chapterName, c.chapterNumber, c.dateUpload,
-               c.mangaId, m.title as mangaTitle, m.coverUrl, c.sourceId, c.read
-        FROM chapter c
-        INNER JOIN manga m ON c.mangaId = m.id
-        WHERE m.inLibrary = 1
-          AND c.discoveredAt > m.addedAt
-          AND c.discoveredAt > (
-              SELECT MIN(c4.discoveredAt) FROM chapter c4 WHERE c4.mangaId = c.mangaId
-          )
-          AND c.id = (
-              SELECT c2.id FROM chapter c2
-              WHERE c2.mangaId = c.mangaId AND ABS(c2.chapterNumber - c.chapterNumber) < 0.001
-              ORDER BY c2.discoveredAt ASC LIMIT 1
-          )
-          AND (SELECT COUNT(DISTINCT c3.chapterNumber) FROM chapter c3
-               WHERE c3.mangaId = c.mangaId AND c3.discoveredAt > c.discoveredAt
-                 AND c3.discoveredAt > m.addedAt) < 20
-        ORDER BY c.discoveredAt DESC
+        WITH first_rows AS (
+            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt,
+                   ROW_NUMBER() OVER (
+                       PARTITION BY c.mangaId, c.chapterNumber
+                       ORDER BY
+                           -- JIYU-111: jazykove aware poradi reprezentanta. Feed driv bral
+                           -- slepe nejdriv objeveny radek, zatimco worker/detail preferuji
+                           -- EN - uzivatel tak videl ve feedu indonesky nazev kapitoly,
+                           -- kterou by strict EN gate vubec neotevrel. Poradi zrcadli
+                           -- languageOpenRank v ChapterLanguage.kt: explicitni EN (0),
+                           -- neznamy jazyk null/blank (1 - prochazi strict gate, zdroj
+                           -- jazyk nerozlisuje), teprve pak explicitni ne-EN (2). Uvnitr
+                           -- stejne ranku rozhoduje nejdriv objeveny radek jako drive.
+                           CASE
+                               WHEN LOWER(CASE WHEN INSTR(c.language, '-') > 0
+                                               THEN SUBSTR(c.language, 1, INSTR(c.language, '-') - 1)
+                                               ELSE IFNULL(c.language, '') END) = 'en' THEN 0
+                               WHEN c.language IS NULL OR TRIM(c.language) = '' THEN 1
+                               ELSE 2
+                           END ASC,
+                           c.discoveredAt ASC, c.id ASC
+                   ) AS chapterRowNumber,
+                   MIN(c.discoveredAt) OVER (PARTITION BY c.mangaId) AS minDiscoveredAt
+            FROM chapter c
+        ), eligible AS (
+            SELECT f.id as chapterId, f.name as chapterName, f.chapterNumber, f.dateUpload,
+                   f.mangaId, f.sourceId, f.read, f.discoveredAt,
+                   m.title as mangaTitle, m.coverUrl
+            FROM first_rows f
+            INNER JOIN manga m ON f.mangaId = m.id
+            WHERE m.inLibrary = 1
+              AND f.chapterRowNumber = 1
+              AND f.discoveredAt > m.addedAt
+              AND f.discoveredAt > f.minDiscoveredAt
+        ), newer_counts AS (
+            SELECT mangaId, discoveredAt,
+                   SUM(rowsAtTimestamp) OVER (
+                       PARTITION BY mangaId
+                       ORDER BY discoveredAt DESC
+                       ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING
+                   ) as newerCount
+            FROM (SELECT mangaId, discoveredAt, COUNT(*) as rowsAtTimestamp FROM eligible GROUP BY mangaId, discoveredAt)
+        )
+        SELECT e.chapterId, e.chapterName, e.chapterNumber, e.dateUpload,
+               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read
+        FROM eligible e
+        LEFT JOIN newer_counts n ON n.mangaId = e.mangaId AND n.discoveredAt = e.discoveredAt
+        WHERE COALESCE(n.newerCount, 0) < 20
+        ORDER BY e.discoveredAt DESC
         LIMIT 500
     """)
     fun observeUpdates(): Flow<List<UpdateItem>>
@@ -334,10 +390,10 @@ interface ChapterDao {
     // lastReadAt = :nowAt u vsech "oznacit prectene" UPDATE - SyncRepository.chaptersToPush
     // filtruje push podle lastReadAt >= lastPushAt, takze bez zapisu casu by se hromadne
     // oznaceni nikdy neodeslalo do cloudu a pull by je mohl prepsat zpet (audit).
-    @Query("UPDATE chapter SET read = 1, lastReadAt = :nowAt WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)")
+    @Query("UPDATE chapter SET read = 1, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)")
     suspend fun markAllRead(nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt WHERE mangaId IN (:mangaIds)")
+    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId IN (:mangaIds)")
     suspend fun markAllReadForMangas(mangaIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
     @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED' WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING')")
@@ -349,9 +405,9 @@ interface ChapterDao {
     @Query("SELECT * FROM chapter WHERE id IN (:chapterIds)")
     suspend fun getByIds(chapterIds: List<String>): List<ChapterEntity>
 
-    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0 WHERE id IN (:chapterIds)")
-    suspend fun markUnreadByIds(chapterIds: List<String>)
+    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
+    suspend fun markUnreadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt WHERE id IN (:chapterIds)")
+    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
     suspend fun markReadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
 }

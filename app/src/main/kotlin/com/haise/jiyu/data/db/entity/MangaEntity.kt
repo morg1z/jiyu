@@ -53,6 +53,16 @@ data class MangaEntity(
     val malScore: Float? = null,
     val malStatus: String? = null,
     val addedAt: Long = 0,
+    /** Čas poslední změny stavu `inLibrary` (přidání/odebrání z knihovny) - pro last-write-wins
+     * synchronizaci náhrobků. Na rozdíl od [addedAt] se přepisuje i při RE-přidání existujícího
+     * řádku (addedAt zůstává od prvního přidání/prohlížení). 0 = neznámé (řádek nikdy v knihovně
+     * nebyl, nebo stav starší než MIGRATION_49_50). Pro porovnání používej
+     * [effectiveLibraryStateChangedAt] - backfill starých řádků v knihovně je addedAt. */
+    val libraryStateChangedAt: Long = 0,
+    /** Writer poslední změny `inLibrary` pro deterministický tie-break synchronizace - stejná
+     * konvence jako [com.haise.jiyu.data.db.entity.ChapterEntity.progressWriterId]:
+     * prázdný řetězec = lokální změna na tomto zařízení. */
+    val libraryStateWriterId: String = "",
     val readingStatus: String? = null,
     val kitsuId: String? = null,
     val kitsuScore: Float? = null,
@@ -101,3 +111,9 @@ data class MangaEntity(
      */
     val translationContextNote: String? = null,
 )
+
+/** Čas poslední změny stavu knihovny používaný pro synchronizační LWW porovnání: preferuje
+ * [MangaEntity.libraryStateChangedAt], u řádků ze starší verze (0) padá na [MangaEntity.addedAt] -
+ * pro titul v knihovně je čas přidání nejlepší dostupný odhad; u never-knihovního řádku je to
+ * konzervativní spodní mez, která žádné odebrání nepřeceňuje. */
+fun MangaEntity.effectiveLibraryStateChangedAt(): Long = maxOf(libraryStateChangedAt, addedAt)

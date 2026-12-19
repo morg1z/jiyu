@@ -126,7 +126,7 @@ fun MangaReader(
     volumeKeysNav: Boolean = true,
     flippedBubbles: Set<String> = emptySet(),
     onToggleBubbleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _ -> },
-    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit = { _, _, _, _, _ -> },
+    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _ -> },
     /** Ploché indexy stránek, kde překlad SELHAL (viz ReaderViewModel.translateFailedPages) -
      *  zobrazí se retry chip místo toho, aby stránka tiše vypadala jako "bez textu". */
     translateFailedPages: Set<Int> = emptySet(),
@@ -472,7 +472,7 @@ fun MangaGroupContent(
     textScale: Float,
     flippedBubbles: Set<String>,
     onToggleBubbleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit,
-    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float) -> Unit,
+    onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit,
     /** Indexy stránek s neúspěšným překladem - retry chip (viz TranslationFailedChip). */
     translateFailedPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
