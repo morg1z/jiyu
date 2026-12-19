@@ -64,7 +64,10 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     var result = text.trim('|').ifEmpty { text }
     val hasHan = result.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
     if (hasHan && result.any { it.isLetter() }) {
-        result = result.trimEnd('/')
+        // Obě hrany: zadní lomítko z obrisku (v57) i přední z levého obrysu bubliny
+        // ('/若不是…' → '/Wenn die Stadt…' v překladu, yaoshenji str. 11). Uvnitř latinky
+        // zůstává ("AND/OR"), scope je jen han kontext.
+        result = result.trim('/')
     }
     // OCR čte tahy kresby jako zpětná lomítka uvnitř CJK textu ('到了过去 \\!不是梦') a GT
     // je kopíruje do překladu ('ZURÜCKGEKEHRT \! ES IST'). Zpětné lomítko v běžné CJK
