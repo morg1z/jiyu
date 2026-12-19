@@ -316,6 +316,10 @@ tasks.withType<Test>().configureEach {
     // Gradle nikdy nezapnul.
     systemProperty("jiyu.live", System.getProperty("jiyu.live") ?: "false")
     systemProperty("jiyu.live.filter", System.getProperty("jiyu.live.filter") ?: "")
+    // MaskHarnessTest iterace: seznam jobu "rgb,tag;rgb,tag" - bez predani by ho
+    // testovaci JVM nevidela a harness bezel jen nad defaultnim credits cropem.
+    System.getProperty("maskharness.jobs")?.let { systemProperty("maskharness.jobs", it) }
+    System.getProperty("maskdebug")?.let { systemProperty("maskdebug", it) }
 }
 
 

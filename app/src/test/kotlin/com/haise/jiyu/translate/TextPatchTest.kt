@@ -354,4 +354,43 @@ class TextPatchTest {
             assertEquals("kresba na ($x,$y) je daleko od textu", rows[y][x], patch[y * w + x])
         }
     }
+
+    @Test
+    fun `dense glyph rows on uniform paper are erased, not rolled back`() {
+        // Regresní test uniformity-brány rollbacku výbuchu masky. Husté řady tahů
+        // (model CJK sazby) na čistém papíru: expanze masky pokryje skoro celý region
+        // - což je SPRÁVNĚ, protože text tam doopravdy je. Před branou rollback
+        // hodil masku zpět na fragmentární konzervativní a tahy přežily čitelné
+        // pod překladem (audit manhuy yaoshenji - husté kanji řady v bublině).
+        // Synteticky: mřížka tahů 2px inkoust / 2-3px mezera - hustota jako kanji.
+        val w = 90
+        val h = 60
+        fun ink(x: Int, y: Int): Boolean {
+            if (x !in 8 until w - 8 || y !in 6 until h - 6) return false
+            return x % 5 < 2 || y % 7 < 2
+        }
+        val rows = (0 until h).map { y ->
+            (0 until w).map { x -> if (ink(x, y)) black else white }
+        }
+        val patch = buildTextPatch(
+            sourceOf(rows), w, h, 0, 0, w, h, bgArgb = white,
+            textLeft = 8, textTop = 6, textRight = w - 8, textBottom = h - 6,
+        )
+
+        // Reprezentativní inkoustové pozice uvnitř regionu musí skončit světlé.
+        var checked = 0
+        var erased = 0
+        for (y in 10 until h - 10) {
+            for (x in 12 until w - 12) {
+                if (!ink(x, y)) continue
+                checked++
+                if (luminanceOf(patch[y * w + x]) > 200) erased++
+            }
+        }
+        assertTrue("musi existovat inkoustove pozice ke kontrole", checked > 50)
+        assertTrue(
+            "husty text na jednolitem papiru se ma vymazat (vymazano $erased/$checked)",
+            erased * 100 >= checked * 90,
+        )
+    }
 }
