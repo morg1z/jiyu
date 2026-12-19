@@ -563,4 +563,41 @@ class BubbleMergeTest {
 
         assertEquals(2, merged.size)
     }
+
+    @Test
+    fun `interleaved height clusters split into separate blocks`() {
+        // Chainsaw Man ch.5 finale: maly caption (vyska ~0.015) se v Y proplata s velkym
+        // vykrilkem (~0.035). Tranzitivni merge je spoji do jednoho bloku a radky se
+        // prolhnou podle Y - preklad je nemozny gulas. Clustery se maji rozdelit.
+        val cap1 = block("OVERWHELMING", 0.05f, 0.700f, 0.45f, 0.715f)
+        val shout1 = block("I'LL FUCKIN'", 0.30f, 0.710f, 0.70f, 0.745f)
+        val cap2 = block("RESOLUTION,", 0.06f, 0.720f, 0.44f, 0.735f)
+        val shout2 = block("MURDER THAT", 0.32f, 0.750f, 0.68f, 0.785f)
+        val cap3 = block("IMPURE YET GENUINE!", 0.05f, 0.740f, 0.45f, 0.755f)
+        val shout3 = block("DEVIL!", 0.40f, 0.790f, 0.60f, 0.825f)
+
+        val merged = mergeNearbyLines(listOf(cap1, shout1, cap2, shout2, cap3, shout3))
+
+        // caption a shout musi byt oddelene bloky - zadny nesmi obsahovat oboje
+        assertTrue("expected split, got: " + merged.map { it.text }, merged.size >= 2)
+        for (m in merged) {
+            val hasCap = m.text.contains("OVERWHELMING") || m.text.contains("RESOLUTION")
+            val hasShout = m.text.contains("FUCKIN") || m.text.contains("MURDER") || m.text.contains("DEVIL!")
+            assertFalse("goulash block: " + m.text, hasCap && hasShout)
+        }
+    }
+
+    @Test
+    fun `emphasized first word stays merged with the rest of the sentence`() {
+        // Regresni straz: "WHY DON'T" velkym pismem + zbytek vety normalne pod nim -
+        // vyskové clustery 2, ale NEPROPLATE (velke slovo je navrchu, pak same male).
+        val emph = block("WHY DON'T", 0.30f, 0.100f, 0.55f, 0.135f)
+        val rest1 = block("you ask me", 0.31f, 0.160f, 0.50f, 0.172f)
+        val rest2 = block("anything?", 0.32f, 0.176f, 0.48f, 0.188f)
+
+        val merged = mergeNearbyLines(listOf(emph, rest1, rest2))
+
+        assertEquals(1, merged.size)
+    }
 }
+

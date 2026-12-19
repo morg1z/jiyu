@@ -2618,8 +2618,14 @@ class TranslateRepository @Inject constructor(
          *   vstupu vracel buď verbatim passthrough (lint ho zabíjel → bublina
          *   zůstala anglická) nebo nesmysl ("kid-napped"→"podřimovaný").
          *   Změna překladových výstupů → invalidace.
+         * v50: mergeNearbyLines - split proplatenych vyskovych clusteru. Roztrousena
+         *   drama sazba (maly caption + velky vykrk) se tranzitivne slucovala do jednoho
+         *   bloku a radky se v Y prolinaly - preklad vychazel jako nemozny gulas napul
+         *   cesky/napul anglicky. Stat-box a zduraznene prvni slovo vety zustavaji
+         *   jednim blokem (velky cluster jednoradkovy / blocky Y rozlozeni).
+         *   Zmena mergedText → invalidace.
          */
-        internal const val PIPELINE_VERSION = 49
+        internal const val PIPELINE_VERSION = 50
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
