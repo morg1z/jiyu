@@ -516,6 +516,9 @@ class OcrEngine @Inject constructor(
                         yoloBoxes,
                     ),
                     yoloBoxes,
+                    noWallBetween = { a, b ->
+                        !hasWallBetween(pixelSource, bitmap.width, bitmap.height, a, b)
+                    },
                 ),
                 // Rozhoduje ROZPOZNANÝ jazyk, ne ten nastavený - pod "Auto" byl nastavený jazyk
                 // doslova "Auto", takže japonská stránka dostala pořadí zleva doprava a model

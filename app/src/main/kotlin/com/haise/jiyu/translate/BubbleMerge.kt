@@ -434,7 +434,11 @@ internal fun mergeBlocksInSameYoloBox(blocks: List<RawTextBlock>, boxes: List<De
  * náhodou pod sebou" je zde prakticky vyloučený - všechno v bublině je v YOLO boxu
  * a tohle pravidlo se na něj nevztahuje.
  */
-internal fun mergeArtCaptionBlocks(blocks: List<RawTextBlock>, boxes: List<DetectedBubbleBox>): List<RawTextBlock> {
+internal fun mergeArtCaptionBlocks(
+    blocks: List<RawTextBlock>,
+    boxes: List<DetectedBubbleBox>,
+    noWallBetween: (RawTextBlock, RawTextBlock) -> Boolean = { _, _ -> true },
+): List<RawTextBlock> {
     if (blocks.size < 2) return blocks
     val orphans = blocks.withIndex().filter { (_, b) ->
         !b.isVertical && yoloBoxIndexContaining(b, boxes) == null
@@ -473,6 +477,12 @@ internal fun mergeArtCaptionBlocks(blocks: List<RawTextBlock>, boxes: List<Detec
             val wider = maxOf(a.rightF - a.leftF, b.rightF - b.leftF)
             val overlap = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
             if (abs(centerA - centerB) > wider * 0.25f && overlap < wider * 0.3f) continue
+            // Cerna panelova cara mezi boxy = zed: tri samostatne naracni boxy ve
+            // vertikalnim sloupci panelu se bez teto kontroly sloucily do jednoho
+            // vysokeho pasu a preklad se vysazel jako sloupec jednoslovnych radku
+            // (Chainsaw Man ch.1, strip 273x652). Geometrie osy sama nerozlisi
+            // "radky tehoz captionu" od "sousednich boxu v panelovem sloupci".
+            if (!noWallBetween(a, b)) continue
             val ri = find(orphans[i].index)
             val rj = find(orphans[j].index)
             if (ri != rj) parent[ri] = rj
