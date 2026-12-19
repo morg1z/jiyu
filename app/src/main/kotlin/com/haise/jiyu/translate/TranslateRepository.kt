@@ -2698,7 +2698,7 @@ class TranslateRepository @Inject constructor(
          *   strip v han kontextu (OCR levi obrys bubliny jako '/' na zacatku radku).
          *   Zmena detekce → invalidace.
          */
-        internal const val PIPELINE_VERSION = 60
+        internal const val PIPELINE_VERSION = 61
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
