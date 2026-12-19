@@ -123,6 +123,27 @@ class TranslateRepository @Inject constructor(
     }
 
     /**
+     * Velký EN slovník (~76k tvarů včetně infleksí, `assets/en_wordlist_full.txt`) -
+     * JEN jako dehyphenační důkaz v [normalizeMtInput]: "KID-NAPPED" se spojí, protože
+     * "kidnapped" je slovo, kdežto frekvenční 20k slovník [enOcrDictionary] inflekční
+     * tvary méně častých slov neobsahuje. Do lint oprav se nemíchá - tam frekvenční
+     * povaha malého slovníku brání false-positive opravám.
+     */
+    @Volatile
+    private var enFullWordlist: Set<String>? = null
+
+    private fun enFullWordlist(): Set<String> {
+        enFullWordlist?.let { return it }
+        val loaded = runCatching {
+            context.assets.open(EN_FULL_WORDLIST_ASSET).bufferedReader().useLines { lines ->
+                lines.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+            }
+        }.getOrNull()
+        if (loaded != null) enFullWordlist = loaded
+        return loaded.orEmpty()
+    }
+
+    /**
      * CS frekvenční slovník (~160k tvarů, `assets/cs_common_words.txt`) pro výstupní
      * lint [suspiciousCzechTokens] - pozná zkomoleniny typu "ZATÍŽETE"/"NEMYSL"/
      * "MUSELI". Stejný lazy/sdílený vzor jako [enOcrDictionary]; bez assetu se lint
@@ -2034,9 +2055,13 @@ class TranslateRepository @Inject constructor(
         if (toTranslate.isEmpty()) return classified.map { sfxBlock(it) }
 
         android.util.Log.d("GoogleWebTranslate", "tier entered: ${toTranslate.size} bubbles target=$targetLanguage")
+        // Vstupni normalizace pro MT (protaine letteringove znaky, pomlckove deleni slov) -
+        // jen do MT volani, originalText zustava pro cache/echo/display netknuty.
+        val enWords = enFullWordlist()
+        val mtInputs = toTranslate.map { normalizeMtInput(it.raw.text, enWords) }
         val translations = try {
             googleWebClient.translate(
-                texts = toTranslate.map { it.raw.text },
+                texts = mtInputs,
                 sourceLanguage = sourceLanguage,
                 targetLanguage = targetLanguage,
                 glossary = glossaryFor(mangaId, targetLanguage),
@@ -2587,8 +2612,14 @@ class TranslateRepository @Inject constructor(
          *   česky/napůl anglicky v jedné záplatě (Chainsaw Man ch.5 finale:
          *   "FUCKIN' RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL!").
          *   Změna mergedText → invalidace.
+         * v49: normalizeMtInput pro GoogleWeb tier - protáhlá letteringová písmena
+         *   ("PAAATHETIC"→"PATHETIC") a pomlčkové dělení slov se slovníkovým
+         *   důkazem ("KID-NAPPED"→"KIDNAPPED"). GT na surovém letteringovém
+         *   vstupu vracel buď verbatim passthrough (lint ho zabíjel → bublina
+         *   zůstala anglická) nebo nesmysl ("kid-napped"→"podřimovaný").
+         *   Změna překladových výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 48
+        internal const val PIPELINE_VERSION = 49
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -2691,6 +2722,7 @@ class TranslateRepository @Inject constructor(
          * slovníkový lint v [cleanOcrLatinText], viz [enOcrDictionary].
          */
         private const val EN_WORDLIST_ASSET = "en_common_words.txt"
+        private const val EN_FULL_WORDLIST_ASSET = "en_wordlist_full.txt"
 
         /**
          * Asset s ~160k nejčastějšími českými slovními tvary (jedno na řádek,
