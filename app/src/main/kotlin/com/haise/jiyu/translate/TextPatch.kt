@@ -246,8 +246,21 @@ internal fun buildTextPatch(
                 if (isText[y * w + x]) maskedPx++
             }
         }
+        if (System.getProperty("maskdebug") == "1") {
+            println("MASKDBG-expl maskedPx=$maskedPx/$regionPx frac=${if (regionPx > 0) maskedPx.toFloat() / regionPx else 0f} rollback=${regionPx > 0 && maskedPx.toFloat() / regionPx > MASK_EXPLOSION_FRACTION}")
+        }
         if (regionPx > 0 && maskedPx.toFloat() / regionPx > MASK_EXPLOSION_FRACTION) {
-            isText = conservativeMask
+            // Výbuch je destruktivní jen na pestrém podkladu (šrafa/textura/kresba) -
+            // tam by Voronoi z řídkých donorů udělal viditelnou placku. Na JEDNOLITÉM
+            // podkladu (papír bubliny, jednolitá tmavá plocha) je "výbuch" naopak
+            // správný výsledek: hustý text (CJK řady) prostě zabírá většinu regionu
+            // a domorozdílení inkoustu z bílých donorů je přesně to, co má být.
+            // Změřená separace na reálných capture cropech: jednolitá bublina 58-66%
+            // pixelů v ±25 mediánu, šrafovaná kresba 5-16%. Bez brány rollback zahodil
+            // expandovanou masku a husté kanji řady zůstaly čitelné pod překladem.
+            if (!isUniformBackground(luminance, w, h, rl, rt, rr, rb)) {
+                isText = conservativeMask
+            }
         }
     }
 
@@ -729,6 +742,9 @@ internal fun suppressTextureNoise(
     //    kandidatu se rozdeli na tmavy/svetly a vetsinovy se zahodi. Tim se i
     //    slite dvoufazove textury rozpadnou na jednotlive komponenty, ktere
     //    pak area/thin-long filtr dolabely (tecky a srafove cary).
+    if (System.getProperty("maskdebug") == "1") {
+        println("MASKDBG-pre dense=$dense masked=$masked/$regionArea pct=${100 * masked / regionArea.coerceAtLeast(1)}")
+    }
     if (dense) {
         // Median jasu regionu z histogramu.
         val hist = IntArray(256)
@@ -746,6 +762,9 @@ internal fun suppressTextureNoise(
                 if (!mask[i]) continue
                 if (luminance[i] < median - delta) dark++ else light++
             }
+        }
+        if (System.getProperty("maskdebug") == "1") {
+            println("MASKDBG dense=$dense masked=$masked/$regionArea dark=$dark light=$light median=$median delta=$delta")
         }
         if (dark > 0 && light > 0) {
             // Zahodit vetsinovy pol; pri shode radsi svetly (inkoust byva tmavy).
@@ -1018,6 +1037,48 @@ internal fun floodClippedGlyphs(
  *
  * Složitost O(w*h): každý pixel se do fronty dostane jednou.
  */
+/**
+ * Je podklad textové oblasti jednolitý (papír bubliny, plná tmavá plocha)? - viz
+ * rollback výbuchu masky v [buildTextPatch]. Měří se podíl pixelů v okolí mediánu
+ * jasu: jednolitý papír má většinu pixelů u mediánu i s inkoustem uvnitř (změřeno
+ * 58-66%), zatímco šrafa/textura/kresba rozprostře histogram (změřeno 5-16%).
+ */
+internal fun isUniformBackground(luminance: IntArray, w: Int, h: Int, rl: Int, rt: Int, rr: Int, rb: Int): Boolean {
+    val l = rl.coerceIn(0, w)
+    val t = rt.coerceIn(0, h)
+    val r = rr.coerceIn(l, w)
+    val b = rb.coerceIn(t, h)
+    if (r - l <= 0 || b - t <= 0) return false
+    val hist = IntArray(256)
+    var count = 0
+    for (y in t until b) {
+        for (x in l until r) {
+            hist[luminance[y * w + x]]++
+            count++
+        }
+    }
+    var acc = 0
+    var median = 0
+    val half = count / 2
+    while (median < 255 && acc + hist[median] <= half) { acc += hist[median]; median++ }
+    var near = 0
+    for (y in t until b) {
+        for (x in l until r) {
+            if (abs(luminance[y * w + x] - median) <= UNIFORM_BG_LUM_TOLERANCE) near++
+        }
+    }
+    return near * 100 >= count * UNIFORM_BG_MIN_PERCENT
+}
+
+/** Tolerance jasu kolem mediánu pro [isUniformBackground] - papírové zrno/antialiasing. */
+private const val UNIFORM_BG_LUM_TOLERANCE = 25
+
+/**
+ * Minimální podíl pixelů u mediánu pro jednolitý podklad - změřená separace:
+ * bublina 58-66%, šrafovaná kresba 5-16%. Práh 40% leží uprostřed s velkou rezervou.
+ */
+private const val UNIFORM_BG_MIN_PERCENT = 40
+
 internal fun fillNearestSource(pixels: IntArray, isText: BooleanArray, w: Int, h: Int) {
     val queue = IntArray(w * h)
     var qs = 0
