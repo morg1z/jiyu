@@ -184,7 +184,7 @@ internal const val AUTO_LANGUAGE = "Auto"
  * velká část zdrojů v appce jsou anglické skenlace, takže se to obvykle rozhodne hned prvním
  * průchodem. CJK modely mají každý vlastní ML Kit model, latinkový je nechytí.
  */
-internal val AUTO_CANDIDATE_LANGUAGES = listOf("English", "Japanese", "Korean", "Chinese")
+internal val AUTO_CANDIDATE_LANGUAGES = listOf("English", "Japanese", "Chinese", "Korean")
 
 /**
  * Kolik nebílých znaků stačí, aby se průchod považoval za jistý a další se už nepouštěly.
@@ -277,15 +277,34 @@ internal suspend fun resolveAutoLanguage(
     var bestChars = -1
     for (candidate in candidates) {
         val blocks = recognizeWith(candidate)
-        val chars = blocks.sumOf { scriptCharCount(it.text, candidate) }
+        val chars = scriptPageScore(blocks, candidate)
         if (chars > bestChars) {
             best = candidate to blocks
             bestChars = chars
         }
-        if (chars >= AUTO_CONFIDENT_CHARS) break
+        // Early-break smí jen latinka a japonština s branou kany (ta je díky bráně
+        // důkazem skutečné japonštiny). Čínština/korejština se vždy dokončí jako
+        // závod - změřeno (CjkRecognizerProbeTest): korejský model na čínské stránce
+        // halucinuje 25 hangul slabik a čínský zase čte hangul jako Han (~10), takže
+        // early-break na kterémkoliv z nich by ukradl výhru halucinaci. Japonština
+        // před branou halucinovala stejně (1 kana odemykala 157 Han), proto musí
+        // běžet vždy před čínštinou a nesmí breaknout bez kany.
+        val latinish = candidate !in setOf("Japanese", "Chinese", "Chinese (Traditional)", "Korean")
+        val confidentJapanese = candidate == "Japanese"
+        if (chars >= AUTO_CONFIDENT_CHARS && (latinish || confidentJapanese)) break
+        if (chars >= AUTO_CHINESE_DOMINANT_CHARS && candidate in setOf("Chinese", "Chinese (Traditional)")) break
     }
     return best
 }
+
+/**
+ * Dominantně-jistá čínština - viz [resolveAutoLanguage]. Změřená korejská halucinace
+ * na čínských stránkách dosáhla max ~15% skutečného čínského skóre (25 hangul při
+ * čínských 169), takže nad 2x prahem je korejský průchod zbytečný. Pod ním (řídké
+ * stránky) se korejština vždy dohodnotí - tam by 25 halucinovaných slabik výhru
+ * ukrást mohlo.
+ */
+internal const val AUTO_CHINESE_DOMINANT_CHARS = 40
 
 /**
  * Počet znaků ve "vlastním" písmu modelu - viz [resolveAutoLanguage]. Čínština
@@ -313,12 +332,49 @@ internal fun scriptCharCount(text: String, language: String): Int {
             else -> if (script == Character.UnicodeScript.LATIN) count++
         }
     }
-    return if (language == "Japanese") {
-        if (kana > 0) kana + han else 0
-    } else {
-        count
-    }
+    return if (language == "Japanese") kana + han else count
 }
+
+/**
+ * Skóre kandidáta na úrovni CELÉ stránky - viz [resolveAutoLanguage]. Brána poměru
+ * kany pro japonštinu se hodnotí až na součtu přes všechny bloky, ne per-blok:
+ * krátká kanji bublina ("魔王") kanu nemá a per-blok brána by jí Han znaky sebrala
+ * i na skutečné japonské stránce, zatímco halucinace na čínské stránce je řídká
+ * PO CELE stránce. Teprve celostránkový poměr kany spolehlivě oddělí "kanji-hustá
+ * japonština" (kana 15%+) od "čínština čtená japonským modelem" (změřeno 0.6-6%).
+ *
+ * Pro nejaponské jazyky je to prostý součet [scriptCharCount] přes bloky.
+ */
+internal fun scriptPageScore(blocks: List<RawTextBlock>, language: String): Int {
+    if (language != "Japanese") return blocks.sumOf { scriptCharCount(it.text, language) }
+    var kana = 0
+    var han = 0
+    for (b in blocks) {
+        for (c in b.text) {
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> kana++
+                Character.UnicodeScript.HAN -> han++
+                else -> {}
+            }
+        }
+    }
+    // Brána poměru kany: Han se japonštině počítá jen tehdy, když kana tvoří
+    // smysluplný díl textu. Reálná japonština má kanu jako gramatické spojky -
+    // typicky 20-60% z (han+kana). Změřená halucinace japonského modelu na čínské
+    // stránce (CjkRecognizerProbeTest, Twmanga yaoshenji): 1 kana na 157 han
+    // (~0.6%) - bez brány ta jediná kana "odemkla" všech 157 Han a japonština
+    // na čínské stránce vyhrála, takže OCR produkovalo guláš ('妖見附体' místo
+    // '妖灵附体') a překlad byl nesmysl.
+    val cjk = kana + han
+    return if (cjk > 0 && kana >= cjk * AUTO_JAPANESE_KANA_RATIO) kana + han else kana
+}
+
+/**
+ * Minimální podíl kany v (han+kana), od kterého japonskému modelu uznáváme i Han znaky
+ * - viz [scriptCharCount]. 0.15 = bezpečně nad změřenou halucinací (~1-6%), bezpečně
+ * pod reálnou japonskou prózou (20%+ i u kanji-hustého seininu).
+ */
+internal const val AUTO_JAPANESE_KANA_RATIO = 0.15
 
 /**
  * Čte se tenhle jazyk zprava doleva (japonská řada panelů/bublin)?
