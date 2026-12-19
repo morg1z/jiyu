@@ -24,8 +24,13 @@ package com.haise.jiyu.translate
  * ani displayText se nemění, protože pairing je poziční a originalText zůstává původní.
  */
 
-/** 3+ opakování téhož latinkového písmene - letteringový důraz, ne slovo. */
-private val STRETCHED_LETTER = Regex("(\\p{L})\\1{2,}")
+/**
+ * 3+ opakování téhož LATINKOVÉHO písmene - letteringový důraz, ne slovo.
+ * Záměrně jen [A-Za-z]: `\p{L}` by zasáhl i japonské opakování (あああ/うーん), což
+ * je legitimní důraz v jiném písmu - kolaps na jeden znak by měnil význam vstupu,
+ * zatímco odůvodnění normalizace (slovníkové tvary pro GT) je čistě latinkové.
+ */
+private val STRETCHED_LETTER = Regex("([A-Za-z])\\1{2,}", RegexOption.IGNORE_CASE)
 
 /** Token s jedinou pomlčkou uvnitř (ne na okraji) - kandidát na zalomené slovo. */
 private val HYPHENATED_TOKEN = Regex("(?<![^\\s\\p{L}])(\\p{L}{2,})-(\\p{L}{2,})(?![\\p{L}])")
