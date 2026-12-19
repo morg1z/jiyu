@@ -39,6 +39,39 @@ class BubbleMergeTest {
     }
 
     @Test
+    fun `orders double-lobe cloud bubble by lobes instead of interleaving lines vertically`() {
+        // Reprodukuje Chainsaw Man ch.1 str. 3: dvoj-oblackova bublina, levy lalok
+        // "300" / "GRAND.", pravy lalok "MY RIGHT" / "EYE WAS...". Razeni ciste podle
+        // (topF, leftF) radky prolne podle Y souradnice - model dostava
+        // "MY RIGHT 300 EYE WAS... GRAND." a prelozi nesmysl ("Moje prave 300 oko").
+        // Laloky se v X temer neprekryvaji, takze se maji sloucit az po sobe - manga
+        // poradi zprava doleva: "MY RIGHT EYE WAS... 300 GRAND."
+        val myRight = block("MY RIGHT", 0.51f, 0.330f, 0.62f, 0.355f)
+        val threeHundred = block("300", 0.42f, 0.340f, 0.47f, 0.360f)
+        val eyeWas = block("EYE WAS...", 0.52f, 0.370f, 0.62f, 0.395f)
+        val grand = block("GRAND.", 0.42f, 0.375f, 0.50f, 0.400f)
+
+        val merged = mergeNearbyLines(listOf(myRight, threeHundred, eyeWas, grand))
+
+        assertEquals(1, merged.size)
+        assertEquals("MY RIGHT EYE WAS... 300 GRAND.", merged[0].text)
+    }
+
+    @Test
+    fun `keeps single-column centered lettering ordered purely vertically`() {
+        // Centrované radky bezne bubliny - uzsi radek je cely uvnitr x-rozsahu sirsi radky,
+        // prekryv je vysoky, zadne sloupce se nedetekuji a poradi zustava topF.
+        val a = block("THIS IS A LONGER LINE", 0.30f, 0.10f, 0.70f, 0.14f)
+        val b = block("SHORT", 0.42f, 0.15f, 0.58f, 0.19f)
+        val c = block("AND ANOTHER LONG ONE", 0.32f, 0.20f, 0.68f, 0.24f)
+
+        val merged = mergeNearbyLines(listOf(a, b, c))
+
+        assertEquals(1, merged.size)
+        assertEquals("THIS IS A LONGER LINE SHORT AND ANOTHER LONG ONE", merged[0].text)
+    }
+
+    @Test
     fun `merges a bold emphasis word with the normal-size rest of the same bubble`() {
         // Reprodukuje uzivatelskou zpetnou vazbu (Vagabond kap. 2, str. 10): bublina
         // "WHY DON'T YOU ASK ME ANYTHING?" ma prvni slovo VYSAZENE VETSIM/TUCNYM pismem
