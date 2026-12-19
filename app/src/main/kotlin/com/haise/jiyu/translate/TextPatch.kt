@@ -63,6 +63,7 @@ internal fun buildTextPatch(
     textBottom: Int = -1,
     meanTextArgbOut: IntArray? = null,
     insidePolygon: BooleanArray? = null,
+    neuralFill: ((pixels: IntArray, mask: BooleanArray, w: Int, h: Int) -> IntArray?)? = null,
 ): IntArray {
     val x0 = left.coerceIn(0, imageWidth)
     val y0 = top.coerceIn(0, imageHeight)
@@ -281,6 +282,28 @@ internal fun buildTextPatch(
     // autokorelace pozná silnou periodu, maskované pixely se doplní z mřížkově
     // zarovnaných pozic - vzorek pokračuje ve správné fázi. Bez periodu nic nemění.
     continuePeriodicTexture(pixels, luminance, isText, w, h)
+    // Neurální tier (MI-GAN, viz [NeuralInpaint]): co zůstalo maskované po flat-fillu a
+    // periodické textuře, je obecná kresba/textura - přesně tam klasický resample+Voronoi
+    // nutně vyrábí rozmazané skvrny (viz evaluace na reálných capturech). Model dostane
+    // aktuální pixely (už doplněné kusy vnímá jako kontext) a zbylou masku; nemaskované
+    // pixely vrací beze změny (blending je v grafu), takže se z výstupu přejmou jen
+    // doposud maskované. Při jakémkoli selhání/ne dostupnosti nic nemění a klasická
+    // kaskáda doběhne jako dosud.
+    if (neuralFill != null) {
+        var anyMasked = false
+        for (i in 0 until w * h) if (isText[i]) { anyMasked = true; break }
+        if (anyMasked) {
+            val neuralOut = runCatching { neuralFill.invoke(pixels, isText.copyOf(), w, h) }.getOrNull()
+            if (neuralOut != null && neuralOut.size == w * h) {
+                for (i in 0 until w * h) {
+                    if (isText[i]) {
+                        pixels[i] = neuralOut[i]
+                        isText[i] = false
+                    }
+                }
+            }
+        }
+    }
     // Texturované okolí bez spolehlivé mřížky (reálný halftone má jitterovanou
     // /frakcionální periodu - autokorelace ji nerozpozná natolik, aby šlo kopírovat
     // přesné fáze): maskovaný pixel zkopíruje NÁHODNÝ nemaskovaný z lokálního okna.

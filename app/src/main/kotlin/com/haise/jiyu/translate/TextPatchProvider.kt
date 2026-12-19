@@ -305,6 +305,13 @@ class TextPatchProvider @Inject constructor(
             return if (any) inside else null
         }
 
+        // Neurální tier zakreslení pro texturu/kresbu pod textem (viz NeuralInpaint) -
+        // jen když je model dostupný; jinak null a běží čistě klasická kaskáda.
+        val neuralFill: ((IntArray, BooleanArray, Int, Int) -> IntArray?)? =
+            if (NeuralInpaint.isAvailable()) { px, mask, pw, ph ->
+                NeuralInpaint.inpaint(appContext, px, mask, pw, ph)
+            } else null
+
         fun runPatchLoop(session: PageRegionSource.Session?) {
             for ((index, rect) in plan) {
                 val b = positioned[index].block
@@ -411,6 +418,7 @@ class TextPatchProvider @Inject constructor(
                                     toX = { ((it * session.width - cLeft) / sample).toInt() },
                                     toY = { ((it * session.height - cTop) / sample).toInt() },
                                 ),
+                                neuralFill = neuralFill,
                             )
                             tile.recycle()
                             if (out.isNotEmpty()) {
@@ -448,6 +456,7 @@ class TextPatchProvider @Inject constructor(
                             toX = { (it * w).toInt() - px0 },
                             toY = { (it * h).toInt() - py0 },
                         ),
+                        neuralFill = neuralFill,
                     )
                     argbW = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
                 }
