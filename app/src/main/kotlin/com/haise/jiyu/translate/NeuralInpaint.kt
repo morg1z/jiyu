@@ -57,6 +57,9 @@ internal object NeuralInpaint {
             val file = ensureModelFileFromAsset(context, MODEL_ASSET_PATH, MODEL_FILE_NAME)
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().withXnnpackIfAvailable()
+            // NNAPI (Hexagon DSP na Snapdragonu) muze conv-heavy GAN zrychlit radove oproti
+            // CPU; operace, co NNAPI nepodporuje, spadnou zpet na CPU/XNNPACK v ramci ORT.
+            runCatching { opts.addNnapi() }
             val s = env.createSession(file.absolutePath, opts)
             session = s
             return s

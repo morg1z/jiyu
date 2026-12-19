@@ -140,7 +140,7 @@ internal fun mergeNearbyLines(
         val group = if (vertical) {
             members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
         } else {
-            members.sortedWith(compareBy({ it.topF }, { it.leftF }))
+            orderHorizontalByLobes(members)
         }
         // Svisle sazenym sloupcum (japonstina) je "vyska" na jinou notu nez sirka - pomer
         // vysek by tam nedaval smysl. Struktura poli se navic tyka jen vodorovneho letteringu
@@ -177,6 +177,61 @@ internal fun mergeNearbyLines(
         )
     }
 }
+
+/**
+ * Poradi vodorovne radky uvnitr sloucene bubliny. Ciste vertikalni razeni (topF, leftF)
+ * prolne radky dvou VEDLEJSICH laloku dvoj-oblackove bubliny podle Y souradnice - model pak
+ * dostane propleteny nesmysl ("MY RIGHT 300 EYE WAS... GRAND." misto
+ * "MY RIGHT EYE WAS... 300 GRAND.", viz Chainsaw Man ch.1 str.3 a BubbleMergeTest).
+ *
+ * Laloky se v X temer neprekryvaji, kdezto radky jednoho sloupce lettering se prekryvaji
+ * vzdy aspon castecne (centrovany uzsi radek je cely uvnitr sirsi radky). Razeni proto:
+ *  1) shluknout radky union-findem podle x-prekryvu (pomer vuci UZSI radce >= [LOBE_X_OVERLAP_RATIO]),
+ *  2) jeden shluk = bezne vertikalni razeni jako driv - zadna zmena chovani,
+ *  3) vice shluku: seradit sloupce ZPRAVA DOLEVA (manga poradi ct, anglicke scanlace
+ *     double-bubble lettering drzi poradi originalu) a uvnitr kazdeho sloupce shora dolu.
+ *
+ * Siroka radka prekryvajici oba laloky je union-find spoji do jednoho shluku - konzervativni,
+ * degeneruje na puvodni chovani misto riskantniho rozdeleni.
+ */
+private fun orderHorizontalByLobes(members: List<RawTextBlock>): List<RawTextBlock> {
+    if (members.size < 2) return members
+    val parent = IntArray(members.size) { it }
+    fun find(x: Int): Int {
+        var r = x
+        while (parent[r] != r) r = parent[r]
+        var c = x
+        while (parent[c] != r) { val next = parent[c]; parent[c] = r; c = next }
+        return r
+    }
+    fun union(a: Int, b: Int) {
+        val ra = find(a); val rb = find(b)
+        if (ra != rb) parent[ra] = rb
+    }
+    fun xOverlapRatio(a: RawTextBlock, b: RawTextBlock): Float {
+        val overlap = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
+        if (overlap <= 0f) return 0f
+        val narrower = minOf(a.rightF - a.leftF, b.rightF - b.leftF)
+        return if (narrower > 0f) overlap / narrower else 0f
+    }
+    for (i in members.indices) {
+        for (j in i + 1 until members.size) {
+            if (xOverlapRatio(members[i], members[j]) >= LOBE_X_OVERLAP_RATIO) union(i, j)
+        }
+    }
+    val columns = members.indices.groupBy { find(it) }.values
+    if (columns.size == 1) {
+        return members.sortedWith(compareBy({ it.topF }, { it.leftF }))
+    }
+    // Razeni sloupcu podle prave hrany zprava doleva (manga poradi); uvnitr sloupce
+    // vertikalne jako driv.
+    return columns
+        .map { col -> col.map { members[it] }.sortedWith(compareBy({ it.topF }, { it.leftF })) }
+        .sortedByDescending { col -> col.maxOf { it.rightF } }
+        .flatten()
+}
+
+private const val LOBE_X_OVERLAP_RATIO = 0.3f
 
 private fun colorDistance(a: Int, b: Int): Double {
     val dr = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)
