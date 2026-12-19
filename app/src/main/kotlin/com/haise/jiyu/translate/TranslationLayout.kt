@@ -527,7 +527,17 @@ private fun layoutHeuristic(
         // jeden z minOf(...) kandidatu pri vypoctu halfWidth vyse).
         val ownHeightForCap = (b.bottomF - b.topF).coerceAtLeast(0.001f)
         val neighborDistanceCap = b.bottomF + ownHeightForCap * NEIGHBOR_DISTANCE_CAP_MULTIPLIER
-        val maxBottom = (belowNeighbor?.let { minOf(it.topF - 0.005f, neighborDistanceCap) } ?: (b.bottomF + avgLineHeightForCap * verticalExpandFactor))
+        // Lettering na kresbe (bgUniform=false) smí expandovat jen o malou rezervu i kdyz
+        // SSED existuje - kazdy ukradnuty pixel je znicena malba a zaplata pres velkou
+        // plochu se srazi do jednoliteho blabuteho ctverce (audit yaoshenji str. 7:
+        // dvoufadkovy text v hornim panelu se roztahl k dalsimu bloku z 6% na 36% vysky
+        // stranky a cely panel se premaloval sedou). Bezneighborska vetev to davno deli
+        // (verticalExpandFactor 0.5 vs 1.25) - stejna diskriminace ted plati i tady.
+        val nonUniformReserveCap = b.bottomF + avgLineHeightForCap * verticalExpandFactor
+        val maxBottom = (belowNeighbor?.let {
+            if (b.bgUniform) minOf(it.topF - 0.005f, neighborDistanceCap)
+            else minOf(it.topF - 0.005f, neighborDistanceCap, nonUniformReserveCap)
+        } ?: (b.bottomF + avgLineHeightForCap * verticalExpandFactor))
             .coerceAtLeast(b.bottomF).coerceIn(0f, 1f)
 
         // Jen víceřádkové bloky (viz doc komentář [PositionedTranslationBlock.minTopF]) -
