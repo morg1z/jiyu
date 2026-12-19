@@ -117,6 +117,11 @@ class MtInputNormalizationTest {
         assertEquals("哇", normalizeMtInput("||哇|", enWords))
         // Lomitko jen na okraji CJK bloku - uvnitr latinkoveho textu ("AND/OR", "1/2") zustava.
         assertEquals("这是哪儿", normalizeMtInput("这是哪儿/", enWords))
+        // Zivy nalez (yaoshenji str. 11): OCR cte levy obrys bubliny jako lomitko nalepene
+        // NA ZACATEK radku ('/若不是光辉之城破灭') a GT ho kopiruje do prekladu
+        // ('/Wenn die Stadt der Herrlichkeit...'). Predni lomitko v CJK kontextu nikdy
+        // neni legitimni - stejne jako zadni.
+        assertEquals("若不是光辉之城破灭", normalizeMtInput("/若不是光辉之城破灭", enWords))
         assertEquals("AND/OR", normalizeMtInput("AND/OR", enWords))
         assertEquals("1/2", normalizeMtInput("1/2", enWords))
         // Samotna interpunkce bez pismen se nestrinha - neni co prekladat, ale tvar zustane.

@@ -2691,8 +2691,14 @@ class TranslateRepository @Inject constructor(
          *   jako '\\' uvnitr CJK textu ('到了过去 \\!不是梦') a GT je kopiruje do prekladu
          *   ('ZURUCKGEKEHRT \\! ES IST'). Latinka zustava netknuta (systemove cesty).
          *   Zmena vystupu → invalidace.
+         * v60: (a) texture_field prah 60→92 - husta CJK sazba legitimne syti 54-85%
+         *   boxu (mereni na produkci: caption stripy i bile bubliny zmizely z OCR bez
+         *   prekladu, rescue zachranoval jen co melo YOLO), zatimco saturujici textura
+         *   (crosshatch/rastr) jde na 95-100% jedinou komponentou; (b) leading slash
+         *   strip v han kontextu (OCR levi obrys bubliny jako '/' na zacatku radku).
+         *   Zmena detekce → invalidace.
          */
-        internal const val PIPELINE_VERSION = 59
+        internal const val PIPELINE_VERSION = 60
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
