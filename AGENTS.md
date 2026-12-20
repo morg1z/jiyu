@@ -75,13 +75,23 @@ v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).
 ## Překladová pipeline — stav po opravách (2026-12-19)
 
-- **Supabase proxy žije** (auto-pauza free tieru, ne smazání — ověřeno 2026-12-19,
-  všech 5 LLM klíčů nastavených, v67). LLM chain: gemini→openrouter→groq→mistral
+- **Supabase proxy žije** (v67 nasazená a ověřená 2026-12-20, všech 5 LLM klíčů
+  nastavených). LLM chain: gemini→openrouter→groq→mistral
   →**ovh** (keyless anonymní OVHcloud, rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B —
   poslední LLM před GT, funguje bez jakéhokoli klíče)→keyless GT→ML Kit.
   Vision OCR eskalace (v62): keyless OVH Qwen2.5-VL-72B + rotace 4 vision modelů
   →proxy gemini-flash-lite/groq/openrouter — čte bloky, kde ML Kit halucinuje
-  (malé CJK glyfy <19px, drama sazba).
+  (malé CJK glyfy <19px, drama sazba). Audit chainy 2026-12-20: Cerebras free tier
+  zrušen 7/2026 (vyžaduje kartu — klíč pravděpodobně mrtvý), Mistral free API
+  podle docs 402 — počítat s výpadky, chaina je na ně robustní.
+- **RapidOCR on-device rescue (PP-OCRv6 rec small, 21MB ONNX)**: druhý názor nad
+  ML Kit recognizerem pro malé CJK řádky (<24px, horizontální, jen Chinese cesty —
+  unified slovník nemá hangul a japanese čte manga-ocr). Měřicí základ: 15px JPEG
+  q75 čte 23/23 přesně, zatímco ML Kit halucinuje. Model se stahuje on-demand
+  z ModelScope (pinovaný sha256) při startu překladu z čínštiny/Auto — čtenáři
+  jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
+  proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
+  Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
