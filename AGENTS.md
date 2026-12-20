@@ -92,6 +92,17 @@ s `thought_level: "xhigh"` (extra effort).
   jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
   proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
   Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
+- **Render-validace (JIYU-96, v1 = observabilita)**: automatická kontrola výstupu
+  renderu ve třech signálech. (1) zbytkový inkoust: high-frequency analýza after-záplaty
+  proti lokálnímu rozmaži (robustní i na pergamenovém gradientu — odchylka od jediné
+  dominantní barvy by tam falsovala), počítáno v capture writeru na pozadí, výsledky
+  v meta.json (inkHfBefore/After, residualInkRatio) + logcat RenderValidation pro
+  podezřelé (rr≥0,35). Interpetovatelné jen u bgUniform — saturující textura sama
+  generuje vysoké frekvence. (2) překryvy boxů: geometrická detekce v capture
+  (overlapPairs v meta.json). (3) přetečení: TRUNCATED/DROPPED-ALL logcat při zkrácení
+  textu fitterem v TranslationLayer. Vision LLM judge zatím ZÁMĚRNĚ není napojený —
+  CV metrika potřebuje kalibraci z reálných capture dat (telefon), jinak hrozí, že
+  judge validuje špatně kalibrované suspekty; navazující krok po ověření na zařízení.
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.

@@ -132,20 +132,39 @@ internal object TranslationVisualCapture {
             }
 
             // -- per-bublina before/after ------------------------------------------------
+            // Render-validace: index bubliny -> high-frequency hustota (viz RenderValidation).
+            val validationBefore = mutableMapOf<Int, Double>()
+            val validationAfter = mutableMapOf<Int, Double>()
             val captured = bubbles.take(MAX_BUBBLES_PER_PAGE)
             for (b in captured) {
                 val l = (b.rectNorm[0] * pageBitmap.width).toInt().coerceIn(0, pageBitmap.width - 1)
                 val t = (b.rectNorm[1] * pageBitmap.height).toInt().coerceIn(0, pageBitmap.height - 1)
                 val r = (b.rectNorm[2] * pageBitmap.width).toInt().coerceIn(l + 1, pageBitmap.width)
                 val bt = (b.rectNorm[3] * pageBitmap.height).toInt().coerceIn(t + 1, pageBitmap.height)
+                val patch = patches[b.index]
                 runCatching {
                     val crop = Bitmap.createBitmap(pageBitmap, l, t, r - l, bt - t)
                     File(dir, "b%02d_before.png".format(b.index)).outputStream().use {
                         crop.compress(Bitmap.CompressFormat.PNG, 100, it)
                     }
+                    // Render-validace (JIYU-96): high-frequency hustota inkoustu v before vs
+                    // after - viz RenderValidation. Pocita se jen kdyz existuje zaplata
+                    // (u flat-fill recovery neni co hodnotit) a je zamerne NEZAVISLA na
+                    // bgUniform - u textury cislo neni interpretovatelne jako zbytek, ale
+                    // surova data se hodi pro offline analyzu (meta nese bgUniform vedle).
+                    if (patch != null) {
+                        val bx = IntArray(crop.width * crop.height)
+                        crop.getPixels(bx, 0, crop.width, 0, 0, crop.width, crop.height)
+                        val ax = IntArray(patch.width * patch.height)
+                        patch.getPixels(ax, 0, patch.width, 0, 0, patch.width, patch.height)
+                        // Poznamka k meritku: blurRadius 5px je v pixelech KAZDEHO snimku -
+                        // crop a zaplata maji typicky podobne rozliseni (zaplata zije v
+                        // rozliseni bubble regionu), takze pomer zustava srovnatelny.
+                        validationBefore[b.index] = RenderValidation.interiorDeviationRatio(bx, crop.width, crop.height)
+                        validationAfter[b.index] = RenderValidation.interiorDeviationRatio(ax, patch.width, patch.height)
+                    }
                     crop.recycle()
                 }
-                val patch = patches[b.index]
                 if (patch != null) {
                     runCatching {
                         File(dir, "b%02d_after.png".format(b.index)).outputStream().use {
@@ -193,10 +212,38 @@ internal object TranslationVisualCapture {
                     put("patchSize", "${b.patchWidth}x${b.patchHeight}")
                     put("original", b.originalText.take(120))
                     put("translated", b.translatedText.take(160))
+                    val vb = validationBefore[b.index]
+                    val va = validationAfter[b.index]
+                    if (vb != null && va != null) {
+                        put("inkHfBefore", "%.4f".format(vb))
+                        put("inkHfAfter", "%.4f".format(va))
+                        put("residualInkRatio", "%.3f".format(RenderValidation.residualRatio(vb, va)))
+                    }
                 })
             }
             meta.put("bubbles", arr)
+            // Strankove prekryvy boxu - ciste geometricky signal z rectNorm, viz
+            // RenderValidation.overlappingPairs. Mirne dotyky jsou normalni (expanze
+            // layoutu), pocita se az prunik pres 8% mensiho boxu.
+            val (overlapCount, worstPair) = RenderValidation.overlappingPairs(bubbles.map { it.rectNorm })
+            meta.put("overlapPairs", overlapCount)
+            if (worstPair != null) meta.put("overlapWorst", "${worstPair.first}/${worstPair.second}")
             File(dir, "meta.json").writeText(meta.toString(2))
+
+            // Observabilita: adb logcat -s RenderValidation - podezrele stranky/bubliny
+            // pri beznem cteni, aniz by se musel otevirat capture adresar.
+            if (BuildConfig.DEBUG) {
+                val suspects = validationAfter.keys.mapNotNull { idx ->
+                    val rr = RenderValidation.residualRatio(validationBefore[idx] ?: 0.0, validationAfter[idx] ?: 0.0)
+                    if (rr >= 0.35) idx to rr else null
+                }
+                if (suspects.isNotEmpty() || overlapCount > 0) {
+                    android.util.Log.d(
+                        "RenderValidation",
+                        "page ${pageUrl.takeLast(40)}: residualSuspects=${suspects.joinToString(",") { "b${it.first}(${"%.2f".format(it.second)})" }} overlapPairs=$overlapCount",
+                    )
+                }
+            }
 
             trimStorage(root)
         }
