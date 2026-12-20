@@ -2840,8 +2840,18 @@ class TranslateRepository @Inject constructor(
          *   přilepené na okraj v dolním pásmu bez obrysu podle textové podobnosti
          *   napříč stránkami (3+) a označí je jako DECORATIVE_NOISE - nepatchují se,
          *   nechávají prosvítat jako dosud. Změna klasifikace → invalidace.
+         * v66: český lint - únik pro transliterovaná vlastní jména z CJK originálů.
+         *   Jmenový escape edit-distance ≤2 je pro CJK strukturálně mrtvý (zdrojové
+         *   tokeny jsou CJK znaky, transliterace se jim nikdy nepřiblíží), takže lint
+         *   zabíjel korektní překlady bublin s výčtem vlastních jmen - audit yaoshenji
+         *   ch.2 str.9: "Jaké hory Tianze, sněhové pole Tianbei?" skončilo untranslated
+         *   (tianze+tianbei = 2/6 = přesně třtinový práh). Nový únik: u CJK originálu
+         *   se title-case token (první velké, zbytek malé) neflaguje - čeština vlastní
+         *   jména ortograficky pozná. All-caps zkomoleniny (ZATÍŽETE) ani lowercase
+         *   únikem neprochází, anglická slova chytá EN filtr před ním.
+         *   Změna překladových výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 65
+        internal const val PIPELINE_VERSION = 66
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

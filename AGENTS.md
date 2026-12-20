@@ -174,6 +174,16 @@ s `thought_level: "xhigh"` (extra effort).
   (obsah se u kraje ocitne), text sám nestačí (OCR zkomoleniny) — teprve kombinace
   napříč stránkami je bezpečná. Známá mez: interaktivní single-page cesta cross-page
   kontext nemá — tam watermark přežije (chapter path/prefetch je pokrytý).
+- **Lint češtiny vs. CJK vlastní jména OPRAVENO (v66)**: jmenový escape edit-distance
+  ≤2 je pro CJK originály strukturálně mrtvý (zdrojové tokeny jsou CJK znaky) — lint
+  zabíjel korektní překlady s transliterovanými jmény. Audit yaoshenji ch.2 str.9:
+  "Jaké hory Tianze, sněhové pole Tianbei?" skončilo untranslated (2/6 = práh přesně).
+  Únik: u CJK originálu (cjkRatio≥0,5) se title-case token neflaguje — čeština vlastní
+  jména ortograficky pozná. Pořadí filtrů je load-bearing: EN filtr běží PŘED únikem,
+  takže b1 varianta "Blood Moon Swamp" (model se přepnul do angličtiny) umírá dál;
+  all-caps zkomoleniny (ZATÍŽETE) a lowercase (nemysl) únik nesplní. Známá mez: křičící
+  bubliny sázené ALL-CAPS únik nepokryje (jména v nich nejsou title-case) — tam nese
+  zátěž třtinový práh.
 
 ## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
 
