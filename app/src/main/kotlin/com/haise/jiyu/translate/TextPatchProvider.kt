@@ -322,6 +322,23 @@ class TextPatchProvider @Inject constructor(
             for ((index, rect) in plan) {
                 val b = positioned[index].block
                 val shape = recovered[index]?.shape
+                // Polygon pro flat-fill a bránu masky v [buildTextPatch]: obnovený obrys má
+                // přednost (je přesnější, recovery běžela nad plnou bitmapou), ale hlavní
+                // zdroj je OCR-time detekce tvaru v bloku - bez ní polygon chyběl u všech
+                // bublin, kde recovery neběžela (= skoro všechny), a maska/expanze se
+                // mohla utrhnout do pozadí mimo bublinu (audit taxuedongman str.10 b1:
+                // ink-flood přemaloval tmavé pozadí na bílé pruhy). Souřadný systém je
+                // stejný (normované zlomky stránky), takže fallback je přímý.
+                // POZOR: na rozdíl od recovery shape se OCR shape NIKDY neúčastní effRect
+                // větve - render pozice už tvar zohlednila v layoutu.
+                //
+                // OCR shape je v normovaných souřadnicích ZOBRAZENÉHO (případně cropnutého)
+                // prostoru - rasterizeShape ale čeká prostor původní bitmapy stejně jako
+                // recovery shape, takže se body přemapují přes origX/origY (bez cropu
+                // identita).
+                val fillPolygonShape = shape ?: positioned[index].block.shape?.map { p ->
+                    BubbleShapePoint(yF = origY(p.yF), leftF = origX(p.leftF), rightF = origX(p.rightF))
+                }
                 // Obnovený obrys + jednolitý interiér: záplata nemá co zlepšit - oříznutá
                 // výplň sedí na konturu přesně a nenese inpaint artefakty. Navíc bitmapa
                 // by zbytečně stála místo v cache (viz CACHE_BYTES).
@@ -420,7 +437,7 @@ class TextPatchProvider @Inject constructor(
                                 // Flat-fill interiéru jen uvnitř obnoveného obrysu
                                 // (prokázaná bublina) - kresbu mimo něj to nepřejme.
                                 insidePolygon = rasterizeShape(
-                                    shape, tileW, tileH,
+                                    fillPolygonShape, tileW, tileH,
                                     toX = { ((it * session.width - cLeft) / sample).toInt() },
                                     toY = { ((it * session.height - cTop) / sample).toInt() },
                                 ),
@@ -457,7 +474,7 @@ class TextPatchProvider @Inject constructor(
                         textBottom = (origY(b.bottomF) * h).toInt(),
                         meanTextArgbOut = textArgbOut,
                         insidePolygon = rasterizeShape(
-                            shape,
+                            fillPolygonShape,
                             (right.coerceIn(0, w) - px0).coerceAtLeast(0),
                             (bottom.coerceIn(0, h) - py0).coerceAtLeast(0),
                             toX = { (it * w).toInt() - px0 },

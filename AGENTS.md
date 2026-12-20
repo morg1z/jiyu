@@ -118,6 +118,15 @@ s `thought_level: "xhigh"` (extra effort).
   textu fitterem v TranslationLayer. Vision LLM judge zatím ZÁMĚRNĚ není napojený —
   CV metrika potřebuje kalibraci z reálných capture dat (telefon), jinak hrozí, že
   judge validuje špatně kalibrované suspekty; navazující krok po ověření na zařízení.
+- **Polygonová brána masky (audit taxuedongman str.10 b1)**: když je známý obrys
+  bubliny, maska se ořezává na polygon dilatovaný o 4px před fill kaskádou — inkoust
+  mimo bublinu není glyph nikdy. Bez brány ink-flood ze šumových seedů zaplavoval
+  tmavé pozadí v úrovni řádků (bimodální region: medián bílý interiér → tmavé pozadí
+  celé "na pólu") a Voronoi ho přemaloval bílými donory na pruhy přes kresbu (23%
+  pozadí mimo polygon). Zároveň se do patch loopu zapojil OCR-time shape jako
+  insidePolygon fallback (dřív jen recovery shape → polygon chyběl skoro všude).
+  Reproduktor + regrese: PolygonUniformityProbeTest (capture crop /tmp/mh/newest_b01.rgb).
+  Render-time memory-only cache — PIPELINE_VERSION bump netřeba.
 - **Čitelnostní floor autofitu (audit yaoshenji ch.2)**: podlaha velikosti písma
   je kotvená polovinou odhadnuté velikosti originálního písma (readabilityMinFontSp
   v BubbleTextFit), ne jen absolutními 2sp — dlouhé CJK expozice se místo
