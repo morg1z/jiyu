@@ -114,4 +114,39 @@ data class TranslatedBlock(
      * appky). False = primární model / starý cache záznam bez příznaku.
      */
     val degraded: Boolean = false,
+    /**
+     * Který lane vyrobil finální překlad - "gemini"/"openrouter"/"groq"/"mistral"/"ovh"/
+     * "byok"/"google_web"/"mlkit" (viz jednotlivé translateWith* v [TranslateRepository]).
+     * Forenzní stopa pro diagnostiku (kind="page" záznam) - bez ní se z výsledku nepozná,
+     * jestli bublinu přeložil LLM tier, keyless GT, nebo on-device fallback, a tedy PROČ
+     * je kvalita jaká je. Null = starý cache záznam / blok bez pokusu o překlad (SFX).
+     * Do cache se záměrně neserializuje - je to runtime forenzika překladové session,
+     * ne obsahová data; při čtení z cache rozhoduje obsah, ne původ.
+     */
+    val translationSource: String? = null,
+    /**
+     * Proč je blok nepřeložený ([isUntranslated]) - "unusable" (model vrátil marker/
+     * verbatim/loop, viz [isUsableTranslation]), "lint" (slovníkový lint českého výstupu,
+     * viz [flagSuspiciousCzechOutput]), "review_bad" (self-review verdikt BAD),
+     * "safety_gate" (leaked token / echo zdroje jiné bubliny, viz TranslationSafetyGate).
+     * Null = blok je přeložený, nebo untranslated ze starého cache záznamu bez stopy.
+     * Hodnota zůstává i po neúspěšném repair retry - odpovídá na otázku "proč čtenář
+     * vidí originál", která se z produkčních stránek jinak nedala zjistit (audit
+     * yaoshenji ch.2: nepřeložené dialogy plné vlastních jmen).
+     */
+    val untranslatedReason: String? = null,
+    /**
+     * Podezřelé tokeny, kvůli kterým český slovníkový lint blok označil (max pár prvních,
+     * comma-joined) - viz [suspiciousCzechTokens]. Jen doplněk k [untranslatedReason]="lint":
+     * přesně tyhle tokeny rozhodly, takže false positive lintu (vlastní jména, vzácné
+     * skloňované tvary) jde z produkční diagnostiky poznat a vyhodnotit bez reprodukce.
+     */
+    val lintFlaggedTokens: String? = null,
+    /**
+     * Kolik repair retry kol blok prošel, než se překlad ujal (viz [fillUntranslatedBlocks]).
+     * 0 = překlad z prvního lane; 1+ = výsledek opravného retry - v kombinaci s
+     * [translationSource] poznáš, že primární lane selhal a blok zachránil až pozdější
+     * provider (typicky keyless GT po mrtvých LLM lanech).
+     */
+    val repairAttempts: Int = 0,
 )

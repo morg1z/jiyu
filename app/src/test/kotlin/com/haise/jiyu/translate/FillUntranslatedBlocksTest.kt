@@ -158,4 +158,71 @@ class FillUntranslatedBlocksTest {
         assertTrue(result.single().isUntranslated)
         assertEquals("Hello there", result.single().translatedText)
     }
+
+    // ── Forenzní stopa opravy (repairAttempts / untranslatedReason) ──
+
+    @Test
+    fun `a successful repair increments repair attempts and clears the untranslated reason`() = runBlocking {
+        val classified = listOf(bubble("Hello there"))
+        val blocks = listOf(
+            untranslated("Hello there").copy(untranslatedReason = "lint"),
+        )
+
+        val result = fillUntranslatedBlocks(blocks, classified, listOf(
+            { listOf(translated("Hello there", "Ahoj")) },
+        ))
+
+        // Blok je prelozeny -> reason popisujici proc byl neprelozeny uz nedava smysl,
+        // ale stopa ze primarni lane selhal (repairAttempts) zustava.
+        assertEquals(1, result.single().repairAttempts)
+        assertEquals(null, result.single().untranslatedReason)
+    }
+
+    @Test
+    fun `lint flagged tokens survive a successful repair as evidence of the lint cost`() = runBlocking {
+        val classified = listOf(bubble("Hello there"))
+        // False positive lintu stoji repair kvotu i kdyz se nakonec opravi - bez
+        // zachovanych tokenů by ta cena byla v diagnostice neviditelna.
+        val blocks = listOf(
+            untranslated("Hello there").copy(untranslatedReason = "lint", lintFlaggedTokens = "tianze,shengling"),
+        )
+
+        val result = fillUntranslatedBlocks(blocks, classified, listOf(
+            { listOf(translated("Hello there", "Ahoj")) },
+        ))
+
+        assertEquals("tianze,shengling", result.single().lintFlaggedTokens)
+    }
+
+    @Test
+    fun `a failed repair keeps the original reason and does not count attempts`() = runBlocking {
+        val classified = listOf(bubble("Hello there"))
+        val blocks = listOf(
+            untranslated("Hello there").copy(untranslatedReason = "unusable"),
+        )
+
+        val result = fillUntranslatedBlocks(blocks, classified, listOf(
+            { listOf(untranslated("Hello there")) },
+        ))
+
+        // Ctenar porad vidi original - reason musi nadale odpovidat na otazku proc.
+        assertEquals("unusable", result.single().untranslatedReason)
+        assertEquals(0, result.single().repairAttempts)
+    }
+
+    @Test
+    fun `repair attempts accumulate across multiple fill passes`() = runBlocking {
+        val classified = listOf(bubble("Hello there"))
+        // Blok uz jednou opravou prosel (repairAttempts=1) a znovu se ocitl
+        // untranslated - dalsi uspesne retry musi pocitadlo navysit, ne resetovat.
+        val blocks = listOf(
+            untranslated("Hello there").copy(repairAttempts = 1),
+        )
+
+        val result = fillUntranslatedBlocks(blocks, classified, listOf(
+            { listOf(translated("Hello there", "Ahoj")) },
+        ))
+
+        assertEquals(2, result.single().repairAttempts)
+    }
 }
