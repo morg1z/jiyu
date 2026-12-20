@@ -239,6 +239,23 @@ internal fun buildTextPatch(
         )
     }
 
+    // Polygonová brána (audit taxuedongman str.10 b1): když je známý obrys bubliny,
+    // inkoust mimo něj NENÍ glyph nikdy - text bubliny leží celý uvnitř. Bez brány tu
+    // ink-flood ze šumových seedů na hranici regionu zaplaví tmavé pozadí v úrovni
+    // řádků (medián regionu je u bimodálního rozložení světlý interiér, takže tmavé
+    // pozadí celé padne "na pól") a Voronoi ho pak z bílých donorů elipsy přemaluje
+    // na pruhy přes kresbu - reprodukováno v PolygonUniformityProbeTest (23 % pozadí
+    // mimo polygon přemalováno). Brána masku ořízne na polygon dilatovaný o malou
+    // rezervu - tahy/anti-aliased okraje glyphů u hranice obrysu tím nepřijdou,
+    // protože glyphy samotné jsou vždy uvnitř. Bez polygonu žádná změna.
+    if (insidePolygon != null && insidePolygon.size == w * h) {
+        val gate = insidePolygon.copyOf()
+        dilate(gate, w, h, POLYGON_GATE_MARGIN)
+        for (i in 0 until w * h) {
+            if (!gate[i]) isText[i] = false
+        }
+    }
+
     // Výbuch masky na husté kresbě: expanze (halo/obrys/ink-flood) označila jako
     // "text" prakticky celou textovou oblast. Taková maska není písmo - Voronoi z
     // hrstky donorů by vyrobil jednolitou placku přes kresbu (světlý obdélník na
@@ -1866,6 +1883,14 @@ private const val MAX_INK_FLOOD_REACH = 32
 
 /** Jednopixelové rozšíření po zaplavě - doleptá antialias lem oříznutého tahu. */
 private const val INK_FLOOD_DILATION = 1
+
+/**
+ * Rezerva dilatace polygonu pro polygonovou bránu masky v [buildTextPatch] - glyphy jsou
+ * uvnitř obrysu vždy, ale anti-aliased okraje tahů a halo dilatace u hranice obrysu mohou
+ * přečnívat o pixel-dva; menší rezerva by je usekla (zbylý lem inkoustu), větší by pustila
+ * pozadí. Naměřené přesahy jsou do 2 px, rezerva 4 má ještě prostor.
+ */
+private const val POLYGON_GATE_MARGIN = 4
 
 /**
  * Rozšíření masky o světlý halo-obrys glyphů (viz komentář v [buildTextPatch]).
