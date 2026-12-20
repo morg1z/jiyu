@@ -98,6 +98,10 @@ import com.haise.jiyu.translate.longestIndivisibleRunWidthPx
 import com.haise.jiyu.translate.matchOriginalCase
 import com.haise.jiyu.translate.readabilityMinFontSp
 import com.haise.jiyu.translate.patchMeanArgb
+import com.haise.jiyu.translate.patchLuminanceSpread
+import com.haise.jiyu.translate.strokeWidthFactorForSpread
+import com.haise.jiyu.translate.translationHorizontalPaddingDp
+import com.haise.jiyu.translate.STROKE_WIDTH_BASE_FACTOR
 import com.haise.jiyu.translate.PatchRect
 import com.haise.jiyu.translate.renderBoxRect
 import dagger.hilt.android.EntryPointAccessors
@@ -128,9 +132,6 @@ private val TRANSLATION_BOX_BLEED = 2.dp
  * původního textu). Reference (clean scanlation appky) mají výplň 100% krycí.
  */
 private const val TRANSLATION_BOX_ALPHA = 1.0f
-
-/** Horizontální padding uvnitř přeloženého boxu - sdíleno mezi voláním `.padding(horizontal = ...)` a [AutoFitTranslatedText], aby fitter měřil text proti stejné šířce, jakou Text ve skutečnosti dostane. */
-private val TRANSLATION_TEXT_HORIZONTAL_PADDING = 6.dp
 
 /** Svislý padding uvnitř přeloženého boxu - text nesmí sahat až na horní/dolní okraj, jinak ho obrys bubliny ořízne. */
 private val TRANSLATION_TEXT_VERTICAL_PADDING = 3.dp
@@ -799,6 +800,20 @@ fun TranslationOverlay(
                 ?: averageArgb(snappedBgTop, snappedBgBottom)
         }
     }
+    // Adaptivní šířka obrysu (2E2): na rušivém podkladu záplaty nese čitelnost obrys -
+    // výplň z principu splývá s některou z poloh art pozadí (bílá na jasném kouři, černá
+    // ve stínu). Spread se měří ze stejného středu záplaty jako barva výš, takže popisuje
+    // přesně tu plochu, kam se text sází. Bez záplaty (jednolitá výplň/gradient) základní
+    // faktor - podklad je uniformní a tenký obrys stačí, jako dosud.
+    val adaptiveStrokeFactor = remember(patch) {
+        if (patch == null) {
+            STROKE_WIDTH_BASE_FACTOR
+        } else {
+            strokeWidthFactorForSpread(
+                patchLuminanceSpread(patch::getPixel, patch.width, patch.height)
+            )
+        }
+    }
     // tidyStrandedPunctuation: mezera před koncovou tečkou nabízí zalamovači zlom, po kterém
     // tečka zůstane sama na řádku - viz [tidyStrandedPunctuation] a nahlášené "ODLÉTÁME" + tečka.
     // tidyFrenchStyleSpacing: model si někdy plete interpunkční styl se zdrojovým jazykem a
@@ -936,7 +951,10 @@ fun TranslationOverlay(
                         detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
                     }
                 }
-                .padding(horizontal = TRANSLATION_TEXT_HORIZONTAL_PADDING, vertical = TRANSLATION_TEXT_VERTICAL_PADDING),
+                // Horizontální padding je proporcionální k šířce boxu (2E3): v úzkých
+                // vertikálních sloupcích by fixní 6dp sežral až třetinu šířky a sazba
+                // by se zbytečně natřískala - viz translationHorizontalPaddingDp.
+                .padding(horizontal = translationHorizontalPaddingDp(w.value).dp, vertical = TRANSLATION_TEXT_VERTICAL_PADDING),
             // U kotveného art-letteringu (viz anchorTextToOcr) vnější box drží
             // TopCenter - vnitřní podbox se teprve posune na OCR otisk originálu,
             // jinak by dynamická výška boxu kotvu rozbila.
@@ -999,6 +1017,7 @@ fun TranslationOverlay(
                     nativeLineHeightF = pos.block.nativeLineHeightF,
                     originalText = pos.block.originalText,
                     customFontFile = customFontFile,
+                    strokeWidthFactor = adaptiveStrokeFactor,
                 )
                 }
             }
@@ -1110,6 +1129,13 @@ private fun AutoFitTranslatedText(
     textArgbOverride: Int? = null,
     /** Vlastní font uživatele (viz CustomFontRepository) - když je nastavený, nahradí vestavěnou sadu pro VŠECHNY typy bublin (jeden font, ne čtyři řezy). */
     customFontFile: java.io.File? = null,
+    /**
+     * Podíl velikosti písma pro šířku obrysu (viz [strokeWidthFactorForSpread]) - na rušivém
+     * podkladu záplaty zesílený až na 0,20. MUSÍ být stejný pro měření i vykreslení:
+     * fitter si rezervu na obrys odečítá od šířky a jiné číslo při renderu by přeskládalo
+     * zalamování (slova by se lámla jinde než při výběru velikosti).
+     */
+    strokeWidthFactor: Float = STROKE_WIDTH_BASE_FACTOR,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -1184,8 +1210,11 @@ private fun AutoFitTranslatedText(
     // celý šedý obdélník, box kopíruje jen užší OCR rozsah textu), a sazba podle obrysu pak
     // prošla kontrolou "slovo se vejde", jenže Compose měl při vykreslení míň místa a slovo
     // rozsekal po písmenech ("SPOLEČNOS" + "T", viz uživatelský screenshot).
+    // Padding MUSÍ být stejný jako v modifikátoru vnějšího boxu (translationHorizontalPaddingDp
+    // z téže šířky - renderWidth je w z call site) - jinak by měření a render počítaly s jinou
+    // šířkou a zalamování by se přeskládalo.
     val renderableWidthPx = with(density) {
-        (renderWidth - TRANSLATION_TEXT_HORIZONTAL_PADDING * 2).toPx()
+        (renderWidth.value - translationHorizontalPaddingDp(renderWidth.value) * 2).dp.toPx()
     }.coerceAtLeast(1f)
     val pageHeightPx = with(density) { imageHeightDp.dp.toPx() }.coerceAtLeast(1f)
     // Tvarovou sazbu zúžíme o svislý padding vnějšího Boxu - jinak fitter myslí, že má k
@@ -1211,14 +1240,14 @@ private fun AutoFitTranslatedText(
     val isStructuredFieldText = text.contains('\n')
     val measureLineWidth: (String, Float) -> Float = { line, fontSp ->
         val style = TextStyle(fontSize = fontSp.sp, fontFamily = fontFamily)
-        val strokeReserve = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+        val strokeReserve = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
         textMeasurer.measure(text = line, style = style, softWrap = false).size.width + strokeReserve
     }
     val lineHeightForFontSp: (Float) -> Float = { fontSp -> with(density) { (fontSp * 1.25f).sp.toPx() } }
     val shapedLayout = if (shape != null && shapeCenterF != null && imageHeightDp > 0f && fitShapeBottomF > fitShapeTopF) {
         if (isStructuredFieldText) {
             val fixedLines = remember(text) { text.split('\n') }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitFixedLinesToShape(
                     lines = fixedLines,
                     minFontSp = minFontSp,
@@ -1239,7 +1268,7 @@ private fun AutoFitTranslatedText(
             }
         } else {
             val words = remember(text) { text.split(' ').filter { it.isNotBlank() } }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitTextToShape(
                     words = words,
                     minFontSp = minFontSp,
@@ -1293,6 +1322,7 @@ private fun AutoFitTranslatedText(
                 textColor = textColor,
                 strokeColor = strokeColor,
                 preWrapped = true,
+                strokeWidthFactor = strokeWidthFactor,
             )
         }
         return
@@ -1314,7 +1344,7 @@ private fun AutoFitTranslatedText(
         // kreslí kolem stejného textu ve stejné velikosti, takže vizuálně "vykousne"
         // trochu místa navíc kolem glyphů. Bez rezervy by fitter vybral velikost, co
         // se vejde jen do samotné výplně (Fill), a obrys by pak u okrajů bubliny přetekl.
-        val strokeReservePx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+        val strokeReservePx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
         val style = TextStyle(
             fontSize = fontSp.sp,
             lineHeight = (fontSp * 1.25f).sp,
@@ -1359,7 +1389,7 @@ private fun AutoFitTranslatedText(
             hasMidWordBreak = hasMidWordBreak,
         )
     }
-    val fitResult = remember(text, widthPx, maxHeightPx, maxFontSp, fontFamily, preferredFontSp) {
+    val fitResult = remember(text, widthPx, maxHeightPx, maxFontSp, fontFamily, preferredFontSp, strokeWidthFactor) {
         fitFontSizeToBox(
             minFontSp = minFontSp,
             maxFontSp = maxFontSp,
@@ -1374,7 +1404,7 @@ private fun AutoFitTranslatedText(
     // Nouzový post-řez (audit: "TO JSEM NEMYSL." uříznuté klipou uprostřed glyfu) - když
     // se ani na podlaze nevejde, zkrátit slova od konce s výpustkou místo viditelně
     // useknutého řádku. Celý originál je pořád o klepnutí daleko (flip na originál).
-    val fittedText = remember(text, fitResult.fontSp, widthPx, maxHeightPx) {
+    val fittedText = remember(text, fitResult.fontSp, widthPx, maxHeightPx, strokeWidthFactor) {
         val candidate = truncateToFit(text) { c ->
             val m = measureBlock(c, fitResult.fontSp, widthPx.toFloat())
             m.totalHeightPx <= maxHeightPx.toFloat() &&
@@ -1422,12 +1452,13 @@ private fun AutoFitTranslatedText(
             // Zalamování se měří proti stejné šířce, jakou použil fitter (viz measureBlock) -
             // jinak by text mohl zalomit jinak než při výběru velikosti.
             maxWidthPx = widthPx.toFloat(),
+            strokeWidthFactor = strokeWidthFactor,
         )
     }
 }
 
-/** Podíl velikosti písma použitý jako šířka obrysu (viz [StrokedTranslatedText]), s dolní hranicí 2.dp pro malá písmena, kde by procentuální obrys byl neviditelně tenký. */
-private const val STROKE_WIDTH_FACTOR = 0.12f
+/** Podíl velikosti písma použitý jako šířka obrysu (viz [StrokedTranslatedText]), s dolní hranicí 2.dp pro malá písmena, kde by procentuální obrys byl neviditelně tenký. Jde o ZÁKLADNÍ faktor - na rušivém podkladu záplaty se zesiluje adaptivně, viz [strokeWidthFactorForSpread]. */
+private const val STROKE_WIDTH_FACTOR = STROKE_WIDTH_BASE_FACTOR
 
 // Poznámka pro budoucí ladění: NENASTAVOVAT tady TextStyle.hyphens. Nabízí se to - výchozí
 // hodnota je Hyphens.None, což zní jako "měkké rozdělovníky se ignorují", a vysvětlovalo by to
@@ -1455,16 +1486,17 @@ private fun StrokedTranslatedText(
     strokeColor: Color,
     preWrapped: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
+    strokeWidthFactor: Float = STROKE_WIDTH_FACTOR,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val strokeWidthPx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+    val strokeWidthPx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
 
     // preWrapped: řádky už zalomila tvarová sazba ([fitTextToShape]) podle šířky bubliny v dané
     // výšce. Compose je nesmí zalamovat podruhé - softWrap=false + neomezená šířka nechá řádek
     // dopadnout přesně tak, jak byl navržen (jinak se slovo rozseklo uprostřed po písmenech -
     // "POSLEDNÍC"/"H"); obrys bubliny stejně ořezává BubbleClipShape.
-    val layout = remember(text, fontSp, fontFamily, preWrapped, maxWidthPx) {
+    val layout = remember(text, fontSp, fontFamily, preWrapped, maxWidthPx, strokeWidthFactor) {
         textMeasurer.measure(
             text = text,
             style = TextStyle(

@@ -118,6 +118,17 @@ s `thought_level: "xhigh"` (extra effort).
   textu fitterem v TranslationLayer. Vision LLM judge zatím ZÁMĚRNĚ není napojený —
   CV metrika potřebuje kalibraci z reálných capture dat (telefon), jinak hrozí, že
   judge validuje špatně kalibrované suspekty; navazující krok po ověření na zařízení.
+- **Adaptivní obrys + proporcionální padding sazby (2E2/2E3, audit yaoshenji ch.2)**:
+  na rušivém art podkladu záplaty nese čitelnost výhradně obrys (bílá výplň splývá s
+  jasným kouřem/plameny, černá ve stínu) — šířka obrysu se škáluje s luminančním
+  spreadem (p90-p10) středu záplaty: 0,12 uniformní → 0,20 busy art (prahy 0,15/0,5,
+  viz strokeWidthFactorForSpread v BubbleRenderStyle). Faktor musí být stejný pro
+  měření i render (rezerva se odečítá od šířky) — je proto v remember klíčích sazby.
+  Horizontální padding boxu je proporcionální k šířce (5 %, floor 2dp, cap 6dp) —
+  fixní 6dp v úzkém vertikálním CJK sloupci (~36dp) sežralo třetinu šířky a sazba
+  se natřískala; úzké boxy teď mají až o třetinu víc použitelné šířky. Line-height
+  redukce zvážena a zamítnuta: české versálky s diakritikou sahají 0,93em + descender
+  -0,20em = ink-ink rozestup 1,13em, tighter leading by riskoval kolize za zisk jen 4-8 %.
 - **Polygonová brána masky (audit taxuedongman str.10 b1)**: když je známý obrys
   bubliny, maska se ořezává na polygon dilatovaný o 4px před fill kaskádou — inkoust
   mimo bublinu není glyph nikdy. Bez brány ink-flood ze šumových seedů zaplavoval

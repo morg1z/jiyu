@@ -1,6 +1,7 @@
 package com.haise.jiyu.translate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BubbleRenderStyleTest {
@@ -123,4 +124,108 @@ class BubbleRenderStyleTest {
         val withSoftHyphen = "roz­dělit"
         assertEquals("ROZ­DĚLIT", matchOriginalCase(withSoftHyphen, "SPLIT"))
     }
+
+    // ── patchLuminanceSpread / strokeWidthFactorForSpread (2E2 kontrast) ────
+
+    /** Syntetická záplata width x height z pixelové funkce. */
+    private fun spreadOf(width: Int, height: Int, px: (x: Int, y: Int) -> Int): Float? =
+        patchLuminanceSpread(px, width, height)
+
+    private val black = 0xFF000000.toInt()
+    private val white = 0xFFFFFFFF.toInt()
+
+    @Test
+    fun `uniform white patch has near zero luminance spread`() {
+        val spread = spreadOf(100, 100) { _, _ -> white }
+        assertEquals(0f, spread!!, 0.01f)
+    }
+
+    @Test
+    fun `half black half white patch has high luminance spread`() {
+        val spread = spreadOf(100, 100) { x, _ -> if (x < 50) black else white }
+        assertTrue("spread $spread má být vysoký (busy art)", spread!! > 0.8f)
+    }
+
+    @Test
+    fun `slightly noisy uniform patch stays low spread`() {
+        // bílá s JPEG šumem +-8% - stále vizuálně uniformní podklad
+        val spread = spreadOf(100, 100) { x, y ->
+            val noise = ((x * 31 + y * 17) % 41) - 20 // -20..20
+            val v = (235 + noise).coerceIn(0, 255)
+            (0xFF shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        assertTrue("spread $spread má zůstat pod prahem uniformity", spread!! < 0.15f)
+    }
+
+    @Test
+    fun `degenerate region returns null spread`() {
+        assertEquals(null, spreadOf(2, 2) { _, _ -> white })
+    }
+
+    @Test
+    fun `spread below threshold keeps base stroke factor`() {
+        assertEquals(STROKE_WIDTH_BASE_FACTOR, strokeWidthFactorForSpread(0.10f), 0.001f)
+    }
+
+    @Test
+    fun `spread above threshold reaches max stroke factor`() {
+        assertEquals(STROKE_WIDTH_MAX_FACTOR, strokeWidthFactorForSpread(0.65f), 0.001f)
+    }
+
+    @Test
+    fun `null spread keeps base stroke factor (uniform bg path)`() {
+        assertEquals(STROKE_WIDTH_BASE_FACTOR, strokeWidthFactorForSpread(null), 0.001f)
+    }
+
+    @Test
+    fun `stroke factor interpolates linearly in transition band`() {
+        val mid = strokeWidthFactorForSpread((STROKE_SPREAD_LOW + STROKE_SPREAD_HIGH) / 2f)
+        val expected = (STROKE_WIDTH_BASE_FACTOR + STROKE_WIDTH_MAX_FACTOR) / 2f
+        assertEquals(expected, mid, 0.001f)
+    }
+
+    @Test
+    fun `stroke factor is monotonically non-decreasing in spread`() {
+        var prev = 0f
+        var s = 0f
+        while (s <= 1f) {
+            val f = strokeWidthFactorForSpread(s)
+            assertTrue("factor($s)=$f < $prev", f >= prev)
+            prev = f
+            s += 0.05f
+        }
+    }
+
+    // ── translationHorizontalPaddingDp (2E3 přetčení) ───────────────────────
+
+    @Test
+    fun `wide box keeps full 6dp horizontal padding`() {
+        assertEquals(6f, translationHorizontalPaddingDp(200f), 0.01f)
+        assertEquals(6f, translationHorizontalPaddingDp(120f), 0.01f)
+    }
+
+    @Test
+    fun `narrow box gets proportionally smaller padding`() {
+        val padding = translationHorizontalPaddingDp(60f)
+        assertTrue("padding $padding má být menší než 6dp", padding < 6f)
+        assertTrue("padding $padding má být aspoň 2dp floor", padding >= 2f)
+    }
+
+    @Test
+    fun `very narrow box hits the 2dp floor`() {
+        assertEquals(2f, translationHorizontalPaddingDp(20f), 0.01f)
+    }
+
+    @Test
+    fun `padding is monotonically non-decreasing in width`() {
+        var prev = 0f
+        var w = 10f
+        while (w <= 300f) {
+            val p = translationHorizontalPaddingDp(w)
+            assertTrue("padding($w)=$p < $prev", p >= prev)
+            prev = p
+            w += 10f
+        }
+    }
 }
+
