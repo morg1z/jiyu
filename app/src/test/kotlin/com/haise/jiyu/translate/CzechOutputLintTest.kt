@@ -134,4 +134,89 @@ class CzechOutputLintTest {
             ),
         )
     }
+
+    // ── CJK vlastní jména (audit yaoshenji ch.2 str.9) ──
+    // Jmenový escape edit-distance ≤2 je pro CJK originály strukturálně mrtvý:
+    // zdrojové tokeny jsou CJK znaky a česká transliterace (Tianze) se jim nikdy
+    // nepřiblíží. Přitom transliterace je pro čínská geografická jména JEDINÝ
+    // správný překlad - bez úniku lint zabíjí korektní překlady bublin, které
+    // jsou z velké části výčtem vlastních jmen.
+
+    @Test
+    fun `production b2 - czech with transliterated cjk place names is NOT suspicious`() {
+        // Přesný produkční pár yaoshenji ch.2 str.9 b2: korektní čeština, jen dvě
+        // transliterovaná jména. Produkce: untranslated=true (lint, tianze+tianbei
+        // = 2/6 = přesně třtinový práh). Slovník tu simuluje ty české tokeny.
+        val csDict = dict + setOf("jaké", "hory", "sněhové", "pole")
+        assertFalse(
+            isSuspiciousCzechOutput(
+                "Jaké hory Tianze, sněhové pole Tianbei?",
+                "什么天泽山脉， 天北雪原？",
+                csDict,
+            ),
+        )
+    }
+
+    @Test
+    fun `production b1 - half-english output stays suspicious despite capitalization`() {
+        // Přesný produkční pár str.9 b1: model se u jmen přepnul do ANGLIČTINY
+        // ("Blood Moon Swamp") - to je zkomolenina, která má umřít dál. Anglická
+        // slova chytá EN filtr PŘED jakýmkoliv únikem, i když jsou title-case.
+        val csDict = dict + setOf("už", "jste", "byli", "v", "a")
+        assertTrue(
+            isSuspiciousCzechOutput(
+                "Už jste byli v Blood Moon Swamp, Holy Spirit Bay, Tianze Mountains a Tianbei Snow Plains?",
+                "去过血月 沼泽、圣灵海湾， 去过天泽山脉、天 北雪原吗？",
+                csDict,
+                englishWords = setOf("blood", "moon", "swamp", "holy", "spirit", "bay", "mountains", "snow", "plains"),
+            ),
+        )
+    }
+
+    @Test
+    fun `all-caps gibberish stays flagged even with cjk original`() {
+        // ZATÍŽETE je all-caps - nesplňuje title-case únik (první velké, zbytek malé)
+        // ani u CJK originálu. Transliterační únik nesmí odpustit zkomoleniny.
+        assertTrue(
+            isSuspiciousCzechOutput(
+                "ZATÍŽETE.",
+                "粉碎他们。",
+                dict,
+            ),
+        )
+    }
+
+    @Test
+    fun `lowercase non-dictionary token stays flagged even with cjk original`() {
+        // Zkomolenina malými písmeny uprostřed věty - není title-case, únik neplatí.
+        val csDict = dict + setOf("to", "jsem")
+        assertTrue(
+            isSuspiciousCzechOutput(
+                "To jsem nemysl.",
+                "我不是那个意思。",
+                csDict,
+            ),
+        )
+    }
+
+    @Test
+    fun `title-case escape does not apply to latin originals`() {
+        // U latinkového originálu funguje jmenový escape přes edit-distance -
+        // capitalized únik je tam zbytečný a nesmí měnit chování: neznámé title-case
+        // slovo, které se nepodobá žádnému zdrojovému tokenu, zůstává flagované.
+        assertEquals(
+            listOf("kvarghen"),
+            suspiciousCzechTokens("To je Kvarghen.", "IT IS BROKEN.", dict + setOf("to", "je")),
+        )
+    }
+
+    @Test
+    fun `three-letter title-case cjk name escapes - Nie Li case`() {
+        // Protagonista yaoshenji je 聂离 = Nie Li - třípísmenná transliterovaná jména
+        // jsou v CJK manhuze běžná, únik platí od lintovací hranice 3 písmen.
+        val csDict = dict + setOf("je", "to")
+        assertTrue(
+            suspiciousCzechTokens("To je Nie.", "这是聂离。", csDict).isEmpty(),
+        )
+    }
 }

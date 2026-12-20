@@ -36,12 +36,19 @@ internal fun suspiciousCzechTokens(
         .filter { it.count(Char::isLetter) >= MIN_LINT_TOKEN_LENGTH }
         .map { normalizeLintToken(it) }
         .filter { it.isNotEmpty() }
+    // Jmenový escape edit-distance je pro CJK originály strukturálně mrtvý - zdrojové
+    // tokeny jsou CJK znaky a transliterace (Tianze) se jim o ≤2 kroky nikdy nepřiblíží.
+    // Přitom transliterace je pro cizí vlastní jména JEDINÁ korektní cesta a čeština je
+    // pozná spolehlivě ortograficky: uprostřed věty se velké písmeno píše jen u vlastního
+    // jména. Audit yaoshenji ch.2 str.9: "Jaké hory Tianze, sněhové pole Tianbei?" bylo
+    // zabité lintem (2/6 tokenů = přesně práh) přestože jde o vzorový překlad.
+    val cjkOriginal = VisionOcrEscalation.cjkRatio(original) >= 0.5f
     return translated.split(LETTER_SPLIT)
         .asSequence()
         .filter { it.count(Char::isLetter) >= MIN_LINT_TOKEN_LENGTH }
-        .map { it.lowercase() }
-        .distinct()
-        .filter { token ->
+        .distinctBy { it.lowercase() }
+        .filter { rawToken ->
+            val token = rawToken.lowercase()
             // Anglický únik - nejdřív, aby ho jmenový filtr ani slovník nemohly
             // odpustit. Ocásek frekvenčního slovníku obsahuje i angličtinu z titulků
             // ("enemy", "line" sedí v cs_common_words.txt), takže "je ve slovníku"
@@ -49,9 +56,26 @@ internal fun suspiciousCzechTokens(
             if (token in englishWords && token !in czechCore) return@filter true
             if (token in dictionary) return@filter false
             val plain = normalizeLintToken(token)
-            originalTokens.none { orig -> levenshteinAtMost(plain, orig, 2) }
+            if (originalTokens.any { orig -> levenshteinAtMost(plain, orig, 2) }) return@filter false
+            // Transliterace vlastního jména z CJK - viz komentář výš. Title-case je
+            // přísný tvar (první velké, zbytek malé): all-caps zkomoleniny ("ZATÍŽETE")
+            // ani zkomoleniny malými ("nemysl") únik nezachytí. Anglická slova
+            // title-case ("Blood Moon") už je dávno chytil EN filtr nad tím.
+            if (cjkOriginal && isTitleCaseTransliteration(rawToken)) return@filter false
+            true
         }
+        .map { it.lowercase() }
         .toList()
+}
+
+/**
+ * Vypadá token jako transliterované vlastní jméno - první písmeno velké, zbylá písmena
+ * malá (title-case)? All-caps tvary ("ZATÍŽETE") ani lowercase zkomoleniny sem nepatří.
+ */
+private fun isTitleCaseTransliteration(token: String): Boolean {
+    val letters = token.filter { it.isLetter() }
+    if (letters.length < MIN_LINT_TOKEN_LENGTH) return false
+    return letters.first().isUpperCase() && letters.drop(1).all { it.isLowerCase() }
 }
 
 /**
