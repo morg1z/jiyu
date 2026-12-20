@@ -92,6 +92,14 @@ s `thought_level: "xhigh"` (extra effort).
   jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
   proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
   Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
+  **v68/F3 scope rozšíření**: výškový cap je uniformity-aware — 27px uniformní
+  pozadí / 60px nonuniform art pozadí a inverted-provenance řádky (white-on-dark
+  halucinuje ML Kit i při 35-50px glyfech, produkce yaoshenji ch.2); inverted
+  řádky se cropují v opravené polaritě (PP-OCR je trénovaný dark-on-light).
+  Provenance `fromInvertedPass` se propaguje přes merge chainu a řídí i vision
+  eskalaci (inverted CJK do 55px pitch + kana v nejaponském textu = přímý důkaz
+  halucinace). Dedup inverze: degenerate normální čtení (`(t.`) už čistého
+  invertovaného kandidáta nepotlačí. On-device probe: ArtTextRescueOnDeviceTest.
   DEVICE-OVĚŘENO 2026-12-20 (Galaxy S, yaoshenji ch.1+2 real flow): rescue
   střílela napříč 14 stranami (2/9 až 12/25 řádků, celkem ~40% malých CJK řádků
   ML Kit četl špatně), výstup koherentní čínština se správnými jmény (聂离),
@@ -145,7 +153,7 @@ s `thought_level: "xhigh"` (extra effort).
   zůstává). Bez odhadu nativní velikosti zůstává absolutní podlaha. Render-time
   změna — PIPELINE_VERSION bump nepotřebuje.
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
-- PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
+- PIPELINE_VERSION=68 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
   POZOR: layout/render geometrie (TranslationLayout, fitter) se počítá render-time,
   změny tam bump nepotřebují.
