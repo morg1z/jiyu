@@ -118,6 +118,12 @@ s `thought_level: "xhigh"` (extra effort).
   textu fitterem v TranslationLayer. Vision LLM judge zatím ZÁMĚRNĚ není napojený —
   CV metrika potřebuje kalibraci z reálných capture dat (telefon), jinak hrozí, že
   judge validuje špatně kalibrované suspekty; navazující krok po ověření na zařízení.
+- **Čitelnostní floor autofitu (audit yaoshenji ch.2)**: podlaha velikosti písma
+  je kotvená polovinou odhadnuté velikosti originálního písma (readabilityMinFontSp
+  v BubbleTextFit), ne jen absolutními 2sp — dlouhé CJK expozice se místo
+  mikroskopického nečitelného zmenšení zkrátí čitelně s výpustkou (flip na originál
+  zůstává). Bez odhadu nativní velikosti zůstává absolutní podlaha. Render-time
+  změna — PIPELINE_VERSION bump nepotřebuje.
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - PIPELINE_VERSION=58 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
