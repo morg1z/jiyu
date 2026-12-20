@@ -2766,8 +2766,15 @@ class TranslateRepository @Inject constructor(
          *   měřená halucinační zóna ML Kit) a zkomolenou drama sazbou se přečtou
          *   znovu free vision chainou (OVH Qwen2.5-VL-72B → proxy gemini/groq/
          *   openrouter) a jejich text se nahradí. Změna OCR vstupu → invalidace.
+         * v63: RapidOCR PP-OCRv6 rec-only rescue před merge chainou - horizontální
+         *   CJK řádky pod 24px (jen Chinese cesty, unified slovník nemá hangul)
+         *   se přečtou on-device druhým názorem. Měřeno: 15px JPEG q75 čte 23/23
+         *   přesně, kde ML Kit halucinuje. Opravený text proteče merge/validací
+         *   a vision eskalace se pro něj už neaktivuje (úspora kvót). Model 21MB
+         *   se stahuje on-demand při překladu z čínštiny/Auto. Změna OCR vstupu
+         *   → invalidace.
          */
-        internal const val PIPELINE_VERSION = 62
+        internal const val PIPELINE_VERSION = 63
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
