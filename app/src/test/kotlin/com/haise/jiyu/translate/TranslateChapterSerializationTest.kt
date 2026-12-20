@@ -74,7 +74,7 @@ class TranslateChapterSerializationTest {
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
         googleWebClient = mockk(relaxed = true),
-        )
+        ).apply { rapidOcrDownloadEnabled = false }
     }
 
     /** OCR vrátí vždy jednu bublinu; translateBatch odpoví krátkým textem (v JVM netlačí na ML Kit). */

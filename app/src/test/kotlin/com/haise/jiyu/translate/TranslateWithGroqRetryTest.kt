@@ -40,7 +40,7 @@ class TranslateWithGroqRetryTest {
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
         googleWebClient = mockk(relaxed = true),
-    )
+    ).apply { rapidOcrDownloadEnabled = false }
 
     @Test
     fun `a bubble stuck in a repetition loop is retried once and the retry result wins`() = runTest {

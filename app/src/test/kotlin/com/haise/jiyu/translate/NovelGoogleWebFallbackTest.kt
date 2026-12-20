@@ -31,7 +31,7 @@ class NovelGoogleWebFallbackTest {
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
         googleWebClient = googleWebClient,
-    )
+    ).apply { rapidOcrDownloadEnabled = false }
 
     @Test
     fun `novel falls back to google web when every llm provider fails`() = runTest {
