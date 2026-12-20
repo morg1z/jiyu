@@ -248,6 +248,10 @@ private fun buildMergedBlock(
         } else {
             group.map { it.bottomF - it.topF }.average().toFloat()
         },
+        // Provenance white-on-dark se dědí ze všech členů - i jediný invertovaný řádek
+        // ve sloučenině znamená, že část textu ML Kit četl v režimu, kde halucinuje
+        // i velké glyfy (viz RawTextBlock.fromInvertedPass).
+        fromInvertedPass = group.any { it.fromInvertedPass },
     )
 }
 
@@ -453,6 +457,67 @@ internal fun linesInDifferentYoloBoxes(a: RawTextBlock, b: RawTextBlock, boxes: 
 }
 
 /**
+ * Sloučení výsledků INVERTOVANÉHO OCR průchodu (bílé písmo na tmavé kresbě) s normálním
+ * průchodem. Invertované řádky se přidávají jen tam, kde normální průchod nic použitelného
+ * nenašel - doposud to znamenalo potlačit kandidáta KDYKOLIV se překrýval (>= 50% menšího
+ * boxu) s jakoukoliv normální řádkou.
+ *
+ * Produkční díra (F3, audit yaoshenji ch.2): bílý text na tmavém panelu ML Kit v normální
+ * polaritě občas přečte jako tečkově-interpunkční šum (`(t.`, `|..`) - hrany tahů vidí,
+ * glyfy ne. Taková degenerovaná řádka pak invertovaného kandidáta potlačila, i když ten
+ * četl čistě. Nově degenerovaný protějšek nepotlačí a sám ustoupí (z výstupu zmizí).
+ * Částečně přečtená CJK řádka (písmena dominují) invertovaného kandidáta potlačit smí -
+ * swap by riskoval korupci dobrého čtení; tyhle případy řeší rescue/eskalace, ne dedup.
+ *
+ * Všechny přidané invertované řádky nesou [RawTextBlock.fromInvertedPass] - provenance
+ * se propaguje přes merge chainu a řídí rescue polaritu + vision eskalační trigger.
+ */
+internal fun mergeInvertedPassLines(
+    normal: List<RawTextBlock>,
+    inverted: List<RawTextBlock>,
+): List<RawTextBlock> {
+    if (inverted.isEmpty()) return normal
+    val droppedNormals = mutableSetOf<Int>()
+    val keptInverted = mutableListOf<RawTextBlock>()
+    for (cand in inverted) {
+        val tagged = cand.copy(fromInvertedPass = true)
+        var bestIdx = -1
+        var bestOverlap = 0f
+        for (i in normal.indices) {
+            if (i in droppedNormals) continue
+            val ov = invertedPassOverlap(cand, normal[i])
+            if (ov > bestOverlap) {
+                bestOverlap = ov
+                bestIdx = i
+            }
+        }
+        when {
+            bestOverlap < INVERTED_DEDUP_OVERLAP -> keptInverted += tagged
+            isDegenerateOcrOutput(normal[bestIdx].text) -> {
+                droppedNormals += bestIdx
+                keptInverted += tagged
+            }
+            // jinak: kvalitní normální čtení má přednost, kandidát se potlačí
+        }
+    }
+    return normal.filterIndexed { i, _ -> i !in droppedNormals } + keptInverted
+}
+
+/** Prah překryvu pro dedup invertovaných kandidátů - viz [mergeInvertedPassLines]. */
+private const val INVERTED_DEDUP_OVERLAP = 0.5f
+
+/** Containment-overlap dvou řádkových boxů (podíl MENŠÍHO boxu pokrytý druhým). */
+private fun invertedPassOverlap(a: RawTextBlock, b: RawTextBlock): Float {
+    val interW = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
+    val interH = minOf(a.bottomF, b.bottomF) - maxOf(a.topF, b.topF)
+    if (interW <= 0f || interH <= 0f) return 0f
+    val inter = interW * interH
+    val areaA = (a.rightF - a.leftF) * (a.bottomF - a.topF)
+    val areaB = (b.rightF - b.leftF) * (b.bottomF - b.topF)
+    return inter / minOf(areaA, areaB).coerceAtLeast(0.000001f)
+}
+
+/**
  * Sloučí bloky, jejichž střed padá do STEJNÉHO detekovaného YOLO boxu - tedy do jedné
  * fyzicky rozpoznané bubliny (viz [yoloBoxIndexContaining]). [mergeNearbyLines] jim
  * sloučení mohlo odmítnout už na geometrii (vertikální mezera nad tolerancí,
@@ -626,6 +691,7 @@ private fun mergeBubbleGroup(members: List<RawTextBlock>): RawTextBlock {
             val height = if (b.nativeLineHeightF > 0f) b.nativeLineHeightF else (b.bottomF - b.topF) / lines
             acc + height * lines
         } / totalLines,
+        fromInvertedPass = group.any { it.fromInvertedPass },
     )
 }
 

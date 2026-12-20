@@ -2928,8 +2928,21 @@ class TranslateRepository @Inject constructor(
          *   výstupy (letter-density diskriminace - slovní latin zůstává bez rescue) a práh
          *   výšky řádku je 27px (dřív 24 - produkční řádek 24,9px unikal). OCR výstup se
          *   peče do cachovaných bloků → invalidace.
+         * v68: OCR scope pro bílý/stylizovaný text na art pozadí (F3, audit yaoshenji
+         *   ch.2: str.2/3/7 halucinované překlady z OCR šumu - "ZAÚTOČÍ NA MĚSTO
+         *   GUANGDAN"). Kalibrace "20px+ glyfy ML Kit čte bezchybně" platila jen pro
+         *   uniformní bubliny; white-on-dark panely halucinují i při 35-50px.
+         *   (1) invertovaný průchod a crop-inverze v recovery teď nesou provenance
+         *   příznak [RawTextBlock.fromInvertedPass] propagovaný přes merge chainu.
+         *   (2) dedup inverze: degenerované normální čtení (`(t.`) už čistého
+         *   invertovaného kandidáta nepotlačí. (3) rescue cropuje inverted řádky
+         *   v opravené polaritě (PP-OCR je trénovaný na dark-on-light) a cap výšky
+         *   řádku je uniformity-aware: 27px uniformní / 60px nonuniform+inverted.
+         *   (4) vision eskalace nově triggeruje pro inverted-provenance CJK bloky
+         *   do 55px glyph pitch a pro kanu v nejaponském textu (přímý důkaz
+         *   halucinace - produkce "赋凭借一己之カ成"). OCR výstupy se mění → invalidace.
          */
-        internal const val PIPELINE_VERSION = 67
+        internal const val PIPELINE_VERSION = 68
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

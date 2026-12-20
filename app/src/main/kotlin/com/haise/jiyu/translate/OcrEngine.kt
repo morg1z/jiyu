@@ -56,6 +56,15 @@ data class RawTextBlock(
      * [isVerticalAngle] - a rozhoduje o tom, jakým pravidlem se blok slučuje ([shouldMerge]).
      */
     val isVertical: Boolean = false,
+    /**
+     * Řádka/blok pochází z INVERTOVANÉHO OCR průchodu - tj. je to bílý/světlý text na tmavém
+     * podkladu (viz [mergeInvertedPassLines]). Provenance je nulově-nákladný důkaz rizikového
+     * režimu: ML Kit v normální polaritě tyhle řádky halucinuje i při velkých glyfech
+     * (produkce yaoshenji ch.2 str.7), takže rescue pro ně cropuje v opravené polaritě a vision
+     * eskalace je spouštěčnější. Propaguje se přes merge chainu - stačí jediný invertovaný
+     * člen a sloučený blok nese příznak.
+     */
+    val fromInvertedPass: Boolean = false,
 )
 
 /**
@@ -78,55 +87,6 @@ internal fun isVerticalAngle(angle: Float): Boolean {
 private data class BgSample(val topArgb: Int, val bottomArgb: Int, val uniform: Boolean)
 
 /**
- * Ořízne bitmapu podle finálního bboxu [RawTextBlock] - pro vision eskalační post-pass
- * (viz [OcrEngine.recognize]), kde už žádný DetectedBubbleBox nemusí existovat (bloky po
- * merge řádků ve všech ne-japonských větvích). Okraj je o něco větší než u
- * [cropBubbleBoxWithMargin] - vision model čte líp s kontextem kolem bubliny a na rozdíl
- * od per-pixel maskování tu větší výřez ničemu nevadí.
- */
-/**
- * Druhy nazor nad ML Kit recognizerem pro male CJK radky - PP-OCRv6 rec-only pipeline
- * (viz [RapidOcrRecognizer]). ML Kit u ~15px glyphu halucinuje znaky (zmereno 2026-12-19),
- * PP-OCRv6 je na stejnem materialu presny (zmereno 2026-12-20: 23/23 na 15px JPEG q75).
- *
- * Scope je SCHVALNE uzky:
- * - jen horizontalni radky (w>h) - vertikalni sazba vyzaduje rotaci glyphu, kterou rec
- *   model neumi; vertikalni japonstinu obstara manga-ocr
- * - jen cinsky-jazykove cesty ("Chinese"/"Chinese (Traditional)") - PP-OCRv6 small slovnik
- *   nema hangul vubec (overeno 2026-12-20: 0/11172 slabik), korean by dostal spatne znaky
- * - jen radky s vyskou pod [RAPIDOCR_RESCUE_MAX_LINE_PX] - velke glyfy ML Kit cte dobre,
- *   nema smysel palit CPU na prejmenovani spravneho textu; podminka CJK-heavy textu je
- *   uvnitr cyklu (latin v male vysce ML Kit zvlada lip, viz VisionOcrEscalation komentar)
- *
- * Bezi az po inverzi/quadrant sberatelskych cestach, takze opravi texty pred merge -
- * spravny text pak protece celou pipeline (merge, validace, preklad) a vision eskalace
- * se pro nej uz neaktivuje = uspora kvot. Nedostupny model (nestazeny) = no-op.
- */
-private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap, lines: List<RawTextBlock>, resolvedLanguage: String): List<RawTextBlock> {
-    if (resolvedLanguage != "Chinese" && resolvedLanguage != "Chinese (Traditional)") return lines
-    if (!RapidOcrRecognizer.isReady(context)) return lines
-    val h = bitmap.height
-    var replaced = 0
-    val out = lines.map { line ->
-        val lineHeightPx = (line.bottomF - line.topF) * h
-        val lineWidthPx = (line.rightF - line.leftF) * bitmap.width
-        if (!shouldAttemptRapidOcrRescue(lineWidthPx, lineHeightPx, line.text)) {
-            return@map line
-        }
-        val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0.06f)
-        val rec = RapidOcrRecognizer.recLine(context, crop)
-        if (rec != null && rec.first.isNotBlank() && rec.second >= RapidOcrRecognizer.ACCEPT_CONFIDENCE && rec.first != line.text) {
-            replaced++
-            line.copy(text = rec.first)
-        } else {
-            line
-        }
-    }
-    if (replaced > 0 && BuildConfig.DEBUG) Log.d("OcrEngine", "rapidocr rescue: replaced $replaced/${lines.size} lines")
-    return out
-}
-
-/**
  * Rozhodnutí, jestli má rescue druhý názor přečíst tahle řádku. Extrahované jako čistá
  * funkce pro JVM testovatelnost - produkční díra, kterou kryje (audit yaoshenji ch.2
  * str.7): ML Kit malou bublinu 杜泽…… přečetl jako `(t.` a gate na cjkRatio výstupu
@@ -143,19 +103,55 @@ private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap
  * zhalucinovaný (obsah dominovany ellipsis). Cena rozsireni: radky v pasu 24-27px
  * se prectou znovu - male mnozstvi, a accept gate zmeny nepusti.
  */
-internal fun shouldAttemptRapidOcrRescue(lineWidthPx: Float, lineHeightPx: Float, text: String): Boolean {
+internal fun shouldAttemptRapidOcrRescue(
+    lineWidthPx: Float,
+    lineHeightPx: Float,
+    text: String,
+    bgUniform: Boolean = true,
+    fromInvertedPass: Boolean = false,
+): Boolean {
     if (lineHeightPx <= 0f) return false
     if (lineWidthPx <= lineHeightPx) return false // vertikální sazba - rec model rotaci neumí
-    if (lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX) return false
+    // F3: cap platí v plné výši jen na uniformním pozadí bez inverted provenance - tam
+    // zdůvodnění "velké glyfy ML Kit čte dobře" drží. Na art pozadí (nonuniform) ani u
+    // white-on-dark řádků (inverted provenance) ne - produkce yaoshenji ch.2 halucinuje
+    // i při glyfech 35-50px. Accept-confidence 0.85 chrání správná čtení, cena je jen CPU.
+    val uniformTrusted = bgUniform && !fromInvertedPass
+    val cap = if (uniformTrusted) RAPIDOCR_RESCUE_MAX_LINE_PX else RAPIDOCR_RESCUE_ART_MAX_LINE_PX
+    if (lineHeightPx >= cap) return false
     if (VisionOcrEscalation.cjkRatio(text) >= 0.5f) return true
+    return isDegenerateOcrOutput(text)
+}
+
+private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 27f
+
+/**
+ * Zvýšený cap rescue pro art-strip/white-on-dark řádky - viz [shouldAttemptRapidOcrRescue].
+ * Produkční art-strip řádky yaoshenji ch.2: 36-45px (glyfy 25-35px, pitch 43-59px),
+ * horní rezerva nad nimi.
+ */
+private const val RAPIDOCR_RESCUE_ART_MAX_LINE_PX = 60f
+
+/**
+ * Degenerovaný OCR výstup: písmena netvoří ani polovinu neprázdných znaků (`(t.`, `|..`,
+ * holé `…`). Skutečný text - latinka i CJK - je z definice hustý na písmena. Sdílené
+ * mezi rescue gate ([shouldAttemptRapidOcrRescue]) a dedupem invertovaného průchodu
+ * ([mergeInvertedPassLines]) - v obou jde o totéž rozhodnutí "tomuhle výstupu nevěříme".
+ */
+internal fun isDegenerateOcrOutput(text: String): Boolean {
     val nonSpace = text.count { !it.isWhitespace() }
     if (nonSpace == 0) return true // prázdný výstup nad inkoustem je degenerate
     val letters = text.count { it.isLetter() }
     return letters * 2 < nonSpace
 }
 
-private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 27f
-
+/**
+ * Ořízne bitmapu podle finálního bboxu [RawTextBlock] - pro vision eskalační post-pass
+ * (viz [OcrEngine.recognize]), kde už žádný DetectedBubbleBox nemusí existovat (bloky po
+ * merge řádků ve všech ne-japonských větvích). Okraj je o něco větší než u
+ * [cropBubbleBoxWithMargin] - vision model čte líp s kontextem kolem bubliny a na rozdíl
+ * od per-pixel maskování tu větší výřez ničemu nevadí.
+ */
 internal fun cropBlockWithMargin(bitmap: Bitmap, block: RawTextBlock, marginFraction: Float = 0.12f): Bitmap {
     val w = bitmap.width
     val h = bitmap.height
@@ -594,7 +590,10 @@ class OcrEngine @Inject constructor(
                 InputImage.fromBitmap(invertColors(bitmap), 0),
                 w, h,
             )
-            lines + inverted.filter { cand -> lines.none { normalizedOverlap(it, cand) >= 0.5f } }
+            // F3: invertované řádky nesou provenance příznak (white-on-dark - režim, kde ML
+            // Kit halucinuje i velké glyfy) a degenerované normální čtení (`(t.`) už čistého
+            // invertovaného kandidáta nepotlačí - viz [mergeInvertedPassLines].
+            mergeInvertedPassLines(lines, inverted)
         } else {
             lines
         }
@@ -760,7 +759,16 @@ class OcrEngine @Inject constructor(
             // zrychluje čekání, ne porušuje kvóty (429 lane odstaví, chaina jede dál).
             val indexed = merged.mapIndexedNotNull { index, block ->
                 val heightPx = (block.bottomF - block.topF) * h
-                if (VisionOcrEscalation.shouldEscalate(block.text, heightPx, block.lineCount, block.isVertical, isKnownWord)) {
+                if (VisionOcrEscalation.shouldEscalate(
+                        block.text,
+                        heightPx,
+                        block.lineCount,
+                        block.isVertical,
+                        isKnownWord,
+                        fromInvertedPass = block.fromInvertedPass,
+                        kanaExpected = resolvedLanguage == "Japanese",
+                    )
+                ) {
                     index to block
                 } else {
                     null
@@ -946,6 +954,89 @@ class OcrEngine @Inject constructor(
         return dark.toFloat() / pixels.size
     }
 
+    /**
+     * Je podklad řádkové oblasti jednolitý? - interior měření pro uniformity-aware cap
+     * rescue (viz [rapidOcrRescueLines]). Delegát na kalibrovanou [isUniformBackground]
+     * z TextPatch logiky: near-median podíl + prostorová koherence luminance, což je
+     * záměrně robustní vůči inkoustu uvnitř (medián dominuje, tahy jsou menšina).
+     */
+    private fun measureInteriorUniform(bitmap: Bitmap, line: RawTextBlock): Boolean {
+        val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0f)
+        val cw = crop.width
+        val ch = crop.height
+        if (cw < 8 || ch < 4) return true // titěrný crop - nechat konzervativní uniform větev
+        val lum = IntArray(cw * ch)
+        for (y in 0 until ch) {
+            for (x in 0 until cw) {
+                val p = crop.getPixel(x, y)
+                lum[y * cw + x] = (((p shr 16) and 0xFF) * 299 + ((p shr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
+            }
+        }
+        return isUniformBackground(lum, cw, ch, 0, 0, cw, ch)
+    }
+
+    /**
+     * Druhy nazor nad ML Kit recognizerem pro male CJK radky - PP-OCRv6 rec-only pipeline
+     * (viz [RapidOcrRecognizer]). ML Kit u ~15px glyphu halucinuje znaky (zmereno 2026-12-19),
+     * PP-OCRv6 je na stejnem materialu presny (zmereno 2026-12-20: 23/23 na 15px JPEG q75).
+     *
+     * Scope je SCHVALNE uzky:
+     * - jen horizontalni radky (w>h) - vertikalni sazba vyzaduje rotaci glyphu, kterou rec
+     *   model neumi; vertikalni japonstinu obstara manga-ocr
+     * - jen cinsky-jazykove cesty ("Chinese"/"Chinese (Traditional)") - PP-OCRv6 small slovnik
+     *   nema hangul vubec (overeno 2026-12-20: 0/11172 slabik), korean by dostal spatne znaky
+     * - vyskovy cap je uniformity-aware (v68/F3): 27px na uniformnim pozadi (velke glyfy
+     *   tam ML Kit cte dobre, nema smysel palit CPU na prejmenovani spravneho textu),
+     *   60px na nonuniform art pozadi a u white-on-dark radku z inverted pruchodu -
+     *   produkce yaoshenji ch.2 tam halucinuje i pri glyfech 35-50px. Inverted radky
+     *   se cropuji v opravene polarite (PP-OCR je trenovany dark-on-light). Accept-confidence
+     *   0.85 chrani spravna cteni pred korupci, cena rozsireni je jen CPU.
+     *
+     * Bezi az po inverzi/quadrant sberatelskych cestach, takze opravi texty pred merge -
+     * spravny text pak protece celou pipeline (merge, validace, preklad) a vision eskalace
+     * se pro nej uz neaktivuje = uspora kvot. Nedostupny model (nestazeny) = no-op.
+     */
+    private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap, lines: List<RawTextBlock>, resolvedLanguage: String): List<RawTextBlock> {
+        if (resolvedLanguage != "Chinese" && resolvedLanguage != "Chinese (Traditional)") return lines
+        if (!RapidOcrRecognizer.isReady(context)) return lines
+        val h = bitmap.height
+        var replaced = 0
+        val out = lines.map { line ->
+            val lineHeightPx = (line.bottomF - line.topF) * h
+            val lineWidthPx = (line.rightF - line.leftF) * bitmap.width
+            // Uniformita pozadí se měří jen pro řádky v pásmu, kde na ní záleží
+            // (27-60px - pod 27 rescue běží tak jako tak, nad 60 nikdy) a jen pro
+            // ne-invertované řádky (inverted provenance cap zvedá sama). Měří se
+            // INTERIÉR řádky near-median+koherence metrikou [isUniformBackground],
+            // NE prstenec [sampleBackgroundColor]: ring kolem tenké řádkové boxu
+            // kontaminují tahy písma (OCR box glyfy poddimenzuje), takže by i čistá
+            // bublina změřila nonuniform a cap 60 by se fakticky vzdalil na všechno
+            // - ztráta kontroly CPU nákladů. Interiér s inkoustem uvnitř měří papír
+            // korektně (změřená separace 58-66% vs art 5-16%, viz TextPatch).
+            val needsUniformity = lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX &&
+                lineHeightPx < RAPIDOCR_RESCUE_ART_MAX_LINE_PX &&
+                !line.fromInvertedPass
+            val bgUniform = if (needsUniformity) measureInteriorUniform(bitmap, line) else true
+            if (!shouldAttemptRapidOcrRescue(lineWidthPx, lineHeightPx, line.text, bgUniform, line.fromInvertedPass)) {
+                return@map line
+            }
+            val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0.06f)
+            // F3 polarity fix: řádka z invertovaného průchodu je white-on-dark, ale crop je
+            // z NORMÁLNÍ bitmapy - PP-OCRv6 je trénovaný na tmavý text na světlém podkladu,
+            // takže bez inverze cropu četl špatně nebo nic a rescue plnil CPU zbytečně.
+            val recInput = if (line.fromInvertedPass) invertColors(crop) else crop
+            val rec = RapidOcrRecognizer.recLine(context, recInput)
+            if (rec != null && rec.first.isNotBlank() && rec.second >= RapidOcrRecognizer.ACCEPT_CONFIDENCE && rec.first != line.text) {
+                replaced++
+                line.copy(text = rec.first)
+            } else {
+                line
+            }
+        }
+        if (replaced > 0 && BuildConfig.DEBUG) Log.d("OcrEngine", "rapidocr rescue: replaced $replaced/${lines.size} lines")
+        return out
+    }
+
     /** Invertovaná kopie bitmapy - bílý text na černé kresbě se stane černým na bílém. */
     private fun invertColors(bitmap: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -1045,6 +1136,7 @@ class OcrEngine @Inject constructor(
             // Bílý lettering na tmavém/polrastrům pozadí recognizer v normální
             // polaritě nepřečte - zkusit inverzi, stejný princip jako celostránkový
             // invertovaný průchod v [recognize].
+            var foundInInvertedCrop = false
             var cropLines = if (lines.isEmpty()) {
                 try {
                     recognizeLines(
@@ -1052,7 +1144,7 @@ class OcrEngine @Inject constructor(
                         InputImage.fromBitmap(invertColors(crop), 0),
                         cropW.toFloat(),
                         cropH.toFloat(),
-                    )
+                    ).also { foundInInvertedCrop = it.isNotEmpty() }
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -1120,6 +1212,11 @@ class OcrEngine @Inject constructor(
                 bottomF = mapped.maxOf { it.bottomF },
                 lineCount = mapped.size,
                 isVertical = mapped.all { it.isVertical },
+                // Řádky přečtené až na invertovaném cropu = white-on-dark lettering -
+                // provenance řídí eskalační trigger stejně jako u celostránkové inverze.
+                // Upscale/binarize větev flag nenastavuje: běží jen když inverze nic
+                // nenašla, takže foundInInvertedCrop zůstává false.
+                fromInvertedPass = foundInInvertedCrop,
             )
             if (existing.any { normalizedOverlap(it, block) >= RECOVERY_COVERED_OVERLAP }) continue
             if (out.any { normalizedOverlap(it, block) >= RECOVERY_COVERED_OVERLAP }) continue

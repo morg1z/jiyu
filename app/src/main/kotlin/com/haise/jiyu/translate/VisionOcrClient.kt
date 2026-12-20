@@ -47,9 +47,14 @@ internal const val VISION_OCR_PROMPT =
  *  - glyfy ~15px jsou zkorumpované už ve zdrojovém JPEG a ML Kit v nich halucinuje znaky
  *    v každém měřítku (烈焰→烈炮, 捕捉→výmysly); 20px+ čte skoro bezchybně. Hranice
  *    eskalace je proto [SMALL_GLYPH_PX] - pod ní recognizeru nevěříme ANI KDYŽ něco vrátil.
+ *    POZOR: kalibrace platí jen pro uniformní bubliny - white-on-dark art text halucinuje
+ *    i při 35-50px (viz fromInvertedPass větev, F3 produkce yaoshenji ch.2).
  *  - roztroušená drama sazba dává neopravitelný OCR šum (ONENMELMING, AINTOHH2) - pozná se
  *    jako dlouhý versálkový latin token bez vokálů, viz [looksLikeScrambledLatin].
  *  - hustá CJK sazba v malých glyfech = kombinace obou problémů najednou.
+ *  - F3 (v68): dva nové signály nezávislé na velikosti - white-on-dark provenance z
+ *    invertovaného průchodu (ML Kit tam selhává i při velkých glyfech) a kana v nejaponském
+ *    textu (přímý důkaz halucinace - legitimní čínština/korejština kanu nemá).
  */
 internal object VisionOcrEscalation {
 
@@ -71,6 +76,8 @@ internal object VisionOcrEscalation {
         lineCount: Int,
         isVertical: Boolean,
         isKnownLatinWord: (String) -> Boolean = { true },
+        fromInvertedPass: Boolean = false,
+        kanaExpected: Boolean = false,
     ): Boolean {
         if (text.isBlank()) return false
         val glyphPx = if (isVertical) {
@@ -84,12 +91,34 @@ internal object VisionOcrEscalation {
         // Malé CJK glyfy - změřená halucinační zóna. Latin text ve stejné velikosti ML Kit
         // zvládá líp (jednodušší tvary), proto gate na cjkHeavy.
         if (cjkHeavy && glyphPx < SMALL_GLYPH_PX) return true
+        // F3: white-on-dark provenance (invertovaný průchod). Kalibrace "20px+ čte bezchybně"
+        // byla změřená na UNIFORMNÍCH bublinách; bílý text na tmavém art panelu ML Kit
+        // halucinuje i při glyfech 35-50px (produkce yaoshenji ch.2 str.7: pitch 43-50px,
+        // výstupy typu "军之城成破灭 前2很多族…(迷跑、"). Eskalace do [INVERTED_GLYPH_PX].
+        if (cjkHeavy && fromInvertedPass && glyphPx < INVERTED_GLYPH_PX) return true
+        // F3: kana v nejaponském textu je přímý důkaz halucinace - legitimní čínština/
+        // korejština/latinka kanu nikdy neobsahuje (produkce: "赋凭借一己之カ成 师。").
+        // U japonštiny je kana+kanji normální stav, tam trigger stát nesmí.
+        if (!kanaExpected && hasKana(text)) return true
         // Zkomolená drama sazba - versálkový token mimo slovník (ONENMELMING, AINTOHH2).
         // False positive tu stojí jen jedno vision volání, které přečte správně - precision
         // triggeru je proto skoro nepodstatná, recall je ta cenná část.
         if (looksLikeScrambledLatin(text, isKnownLatinWord)) return true
         return false
     }
+
+    /**
+     * Hiragana/katakana v textu - viz [shouldEscalate]. Unicode bloky: hiragana 3040-309F,
+     * katakana 30A0-30FF (včetně halfwidth není - halfwidth kana se v mangě nepíše).
+     */
+    internal fun hasKana(text: String): Boolean = text.any { it.code in 0x3040..0x30FF }
+
+    /**
+     * Horní hranice glyph pitch pro eskalaci white-on-dark bloků - viz [shouldEscalate].
+     * Produkční maximum z garbled evidence yaoshenji ch.2: 50px pitch (6řádkový blok na
+     * tmavém panelu), rezerva nad ním. Větší display lettering už ML Kit i na artu zvládá.
+     */
+    internal const val INVERTED_GLYPH_PX = 55f
 
     /** Podíl CJK znaků (Han + kana + hangul) z písmen textu - čínská/japonská/korejská sazba. */
     internal fun cjkRatio(text: String): Float {
