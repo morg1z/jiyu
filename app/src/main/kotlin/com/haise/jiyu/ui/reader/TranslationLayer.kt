@@ -1393,6 +1393,19 @@ private fun AutoFitTranslatedText(
         } else candidate
     }
 
+    // Render-validace (JIYU-96), cast preteceni: zkraceny/zahozeny text je viditelna
+    // degradace, ktera se jinak nikam nezaznamena - ctenar proste nikdy nevi, ze slova
+    // chybi. Observabilita ve stejnem vzoru jako VerbatimCopy/DroppedSentence logy;
+    // remember pocita jen pri zmene vstupu, takze log bezi prave jednou za vysledek.
+    // adb logcat -s RenderValidation
+    if (com.haise.jiyu.BuildConfig.DEBUG && fittedText != text) {
+        val severity = if (fittedText == "…") "DROPPED-ALL" else "TRUNCATED"
+        android.util.Log.d(
+            "RenderValidation",
+            "$severity fit: \"" + fittedText.take(60) + "\" (z \"" + text.take(80) + "\" zkraceno, orig \"" + originalText.take(60) + "\")",
+        )
+    }
+
     Box(
         modifier = Modifier.width(boxWidth).offset(x = offsetX, y = offsetY),
         contentAlignment = Alignment.Center,
