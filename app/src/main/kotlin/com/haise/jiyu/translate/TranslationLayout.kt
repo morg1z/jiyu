@@ -270,7 +270,25 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
             if (gap > tLine * SIBLING_MAX_GAP_LINES) continue
             if (ratio > bestRatio) { bestTi = ti; bestRatio = ratio }
         }
-        if (bestTi >= 0) absorbedInto[ui] = bestTi
+        if (bestTi >= 0) {
+            // Sanity clamp proti celé třídě katastrof "nafouknutá absorpcí" (audit yaoshenji
+            // ch.2 str.6 - plnovysoký strip z fragmentu u protějšího okraje stránky).
+            // Fragment uvnitř výškového rozsahu tvaru cíle je ohraničený samotným tvarem,
+            // takže nemá jak vyrobit strip. Fragment MIMO tvar smí cíl přesáhnout v jednom
+            // směru nanejvýš o vlastní výšku + 1,5 řádku cíle - aritmetický důsledek gap
+            // kontroly overlap cesty. Překročení znamená chybu ve výběrové cestě → absorpci
+            // raději zahodit (fragment zůstane prosvítat - bezpečný failure mode oproti
+            // vymazání pruhu stránky).
+            val t = blocks[bestTi]
+            if (!centerInsideShapeRow(u, t)) {
+                val tLine = (t.bottomF - t.topF) / t.lineCount.coerceAtLeast(1)
+                val maxExtension = (u.bottomF - u.topF) + tLine * SIBLING_MAX_GAP_LINES
+                val extensionUp = t.topF - u.topF
+                val extensionDown = u.bottomF - t.bottomF
+                if (extensionUp > maxExtension || extensionDown > maxExtension) continue
+            }
+            absorbedInto[ui] = bestTi
+        }
     }
     if (absorbedInto.isEmpty()) return blocks
 
@@ -289,13 +307,24 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
     return out
 }
 
-/** Leží střed [u] uvnitř řádkového profilu tvaru [t]? Přesnější "ta samá bublina" než bbox. */
+/**
+ * Leží střed [u] uvnitř řádkového profilu tvaru [t]? Přesnější "ta samá bublina" než bbox.
+ *
+ * Střed musí ležet uvnitř VÝŠKOVÉHO rozsahu tvaru - bez téhle podmínky stačilo vodorovné
+ * zarovnání k NEJBLIŽŠÍMU řádku v libovolné svislé vzdálenosti a cesta obešla gap kontrolu,
+ * kterou má overlap varianta. Audit yaoshenji ch.2 str.6: watermark fragment `|浸画` na
+ * spodním okraji stránky (0,7 výšky pod bublinou) se absorboval do devítiřádkové bubliny
+ * vlevo nahoře, union nafoukl text rect i tvar ke dnu stránky KONZISTENTNĚ - čímž oslepl
+ * i leak-guard (shape/text poměry zůstaly ~1) - a záplata vymazala celý levý pruh stránky
+ * včetně kresby. Samá bublina znamená uvnitř obrysu, ne "někde pod/nad ním".
+ */
 private fun centerInsideShapeRow(u: TranslatedBlock, t: TranslatedBlock): Boolean {
     val shape = t.shape ?: return false
     val cx = (u.leftF + u.rightF) / 2f
     val cy = (u.topF + u.bottomF) / 2f
-    val row = shape.minByOrNull { kotlin.math.abs(it.yF - cy) } ?: return false
-    return cx >= row.leftF && cx <= row.rightF
+    if (cy < shape.first().yF || cy > shape.last().yF) return false
+    val (l, r) = shapeBoundsAtYF(shape, cy)
+    return cx >= l && cx <= r
 }
 
 /**

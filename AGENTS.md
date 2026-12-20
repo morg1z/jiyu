@@ -139,6 +139,28 @@ s `thought_level: "xhigh"` (extra effort).
   bez ní tahy kanji prostupovaly záplatou.
 - Známé meze: roztroušená drama sazba má neopravitelný OCR šum (ONENMELMING,
   AINTOHH2) — vyžadovalo by vision LLM; text-na-kresbě se občas maskuje neúplně.
+- **Strip-katastrofa z absorpcí sourozenců OPRAVENA (2026-12-21, render-time, bez
+  PIPELINE_VERSION bumpu — zkasírované kapitoly se opraví samy při překreslení)**:
+  audit yaoshenji ch.2 str.6 — záplata vymazala celý levý pruh stránky včetně kresby
+  a překlad se sázel doprostřed něj. Root cause NEbyl uniklý flood-fill ani leak-guard:
+  nepřeložený watermark fragment `|浸画` na spodním okraji stránky se absorboval do
+  devítiřádkové bubliny vlevo nahoře přes zkratkovitou cestu `centerInsideShapeRow`,
+  která hledala NEJBLIŽŠÍ řádek tvaru bez ohledu na svislou vzdálenost (0,7 stránky!)
+  a obešla tak gap kontrolu overlap cesty. Union nafoukl text rect i tvar KONZISTENTNĚ,
+  čímž oslepl leak-guard (shape/text poměry po nafouknutí ~1). Fix dvojvrstvý:
+  (a) střed fragmentu musí ležet uvnitř výškového rozsahu tvaru — "samá bublina"
+  znamená uvnitř obrysu, ne někde pod/nad ním; (b) sanity clamp — fragment mimo tvar
+  nesmí cíl přesáhnout o víc než vlastní výšku + 1,5 řádku cíle (aritmetický důsledek
+  gap kontroly; překročení = chyba výběrové cesty → absorpci zahodit, bezpečný failure
+  mode). Reprodukce přesných produkčních geometrií: SiblingAbsorptionLeakProbeTest
+  (výška render boxu 0,988 přesně jako v produkci). Poučení: guard porovnávající tvar
+  s textem je slepý vůči mechanismům, které nafukují obojí konzistentně — invarianty
+  absorpcí musí platit u zdroje.
+- **Sfx misklasifikace dlouhého CJK obsahu OPRAVENA (v64)**: pravidlo "CJK interpunkce
+  uvnitř latinského bloku" střelilo na jediný latin znak z OCR šumu (几→"F") — celá
+  7řádková expozice příběhu byla SFX a nikdy se nepřeložila. Fix: dominance latinky
+  + strukturální brána 25+ písmen nikdy není sfx (count-based — vertikální watermarky
+  čtené po znacích mají málo písmen na mnoho řádků a šumem zůstávají).
 
 ## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
 
