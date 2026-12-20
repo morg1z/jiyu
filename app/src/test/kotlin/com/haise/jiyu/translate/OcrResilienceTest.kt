@@ -95,7 +95,7 @@ class OcrResilienceTest {
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
         googleWebClient = mockk(relaxed = true), // isConfigured() -> false -> žádný vision rozpočet
-        )
+        ).apply { rapidOcrDownloadEnabled = false }
     }
 
     private fun loader(): PageBitmapLoader = mockk<PageBitmapLoader>().also {

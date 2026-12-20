@@ -84,7 +84,7 @@ class DegradedCacheRetryTest {
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
         googleWebClient = mockk(relaxed = true),
-        )
+        ).apply { rapidOcrDownloadEnabled = false }
     }
 
     private fun groqReturningFresh(): GroqTranslateClient = mockk<GroqTranslateClient>().also { client ->

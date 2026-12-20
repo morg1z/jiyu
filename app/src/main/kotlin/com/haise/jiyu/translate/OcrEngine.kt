@@ -84,6 +84,52 @@ private data class BgSample(val topArgb: Int, val bottomArgb: Int, val uniform: 
  * [cropBubbleBoxWithMargin] - vision model čte líp s kontextem kolem bubliny a na rozdíl
  * od per-pixel maskování tu větší výřez ničemu nevadí.
  */
+/**
+ * Druhy nazor nad ML Kit recognizerem pro male CJK radky - PP-OCRv6 rec-only pipeline
+ * (viz [RapidOcrRecognizer]). ML Kit u ~15px glyphu halucinuje znaky (zmereno 2026-12-19),
+ * PP-OCRv6 je na stejnem materialu presny (zmereno 2026-12-20: 23/23 na 15px JPEG q75).
+ *
+ * Scope je SCHVALNE uzky:
+ * - jen horizontalni radky (w>h) - vertikalni sazba vyzaduje rotaci glyphu, kterou rec
+ *   model neumi; vertikalni japonstinu obstara manga-ocr
+ * - jen cinsky-jazykove cesty ("Chinese"/"Chinese (Traditional)") - PP-OCRv6 small slovnik
+ *   nema hangul vubec (overeno 2026-12-20: 0/11172 slabik), korean by dostal spatne znaky
+ * - jen radky s vyskou pod [RAPIDOCR_RESCUE_MAX_LINE_PX] - velke glyfy ML Kit cte dobre,
+ *   nema smysel palit CPU na prejmenovani spravneho textu; podminka CJK-heavy textu je
+ *   uvnitr cyklu (latin v male vysce ML Kit zvlada lip, viz VisionOcrEscalation komentar)
+ *
+ * Bezi az po inverzi/quadrant sberatelskych cestach, takze opravi texty pred merge -
+ * spravny text pak protece celou pipeline (merge, validace, preklad) a vision eskalace
+ * se pro nej uz neaktivuje = uspora kvot. Nedostupny model (nestazeny) = no-op.
+ */
+private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap, lines: List<RawTextBlock>, resolvedLanguage: String): List<RawTextBlock> {
+    if (resolvedLanguage != "Chinese" && resolvedLanguage != "Chinese (Traditional)") return lines
+    if (!RapidOcrRecognizer.isReady(context)) return lines
+    val h = bitmap.height
+    var replaced = 0
+    val out = lines.map { line ->
+        val lineHeightPx = (line.bottomF - line.topF) * h
+        val lineWidthPx = (line.rightF - line.leftF) * bitmap.width
+        val horizontal = lineWidthPx > lineHeightPx
+        if (!horizontal || lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX || lineHeightPx <= 0f) {
+            return@map line
+        }
+        if (VisionOcrEscalation.cjkRatio(line.text) < 0.5f) return@map line
+        val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0.06f)
+        val rec = RapidOcrRecognizer.recLine(context, crop)
+        if (rec != null && rec.first.isNotBlank() && rec.second >= RapidOcrRecognizer.ACCEPT_CONFIDENCE && rec.first != line.text) {
+            replaced++
+            line.copy(text = rec.first)
+        } else {
+            line
+        }
+    }
+    if (replaced > 0 && BuildConfig.DEBUG) Log.d("OcrEngine", "rapidocr rescue: replaced $replaced/${lines.size} lines")
+    return out
+}
+
+private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 24f
+
 internal fun cropBlockWithMargin(bitmap: Bitmap, block: RawTextBlock, marginFraction: Float = 0.12f): Bitmap {
     val w = bitmap.width
     val h = bitmap.height
@@ -603,7 +649,7 @@ class OcrEngine @Inject constructor(
                 mergeArtCaptionBlocks(
                     mergeBlocksInSameYoloBox(
                         mergeNearbyLines(
-                            mergedLines,
+                            rapidOcrRescueLines(context, bitmap, mergedLines, resolvedLanguage),
                             noWallBetween = { a, b ->
                                 !hasWallBetween(
                                     pixelSource,

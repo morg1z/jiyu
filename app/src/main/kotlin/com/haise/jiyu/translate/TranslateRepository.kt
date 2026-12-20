@@ -18,6 +18,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -36,6 +37,7 @@ import kotlin.coroutines.resume
 @Singleton
 class TranslateRepository @Inject constructor(
     @ApplicationContext private val context: Context,
+    private val okHttpClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
     private val ocrEngine: OcrEngine,
     private val pageBitmapLoader: PageBitmapLoader,
     private val groqClient: GroqTranslateClient,
@@ -57,6 +59,38 @@ class TranslateRepository @Inject constructor(
     private val visionOcrClient: VisionOcrClient? = null,
 ) {
     val isApiKeyConfigured: Boolean get() = groqClient.isConfigured
+
+    /**
+     * Fire-and-forget scope pro stahovani OCR modelu na pozadi - vazne na zivot singletonu,
+     * SupervisorJob izoluje selhani stahovani od zbytku repozitare. Schvalne mimo strukturovanou
+     * konkurenci prekladu: download ma preckat i zruseni jedne kapitoly (dalsi spusteni navaze
+     * na dokonceny soubor, ne na napul stazeny .tmp).
+     */
+    private val rapidOcrDownloadScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Spusti on-demand stazeni PP-OCRv6 rec modelu (21MB, pinovany sha256 - viz
+     * [RapidOcrModelManager]) na pozadi, pokud jeste neni stazeny. Gate na cinstinu:
+     * unified slovnik pokryva zh+ja+latin, ale hangul nema vubec a pro japanese cestu
+     * cte manga-ocr - jediny jazyk, kde rescue realne pomaha, je cinstina (manhua).
+     * "Auto" zahrnuto schvalne: jednorazova cena 21MB je mensi nez dve stranky manhua
+     * a pro auto-detekovanou cinstinu je to jedina cesta, jak rescue vubec zapnout.
+     */
+    /**
+     * Test seam (stejny vzor jako [ocrDispatcher]): JVM testy vypinaji prefetch, aby
+     * kapitolove testy s Chinese/Auto nezahazovaly 21MB download do robolectric sandboxu.
+     */
+    internal var rapidOcrDownloadEnabled: Boolean = true
+
+    internal fun prefetchRapidOcrModelIfUseful(sourceLanguage: String) {
+        if (!rapidOcrDownloadEnabled) return
+        if (sourceLanguage != "Chinese" && sourceLanguage != "Chinese (Traditional)" && sourceLanguage != "Auto") return
+        if (RapidOcrModelManager.isDownloaded(context)) return
+        rapidOcrDownloadScope.launch {
+            val ok = RapidOcrModelManager.ensureDownloaded(context, okHttpClient)
+            if (ok) RapidOcrRecognizer.warmup(context)
+        }
+    }
 
     /**
      * Dispatcher per-stránkových OCR korutin v [translateChapter] - testy ho přepnou na
@@ -578,7 +612,8 @@ class TranslateRepository @Inject constructor(
             // EN přes všechna další otevření). Set.add -> true jen při prvním pokusu;
             // trvale nepřeložitelný text tak nevolá API při každém zobrazení stránky.
             val key = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx)
-            if (!hasRetryableUntrans(cached) || !untransRetriedAdd(key)) {
+            if (!hasRetryableUntrans(cached) || !untransRetriedAdd(key)) {        prefetchRapidOcrModelIfUseful(sourceLanguage)
+
                 // Degraded retry (JIYU-98): stránka ze záložního modelu se přepočítá
                 // jednou za session, když už je primární řetězec zase obslužný - bez
                 // toho by slabší překlad z doby vyčerpané kvóty zůstal zamrzlý jako
@@ -1099,6 +1134,7 @@ class TranslateRepository @Inject constructor(
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
     ) {
         val translateSfx = sfxMode.translatesSfx
+        prefetchRapidOcrModelIfUseful(sourceLanguage)
         val uncached = mutableListOf<Int>()
         for (pageIndex in pages.indices) {
             val cached = getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pages[pageIndex], sfxMode)
