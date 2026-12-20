@@ -100,6 +100,25 @@ internal object TranslationDiagnostics {
                             ?.let { put("skip", it) }
                         put("box", JSONArray(listOf(block.leftF, block.topF, block.rightF, block.bottomF)))
                         put("hasShape", block.shape != null)
+                        // Geometrie detekovaného tvaru (minL/minY/maxR/maxY + počet řádků)
+                        // - v kombinaci s textovým boxem umí offline replay přesně rozhodnout,
+                        // který degenerate-check v dropDegenerateShape měl/neměl střelit
+                        // (audit yaoshenji ch.2 str.6: strip 0.28x0.99 se dostal do renderu
+                        // přes všechny pojistky a mechanismus byl bez geometrie nezjistitelný).
+                        block.shape?.let { shape ->
+                            put("shapeBox", JSONArray(listOf(
+                                shape.minOf { it.leftF }, shape.minOf { it.yF },
+                                shape.maxOf { it.rightF }, shape.maxOf { it.yF },
+                            )))
+                            put("shapeRows", shape.size)
+                        }
+                        // Forenzní stopa překladu (viz TranslatedBlock.translationSource a spol.) -
+                        // bez ní se z produkce nedá poznat, který lane přeložil a proč je blok
+                        // nepřeložený (lint/review/marker), což blokuje opravy lintu a chainy.
+                        block.translationSource?.let { put("src", it) }
+                        block.untranslatedReason?.let { put("untransReason", it) }
+                        block.lintFlaggedTokens?.let { put("lintTokens", it) }
+                        if (block.repairAttempts > 0) put("repair", block.repairAttempts)
                         put("bgUniform", block.bgUniform)
                         // Barva pozadí, kterou renderer pod bublinu maluje - pro dohledání
                         // černě vyplněných výbuchů a bílých titulků na černém panelu.
@@ -193,6 +212,16 @@ internal object TranslationDiagnostics {
                             )
                         }
                         put("hasShape", b.shape != null)
+                        // Post-drop geometrie tvaru při renderu - porovnání se shapeBox z
+                        // kind="page" záznamu (OCR-time) prozradí, jestli dropDegenerateShape
+                        // tvar zahodil, případně jestli se geometrie mezi stagemi změnila.
+                        b.shape?.let { shape ->
+                            put("shapeBox", JSONArray(listOf(
+                                shape.minOf { it.leftF }, shape.minOf { it.yF },
+                                shape.maxOf { it.rightF }, shape.maxOf { it.yF },
+                            )))
+                            put("shapeRows", shape.size)
+                        }
                         put("bgUniform", b.bgUniform)
                         if (fix != null) {
                             put("patchState", fix.patchState.name)

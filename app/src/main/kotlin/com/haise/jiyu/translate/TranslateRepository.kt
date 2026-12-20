@@ -361,7 +361,14 @@ class TranslateRepository @Inject constructor(
                 b
             } else if (isSuspiciousCzechOutput(b.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())) {
                 changed = true
-                b.copy(isUntranslated = true)
+                // Forenzika: přesně které tokeny rozhodly - z produkční diagnostiky pak jde
+                // poznat false positive lintu (vlastní jména z CJK, vzácné tvary) bez reprodukce.
+                val flagged = suspiciousCzechTokens(b.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())
+                b.copy(
+                    isUntranslated = true,
+                    untranslatedReason = "lint",
+                    lintFlaggedTokens = flagged.take(5).joinToString(","),
+                )
             } else b
         }
         return if (changed) result else blocks
@@ -435,6 +442,7 @@ class TranslateRepository @Inject constructor(
                         translatedText = out[i].originalText,
                         displayText = out[i].originalText,
                         isUntranslated = true,
+                        untranslatedReason = "review_bad",
                     )
                 }
                 TranslationReview.Verdict.FIX -> {
@@ -512,6 +520,10 @@ class TranslateRepository @Inject constructor(
                 translatedText = named,
                 displayText = ensureFallbackHyphens(named),
                 isUntranslated = false,
+                // Blok je teď přeložený - reason popisující proč nebyl je zastaralý
+                // (invariant: reason jen u finálně nepřeložených). Repair počitadlo se
+                // nenavyšuje - consistency fill je lokální operace bez sítě, ne lane retry.
+                untranslatedReason = null,
                 isArtText = b.isArtText || isArtTextEcho(classified[i].raw.text, named),
             )
         }
@@ -532,6 +544,7 @@ class TranslateRepository @Inject constructor(
                 translatedText = named,
                 displayText = ensureFallbackHyphens(named),
                 isUntranslated = false,
+                untranslatedReason = null,
                 isArtText = b.isArtText || isArtTextEcho(classified[i].raw.text, named),
             )
         }
@@ -764,22 +777,22 @@ class TranslateRepository @Inject constructor(
             translateChain(
                 // Stejná politika jako v dávkové cestě níž (viz komentář tam): degradaci
                 // z prvního Gemini kroku odmítnout, když je zdravá alternativa.
-                { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
+                { timedLane("gemini") { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
                     acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
                     translateSfx = translateSfx,
-                    onModel = onModel) },
-                { translateWithGemini(classified, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
-                { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                    onModel = onModel) } },
+                { timedLane("openrouter_ultra") { translateWithGemini(classified, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("groq") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("openrouter") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("mistral") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("byok") { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
+                { timedLane("gemini_nocheck") { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) } },
                 // OVH keyless LLM lane (provider="ovh" v proxy - anonymni OVHcloud endpoint,
                 // rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B, zadny klic ani ucet). Posledni LLM
                 // kvalita pred padem na Google Translate - funguje i kdyz jsou VSECHNY klice mrtve.
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
-                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
+                { timedLane("ovh") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("google_web") { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
+                { timedLane("mlkit") { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
             )
         } else {
             // GeminiUltraPrompt je psaný natvrdo pro češtinu, takže pro jiné cílové jazyky
@@ -788,14 +801,14 @@ class TranslateRepository @Inject constructor(
             // "manga"/"novel" prompt parametrizovaný cílovým jazykem, viz translate-proxy
             // systemPromptFor).
             translateChain(
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                { timedLane("groq") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("openrouter") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("mistral") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("byok") { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
                 // OVH keyless LLM lane - viz komentar v ceske vetvi. Pro neceske cile jediny LLM bez klice.
-                { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
-                { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
+                { timedLane("ovh") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                { timedLane("google_web") { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
+                { timedLane("mlkit") { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
             )
         }
         if (chainBlocks.isEmpty()) return emptyList()
@@ -1378,34 +1391,34 @@ class TranslateRepository @Inject constructor(
                     // nedegradovaná alternativa - dřív každá dávka zůstala na flash-lite
                     // a stránka se označila degraded, přestože groq/gpt-oss-120b byl
                     // zdravý (hlášené "po jedné kapitole omezená kvalita").
-                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
+                    { timedLane("gemini") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
                         acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
                         translateSfx = translateSfx,
-                        onModel = onModel) },
-                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                        onModel = onModel) } },
+                    { timedLane("openrouter_ultra") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("groq") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("openrouter") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("mistral") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("byok") { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
                     // Poslední pojistka před on-device: degradovaný překlad je pořád
                     // lepší než žádný - skipHealthCheck, protože první krok providera
                     // za degradaci mohl odstavit.
-                    { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) },
+                    { timedLane("gemini_nocheck") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) } },
                     // OVH keyless LLM lane - viz komentar u strankove cesty.
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
-                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
+                    { timedLane("ovh") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("google_web") { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
+                    { timedLane("mlkit") { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                 )
             } else {
                 translateChain(
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) },
+                    { timedLane("groq") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("openrouter") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("mistral") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("byok") { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
                     // OVH keyless LLM lane - viz komentar u strankove cesty.
-                    { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-                    { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
-                    { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) },
+                    { timedLane("ovh") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                    { timedLane("google_web") { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
+                    { timedLane("mlkit") { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                 )
             }
 
@@ -1757,6 +1770,8 @@ class TranslateRepository @Inject constructor(
                 isUntranslated = isUntranslated,
                 bgUniform = c.raw.bgUniform,
                 nativeLineHeightF = c.raw.nativeLineHeightF,
+                translationSource = provider,
+                untranslatedReason = if (isUntranslated) "unusable" else null,
             )
         }
         TranslationDiagnostics.recordProvider(context, provider, result.count { it.countsTowardTranslationStats() }, result.count { it.countsTowardTranslationStats() && it.isUntranslated }, targetLanguage, model = lastModel)
@@ -1911,6 +1926,8 @@ class TranslateRepository @Inject constructor(
                     isUntranslated = isUntranslated,
                     bgUniform = c.raw.bgUniform,
                     nativeLineHeightF = c.raw.nativeLineHeightF,
+                    translationSource = provider,
+                    untranslatedReason = if (isUntranslated) "unusable" else null,
                 )
             }
         }
@@ -2052,6 +2069,8 @@ class TranslateRepository @Inject constructor(
                     isUntranslated = isUntranslated,
                     bgUniform = c.raw.bgUniform,
                     nativeLineHeightF = c.raw.nativeLineHeightF,
+                    translationSource = "byok",
+                    untranslatedReason = if (isUntranslated) "unusable" else null,
                 )
             }
         }
@@ -2095,9 +2114,9 @@ class TranslateRepository @Inject constructor(
         translateSfx: Boolean = false,
         onModel: (String?) -> Unit = {},
     ): List<suspend (List<ClassifiedBubble>) -> List<TranslatedBlock>?> = listOf(
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
-        { bubbles -> translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) },
+        { bubbles -> timedLane("repair_groq") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+        { bubbles -> timedLane("repair_openrouter") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+        { bubbles -> timedLane("repair_mistral") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
     )
 
     /**
@@ -2181,6 +2200,8 @@ class TranslateRepository @Inject constructor(
                     isUntranslated = isUntranslated,
                     bgUniform = c.raw.bgUniform,
                     nativeLineHeightF = c.raw.nativeLineHeightF,
+                    translationSource = "google_web",
+                    untranslatedReason = if (isUntranslated) "unusable" else null,
                 )
             }
         }
@@ -2254,6 +2275,8 @@ class TranslateRepository @Inject constructor(
                     isUntranslated = isUntranslated,
                     bgUniform = c.raw.bgUniform,
                     nativeLineHeightF = c.raw.nativeLineHeightF,
+                    translationSource = "mlkit",
+                    untranslatedReason = if (isUntranslated) "unusable" else null,
                 )
             }
         }
@@ -3227,6 +3250,32 @@ internal suspend fun translateChain(vararg steps: suspend () -> List<TranslatedB
 }
 
 /**
+ * Per-lane timing observabilita chainy. Audit: batch bez user session "visel" ~2 minuty
+ * a lanes samotné failovaly rychle - bez per-lane elapsed času bylo nezjistitelné, která
+ * lane kolik stála (kandidáti DoH/connect timeouty × počet laní). Každý průchod zaloguje
+ * outcome + ms pod tagem TranslateRepository, aby ho chytal existující adb filtr.
+ * CancellationException propaguje bez logu (není selhání lane), ostatní výjimky se zalogují
+ * a rethrownou - chování chainy se nemění, jde čistě o observabilitu.
+ */
+internal suspend fun <T> timedLane(name: String, run: suspend () -> T): T {
+    val started = System.nanoTime()
+    try {
+        val result = run()
+        val ms = (System.nanoTime() - started) / 1_000_000
+        Log.d("TranslateRepository", "lane $name: ${if (result != null) "hit" else "miss"} ${ms}ms")
+        return result
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: RateLimitedException) {
+        Log.d("TranslateRepository", "lane $name: rate-limited ${(System.nanoTime() - started) / 1_000_000}ms")
+        throw e
+    } catch (e: Exception) {
+        Log.d("TranslateRepository", "lane $name: error ${e.javaClass.simpleName} ${(System.nanoTime() - started) / 1_000_000}ms")
+        throw e
+    }
+}
+
+/**
  * Dopřeloží bubliny, které po celém řetězci providerů zůstaly nepřeložené (model je vynechal nebo vrátil
  * nepoužitelně a opravný dotaz selhal, typicky při přetíženém Gemini). Dřív takové bubliny zůstaly anglicky,
  * protože [translateChain] se zajímá jen o to, jestli provider vrátil něco - ne o to, jestli přeložil všechno.
@@ -3275,7 +3324,15 @@ internal suspend fun fillUntranslatedBlocks(
             ) {
                 true
             } else {
-                result[i] = candidate
+                // Forenzika opravy: untranslatedReason popisuje finální stav - po úspěšném
+                // retry se smaže (blok je přeložený). lintFlaggedTokens zůstávají záměrně
+                // nastavené - false positive lintu stojí repair kvótu i když se nakonec
+                // opraví, a bez stopy by ta cena byla neviditelná.
+                result[i] = candidate.copy(
+                    repairAttempts = result[i].repairAttempts + 1,
+                    untranslatedReason = null,
+                    lintFlaggedTokens = result[i].lintFlaggedTokens,
+                )
                 false
             }
         }

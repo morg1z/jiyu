@@ -219,8 +219,16 @@ s `thought_level: "xhigh"` (extra effort).
 - Překlad: reader → tap střed → ikona 文A v docku → switch vpravo na řádku
   "Přeložit kapitolu" (x≈1280, y≈2340). Dock auto-hide — tapovat v jednom řetězci.
 - Diagnostika: `/storage/emulated/0/Android/data/com.haise.jiyu.debug/files/translation-diagnostics/translation.jsonl`
-  — page/render rows s páry original→translated per bublina.
+  — page/render rows s páry original→translated per bublina. Per-bublina forenzika
+  (runtime-only, do cache se záměrně neserializuje): `src` (lane překladu: gemini/openrouter/groq/mistral/
+  ovh/byok/google_web/mlkit), `untransReason` (unusable/lint/review_bad/safety_gate),
+  `lintTokens` (tokeny co rozhodly český lint — false positive poznáš bez reprodukce),
+  `repair` (počet repair retry), `shapeBox`+`shapeRows` (geometrie tvaru — page row =
+  OCR-time pre-drop, render row = post-drop; jejich porovnání prozradí verdict
+  dropDegenerateShape bez reprodukce na device).
 - Logy: `adb logcat -s TranslateRepository:D GoogleWebTranslate:D` — heartbeat
-  batchů, GT tier entered/result.
+  batchů, GT tier entered/result, per-lane timing `lane <name>: hit|miss|rate-limited|
+  error <ms>ms` (postižení obou chainů i repair lanes; bez toho se 2min "ticho"
+  bez session nedalo rozklíčovat).
 - adb pull kazí mtime — capture soubory řadit podle timestampu v názvu.
 - Test kapitola: Chainsaw Man ch.5 "The Way to Feel Breasts" (20 str., různorodé).

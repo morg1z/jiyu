@@ -105,6 +105,7 @@ internal fun List<TranslatedBlock>.applyRenderSafetyGate(): List<TranslatedBlock
                 translatedText = b.originalText,
                 displayText = b.originalText,
                 isUntranslated = true,
+                untranslatedReason = "safety_gate",
             )
         } else if (!b.isUntranslated &&
             (hasLeakedToken(b.translatedText) || hasLeakedToken(b.displayText))) {
@@ -113,6 +114,7 @@ internal fun List<TranslatedBlock>.applyRenderSafetyGate(): List<TranslatedBlock
                 translatedText = b.originalText,
                 displayText = b.originalText,
                 isUntranslated = true,
+                untranslatedReason = "safety_gate",
             )
         } else if (!b.isUntranslated) {
             val fixed = normalizeEllipsis(b.translatedText)
