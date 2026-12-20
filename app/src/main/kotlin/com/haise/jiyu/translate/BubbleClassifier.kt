@@ -273,6 +273,21 @@ object BubbleClassifier {
     private fun classifySfxKind(raw: RawTextBlock, trimmed: String, letters: String, englishWords: Set<String> = emptySet()): SfxKind {
         if (trimmed.isEmpty()) return SfxKind.NONE
 
+        // Strukturální invariant: zvukový efekt je ze definice KRÁTKÝ nápis. Nic, co má
+        // desítky písmen, nemůže být SFX ani šumový útržek - je to obsah
+        // (dialog/narration), a omyl tímhle směrem je nejhorší možná chyba klasifikace:
+        // blok se nikdy nepošle na překlad a čtenáři zůstane neprelozený odstavec
+        // (audit yaoshenji ch.2 str.5: 7řádková/120znaková expozice příběhu označená SFX
+        // skrze pravidlo o CJK interpunkci níž - jediný latin znak "F" z OCR v textu
+        // stačil). Pravidla pod touto branou jsou laděná pro krátké nápisy a na dlouhém
+        // textu nemají co hledat. Práh 25 písmen: nejdelší reálné sfx lettering
+        // ("FWOOOOOSH", "GULP GULP GULP") je hluboko pod ním. SCHVÁLNĚ bez lineCount
+        // složky - vertikální watermark čtený po písmenkách ("E N S C A N S") má řádků
+        // hodně, ale písmen málo a šumem skutečně je; počet řádků tady nic nerozlišuje.
+        // Pozor: dense/text-dump preserve cesty (asPreservedBlock) tahle brána NEOmezuje
+        // - tam jde o vědomé stránkové politiky, ne o rozhodnutí "je to zvuk".
+        if (letters.length >= SFX_MAX_LETTERS) return SfxKind.NONE
+
         // Čistě symboly/interpunkce - "!!!", "???", "*gasp*" bez písmen kolem
         if (letters.isEmpty() && trimmed.any { it == '!' || it == '?' || it == '*' }) return SfxKind.DECORATIVE_NOISE
 
@@ -383,7 +398,16 @@ object BubbleClassifier {
         // japonského letteringu; model nad ním halucinoval český text ("Ugh… uh."), který
         // pak ležel přes kresbu. Samotná CJK interpunkce na kraji se už ořízla (viz
         // EDGE_PUNCTUATION), uvnitř latinky nemá co dělat.
-        if (letters.any { it.code <= MAX_LATIN_CODE } && core.any { it in CJK_PUNCTUATION }) return SfxKind.DECORATIVE_NOISE
+        //
+        // Latinka musí DOMINOVAT - původní podmínka "aspoň jeden latin znak kdekoliv"
+        // zabíjela i pravý CJK obsah: čínská věta má legitimní CJK interpunkci vždycky,
+        // takže stačil jediný latin znak z OCR šumu ("F" místo 几 v produkčním textu
+        // yaoshenji ch.2 str.5) a celá expozice příběhu se označila za šum a nikdy se
+        // nepřeložila. Korektní polarita: pravidlo poznává latinsky blok znečištěný
+        // cjk tečkou, ne cjk blok se zapomenutým latin písmenem.
+        val latinLetters = letters.count { it.code <= MAX_LATIN_CODE }
+        val nonLatinLetters = letters.length - latinLetters
+        if (latinLetters > nonLatinLetters && core.any { it in CJK_PUNCTUATION }) return SfxKind.DECORATIVE_NOISE
 
         // CJK zvuky bývají krátký text složený z opakující se znakové sekvence (např. "ドドド"),
         // na rozdíl od běžné repliky, kde se znaky neopakují takhle mechanicky.
@@ -428,6 +452,9 @@ object BubbleClassifier {
 
     /** CJK interpunkce - uvnitř latinského bloku je to důkaz OCR šumu (viz [detectSfx]). */
     private val CJK_PUNCTUATION = charArrayOf('、', '。', '「', '」', '『', '』', '【', '】', '〜')
+
+    /** Strukturální strop počtu písmen zvukového efektu - viz brána v [classifySfxKind]. */
+    private const val SFX_MAX_LETTERS = 25
 
     /** Interpunkce, která může obalovat text zvenčí, aniž by patřila k samotnému slovu. */
     private val EDGE_PUNCTUATION = charArrayOf(
