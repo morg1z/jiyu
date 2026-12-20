@@ -184,6 +184,15 @@ s `thought_level: "xhigh"` (extra effort).
   all-caps zkomoleniny (ZATÍŽETE) a lowercase (nemysl) únik nesplní. Známá mez: křičící
   bubliny sázené ALL-CAPS únik nepokryje (jména v nich nejsou title-case) — tam nese
   zátěž třtinový práh.
+- **RapidOCR rescue kruhová závislost OPRAVENA (v67)**: gate na cjkRatio VÝSTUPU znamenal,
+  že totální halucinace (ML Kit přečetl 杜泽…… jako `(t.`) rescue nikdy nezkusil - čím
+  hůř ML Kit selhal, tím méně pravděpodobné rescue. Audit yaoshenji ch.2 str.7 - bublina
+  pak jako DECORATIVE_NOISE zůstala nepřeložená. Fix: letter-density diskriminace -
+  slovní latin (BOOM/OK) bez rescue zůstává, interpunkční garbage se rescuuje; PP-OCRv6
+  unified slovník čte latin a confidence 0.85 chrání před korupcí. Práh výšky 24→27px
+  (produkční řádek 24,9px unikal). End-to-end ověřeno: rescued 杜泽…… klasifikátor
+  bere jako obsah (sfxKind=NONE), `(t.` je DECORATIVE_NOISE. Device regrese:
+  RapidOcrRescueGarbageOnDeviceTest s fixture manhua_recall_p6duze.jpg.
 
 ## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
 

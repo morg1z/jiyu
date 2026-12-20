@@ -2921,8 +2921,15 @@ class TranslateRepository @Inject constructor(
          *   jména ortograficky pozná. All-caps zkomoleniny (ZATÍŽETE) ani lowercase
          *   únikem neprochází, anglická slova chytá EN filtr před ním.
          *   Změna překladových výstupů → invalidace.
+         * v67: RapidOCR rescue gate - odstranění kruhové závislosti na rozbitém výstupu.
+         *   Audit yaoshenji ch.2 str.7: ML Kit bublinu 杜泽…… přečetl jako "(t." a gate
+         *   na cjkRatio VÝSTUPU znamenal, že rescue nikdy nezkusil (čím hůř ML Kit selhal,
+         *   tím méně pravděpodobné rescue). Nově se rescuují i interpunkčně-halucinované
+         *   výstupy (letter-density diskriminace - slovní latin zůstává bez rescue) a práh
+         *   výšky řádku je 27px (dřív 24 - produkční řádek 24,9px unikal). OCR výstup se
+         *   peče do cachovaných bloků → invalidace.
          */
-        internal const val PIPELINE_VERSION = 66
+        internal const val PIPELINE_VERSION = 67
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

@@ -110,11 +110,9 @@ private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap
     val out = lines.map { line ->
         val lineHeightPx = (line.bottomF - line.topF) * h
         val lineWidthPx = (line.rightF - line.leftF) * bitmap.width
-        val horizontal = lineWidthPx > lineHeightPx
-        if (!horizontal || lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX || lineHeightPx <= 0f) {
+        if (!shouldAttemptRapidOcrRescue(lineWidthPx, lineHeightPx, line.text)) {
             return@map line
         }
-        if (VisionOcrEscalation.cjkRatio(line.text) < 0.5f) return@map line
         val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0.06f)
         val rec = RapidOcrRecognizer.recLine(context, crop)
         if (rec != null && rec.first.isNotBlank() && rec.second >= RapidOcrRecognizer.ACCEPT_CONFIDENCE && rec.first != line.text) {
@@ -128,7 +126,35 @@ private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap
     return out
 }
 
-private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 24f
+/**
+ * Rozhodnutí, jestli má rescue druhý názor přečíst tahle řádku. Extrahované jako čistá
+ * funkce pro JVM testovatelnost - produkční díra, kterou kryje (audit yaoshenji ch.2
+ * str.7): ML Kit malou bublinu 杜泽…… přečetl jako `(t.` a gate na cjkRatio výstupu
+ * znamenal, že rescue NIKDY nezkusil - kruhová závislost na rozbitém výstupu: čím hůř
+ * ML Kit selhal, tím méně pravděpodobné, že rescue vůbec zkusí.
+ *
+ * Diskriminace bez pohledu na pixely: skutečný latinkový text je hustý na písmena ze
+ * definice (slova), zatímco totálně zhalucinovaný výstup je tečkově-interpunkční (`(t.`,
+ * `|..`). PP-OCRv6 unified slovník čte i latin a accept-confidence 0.85 chrání před
+ * korupcí správných čtení, takže pustit rescue na interpunkční výstupy je bezpečné.
+ *
+ * Hranice vysky 27px (driv 24): produkční radek 杜泽…… mel ML Kit box 24,9px -
+ * glyfy ~20px, tj. tesne nad zdokumentovanou halucinacni zónou <19px, presto totalne
+ * zhalucinovaný (obsah dominovany ellipsis). Cena rozsireni: radky v pasu 24-27px
+ * se prectou znovu - male mnozstvi, a accept gate zmeny nepusti.
+ */
+internal fun shouldAttemptRapidOcrRescue(lineWidthPx: Float, lineHeightPx: Float, text: String): Boolean {
+    if (lineHeightPx <= 0f) return false
+    if (lineWidthPx <= lineHeightPx) return false // vertikální sazba - rec model rotaci neumí
+    if (lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX) return false
+    if (VisionOcrEscalation.cjkRatio(text) >= 0.5f) return true
+    val nonSpace = text.count { !it.isWhitespace() }
+    if (nonSpace == 0) return true // prázdný výstup nad inkoustem je degenerate
+    val letters = text.count { it.isLetter() }
+    return letters * 2 < nonSpace
+}
+
+private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 27f
 
 internal fun cropBlockWithMargin(bitmap: Bitmap, block: RawTextBlock, marginFraction: Float = 0.12f): Bitmap {
     val w = bitmap.width
