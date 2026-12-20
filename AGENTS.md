@@ -92,6 +92,14 @@ s `thought_level: "xhigh"` (extra effort).
   jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
   proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
   Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
+  DEVICE-OVĚŘENO 2026-12-20 (Galaxy S, yaoshenji ch.1+2 real flow): rescue
+  střílela napříč 14 stranami (2/9 až 12/25 řádků, celkem ~40% malých CJK řádků
+  ML Kit četl špatně), výstup koherentní čínština se správnými jmény (聂离),
+  překlad do češtiny plynný včetně idiomu 坐井观天; zero crashes přes 2 kapitoly.
+  Regression testy: RapidOcrOnDeviceTest (concurrency hammer, před fixem zabíjel
+  proces), RapidOcrRescueOnDeviceTest (real p11 fixture end-to-end). Známá mez:
+  první kapitola po instalaci rescue NEMÁ - OCR (14s) doběhne dřív než download
+  modelu (17s), teprve další kapitoly jedou s rescue od začátku.
   POZOR nativní crash (opraveno 2026-12-20): inference MUSÍ být serializovaná
   (`inferenceLock`) a session BEZ XNNPACK — dynamická šířka vstupu (každý řádek
   jiná) + souběžné běhy z paralelních OCR workerů + xnnpack způsobovaly SIGSEGV
