@@ -92,6 +92,13 @@ s `thought_level: "xhigh"` (extra effort).
   jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
   proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
   Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
+  POZOR nativní crash (opraveno 2026-12-20): inference MUSÍ být serializovaná
+  (`inferenceLock`) a session BEZ XNNPACK — dynamická šířka vstupu (každý řádek
+  jiná) + souběžné běhy z paralelních OCR workerů + xnnpack způsobovaly SIGSEGV
+  buffer overflow v libonnxruntime, který shodil celou appku (reprodukováno na
+  telefonu, MTE zařízení). NeuralInpaint xnnpack používá bez problémů, ale má
+  fixní shape. Šířka vstupu je capovaná na 1600px kvůli paměti výstupu
+  (seq × 18710 floats roste lineárně se šířkou).
 - **Render-validace (JIYU-96, v1 = observabilita)**: automatická kontrola výstupu
   renderu ve třech signálech. (1) zbytkový inkoust: high-frequency analýza after-záplaty
   proti lokálnímu rozmaži (robustní i na pergamenovém gradientu — odchylka od jediné

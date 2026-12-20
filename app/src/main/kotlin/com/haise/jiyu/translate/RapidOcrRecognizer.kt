@@ -52,6 +52,15 @@ internal object RapidOcrRecognizer {
 
     private val lock = Any()
 
+    /**
+     * Globalni zamek inference. OCR stranky bezi paralelne (vice workeru najednou) a
+     * ORT sice deklaruje thread-safe Run, ale s dynamickou sirkou vstupu se soubezne
+     * behy ukazaly jako nativne fatalni (SIGSEGV buffer overflow v xnnpack/backendu -
+     * reprodukovano na telefonu 2026-12-20, shodilo celou appku). Radek je maly a
+     * inference trva desitky ms, takze serializace temer nic nestoji.
+     */
+    private val inferenceLock = Any()
+
     /** true = model je pripraveny lokalne (stazeny) a da se pouzit bez site. */
     fun isReady(context: Context): Boolean = !disabled && RapidOcrModelManager.modelFile(context).let { it.exists() && it.length() == RapidOcrModelManager.EXPECTED_SIZE_BYTES }
 
@@ -77,7 +86,11 @@ internal object RapidOcrRecognizer {
                 throw IllegalStateException("rapidocr model not downloaded")
             }
             val env = OrtEnvironment.getEnvironment()
-            val opts = OrtSession.SessionOptions().withXnnpackIfAvailable()
+            // Bez XNNPACK - viz inferencni zamek nize: xnnpack si interne planuje operace
+            // per input shape a pri dynamicke sirce (kazdy radek jiny) + soubehu z vice
+            // OCR workeru havaroval nativne (SIGSEGV v libonnxruntime, zmertek 2026-12-20
+            // na telefonu). NeuralInpaint xnnpack pouziva bez problemu, ale ma FIXNI shape.
+            val opts = OrtSession.SessionOptions()
             val s = env.createSession(file.absolutePath, opts)
             vocab = extractVocab(s)
             session = s
@@ -132,19 +145,37 @@ internal object RapidOcrRecognizer {
     internal fun recLinePixels(sess: OrtSession, vocab: Array<String>, pixels: IntArray, w: Int, h: Int): Pair<String, Float>? {
         return runCatching {
             // Resize na vysku 48 se zachovanim pomeru - presne jako rapidocr resize_norm_img.
-            val resizedW = ceil(48f * w / h).toInt().coerceAtLeast(1)
+            // Cap sirky: output tensor roste linearne se sirkou (seq x 18710 floats -
+            // u extremne sirokych radky desitky MB v jedne inferenci). 1600px odpovida
+            // pomeru 33:1 pri vysce 48, coz realne bublinove radky nikdy nemaji; sirsi
+            // se proporcnene zmrsti (CTC je vuci mirne horizontalni deformaci tolerantni).
+            val resizedW = ceil(48f * w / h).toInt().coerceAtLeast(1).coerceAtMost(1600)
             val resized = resizeBilinearArgb(pixels, w, h, resizedW, 48)
             val input = planarNormalize(resized, resizedW, 48)
             val env = OrtEnvironment.getEnvironment()
-            val shape = longArrayOf(1, 3, 48, resizedW.toLong())
-            OnnxTensor.createTensor(env, FloatBuffer.wrap(input), shape).use { tensor ->
-                val inputName = sess.inputNames.first()
-                sess.run(mapOf(inputName to tensor)).use { result ->
-                    val output = result[0].value as Array<Array<FloatArray>>
-                    ctcDecode(output[0], vocab)
+            synchronized(inferenceLock) {
+                directTensor(env, input).use { tensor ->
+                    val inputName = sess.inputNames.first()
+                    sess.run(mapOf(inputName to tensor)).use { result ->
+                        val output = result[0].value as Array<Array<FloatArray>>
+                        ctcDecode(output[0], vocab)
+                    }
                 }
             }
         }.getOrNull()
+    }
+
+
+    /**
+     * Direct-buf tensor - heap FloatBuffer.wrap je v onnxruntime-android rizikovy (JNI
+     * marshaling nad sdilenym heap polem); direct buffer je kanonicka cesta a presne
+     * kontroluje layout pameti, kterou nativni vrstva cte.
+     */
+    private fun directTensor(env: OrtEnvironment, input: FloatArray): OnnxTensor {
+        val byteBuf = java.nio.ByteBuffer.allocateDirect(input.size * 4).order(java.nio.ByteOrder.nativeOrder())
+        byteBuf.asFloatBuffer().put(input)
+        val shape = longArrayOf(1, 3, 48, (input.size / (3 * 48)).toLong())
+        return OnnxTensor.createTensor(env, byteBuf.asFloatBuffer(), shape)
     }
 
     /**
