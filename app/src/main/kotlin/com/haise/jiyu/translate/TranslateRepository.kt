@@ -1296,6 +1296,32 @@ class TranslateRepository @Inject constructor(
             )
         }
         var bubblesByPage: Map<Int, List<ClassifiedBubble>> = ocrPass.associate { it.pageIndex to it.classified }
+
+        // Rohové watermarky zdrojového webu (漫画台/www.baozimh.com apod.) - jeden výskyt
+        // za stránku, pokaždé jinak zkomolený OCR, takže ho nepoznáš ani z jednoho bloku
+        // (looksLikeWatermark) ani z jedné stránky (dlaždicová detekce); poznávací znamení
+        // je až napříč kapitolou - viz [detectCrossPageCornerWatermarks]. Musí běžet PŘED
+        // výpočtem translatable, aby watermark-only stránky šly prázdnou cestou a bloky
+        // se vůbec nedostaly do překladu (jinak se přeloží jako "DLOUHÝ KRESLÍCÍ STŮL").
+        val cornerWatermarks = detectCrossPageCornerWatermarks(bubblesByPage)
+        if (cornerWatermarks.isNotEmpty()) {
+            bubblesByPage = bubblesByPage.mapValues { (pageIndex, bubbles) ->
+                val marked = cornerWatermarks[pageIndex] ?: return@mapValues bubbles
+                bubbles.mapIndexed { i, bubble ->
+                    if (i in marked && !bubble.isSfx) {
+                        bubble.copy(
+                            isSfx = true,
+                            sizeTag = SizeTag.SFX,
+                            bubbleType = BubbleType.SFX,
+                            sfxKind = SfxKind.DECORATIVE_NOISE,
+                        )
+                    } else {
+                        bubble
+                    }
+                }
+            }
+        }
+
         val ocrOutcomes = ocrPass.associate { it.pageIndex to it.outcome }
         val ocrRawCounts = ocrPass.associate { it.pageIndex to it.rawCount }
         val ocrDense = ocrPass.associate { it.pageIndex to it.dense }
@@ -2804,8 +2830,18 @@ class TranslateRepository @Inject constructor(
          *   expozice příběhu (120 znaků) byla SFX a nikdy se nepřeložila, zatímco
          *   strukturálně identické narration bloky bez latin znaků prošly.
          *   Změna klasifikace → invalidace (SFX se cachuje v blocích).
+         * v65: cross-page detekce rohových watermarků zdrojového webu - watermark typu
+         *   最新免费漫画/www.baozimh.com je vypálený do rohu každé stránky a OCR ho čte
+         *   pokaždé jinak zkomolený (長画台/|浸画/漫画), takže ho nechytila ani
+         *   single-block heuristika (velké glyfy, doména přežije jen občas) ani
+         *   dlaždicová detekce (jeden výskyt za stránku). Audit yaoshenji ch.2: str.4
+         *   se přeložil jako "DLOUHÝ KRESLÍCÍ STŮL" a vysázel na stránku, str.10 jako
+         *   "KOMIKSY". Nový pass [detectCrossPageCornerWatermarks] shlukuje výskyty
+         *   přilepené na okraj v dolním pásmu bez obrysu podle textové podobnosti
+         *   napříč stránkami (3+) a označí je jako DECORATIVE_NOISE - nepatchují se,
+         *   nechávají prosvítat jako dosud. Změna klasifikace → invalidace.
          */
-        internal const val PIPELINE_VERSION = 64
+        internal const val PIPELINE_VERSION = 65
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
