@@ -53,7 +53,10 @@ import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.TlsVersion
 import okhttp3.dnsoverhttps.DnsOverHttps
 import java.io.IOException
@@ -535,16 +538,51 @@ object AppModule {
      * z Requestu za access token aktivni session; bez session zustava anon a
      * proxy odpovi auth_required (klient dopadne jako provider-down chyba).
      */
-    private class TranslateAuthInterceptor(
-        private val supabase: io.github.jan.supabase.SupabaseClient,
+    internal class TranslateAuthInterceptor(
+        private val accessTokenProvider: () -> String?,
+        private val proxyHost: String?,
     ) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
-            val token = supabase.auth.currentSessionOrNull()?.accessToken ?: return chain.proceed(chain.request())
+            val request = chain.request()
+            // Fail-fast plati jen pro volani na proxy hosta. Stejny klient obsluhuje i
+            // keyless Google-Web gtx endpoint (viz GoogleWebTranslateClient) - ten bez
+            // session fungovat MA, je to posledni zachrana odhlaseneho uzivatele.
+            if (request.url.host != proxyHost) return chain.proceed(request)
+            val token = accessTokenProvider()
+                // Bez session je vysledek proxy voleb predem jisty: translate-proxy
+                // isAuthenticatedUserJwt pozaduje role=authenticated, anon klic dostane
+                // 401 auth_required. Posilat to pres sit znamenalo per-lane per-batch
+                // roundtrips (u vision laní i s uploadem mega base64 pred zamítnutím) -
+                // audit: batch bez session "visel" ~2 minuty. Synteticka 401 ma identicky
+                // dopad na chainu (lane miss bez retry - 4xx neni 5xx), ale je zdarma.
+                // Session se cte cerstve pri kazdem requestu - sign-in/out se projevi
+                // okamzite, zadny circuit state neni treba resetovat.
+                ?: return Response.Builder()
+                    .request(request)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(401)
+                    .message("Unauthorized")
+                    .body(
+                        """{"translations":[],"error":"auth_required"}"""
+                            .toResponseBody("application/json".toMediaType()),
+                    )
+                    .build()
             return chain.proceed(
-                chain.request().newBuilder().header("Authorization", "Bearer $token").build(),
+                request.newBuilder().header("Authorization", "Bearer $token").build(),
             )
         }
     }
+
+    /**
+     * Host supabase projektu pro diskriminaci fail-fast auth v [TranslateAuthInterceptor].
+     * Malformed/placeholder URL -> null -> zadne volani se za proxy nepovazuje, fail-fast
+     * se nikdy nespusti a chovani degraduje na puvodni (real roundtrips), ne na crash.
+     */
+    private fun proxyHost(): String? = runCatching {
+        BuildConfig.SUPABASE_URL.toHttpUrl().host.takeIf {
+            it.isNotBlank() && !BuildConfig.SUPABASE_URL.contains("placeholder")
+        }
+    }.getOrNull()
 
     @Provides
     @Singleton
@@ -562,7 +600,7 @@ object AppModule {
         // Offline = selhat hned, ne až po 30s connect timeoutu - překlad bez sítě stejně
         // nemá šanci a čekání jen zdržuje fallback na další provider.
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
-        .addInterceptor(TranslateAuthInterceptor(supabase))
+        .addInterceptor(TranslateAuthInterceptor({ supabase.auth.currentSessionOrNull()?.accessToken }, proxyHost()))
         .build()
 
     @Provides
