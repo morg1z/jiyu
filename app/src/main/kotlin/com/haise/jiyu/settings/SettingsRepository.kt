@@ -58,6 +58,7 @@ object SettingsKeys {
     val INFINITE_SCROLL_ENABLED = booleanPreferencesKey("infinite_scroll_enabled")
     val PRELOAD_NEXT_NOVEL_CHAPTER = booleanPreferencesKey("preload_next_novel_chapter")
     val PRELOAD_NEXT_CHAPTER_MANGA = booleanPreferencesKey("preload_next_chapter_manga")
+    val HAS_USED_TRANSLATION       = booleanPreferencesKey("has_used_translation")
     val PRELOAD_NEXT_CHAPTER_WIFI_ONLY = booleanPreferencesKey("preload_next_chapter_wifi_only")
     val PAGE_CURL_ENABLED      = booleanPreferencesKey("page_curl_enabled")
     val CURL_STYLE             = stringPreferencesKey("curl_style")
@@ -625,6 +626,18 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setPreloadNextChapterWifiOnly(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_WIFI_ONLY] = enabled }
+
+    /**
+     * true od okamžiku, kdy uživatel poprvé spustil AI překlad - gate pro reader-open
+     * prefetch RapidOCR rescue modelu (21MB): bez příznaku by se model stahoval i
+     * čtenářům, kteří překlad nikdy nezapnou a data přišla nazmar. Nastavuje se v
+     * ReaderViewModel při startu překladu, nikdy se neresetuje (jednorázový signál).
+     */
+    val hasUsedTranslation: Flow<Boolean> =
+        dataStore.data.map { it[SettingsKeys.HAS_USED_TRANSLATION] ?: false }
+
+    suspend fun setHasUsedTranslation() =
+        dataStore.edit { it[SettingsKeys.HAS_USED_TRANSLATION] = true }
 
     // ── Oblíbené zdroje (Procházet) ───────────────────────────────────────────
     // MangaSource je rozhraní za natvrdo zapsanými singletony (ne Room entita), takže

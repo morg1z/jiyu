@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -82,14 +83,75 @@ class TranslateRepository @Inject constructor(
      */
     internal var rapidOcrDownloadEnabled: Boolean = true
 
+    /**
+     * Test seamy pro první-kapitolu await (audit yaoshenji: OCR doběhlo za 14 s, download
+     * modelu za 17 s - první kapitola rescue nikdy neměla). JVM testy podstrčí probe/runner,
+     * aby await logiku ověřily bez reálného stahování 21MB do sandboxu.
+     */
+    internal var rapidOcrIsDownloadedProbe: () -> Boolean = { RapidOcrModelManager.isDownloaded(context) }
+    internal var rapidOcrDownloadRunner: suspend () -> Boolean = {
+        val ok = RapidOcrModelManager.ensureDownloaded(context, okHttpClient)
+        if (ok) RapidOcrRecognizer.warmup(context)
+        ok
+    }
+
+    /** Strop čekání na download modelu před startem OCR - viz [awaitRapidOcrModelIfUseful]. */
+    internal var rapidOcrAwaitTimeoutMs: Long = 20_000L
+
+    /**
+     * Dedup in-flight downloadu: prefetch i await se napojují na TENTÝŽ deferred, takže
+     * souběžné kapitoly nestahují 21MB dvakrát do stejného .tmp (korupce → integrity
+     * mismatch → zbytečný re-download). Dokončený (i neúspěšný) job se při dalším volání
+     * nahradí novým - retry semantika zůstává.
+     */
+    private val rapidOcrDownloadMutex = Mutex()
+    private var rapidOcrDownloadJob: kotlinx.coroutines.Deferred<Boolean>? = null
+
+    private fun rapidOcrRelevantLanguage(sourceLanguage: String): Boolean =
+        sourceLanguage == "Chinese" || sourceLanguage == "Chinese (Traditional)" || sourceLanguage == "Auto"
+
+    private suspend fun rapidOcrDownloadDeferred(): kotlinx.coroutines.Deferred<Boolean> {
+        rapidOcrDownloadMutex.withLock {
+            rapidOcrDownloadJob?.takeIf { it.isActive }?.let { return it }
+            if (rapidOcrIsDownloadedProbe()) return kotlinx.coroutines.CompletableDeferred(true)
+            val job = rapidOcrDownloadScope.async {
+                try {
+                    rapidOcrDownloadRunner()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("translate:rapidocr:download")
+                    false
+                }
+            }
+            rapidOcrDownloadJob = job
+            return job
+        }
+    }
+
     internal fun prefetchRapidOcrModelIfUseful(sourceLanguage: String) {
         if (!rapidOcrDownloadEnabled) return
-        if (sourceLanguage != "Chinese" && sourceLanguage != "Chinese (Traditional)" && sourceLanguage != "Auto") return
-        if (RapidOcrModelManager.isDownloaded(context)) return
-        rapidOcrDownloadScope.launch {
-            val ok = RapidOcrModelManager.ensureDownloaded(context, okHttpClient)
-            if (ok) RapidOcrRecognizer.warmup(context)
-        }
+        if (!rapidOcrRelevantLanguage(sourceLanguage)) return
+        if (rapidOcrIsDownloadedProbe()) return
+        rapidOcrDownloadScope.launch { rapidOcrDownloadDeferred() }
+    }
+
+    /**
+     * První-kapitola race fix (audit yaoshenji ch.2): OCR první kapitoly po instalaci
+     * doběhlo za ~14 s, ale download rescue modelu trval ~17 s - rescue se nikdy
+     * neaktivovalo a první kapitola měla systematicky horší OCR než všechny další.
+     * Před startem OCR se na in-flight download počká s timeouts stropem: cena je
+     * jednorázová (jen úplně první CJK kapitola po instalaci), zisk je rescue kvalita
+     * napořád. Po timeoutu/failu pipeline pokračuje bez rescue jako dosud - čekání
+     * nikdy neblokuje překlad natvrdo.
+     */
+    internal suspend fun awaitRapidOcrModelIfUseful(sourceLanguage: String) {
+        if (!rapidOcrDownloadEnabled) return
+        if (!rapidOcrRelevantLanguage(sourceLanguage)) return
+        if (rapidOcrIsDownloadedProbe()) return
+        val job = rapidOcrDownloadDeferred()
+        if (job.isCompleted) return
+        withTimeoutOrNull(rapidOcrAwaitTimeoutMs) { job.await() }
     }
 
     /**
@@ -655,6 +717,9 @@ class TranslateRepository @Inject constructor(
         // pres onPartial sink; pri timeoutu se z ni posklada castecny vysledek misto
         // "bez textu" (audit OCR-3).
         val partial = AtomicReference<List<RawTextBlock>>(emptyList())
+        // First-chapter race - viz translateChapterSerialized. Záměrně PŘED stránkovým
+        // timeoutem: čekání na download by jinak sežralo budget samotného OCR.
+        awaitRapidOcrModelIfUseful(sourceLanguage)
         val rawBlocks = withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
             val bitmap = pageBitmapLoader.load(pageUrl)
             if (bitmap == null) {
@@ -1170,6 +1235,12 @@ class TranslateRepository @Inject constructor(
             } else uncached += pageIndex
         }
         if (uncached.isEmpty()) return
+
+        // First-chapter race: download rescue modelu běží od prefetch výše na pozadí;
+        // tady se na něj počká (s timeout stropem) PŘED startem OCR, aby i úplně první
+        // kapitola po instalaci měla rescue. Cache-hit-only návrat výš žádné čekání
+        // nepřidává - await se děje jen když je skutečně co překládat.
+        awaitRapidOcrModelIfUseful(sourceLanguage)
 
         val glossary = glossaryFor(mangaId, targetLanguage)
         val mangaContext = mangaContextFor(mangaId)

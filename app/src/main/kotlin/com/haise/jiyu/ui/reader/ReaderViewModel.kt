@@ -1272,6 +1272,21 @@ class ReaderViewModel @Inject constructor(
             _sourceLanguage.value = settings.sourceLanguage.first()
             _targetLanguage.value = settings.targetLanguage.first()
         }
+        // Reader-open prefetch rescue modelu (first-chapter race, cast B): uzivatel,
+        // ktery uz nekdy prekladal, dostane 21MB model na pozadí jeste behem cteni
+        // neprelozene kapitoly - kdyz pak preklad zapne, await v TranslateRepository
+        // uz nemusi cekat. Gate na unmetered: mobilni data si download zada az skutecne
+        // pouziti (await s timeouts stropem), ne spekulativne. Gate na hasUsedTranslation:
+        // ctenari, co preklad nikdy nezapnuli, za model neplati daty vubec.
+        viewModelScope.launch {
+            // runCatching: kdyz nastaveni nejde precist, prefetch proste nebezi - 21MB
+            // download nesmi zacit na nejistote (jde o uzivatelska data).
+            runCatching {
+                if (!settings.hasUsedTranslation.first()) return@launch
+                if (!networkMonitor.isUnmetered) return@launch
+                translateRepository.prefetchRapidOcrModelIfUseful(_sourceLanguage.value)
+            }
+        }
         // Série čtení je taky zapsaná stopa, takže ji anonymní čtení nezvedá. Rozhoduje stav
         // při otevření kapitoly - přepnutí přepínače uprostřed už zpětně nic neubírá.
         if (!startIncognito) viewModelScope.launch { settings.updateReadingStreak() }
@@ -3192,6 +3207,8 @@ class ReaderViewModel @Inject constructor(
         // handoff při okamžitém ON_STOP by kapitolu přehlédl.
         translationJobChapterId = currentChapter?.id
         val effectiveSfxMode = sfxModeOverride ?: sfxTranslationMode.value
+        // Jednorazovy signal "uzivatel preklada" - gate reader-open prefetchu modelu.
+        viewModelScope.launch { settings.setHasUsedTranslation() }
         translationJob = viewModelScope.launch {
             val pages = _pages.value
             val lang = _targetLanguage.value
