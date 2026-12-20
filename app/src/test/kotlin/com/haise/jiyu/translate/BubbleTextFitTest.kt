@@ -516,6 +516,92 @@ class BubbleTextFitTest {
         assertTrue(minTranslationFontSp(1.6f) <= ABSOLUTE_MIN_FONT_SP)
     }
 
+    // ── readabilityMinFontSp: čitelnostní floor kotvený k originálnímu písmu ──
+
+    @Test
+    fun `readability floor anchors to half the native font size`() {
+        // Audit yaoshenji ch.2: čeština je prostorově 2-3x delší než hustá CJK sazba, takže
+        // fitter při přetečení zmenšoval beze dně - dlouhé expozice končily mikroskopicky
+        // nečitelné i ve velkých bublinách. Floor ve zlomku nativní velikosti (čtenář
+        // originál při té velikosti čte) patologické přetečení místo toho přehodí na
+        // čitelné zkrácení s výpustkou.
+        assertEquals(7f, readabilityMinFontSp(1f, 14f), 0.001f)
+        assertEquals(5f, readabilityMinFontSp(1f, 10f), 0.001f)
+    }
+
+    @Test
+    fun `readability floor never drops below the absolute minimum`() {
+        // Drobný originální text (preferred 3sp -> polovina 1,5sp) nesmí podlahu stáhnout
+        // pod absolutní minimum - tam už je písmo nečitelné vždy.
+        assertEquals(
+            minTranslationFontSp(1f),
+            readabilityMinFontSp(1f, 3f),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `readability floor without a native estimate falls back to the absolute floor`() {
+        // Bloky bez nativeLineHeightF (odhad nativní velikosti chybí) se chovají jako dřív.
+        assertEquals(minTranslationFontSp(1f), readabilityMinFontSp(1f, null), 0.001f)
+        assertEquals(minTranslationFontSp(1f), readabilityMinFontSp(1f, 0f), 0.001f)
+    }
+
+    @Test
+    fun `readability floor scales down with the reader text setting via preferred size`() {
+        // preferredFontSp už textScale obsahuje (násobí se jím v TranslationLayer) - kdo si
+        // písmo zmenšuje, dostane i úměrně nižší floor. Funkce sama scale neaplikuje,
+        // proto test předává už přenásobenou hodnotu.
+        val scaledPreferred = 14f * 0.7f // simulace textScale 0,7
+        assertEquals(scaledPreferred * 0.5f, readabilityMinFontSp(0.7f, scaledPreferred), 0.001f)
+    }
+
+    @Test
+    fun `raised floor makes the fitter report no-fit instead of microscopic text`() {
+        // Integrační kontrakt, na kterém celá oprava stojí: když se text nevejde ani na
+        // zvednuté podlaze, fitter vrátí přesně podlahu (signál pro truncateToFit v
+        // callerovi) místo aby našel "úspěch" na nečitelné velikosti. Dřív se totéž stávalo
+        // až na 2sp - viz audit str. 5 (10řádká expozice mikroskopická i ve velké bublině).
+        val text = "TENTO PŘÍBĚH SE ODEHRÁVÁ VE SVĚTĚ KDE LIDÉ"
+        val floorSp = 8f // citelnostni floor, jako by preferred bylo 16sp
+        // Box s výškou na jediný řádek podlahového písma (8sp -> řádek 10px, text potřebuje
+        // 2+ řádky ve fakeMeasure) - dlouhý text se do něj při žádné velikosti nad floor
+        // nevejde.
+        val result = fitFontSizeToBox(
+            minFontSp = floorSp,
+            maxFontSp = 36f,
+            boxWidthPx = 120f,
+            maxHeightPx = 15f,
+            measure = { fontSp, maxW -> fakeMeasure(text, fontSp, maxW) },
+        )
+        assertEquals(
+            "nepojmutelný text musí skončit přesně na podlaze (signál k zkrácení), ne na nečitelné velikosti",
+            floorSp,
+            result.fontSp,
+            0.001f,
+        )
+    }
+
+    @Test
+    fun `normal expansion still fits above the floor untouched`() {
+        // Regrese proti přehnanému floor: běžná bublina, kam se překlad vejde na 0,6-0,8x
+        // nativní velikosti (typická expanze CJK->čeština), musí zůstat nedotčená - floor
+        // zasahuje jen u patologických přetečení.
+        val text = "ANO"
+        val floorSp = readabilityMinFontSp(1f, 14f)
+        val result = fitFontSizeToBox(
+            minFontSp = floorSp,
+            maxFontSp = 36f,
+            boxWidthPx = 200f,
+            maxHeightPx = 100f,
+            measure = { fontSp, maxW -> fakeMeasure(text, fontSp, maxW) },
+        )
+        assertTrue(
+            "krátký překlad v prostorné bublině musí zůstat vysoko nad floor (dostal ${result.fontSp}, floor $floorSp)",
+            result.fontSp > floorSp * 1.5f,
+        )
+    }
+
     // ── truncateToFit (WP7 - nouzový post-řez místo uříznutého řádku) ──
 
     @Test

@@ -96,7 +96,7 @@ import com.haise.jiyu.translate.largestInscribedRect
 import com.haise.jiyu.translate.layoutTranslationBlocks
 import com.haise.jiyu.translate.longestIndivisibleRunWidthPx
 import com.haise.jiyu.translate.matchOriginalCase
-import com.haise.jiyu.translate.minTranslationFontSp
+import com.haise.jiyu.translate.readabilityMinFontSp
 import com.haise.jiyu.translate.patchMeanArgb
 import com.haise.jiyu.translate.PatchRect
 import com.haise.jiyu.translate.renderBoxRect
@@ -1122,9 +1122,6 @@ private fun AutoFitTranslatedText(
     }
     val fontFamily = customFontFamily ?: fontFamilyFor(bubbleType)
     val maxFontSp = 36f * textScale
-    // Podlaha se ZÁMĚRNĚ nenásobí textScale nahoru - viz [minTranslationFontSp]. Zvětšené písmo
-    // v nastavení jinak text z malých bublin mazalo, protože přebytek ořízne .clip(clipShape) níž.
-    val minFontSp = minTranslationFontSp(textScale)
 
     // Velikost, jakou mělo písmo v ORIGINÁLU, převedená na sp - viz [fitFontSizeToBox]/
     // [fitTextToShape] parametr preferredFontSp. Řádek o výšce nativeLineHeightF (zlomek výšky
@@ -1144,6 +1141,12 @@ private fun AutoFitTranslatedText(
     } else {
         null
     }
+
+    // Čitelnostní floor (audit yaoshenji ch.2): mikroskopické nečitelné plné znění je horší
+    // než čitelné zkrácení s výpustkou - floor je kotvený zlomkem velikosti originálního
+    // písma, viz [readabilityMinFontSp]. Zvětšené písmo v nastavení podlahu přes textScale
+    // NEZVEDÁ - viz minTranslationFontSp v BubbleTextFit; samotný preferredFontSp už textScale obsahuje.
+    val minFontSp = readabilityMinFontSp(textScale, preferredFontSp)
 
     // Vzorkovaná barva pozadí bubliny může být i tmavá (stínovaný/černý shout box) - černý text
     // na černém pozadí by byl nečitelný, proto volíme barvu textu (a opačnou barvu obrysu)

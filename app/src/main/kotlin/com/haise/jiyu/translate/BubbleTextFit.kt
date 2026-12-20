@@ -169,6 +169,31 @@ fun minTranslationFontSp(textScale: Float): Float =
     (ABSOLUTE_MIN_FONT_SP * textScale).coerceAtMost(ABSOLUTE_MIN_FONT_SP)
 
 /**
+ * Čitelnostní floor autofitu (audit yaoshenji ch.2): podlaha 2sp znamenala, že se fitter
+ * při přetečení zmenšoval beze dně - dlouhé CJK expozice (čeština je 2-3x prostorově
+ * delší než hustá CJK sazba) skončily mikroskopickým nečitelným písmem i ve velkých
+ * bublinách. Nečitelné plné znění je horší než čitelné zkrácení - zkrácení s výpustkou
+ * už pipeline umí ([truncateToFit]) a originál je vždy o klepnutí daleko.
+ *
+ * Floor se kotví k velikosti písma ORIGINÁLU ([preferredFontSp] odhad z nativeLineHeightF),
+ * ne k absolutní konstantě: čtenář originál při té velikosti čte, takže zlomek té velikosti
+ * je smysluplná míra čitelnosti bez ohledu na měřítko zobrazení stránky. Poměr 0,5: překlad
+ * typicky sedí na 0,6-0,8x nativního (expanze CJK->čeština), floor tedy zasahuje jen u
+ * skutečně patologických přetečení, ne u běžné sazby. Bez odhadu nativní velikosti
+ * (preferredFontSp null) zůstává absolutní podlaha - stejné chování jako dřív.
+ *
+ * Interakce s [minTranslationFontSp]: floor je max() obou - uživatelovo zmenšení písma
+ * (textScale<1) ctíme jen do hloubky, kam drží čitelnost vůči originálu.
+ */
+const val READABILITY_FLOOR_RATIO = 0.5f
+
+internal fun readabilityMinFontSp(textScale: Float, preferredFontSp: Float?): Float {
+    val absolute = minTranslationFontSp(textScale)
+    if (preferredFontSp == null || preferredFontSp <= 0f) return absolute
+    return maxOf(absolute, preferredFontSp * READABILITY_FLOOR_RATIO)
+}
+
+/**
  * Šířka nejdelšího NEDĚLITELNÉHO úseku textu - vstup pro [TextMeasurement.longestWordWidthPx],
  * pojistku [fitFontSizeToBox] proti rozseknutí slova uprostřed po písmenech (viz její doc
  * komentář).
