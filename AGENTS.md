@@ -161,6 +161,19 @@ s `thought_level: "xhigh"` (extra effort).
   7řádková expozice příběhu byla SFX a nikdy se nepřeložila. Fix: dominance latinky
   + strukturální brána 25+ písmen nikdy není sfx (count-based — vertikální watermarky
   čtené po znacích mají málo písmen na mnoho řádků a šumem zůstávají).
+- **Rohové watermarky agregátorů OPRAVENY cross-page detekcí (v65)**: watermark typu
+  最新免费漫画/www.baozimh.com je vypálený do rohu každé stránky a OCR ho čte pokaždé
+  jinak zkomolený (長画台/|浸画/漫画) — single-block heuristika ho nechytila (velké
+  glyfy, ne mikrotext; doména přežije jen občas) a dlaždicová detekce taky ne (jeden
+  výskyt za stránku). Str.4 se přeložil jako "DLOUHÝ KRESLÍCÍ STŮL", str.10 "KOMIKSY".
+  `detectCrossPageCornerWatermarks` (nový soubor CrossPageWatermarkDetector.kt) běží
+  v chapter pipeline před výpočtem translatable: kandidáti = bez obrysu + dolní pásmo
+  (centerY>0,84) + přilepené na vodorovný okraj (x0<0,05 nebo x1>0,95); union-find hrana
+  mezi stránkami při podílu sdílených znaků ≥0,5 kratšího; shluk na 3+ stranách →
+  DECORATIVE_NOISE (nepatchuje se, prosvítá). Poučení z analýzy: pozice sama nestačí
+  (obsah se u kraje ocitne), text sám nestačí (OCR zkomoleniny) — teprve kombinace
+  napříč stránkami je bezpečná. Známá mez: interaktivní single-page cesta cross-page
+  kontext nemá — tam watermark přežije (chapter path/prefetch je pokrytý).
 
 ## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
 
