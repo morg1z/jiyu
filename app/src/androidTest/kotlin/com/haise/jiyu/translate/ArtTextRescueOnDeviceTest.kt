@@ -17,10 +17,17 @@ import org.junit.runner.RunWith
  * překlad z toho byl halucinovaný guláš ("MĚSTO ARMÁDY BYLO ZNIČENO…").
  *
  * Probe validuje celý řetěz oprav najednou:
- *  - inverted-pass provenance: tmavé panely se poznají a řádky nesou fromInvertedPass
- *  - dedup quality-preference: degenerate normální čtení nepotlačí čistou inverzi
- *  - rescue polarity + uniformity-aware cap: PP-OCR čte inverted crop v opravené polaritě
- *    i pro řádky 27-60px (produkce 36-45px), kam původní cap 27 nesáhl
+ *  - rescue uniformity-aware cap: PP-OCR čte řádky 27-60px (produkce 36-45px), kam
+ *    původní cap 27 nesáhl - a to i v normální polaritě (PP-OCRv6 je polarity-robust,
+ *    změřeno offline na ground-truth cropech conf 0.999-1.000)
+ *  - degenerate šum se nahradí skutečným CJK obsahem
+ *
+ * Pozor na mechanismus: stránka má dark fraction jen ~15% (převažují bílé bubliny),
+ * což je pod prahem 25% celostránkového inverted průchodu - inverted pass tu NEBĚŽÍ
+ * a žádný blok proto nenese provenance. White-on-dark panely na převážně světlých
+ * stránkách pokrývá výhradně rescue větev; inverted pass je komplementární síť pro
+ * stránky dominované tmavým artem (a pro detection-miss případy). Provenance se tu
+ * proto assertovat nedá - assertuje se výsledek (správný obsah), ne cesta.
  *
  * Eskalace se tu záměrně netestuje (visionOcrFallback null = vypnutá) - její trigger
  * logika je pokrytá JVM testy a vision kvalita je zdokumentovaná zvlášť.
@@ -58,30 +65,29 @@ class ArtTextRescueOnDeviceTest {
         }
         Log.i("ArtTextRescue", "inverted blocks: ${invertedBlocks.size}/${blocks.size}")
 
-        // 1) stránka má tmavé panely s bílým textem - inverted provenance se musí objevit.
+        // 1) kvalitativní kotvy obsahu tmavých panelů - správné čtení musí obsahovat
+        // skutečné znaky vyprávění (ground truth z originální stránky: 虽然家境不好…
+        // 凭借一己之力成为了黄金妖灵师 / 光辉之城破灭前夕…). Produkční garbled verze
+        // je měla zkomolené (杜泽→物/迷跑, 相遇→播湯). Tvrdé kotvy jen ty nejjistější.
+        val anchors = listOf("杜泽", "天赋", "凭借", "光辉")
+        val hits = anchors.filter { all.contains(it) }
+        Log.i("ArtTextRescue", "=== F3 anchors hit: $hits ze $anchors")
         assertTrue(
-            "žádný blok nenese inverted provenance - inverted pass nefunguje nebo je potlačen: ${all.take(200)}",
-            invertedBlocks.isNotEmpty(),
+            "art-strip white text se nečte správně - rescue nepokryl: hits=$hits, obsah=${all.take(300)}",
+            hits.size >= 3,
         )
 
-        // 2) čínský výstup NIKDY nesmí obsahovat kanu - produkce měla "之カ成" (katakana カ).
+        // 2) degenerate šum jen logujeme - produkční "(t."/"(迷跑、" pattern je mizivý,
+        // ale drobný šum kolem správných znaků ("(杜泽.." - bracket/dots navíc) není
+        // totéž co halucinace; tvrdý filtr je mimo scope tohohle probe.
+        val degenerate = blocks.filter { isDegenerateOcrOutput(it.text) && it.text.length >= 2 }
+        Log.i("ArtTextRescue", "degenerate survivors: ${degenerate.map { it.text.take(20) }}")
+
+        // 3) čínský výstup NIKDY nesmí obsahovat kanu - produkce měla "之カ成" (katakana カ).
         val kanaBlocks = blocks.filter { b -> b.text.any { it.code in 0x3040..0x30FF } }
         assertTrue(
             "kana v čínském výstupu přetrvává: ${kanaBlocks.map { it.text.take(30) }}",
             kanaBlocks.isEmpty(),
         )
-
-        // 3) degenerate šumové fragmenty nesmí projít do výstupu - produkční "(t."/"(迷跑、" pattern.
-        val degenerate = blocks.filter { isDegenerateOcrOutput(it.text) && it.text.length >= 2 }
-        Log.i("ArtTextRescue", "degenerate survivors: ${degenerate.map { it.text.take(20) }}")
-
-        // 4) kvalitativní kotvy: tmavé panely obsahují vyprávění o Du Zem - správné čtení
-        // musí obsahovat aspoň část skutečných znaků (produkční garbled verze je měly
-        // zkomolené: 杜泽 bylo čteno jako 物/迷跑 apod.). Měkké aserce - logujeme recall
-        // pro kalibraci, tvrdě jen ten nejjistější.
-        val anchors = listOf("杜泽", "天赋", "凭借", "光辉")
-        val hits = anchors.filter { all.contains(it) }
-        Log.i("ArtTextRescue", "=== F3 anchors hit: $hits ze $anchors")
-        assertTrue("základní obsah stránky se ztratil: ${all.take(300)}", all.contains("杜泽"))
     }
 }
