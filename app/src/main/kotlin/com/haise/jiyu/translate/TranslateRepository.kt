@@ -2796,8 +2796,16 @@ class TranslateRepository @Inject constructor(
          *   a vision eskalace se pro něj už neaktivuje (úspora kvót). Model 21MB
          *   se stahuje on-demand při překladu z čínštiny/Auto. Změna OCR vstupu
          *   → invalidace.
+         * v64: sfx misklasifikace dlouhého CJK obsahu opravena dvojvrstvě - (a) pravidlo
+         *   "CJK interpunkce uvnitř latinského bloku" vyžaduje DOMINANCI latinky: dřív
+         *   stačil jediný latin znak z OCR šumu ("F" místo 几) a celá čínská věta s
+         *   legitimní interpunkcí se označila za šum; (b) strukturální brána - nic s
+         *   25+ písmeny nikdy není zvukový efekt. Audit yaoshenji ch.2 str.5: 7řádková
+         *   expozice příběhu (120 znaků) byla SFX a nikdy se nepřeložila, zatímco
+         *   strukturálně identické narration bloky bez latin znaků prošly.
+         *   Změna klasifikace → invalidace (SFX se cachuje v blocích).
          */
-        internal const val PIPELINE_VERSION = 63
+        internal const val PIPELINE_VERSION = 64
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
