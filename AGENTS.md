@@ -229,6 +229,14 @@ s `thought_level: "xhigh"` (extra effort).
   hvězdičková forma se po překladu vrátí. Lint tokeny ignoruje (1 písmeno < práh 3).
 - Versálkový vstup se lowercasuje před GT (slang/idiomy), český lint zahazuje
   podezřelé výstupy (1/3+ tokenů mimo slovník) — u krátkých textů citlivé.
+- **Korekční slovník recurring typo-patternů (v71)**: GT halucinuje stabilní nečeské
+  tvary napříč stranami (validace v68: DŘÍŽET/DŘÍŘEN→DRŽET, LOWEC/LOWCŮ→LOVEC).
+  Lint je proti nim slepý — zkomolenina se zředí pod třtinový práh. `CzechTypoCorrections`
+  koreguje přesné tvary před lintem i na retry výstupech; bezpečné bez kontextu,
+  protože se mění jen nečeský tvar na český. Záměrně NEkontextuální lowec→lovec:
+  hunter-manhwa je CJK obsah, kde by HUNTER-podmínka nikdy nevstřelila. ASCII-folded
+  tvary bez diakritiky („PRACE") sem nepatří — to je mechanismus celovětní ztráty
+  diakritiky (separátní úkol).
 - mergeNearbyLines: split proplatených výškových clusterů (drama stránky),
   stat-box/emphasis zůstávají; mergeArtCaptionBlocks má bang-veto a gap 0,7 řádku.
 - CJK matice (v51–v56): GT fallback pro novely, zh-TW kód, verbatim echo detekce,
