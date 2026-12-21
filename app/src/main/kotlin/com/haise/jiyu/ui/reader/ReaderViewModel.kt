@@ -1366,6 +1366,44 @@ class ReaderViewModel @Inject constructor(
 
     // ── Načítání kapitoly ────────────────────────────────────────────────────
 
+    /**
+     * Obnovení překladu po reopenu kapitoly (A1.4). Bez něj se "Přeložit kapitolu" po
+     * zavření čtečky resetovalo na OFF a uživatel se vracel k originálům, i když byl
+     * překlad kompletně zkasírovaný - hlášené "překlad zmizel".
+     *
+     * Pravidla (viz repair plan):
+     * - NOVÁ kapitola začíná OFF jako dosud - obnova jen když uživatel překlad v minulosti
+     *   zapnul, což dokazuje existence cache překladu pro aktuální jazykový pár (cache bez
+     *   zapnutého překladu vzniknout nemůže). Pozitivní záměr se proto vůbec neukládá.
+     * - Explicitní vypnutí přepínačem se persistuje (settings klíč per chapterId) a obnovu
+     *   zablokuje - vůle uživatele je silnější než evidence cache.
+     * - Cache musí existovat v AKTUÁLNÍ PIPELINE_VERSION a jazykovém páru - jinak by
+     *   reopen po invalidaci cache (pipeline bump) nebo přepnutí jazyka tiše spálil kvótu
+     *   za retranslaci, o kterou uživatel v téhle konfiguraci nikdy nežádal.
+     * - Obnova znamená ON + startChapterTranslation: zkasírované stránky se ukážou okamžitě
+     *   z cache-hitů (žádná API cena) a nezikasírované zbytky se dopočítají - kontinuita
+     *   stavu, ve kterém čtenář kapitolu opustil.
+     */
+    private fun maybeRestoreTranslateMode(chapter: com.haise.jiyu.data.db.entity.ChapterEntity) {
+        if (_isNovelSource.value) return // novely mají vlastní _novelTranslateMode režim
+        if (_pages.value.isEmpty()) return
+        // Pozn.: záměrně negateujeme na isApiKeyConfigured - keyless lanes (GT/ML Kit/
+        // ovh_direct) překládají bez klíče a zkasírované stránky se zobrazí tak jako tak.
+        viewModelScope.launch {
+            if (settings.isChapterTranslateDisabled(chapter.id)) return@launch
+            val hasCache = translateRepository.hasCachedChapterTranslation(
+                chapter.id, _targetLanguage.value, _sourceLanguage.value,
+            )
+            if (!hasCache) return@launch
+            // Pozdní zápis jen když je pořád otevřená tahle kapitola - loadChapter se může
+            // překlopit (rychlé prev/next) a jinak by se obnovil překlad pro cizí kapitolu.
+            if (_currentChapterId.value != chapter.id) return@launch
+            if (_translateMode.value) return@launch // uživatel/hover stihl zapnout sám
+            _translateMode.value = true
+            startChapterTranslation()
+        }
+    }
+
     private suspend fun loadChapter(id: String) {
         val crossNotice = pendingCrossEditionNotice
         pendingCrossEditionNotice = null
@@ -1591,6 +1629,7 @@ class ReaderViewModel @Inject constructor(
             if (_initialPage.value <= 2 && _hasPrevChapter.value) preloadPrevChapter()
             if (_initialPage.value >= _pages.value.size - 3 && _hasNextChapter.value) preloadNextChapter()
         }
+        maybeRestoreTranslateMode(chapter)
         lastPageChangeMs = System.currentTimeMillis()
         _loading.value = false
         // "Naposledy ctena kapitola" se zapise uz pri OTEVRENI, ne az pri prvnim otoceni
@@ -3246,10 +3285,19 @@ class ReaderViewModel @Inject constructor(
             !_translateMode.value -> {
                 _translateMode.value = true
                 _translationError.value = null
+                // Zopakovatelné zapnutí maže případný dřívější explicitní opt-out (A1.4).
+                currentChapter?.id?.let { id ->
+                    viewModelScope.launch { settings.setChapterTranslateDisabled(id, false) }
+                }
                 startChapterTranslation()
             }
             else -> {
                 _translateMode.value = false
+                // Explicitní vypnutí persistovat - jinak by ho existence cache při reopenu
+                // přehlasila a překlad by se znovu zapnul proti vůli uživatele (A1.4).
+                currentChapter?.id?.let { id ->
+                    viewModelScope.launch { settings.setChapterTranslateDisabled(id, true) }
+                }
                 // Job už nemusí běžet (handoff do pozadí / dokončená kapitola) - stop
                 // přepínače má zastavit i zařazenou práci pro tuto kapitolu.
                 currentChapter?.id?.let(translateQueue::cancel)
@@ -3349,6 +3397,10 @@ class ReaderViewModel @Inject constructor(
         }
         _batchTranslating.value = true
         _showOriginal.value = false
+        // "Přeložit vše" je explicitní zapnutí překladu - maže opt-out obnovy jako toggle (A1.4).
+        currentChapter?.id?.let { id ->
+            viewModelScope.launch { settings.setChapterTranslateDisabled(id, false) }
+        }
         // Vycistit predchozi hlasku - jinak by ji nize v `finally` mohla omylem "prezit" i
         // stara/nesouvisejici chyba a potlacit spravnou hlasku pro TENHLE pokus.
         _translationError.value = null

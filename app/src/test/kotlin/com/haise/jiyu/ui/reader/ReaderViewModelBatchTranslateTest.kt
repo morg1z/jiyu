@@ -572,4 +572,67 @@ class ReaderViewModelBatchTranslateTest {
             translateRepository.translatePage(any(), any(), any(), eq(1), any(), any(), any(), any(), any())
         }
     }
+@Test
+    fun `translate mode restores on reopen when cached translation exists`() = runBlocking {
+        // Jadro A1.4: uzivatel kapitolu prekladal, zavrel reader, vrati se - cache je plna,
+        // ale driv se translateMode resetoval na OFF a preklad "zmizel" z obrazovky.
+        coEvery { translateRepository.hasCachedChapterTranslation(any(), any(), any()) } returns true
+        stubTranslateChapter(0 to listOf(block("Kapitola")), 1 to listOf(block("Druha")))
+
+        val vm = viewModel()
+
+        assertTrue("cache existuje -> rezim se obnovi", vm.translateMode.value)
+    }
+
+    @Test
+    fun `translate mode stays off on reopen when nothing is cached`() = runBlocking {
+        // Nova kapitola zacina OFF - bez cache neni co obnovovat a nesmi se spustit
+        // preklad (palil by kvotu bez explicitniho pozadavku v teto session).
+        coEvery { translateRepository.hasCachedChapterTranslation(any(), any(), any()) } returns false
+
+        val vm = viewModel()
+
+        assertFalse(vm.translateMode.value)
+        coVerify(exactly = 0) {
+            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `explicit user opt-out blocks the restore despite a full cache`() = runBlocking {
+        // Uzivatel preklad vypnul SAM - existence cache nesmi jeho rozhodnuti prehlasit,
+        // jinak by se vypinac choval jako rozbitý (zapina se sam po kazdem reopenu).
+        coEvery { translateRepository.hasCachedChapterTranslation(any(), any(), any()) } returns true
+        coEvery { settings.isChapterTranslateDisabled(any()) } returns true
+
+        val vm = viewModel()
+
+        assertFalse(vm.translateMode.value)
+    }
+
+    @Test
+    fun `turning translation on clears the opt-out so a later reopen restores it`() = runBlocking {
+        // Doplnek persistence smycky: zapnuti musi opt-out smazat, jinak by jedno davne
+        // vypnuti blokovalo obnovu navzdy i kdyz uzivatel znovu preklada.
+        coEvery { translateRepository.hasCachedChapterTranslation(any(), any(), any()) } returns false
+        stubTranslateChapter(0 to listOf(block("Kapitola")))
+
+        val vm = viewModel()
+        vm.toggleTranslate()
+
+        coVerify { settings.setChapterTranslateDisabled("ch1", false) }
+    }
+
+    @Test
+    fun `turning translation off writes the opt-out flag`() = runBlocking {
+        coEvery { translateRepository.hasCachedChapterTranslation(any(), any(), any()) } returns false
+        stubTranslateChapter(0 to listOf(block("Kapitola")))
+
+        val vm = viewModel()
+        vm.toggleTranslate() // ON
+        vm.toggleTranslate() // OFF
+
+        coVerify { settings.setChapterTranslateDisabled("ch1", true) }
+    }
+
 }
