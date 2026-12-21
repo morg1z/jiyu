@@ -59,7 +59,16 @@ class OnDeviceTranslator {
             // Sjednotíme nové řádky, protože nový řádek používáme jako oddělovač dávky.
             val normalized = texts.map { it.replace(NEWLINE, " ").replace(CR, "").trim() }
 
-            val glossaryEntries = prepareGlossary(glossary)
+            // Cenzurované tokeny ("B****") chráníme placeholder substitucí stejně jako
+            // v GT lane - identity záznamy v glosářové mapě, žádný vlastní restore
+            // (viz [CensorTokens] a komentář v GoogleWebTranslateClient).
+            val censorTokens = CensorTokens.extractAll(normalized)
+            val effectiveGlossary = if (censorTokens.isEmpty()) {
+                glossary
+            } else {
+                censorTokens.associateWith { it } + glossary
+            }
+            val glossaryEntries = prepareGlossary(effectiveGlossary)
             val prepared = normalized.map { applyGlossaryPlaceholders(it, glossaryEntries) }
 
             val result = mutableListOf<String?>()
