@@ -288,7 +288,16 @@ s `thought_level: "xhigh"` (extra effort).
   je jen v loadChapter - webtoon segmenty při nekonečném scrollu se neobnovují (follow-up).
   DAO dotaz: TranslatedPageDao.countForChapterLanguage (substr match, ne LIKE - chapterId
   obsahuje %/_ z URL).
-- Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
+- Tempo: změřeno z produkčního logcatu v68 (CSM ch.1, 54 str., keyless zařízení):
+  OCR ~47s/54 str. (už paralelní worker pool), MT 8 dávek × ~9,6s = 77s a DOMINUJE
+  wall-clock — „GT 0,4–1s/batch" platí jen pro happy-path joined batching; produkčně
+  se GT tier sériově řetězí chunky (BATCH_MAX_ITEMS=8) a per-item fallback storm
+  při mismatchi oddělovače (25 bublin ~8s/dávku). Dávky musí být sériové kvůli
+  recentLines kontextu; chunky uvnitř dávky jsou nezávislé.
+  **GT paralelizace (2026-12-21)**: chunky v rámci dávky + per-item fallbacky jedou
+  souběžně, sdílený semafor 3 requesty — wall time dávky z sumy chunků klesne na
+  nejpomalejší chunk bez nárůstu celkového počtu requestů (fair-use invariantní).
+  Bez PIPELINE_VERSION bumpu — výstupy identické, jen rychlejší.
 - **Glosářové návrhy z čtení (A1.1b, DB v58)**: lane-independent extrakce opakovaných
   neslovníkových latin tokenů z OCR zdrojového textu (GlossarySuggestionExtractor) — doplňuje
   LLM new_terms auto-učení, které se keyless/GT čtenářů netýká. Kandidáti se akumulují v
