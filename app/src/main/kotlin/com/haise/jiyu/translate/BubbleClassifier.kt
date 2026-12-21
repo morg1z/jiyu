@@ -558,7 +558,8 @@ object BubbleClassifier {
         val normalized = blocks.map { normalizeForWatermarkMatch(it.text) }
 
         val eligible = normalized.indices.filter {
-            normalized[it].length in WATERMARK_MIN_OVERLAP_CHARS..WATERMARK_MAX_NORMALIZED_LENGTH
+            normalized[it].length in WATERMARK_MIN_OVERLAP_CHARS..WATERMARK_MAX_NORMALIZED_LENGTH &&
+                !isDigitDominated(blocks[it].text)
         }
         if (eligible.size < WATERMARK_CLUSTER_MIN_SIZE) return emptySet()
 
@@ -596,6 +597,24 @@ object BubbleClassifier {
             result += members
         }
         return result
+    }
+
+    /**
+     * Je text dominovaný číslicemi? Takové bloky se z dlaždicové detekce vyjimají -
+     * produkční false positive (audit Chainsaw Man EN ch.1 str.5, v68): stránka počítání
+     * dluhu nese několik částek s OCR záměnou 0->O ("1,200,00o", "300,00O",
+     * "...38,040,000 YEN.", "...GETS ME 6000O YEN A MONTH."). Záměnná normalizace
+     * číslice->písmeno je zkolabuje do vzájemných podposloupností s dírami
+     * ("EOOOOO" z "300,00O" leží uvnitř "EBOAOOOOOYEN" z "38,040,000 YEN") a shluk
+     * 3+ se označil jako dlaždicový vodoznak - číselné bubliny se nikdy nepřeložily
+     * (validace U3/C2). Dlaždicovaný vodoznak scanlation skupiny je ale vždy textový
+     * název/doména - číslicemi dominovaný opakovaný obsah na stránce je data
+     * (částky, míry), ne vodoznak.
+     */
+    private fun isDigitDominated(text: String): Boolean {
+        val digits = text.count { it.isDigit() }
+        val letters = text.count { it.isLetter() }
+        return digits > letters && digits >= 3
     }
 
     /** Písmena+číslice, velká písmena, běžné OCR záměny číslice->písmeno srovnané na společný tvar. */

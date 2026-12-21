@@ -187,6 +187,16 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **Digit-dominance exemption dlaždicové watermark detekce (v75, A2.2 validace v68 U3/C2)**:
+  produkční FP na Chainsaw Man EN ch.1 str.5 (stránka počítání dluhu) - částky s OCR
+  záměnou 0→O se po digit→letter normalizaci zkolabovaly do podposloupností s dírami
+  a dlaždicová detekce je označila jako vodoznak: číselné bubliny (slova nesoucí!
+  „...GETS ME 6000O YEN A MONTH.") se nikdy nepřeložily. Fix: číslicemi dominované
+  bloky (digits > letters) nejsou kandidáti na vodoznak - dlaždicovaný vodoznak je
+  vždy textový název/doména. Holá čísla („1,200,00o") zůstávají noise záměrně -
+  nemají co překládat, GT by je vrátil echem (marodě kvóty). Zdokumentovaná mez:
+  sfx-přiznak v cache vznikl page-level mechanizmem - per-block reprodukce HO NEREPLIKUJE
+  (investigační slepá ulička - dlaždicová detekce potřebuje celou stránku).
 - **Front-matter skip comicsu - credits/copyright/titulky (v74, A1.7 validace v68)**:
   `CreditsPageGuard` řeší překládání redakčního obsahu vydavatele, který má zůstat
   netranslated - audit Chainsaw Man EN ch.1 (weebcentral): fragmenty ratings boxu
