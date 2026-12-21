@@ -158,7 +158,9 @@ jobs:
       # flake, ne signal o diffu - blokoval unrelated PRs (#72, #80). Proto dva behy:
       # (1) hlavni suite BEZ source baliku = blocking gate, (2) jen source balik =
       # non-blocking, vysledky jsou porad videt v reportu a ::warning:: annotaci.
-      # Shell bezi s -eo pipefail, proto rucni exit kody.
+      # Orchestrace je v repo scriptu .github/ci/run-instrumented-tests.sh - runner
+      # spousti kazdy radek `script:` jako separatni sh -c a promenne se neprenaseji
+      # (overeno na behu 50835233068), proto jediny prikaz.
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -167,24 +169,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: |
-            set +e
-            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.notPackage=com.haise.jiyu.source --stacktrace
-            MAIN_RC=$?
-            rm -rf /tmp/results-main
-            cp -r app/build/outputs/androidTest-results/connected /tmp/results-main 2>/dev/null || true
-            ./gradlew connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=com.haise.jiyu.source --stacktrace
-            LIVE_RC=$?
-            if [ $LIVE_RC -ne 0 ]; then
-              echo "::warning::Live source tests (com.haise.jiyu.source) failed - environmental flake: CF-challenged live scraping from datacenter runners, non-blocking by design (backlog E4b)"
-            fi
-            # live xml prejmenuj, at je prekopirovani hlavnich vysledku zpet nepremaze -
-            # v reportu pak jsou obe sady (junit xml nezavisi na nazvu souboru)
-            for f in app/build/outputs/androidTest-results/connected/*.xml; do
-              [ -e "$f" ] && mv "$f" "${f%.xml}-live.xml"
-            done
-            cp -r /tmp/results-main/* app/build/outputs/androidTest-results/connected/ 2>/dev/null || true
-            exit $MAIN_RC
+          script: bash .github/ci/run-instrumented-tests.sh
 
       - name: Upload instrumented test results
         if: always()
