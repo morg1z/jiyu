@@ -2489,14 +2489,8 @@ class ReaderViewModel @Inject constructor(
      * obrázku a stránka zůstala černá (ověřeno na zařízení u MangaHome).
      * U zdrojů bez lazy resolveru je marker no-op (`getImageUrl` vrátí `page.url`).
      */
-    private fun pageDisplayUrl(page: Page, sourceId: String): String {
-        page.imageUrl?.takeIf { it.isNotBlank() }?.let { return it }
-        val url = page.url.takeIf { it.isNotBlank() } ?: return ""
-        // Stránka vložená cross-source gap fillem nese marker DONORA - znovu
-        // nezabalovat, dvojitý fragment by se při decode rozbil.
-        if (LazyPageUrl.isMarked(url)) return url
-        return LazyPageUrl.encode(sourceId, page.index, url)
-    }
+    private fun pageDisplayUrl(page: Page, sourceId: String): String =
+        LazyPageUrl.displayUrlFor(page, sourceId)
 
     // ── Cross-source doplnění mrtvé stránky ("gap fill" za běhu) ──────────────
     //

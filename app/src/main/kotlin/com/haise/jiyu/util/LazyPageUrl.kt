@@ -20,6 +20,19 @@ object LazyPageUrl {
      * rozbil při decodeFragment (fragment je jen jeden, druhý # už je součástí prvního). */
     fun isMarked(url: String): Boolean = url.substringAfter('#', "").startsWith(MARKER)
 
+    /**
+     * URL stránky pro display/prefetch vrstvu - sdílená logika readeru i detail prefetchu
+     * (dřív privátní ReaderViewModel.pageDisplayUrl). Coil cache klíč MUSÍ být identický
+     * ve všech spotřebičích, jinak se prefetch mine: imageUrl pokud už je resolvovaná,
+     * jinak encode lazy markeru (pokud už není označená gap fillem).
+     */
+    fun displayUrlFor(page: com.haise.jiyu.source.Page, sourceId: String): String {
+        page.imageUrl?.takeIf { it.isNotBlank() }?.let { return it }
+        val url = page.url.takeIf { it.isNotBlank() } ?: return ""
+        if (isMarked(url)) return url
+        return encode(sourceId, page.index, url)
+    }
+
     /** Rozbalí marker z Uri fragmentu → (sourceId, index) nebo null. */
     fun decodeFragment(fragment: String?): Pair<String, Int>? {
         if (fragment == null || !fragment.startsWith(MARKER)) return null
