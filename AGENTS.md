@@ -187,6 +187,18 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **Perzistence translateMode per kapitola (A1.4, 2026-12-21)**: reopen čtečky obnoví
+  překlad automaticky - dřív se resetoval na OFF a překlad "mizel" i přes plnou cache.
+  Pravidla: pozitivní záměr se neukládá vůbec (existence cache překladu v aktuálním
+  jazykovém páru + PIPELINE_VERSION je sama důkazem, že uživatel překlad zapnul); persistuje
+  se jen explicitní OPT-OUT (DataStore klíč `chapter_translate_disabled_<id>`, zapisuje
+  vypnutí přepínače, maže zapnutí/"Přeložit vše"). Obnova = ON + startChapterTranslation -
+  zkasírované stránky z cache-hitů (nulová API cena), zbytky se dopočítají (kontinuita).
+  Gate na cache v aktuální verzi/páru je nutný: bez něj by reopen po pipeline bumpu nebo
+  přepnutí jazyka tiše retransloval za kvótu, o kterou nikdo nežádal. Známá mez: obnova
+  je jen v loadChapter - webtoon segmenty při nekonečném scrollu se neobnovují (follow-up).
+  DAO dotaz: TranslatedPageDao.countForChapterLanguage (substr match, ne LIKE - chapterId
+  obsahuje %/_ z URL).
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - **Glosářové návrhy z čtení (A1.1b, DB v58)**: lane-independent extrakce opakovaných
   neslovníkových latin tokenů z OCR zdrojového textu (GlossarySuggestionExtractor) — doplňuje
