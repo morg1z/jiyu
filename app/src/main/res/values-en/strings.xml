@@ -841,6 +841,7 @@
     <string name="reader_translate_all_button">Translate all</string>
     <string name="reader_translating_progress">Translating… %1$d/%2$d</string>
     <string name="reader_translate_page_failed_retry">Translation failed – tap to retry</string>
+    <string name="reader_translate_page_no_text_retry">No text found – tap to retry</string>
     <string name="reader_glossary_title">Translation glossary</string>
     <string name="reader_glossary_desc">Names, techniques, and nicknames will always be translated the same way across every chapter.</string>
     <string name="reader_glossary_translation_placeholder">Translation</string>

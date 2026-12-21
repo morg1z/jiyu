@@ -139,6 +139,7 @@ fun WebtoonReader(
     /** Per-chapter stránky s NEÚSPĚŠNÝM překladem (viz ReaderViewModel.translateFailedPages) -
      *  klíčované chapterId stejně jako translatedPagesByChapter (lokální indexy per segment). */
     translateFailedPagesByChapter: Map<String, Set<Int>> = emptyMap(),
+    translateNoTextPagesByChapter: Map<String, Set<Int>> = emptyMap(),
     /** (chapterId, lokální index) -> retry překladu stránky (ReaderViewModel.retranslatePage). */
     onRetranslatePage: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
     /** Stránka definitivně selhala (retry vyčerpány) - cross-source donor splice
@@ -530,6 +531,7 @@ fun WebtoonReader(
                 onToggleBubbleFlip = onToggleBubbleFlip,
                 onEditBubble = onEditBubble,
                 translateFailedPages = translateFailedPagesByChapter[seg.chapterId] ?: emptySet(),
+                translateNoTextPages = translateNoTextPagesByChapter[seg.chapterId] ?: emptySet(),
                 onRetranslatePage = { index -> onRetranslatePage(seg.chapterId, index) },
                 onPagePermanentlyFailed = { index -> onPagePermanentlyFailed(seg.chapterId, index) },
                 // Per-segment referer - při cross-edition přechodu má navazující segment
@@ -586,6 +588,7 @@ private fun LazyListScope.webtoonSegmentItems(
     onToggleBubbleFlip: (chapterId: String, pageIndex: Int, bubbleIndex: Int) -> Unit,
     onEditBubble: (chapterId: String, pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit,
     translateFailedPages: Set<Int>,
+    translateNoTextPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit,
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit,
     referer: String?,
@@ -610,6 +613,7 @@ private fun LazyListScope.webtoonSegmentItems(
             onToggleBubbleFlip = { pi, bi -> onToggleBubbleFlip(segment.chapterId, pi, bi) },
             onEditBubble = { pi, ot, ct, x, y, cx, cy -> onEditBubble(segment.chapterId, pi, ot, ct, x, y, cx, cy) },
             translationFailed = index in translateFailedPages,
+            translationNoText = index in translateNoTextPages,
             onRetranslate = { onRetranslatePage(index) },
             onPermanentFailure = { onPagePermanentlyFailed(index) },
             referer = referer,
@@ -853,6 +857,8 @@ private fun WebtoonPage(
      *  (viz ReaderViewModel.translateFailedPages); bez něj byla chyba k nerozeznání od
      *  legitimní "stránky bez textu" (hlášená str. 13 Vagabond ch7). */
     translationFailed: Boolean = false,
+    /** true = OCR na stránce nenašlo žádný text (flaky false negative možný) - info chip. */
+    translationNoText: Boolean = false,
     onRetranslate: () -> Unit = {},
     /** Stránka definitivně selhala (image retry vyčerpány / plan timeout / mrtvý řez) -
      *  volající zkusí donor splice z jiného zdroje. */
@@ -1047,6 +1053,14 @@ private fun WebtoonPage(
         }
         if (translateMode && translationFailed) {
             TranslationFailedChip(
+                onRetry = onRetranslate,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp),
+            )
+        }
+        if (translateMode && translationNoText && !translationFailed) {
+            TranslationNoTextChip(
                 onRetry = onRetranslate,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
