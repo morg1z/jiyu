@@ -44,6 +44,9 @@ class TranslateRepository @Inject constructor(
     private val groqClient: GroqTranslateClient,
     private val geminiClient: GeminiTranslateClient,
     private val glossaryRepository: GlossaryRepository,
+    // Nullable + default: testy konstruující repo ručně (14 souborů) nemusí nic měnit;
+    // null = akumulace návrhů vypnutá. Hilt produkci naplní přes @Inject constructor repozitáře.
+    private val glossarySuggestionRepository: GlossarySuggestionRepository? = null,
     private val providerHealth: ProviderHealth,
     private val mangaDao: MangaDao,
     private val dao: TranslatedPageDao,
@@ -1204,10 +1207,37 @@ class TranslateRepository @Inject constructor(
         // dávka + per-chunk upserty + seam-dedup sousedů). Souběžné volání pro
         // jinou kapitolu běží paralelně dál; pro stejnou se počká - výsledek pak
         // dostane z cache, kterou první běh právě zaplnil.
+        // Tee na onPageReady: posbírá OCR zdrojové texty pro extrakci glosářových kandidátů.
+        // Zachycuje cache-hity i čerstvé stránky a je lane-independent (TranslatedBlock.originalText
+        // je zdrojový text bez ohledu na to, který lane překládal) - právě keyless/GT čtenáři
+        // glosář potřebují nejvíc a new_terms auto-učení se jich netýká.
+        val suggestionSourceTexts = java.util.concurrent.ConcurrentLinkedQueue<String>()
+        val teeOnPageReady: suspend (Int, List<TranslatedBlock>) -> Unit = { pageIndex, blocks ->
+            // SFX a art-text (loga/titulky - echo detekce) nejsou zdroj jmen; bez filtru
+            // by se obálky s názvem titulu na každé straně staly top false-positive kandidátem.
+            blocks.forEach { block -> if (!block.isSfx && !block.isArtText) suggestionSourceTexts.add(block.originalText) }
+            onPageReady(pageIndex, blocks)
+        }
         chapterMutex(chapterId).withLock {
-            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, sfxMode, onOcrProgress, onPageFailed, onPageReady)
+            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, sfxMode, onOcrProgress, onPageFailed, teeOnPageReady)
+        }
+        // Extrakce až po úspěšném doběhnutí kapitoly (zrušený překlad nic neakumuluje - příští
+        // dokončený běh posbírá znovu). runCatching: návrhy jsou best-effort nadstavba a nesmí
+        // NIKDY shodit překlad samotný. Per-session dedupe zabraňuje dvojčítání při opakovaném
+        // čtení/retry téže kapitoly; cross-session přečtení počítá znovu (dokumentovaná
+        // aproximace v GlossarySuggestionEntity.chapterRunCount).
+        val suggestionRepo = glossarySuggestionRepository
+        if (suggestionRepo != null && suggestionExtractionDone.add(chapterId)) {
+            runCatching {
+                val glossarySources = glossaryFor(mangaId, targetLanguage).keys.mapTo(mutableSetOf()) { it.lowercase() }
+                val candidates = extractGlossaryCandidates(suggestionSourceTexts.toList(), enFullWordlist(), glossarySources)
+                if (candidates.isNotEmpty()) suggestionRepo.mergeChapterCandidates(mangaId, candidates)
+            }
         }
     }
+
+    /** Kapitoly, pro které už tato session zapracovala glosářové kandidáty - viz translateChapter. */
+    private val suggestionExtractionDone = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /** Tělo [translateChapter] - běží už pod per-chapter mutexem, viz wrapper výše. */
     private suspend fun translateChapterSerialized(
