@@ -84,6 +84,8 @@ fun NovelContent(
     onAddGlossaryEntry: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onRemoveGlossaryEntry: (GlossaryEntity) -> Unit = {},
     onToggleGlossaryProtectExact: (GlossaryEntity) -> Unit = {},
+    glossarySuggestions: List<com.haise.jiyu.data.db.entity.GlossarySuggestionEntity> = emptyList(),
+    onDismissGlossarySuggestion: (com.haise.jiyu.data.db.entity.GlossarySuggestionEntity) -> Unit = {},
     pageCurlEnabled: Boolean = false,
     curlStyle: String = com.haise.jiyu.settings.CurlStyleSetting.CLASSIC,
     autoNextChapter: Boolean = false,
@@ -237,6 +239,8 @@ fun NovelContent(
                 onAdd = onAddGlossaryEntry,
                 onRemove = onRemoveGlossaryEntry,
                 onToggleProtectExact = onToggleGlossaryProtectExact,
+                suggestions = glossarySuggestions,
+                onDismissSuggestion = onDismissGlossarySuggestion,
                 onDismiss = { showGlossarySheet = false },
             )
         }

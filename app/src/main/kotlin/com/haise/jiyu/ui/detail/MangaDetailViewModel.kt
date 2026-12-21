@@ -88,6 +88,8 @@ class MangaDetailViewModel @Inject constructor(
     private val networkMonitor: NetworkMonitor,
     private val notesRepository: MangaNotesRepository,
     private val glossaryRepository: GlossaryRepository,
+    // Nullable: návrhy jsou nadstavba - bez repozitáře (ruční konstrukce v testech) se nezobrazí.
+    private val glossarySuggestionRepository: com.haise.jiyu.translate.GlossarySuggestionRepository? = null,
     private val settings: com.haise.jiyu.settings.SettingsRepository,
     private val aniListRepository: AniListRepository,
     private val malRepository: MalRepository,
@@ -544,7 +546,21 @@ class MangaDetailViewModel @Inject constructor(
         // Limit delky/poctu slov - bez nej tenhle primy DAO zapis obchazel jediny filtr v
         // appce (isPlausibleGlossaryTerm se aplikuje jen na modelem navrzene terminy), takze
         // sem slo rucne vlozit cokoli libovolne dlouheho, co pak jde do promptu (nahlaseno v auditu).
-        viewModelScope.launch { glossaryRepository.addManual(mangaId, source, target, targetLanguage, protectExact) }
+        viewModelScope.launch {
+            glossaryRepository.addManual(mangaId, source, target, targetLanguage, protectExact)
+            // Přijetí návrhu = ruční přidání stejného pojmu (viz ReaderViewModel.addGlossaryEntry).
+            glossarySuggestionRepository?.consumeIfSuggested(mangaId, source)
+        }
+    }
+
+    /** Strojem navržené kandidáty do glosáře (viz extractGlossaryCandidates) pro surfacing v detailu. */
+    val glossarySuggestions: StateFlow<List<com.haise.jiyu.data.db.entity.GlossarySuggestionEntity>> =
+        (glossarySuggestionRepository?.observePending(mangaId) ?: kotlinx.coroutines.flow.flowOf(emptyList()))
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Trvale zamítne návrh - už se nenabídne (v1). */
+    fun dismissGlossarySuggestion(suggestion: com.haise.jiyu.data.db.entity.GlossarySuggestionEntity) {
+        viewModelScope.launch { glossarySuggestionRepository?.dismiss(suggestion) }
     }
 
     fun removeGlossaryEntry(entry: GlossaryEntity) = viewModelScope.launch { glossaryRepository.delete(entry) }

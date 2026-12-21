@@ -836,6 +836,8 @@
     <string name="reader_glossary_translation_placeholder">Traduction</string>
     <string name="reader_glossary_add_button">Ajouter (%1$s)</string>
     <string name="reader_glossary_empty">Pas encore de termes dans le glossaire.</string>
+    <string name="reader_glossary_suggestions_title">Suggestions de lecture – touchez pour préremplir</string>
+    <string name="reader_glossary_suggestion_dismiss">Ignorer la suggestion</string>
     <string name="reader_glossary_protect_label">Ne pas fléchir (exact)</string>
     <string name="reader_glossary_protect_on_description">Terme protégé contre la flexion - appuyer pour désactiver</string>
     <string name="reader_glossary_protect_off_description">Le terme peut être fléchi - appuyer pour protéger son orthographe exacte</string>

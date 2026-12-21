@@ -134,6 +134,7 @@ fun ReaderScreen(
     val novelTranslatedText  by viewModel.novelTranslatedText.collectAsStateWithLifecycle()
     val novelTranslating     by viewModel.novelTranslating.collectAsStateWithLifecycle()
     val glossary             by viewModel.glossary.collectAsStateWithLifecycle()
+    val glossarySuggestions by viewModel.glossarySuggestions.collectAsStateWithLifecycle()
     val chapterComments       by viewModel.chapterComments.collectAsStateWithLifecycle()
     val commentsLoading       by viewModel.commentsLoading.collectAsStateWithLifecycle()
     val commentsSupported     by viewModel.commentsSupported.collectAsStateWithLifecycle()
@@ -312,6 +313,8 @@ fun ReaderScreen(
                 onAddGlossaryEntry = { source, target, protectExact -> viewModel.addGlossaryEntry(source, target, protectExact) },
                 onToggleGlossaryProtectExact = { viewModel.toggleGlossaryProtectExact(it) },
                 onRemoveGlossaryEntry = { viewModel.removeGlossaryEntry(it) },
+                glossarySuggestions = glossarySuggestions,
+                onDismissGlossarySuggestion = { viewModel.dismissGlossarySuggestion(it) },
                 pageCurlEnabled = pageCurlEnabled,
                 curlStyle = curlStyle,
                 autoNextChapter = autoNextChapter,
@@ -472,6 +475,8 @@ fun ReaderScreen(
                 onAddGlossaryEntry = { source, target, protectExact -> viewModel.addGlossaryEntry(source, target, protectExact) },
                 onToggleGlossaryProtectExact = { viewModel.toggleGlossaryProtectExact(it) },
                 onRemoveGlossaryEntry = { viewModel.removeGlossaryEntry(it) },
+                glossarySuggestions = glossarySuggestions,
+                onDismissGlossarySuggestion = { viewModel.dismissGlossarySuggestion(it) },
                 chapterComments = chapterComments,
                 commentsLoading = commentsLoading,
                 commentsSupported = commentsSupported,

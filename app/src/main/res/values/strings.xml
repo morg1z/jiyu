@@ -907,6 +907,8 @@
     <string name="reader_glossary_translation_placeholder">Překlad</string>
     <string name="reader_glossary_add_button">Přidat (%1$s)</string>
     <string name="reader_glossary_empty">Zatím žádné pojmy ve slovníku.</string>
+    <string name="reader_glossary_suggestions_title">Návrhy z čtení – klepnutím předvyplníš pojem</string>
+    <string name="reader_glossary_suggestion_dismiss">Zamítnout návrh</string>
     <string name="reader_glossary_protect_label">Nesklonovat (přesně)</string>
     <string name="reader_glossary_protect_on_description">Pojem je chráněný před ohýbáním - klepnutím zruší</string>
     <string name="reader_glossary_protect_off_description">Pojem se může skloňovat - klepnutím ochrání přesné znění</string>

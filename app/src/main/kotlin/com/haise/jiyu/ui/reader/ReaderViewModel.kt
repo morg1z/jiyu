@@ -147,6 +147,9 @@ class ReaderViewModel @Inject constructor(
     private val historyRepository: HistoryRepository,
     private val trackerSyncCoordinator: TrackerSyncCoordinator,
     private val glossaryRepository: GlossaryRepository,
+    // Nullable: glosářové návrhy jsou nadstavba - bez repozitáře (ruční konstrukce v testech)
+    // se prostě nezobrazí. Hilt produkci naplní.
+    private val glossarySuggestionRepository: com.haise.jiyu.translate.GlossarySuggestionRepository? = null,
     private val sleepTimerManager: SleepTimerManager,
     private val networkMonitor: com.haise.jiyu.util.NetworkMonitor,
     private val errorActionHandler: com.haise.jiyu.source.ErrorActionHandler,
@@ -769,7 +772,26 @@ class ReaderViewModel @Inject constructor(
         val mangaId = currentManga?.id ?: currentChapter?.mangaId ?: return
         if (source.isBlank() || target.isBlank()) return
         val lang = _targetLanguage.value
-        viewModelScope.launch { glossaryRepository.addManual(mangaId, source, target, lang, protectExact) }
+        viewModelScope.launch {
+            glossaryRepository.addManual(mangaId, source, target, lang, protectExact)
+            // Přijetí návrhu = ruční přidání stejného pojmu - návrh se consumuje bez ohledu
+            // na to, jestli vznikl klepnutím na chip nebo napsáním z hlavy (idempotentní).
+            glossarySuggestionRepository?.consumeIfSuggested(mangaId, source)
+        }
+    }
+
+    /** Strojem navržené kandidáty do glosáře pro aktuální mangu - viz [GlossaryBottomSheet]. */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val glossarySuggestions: StateFlow<List<com.haise.jiyu.data.db.entity.GlossarySuggestionEntity>> = _currentMangaId
+        .flatMapLatest { mangaId ->
+            if (mangaId == null || glossarySuggestionRepository == null) flowOf(emptyList())
+            else glossarySuggestionRepository.observePending(mangaId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /** Trvale zamítne návrh - už se nenabídne (v1), viz GlossarySuggestionEntity. */
+    fun dismissGlossarySuggestion(suggestion: com.haise.jiyu.data.db.entity.GlossarySuggestionEntity) {
+        viewModelScope.launch { glossarySuggestionRepository?.dismiss(suggestion) }
     }
 
     /** Přepne [GlossaryEntity.protectExact] na existujícím záznamu - viz [GlossaryBottomSheet]. */

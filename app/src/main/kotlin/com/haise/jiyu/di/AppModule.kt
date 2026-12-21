@@ -11,6 +11,7 @@ import com.haise.jiyu.data.db.CategoryDao
 import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.CustomSourceDao
 import com.haise.jiyu.data.db.GlossaryDao
+import com.haise.jiyu.data.db.GlossarySuggestionDao
 import com.haise.jiyu.data.db.MangaDao
 import com.haise.jiyu.data.db.MangaNoteDao
 import com.haise.jiyu.data.db.MangaTagDao
@@ -644,6 +645,7 @@ object AppModule {
     @Provides fun provideTranslatedPageDao(db: AppDatabase): TranslatedPageDao = db.translatedPageDao()
     @Provides fun provideTranslatedNovelDao(db: AppDatabase): TranslatedNovelDao = db.translatedNovelDao()
     @Provides fun provideGlossaryDao(db: AppDatabase): GlossaryDao = db.glossaryDao()
+    @Provides fun provideGlossarySuggestionDao(db: AppDatabase): GlossarySuggestionDao = db.glossarySuggestionDao()
     @Provides fun provideManualTranslationDao(db: AppDatabase): com.haise.jiyu.data.db.ManualTranslationDao = db.manualTranslationDao()
     @Provides fun provideCategoryDao(db: AppDatabase): CategoryDao = db.categoryDao()
     @Provides fun provideCustomSourceDao(db: AppDatabase): CustomSourceDao = db.customSourceDao()
