@@ -111,6 +111,8 @@ fun MangaPageCurlReader(
     translateFailedPages: Set<Int> = emptySet(),
     translateNoTextPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
+    /** Index -> obrázek se načetl nad failed stránkou - auto retry (viz MangaGroupContent). */
+    onImageReadyRetryFailed: (pageIndex: Int) -> Unit = {},
     /** Stejný význam jako v MangaReader - donor splice pro mrtvou stránku. */
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit = {},
     // Viz RetryableAsyncImage.referer.
@@ -522,6 +524,7 @@ fun MangaPageCurlReader(
                     translateFailedPages = translateFailedPages,
                     translateNoTextPages = translateNoTextPages,
                     onRetranslatePage = onRetranslatePage,
+                    onImageReadyRetryFailed = onImageReadyRetryFailed,
                     onPagePermanentlyFailed = onPagePermanentlyFailed,
                     onAllImagesLoaded = { currentLoaded = it },
                     disableCrossfade = true,
@@ -570,6 +573,7 @@ fun MangaPageCurlReader(
                         translateFailedPages = translateFailedPages,
                     translateNoTextPages = translateNoTextPages,
                         onRetranslatePage = onRetranslatePage,
+                        onImageReadyRetryFailed = onImageReadyRetryFailed,
                         onPagePermanentlyFailed = onPagePermanentlyFailed,
                         onAllImagesLoaded = { nextLoaded = it },
                         disableCrossfade = true,
@@ -603,6 +607,7 @@ fun MangaPageCurlReader(
                         translateFailedPages = translateFailedPages,
                     translateNoTextPages = translateNoTextPages,
                         onRetranslatePage = onRetranslatePage,
+                        onImageReadyRetryFailed = onImageReadyRetryFailed,
                         onPagePermanentlyFailed = onPagePermanentlyFailed,
                         onAllImagesLoaded = { prevLoaded = it },
                         disableCrossfade = true,

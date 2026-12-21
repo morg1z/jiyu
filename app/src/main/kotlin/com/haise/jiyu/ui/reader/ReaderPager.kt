@@ -134,6 +134,10 @@ fun MangaReader(
     translateNoTextPages: Set<Int> = emptySet(),
     /** Plochý index -> retry překladu stránky (ReaderContent mapuje na chapterId+lokální). */
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
+    /** Plochý index -> obrázek stránky se právě načetl a stránka je v translateFailedPages -
+     *  ReaderViewModel zkusí překlad znovu automaticky (session-once guard, viz
+     *  autoRetranslateOnImageReady) - dead-page scénář se tak opraví sám bez klepnutí. */
+    onImageReadyRetryFailed: (pageIndex: Int) -> Unit = {},
     /** Plochý index stránky, co definitivně selhala - cross-source donor splice
      *  (ReaderContent mapuje na chapterId+lokální jako onRetranslatePage). */
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit = {},
@@ -451,6 +455,7 @@ fun MangaReader(
                     translateFailedPages = translateFailedPages,
                     translateNoTextPages = translateNoTextPages,
                     onRetranslatePage = onRetranslatePage,
+                    onImageReadyRetryFailed = onImageReadyRetryFailed,
                     onPagePermanentlyFailed = onPagePermanentlyFailed,
                     // Globalni crossfade(true) prehrava ~300ms fade i u stranek z DISK cache
                     // (fade preskoci jen memory-cache hit) - prefetched stranky pak na kazdem
@@ -481,6 +486,9 @@ fun MangaGroupContent(
     /** Indexy stránek bez detekovaného textu (flaky OCR false negative) - info chip. */
     translateNoTextPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
+    /** Index stránky v `pages`, jejíž obrázek se právě načetl a je označená jako failed -
+     *  auto retry (viz ReaderViewModel.autoRetranslateOnImageReady). */
+    onImageReadyRetryFailed: (pageIndex: Int) -> Unit = {},
     /** Index stránky v `pages`, co vyčerpala retry - donor splice (viz ReaderViewModel). */
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit = {},
     // Viz RetryableAsyncImage.onLoadedChange - curl čtečky tímhle poznají, kdy je bezpečné
@@ -497,6 +505,12 @@ fun MangaGroupContent(
         var intrinsicSize by remember(pages[indices[0]]) { mutableStateOf<Size?>(null) }
         var imageLoaded by remember(pages[indices[0]]) { mutableStateOf(false) }
         LaunchedEffect(imageLoaded) { onAllImagesLoaded(imageLoaded) }
+        // Dead-page auto-retry (validace: černá stránka + marný translation chip): obrázek se
+        // právě podařilo načíst a stránka je označená jako failed -> selhání nejspíš bylo jen
+        // dočasně mrtvá bitmapa při hromadném překladu, ne chyba překladu. VM hlídá session-once.
+        LaunchedEffect(imageLoaded, translateFailedPages) {
+            if (imageLoaded && indices[0] in translateFailedPages) onImageReadyRetryFailed(indices[0])
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val containerWidth = maxWidth
             val containerHeight = maxHeight
@@ -540,7 +554,11 @@ fun MangaGroupContent(
                     // Překlad stránky SELHAL (OCR error / provider nedal výsledek) -
                     // bez chipu vypadala jako "bez textu" a šlo to jen přes celkový
                     // retry kapitoly. Vidět jen v translate módu.
-                    if (indices[0] in translateFailedPages) {
+                    // Chipy se ukazují až nad NAČTENÝM obrázkem (stejné pravidlo jako overlay
+                    // výše) - nad mrtvou/černou stránkou je translation chip jen zavádějící
+                    // šum: retry překladu bez bitmapy nemůže uspět a správný signál je image
+                    // error UI s vlastním retry (validace C1b - dead pages).
+                    if (imageLoaded && indices[0] in translateFailedPages) {
                         TranslationFailedChip(
                             onRetry = { onRetranslatePage(indices[0]) },
                             modifier = Modifier
@@ -550,7 +568,7 @@ fun MangaGroupContent(
                     }
                     // no-text je slabší signál než selhání - mutually exclusive outcomes,
                     // ale mapy jsou nezávislé, tak při kolizi vyhrává silnější fail chip.
-                    if (indices[0] in translateNoTextPages && indices[0] !in translateFailedPages) {
+                    if (imageLoaded && indices[0] in translateNoTextPages && indices[0] !in translateFailedPages) {
                         TranslationNoTextChip(
                             onRetry = { onRetranslatePage(indices[0]) },
                             modifier = Modifier
@@ -571,6 +589,11 @@ fun MangaGroupContent(
             ordered.forEachIndexed { i, idx ->
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxSize()) {
                     var pageIntrinsicSize by remember(pages[idx]) { mutableStateOf<Size?>(null) }
+                    // Stejný dead-page auto-retry jako single-page cesta výše - session-once
+                    // guard je ve ViewModelu.
+                    LaunchedEffect(loadedFlags[i], translateFailedPages) {
+                        if (loadedFlags[i] && idx in translateFailedPages) onImageReadyRetryFailed(idx)
+                    }
                     RetryableAsyncImage(
                         url = pages[idx],
                         contentDescription = stringResource(R.string.reader_page_content_desc, idx + 1),
@@ -602,7 +625,8 @@ fun MangaGroupContent(
                                 onEditBubble = onEditBubble,
                             )
                         }
-                        if (idx in translateFailedPages) {
+                        // Gating na načtený obrázek - viz single-page cesta (validace C1b).
+                        if (loadedFlags[i] && idx in translateFailedPages) {
                             TranslationFailedChip(
                                 onRetry = { onRetranslatePage(idx) },
                                 modifier = Modifier
@@ -610,7 +634,7 @@ fun MangaGroupContent(
                                     .padding(bottom = 16.dp),
                             )
                         }
-                        if (idx in translateNoTextPages && idx !in translateFailedPages) {
+                        if (loadedFlags[i] && idx in translateNoTextPages && idx !in translateFailedPages) {
                             TranslationNoTextChip(
                                 onRetry = { onRetranslatePage(idx) },
                                 modifier = Modifier

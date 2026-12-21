@@ -142,6 +142,9 @@ fun WebtoonReader(
     translateNoTextPagesByChapter: Map<String, Set<Int>> = emptyMap(),
     /** (chapterId, lokální index) -> retry překladu stránky (ReaderViewModel.retranslatePage). */
     onRetranslatePage: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
+    /** (chapterId, lokální index) -> obrázek se načetl nad failed stránkou - auto retry
+     *  (viz ReaderViewModel.autoRetranslateOnImageReady). */
+    onImageReadyRetryFailed: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
     /** Stránka definitivně selhala (retry vyčerpány) - cross-source donor splice
      *  (viz ReaderViewModel.onPagePermanentlyFailed). */
     onPagePermanentlyFailed: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
@@ -533,6 +536,7 @@ fun WebtoonReader(
                 translateFailedPages = translateFailedPagesByChapter[seg.chapterId] ?: emptySet(),
                 translateNoTextPages = translateNoTextPagesByChapter[seg.chapterId] ?: emptySet(),
                 onRetranslatePage = { index -> onRetranslatePage(seg.chapterId, index) },
+                onImageReadyRetryFailed = { index -> onImageReadyRetryFailed(seg.chapterId, index) },
                 onPagePermanentlyFailed = { index -> onPagePermanentlyFailed(seg.chapterId, index) },
                 // Per-segment referer - při cross-edition přechodu má navazující segment
                 // jinou domovskou URL než právě aktivní kapitola (zabrání 403 při prefetchi).
@@ -590,6 +594,7 @@ private fun LazyListScope.webtoonSegmentItems(
     translateFailedPages: Set<Int>,
     translateNoTextPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit,
+    onImageReadyRetryFailed: (pageIndex: Int) -> Unit = {},
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit,
     referer: String?,
     placeholderAspectRatio: Float,
@@ -615,6 +620,7 @@ private fun LazyListScope.webtoonSegmentItems(
             translationFailed = index in translateFailedPages,
             translationNoText = index in translateNoTextPages,
             onRetranslate = { onRetranslatePage(index) },
+            onImageReadyRetryFailed = { onImageReadyRetryFailed(index) },
             onPermanentFailure = { onPagePermanentlyFailed(index) },
             referer = referer,
             placeholderAspectRatio = placeholderAspectRatio,
@@ -860,6 +866,9 @@ private fun WebtoonPage(
     /** true = OCR na stránce nenašlo žádný text (flaky false negative možný) - info chip. */
     translationNoText: Boolean = false,
     onRetranslate: () -> Unit = {},
+    /** Obrázek řezu se právě načetl a stránka je translationFailed - auto retry překladu
+     *  (session-once guard ve ViewModelu, viz dead-page validace C1b). */
+    onImageReadyRetryFailed: () -> Unit = {},
     /** Stránka definitivně selhala (image retry vyčerpány / plan timeout / mrtvý řez) -
      *  volající zkusí donor splice z jiného zdroje. */
     onPermanentFailure: () -> Unit = {},
@@ -925,6 +934,12 @@ private fun WebtoonPage(
     // Namereny sirka/vyska pomer realne stranky slouzi jako odhad vysky placeholdru
     // u dosud nenactenych stranek (viz placeholderAspectRatio vyse) - cim vernejsi
     // placeholder, tim mensi posuv obsahu, kdyz se stranka doloaduje.
+    // Dead-page auto-retry - stejný mechanismus jako pager (viz MangaGroupContent):
+    // selhání stránky při hromadném překladu bývá jen dočasně mrtvá bitmapa; jakmile se řez
+    // zobrazí, zkusí se překlad sám (VM guard = max 1 auto pokus za session).
+    LaunchedEffect(imageLoaded, translationFailed) {
+        if (imageLoaded && translationFailed) onImageReadyRetryFailed()
+    }
     LaunchedEffect(imageLoaded, size) {
         if (imageLoaded && size.width > 0 && size.height > 0) {
             onPageAspectMeasured(size.width.toFloat() / size.height.toFloat())
@@ -1051,7 +1066,9 @@ private fun WebtoonPage(
                 onEditBubble = onEditBubble,
             )
         }
-        if (translateMode && translationFailed) {
+        // Nad mrtvým/nesnaženým řezem chip neukazovat - retry překladu bez bitmapy je
+        // marný a správný signál je image error UI (validace C1b dead pages).
+        if (translateMode && imageLoaded && translationFailed) {
             TranslationFailedChip(
                 onRetry = onRetranslate,
                 modifier = Modifier
@@ -1059,7 +1076,7 @@ private fun WebtoonPage(
                     .padding(bottom = 12.dp),
             )
         }
-        if (translateMode && translationNoText && !translationFailed) {
+        if (translateMode && imageLoaded && translationNoText && !translationFailed) {
             TranslationNoTextChip(
                 onRetry = onRetranslate,
                 modifier = Modifier
