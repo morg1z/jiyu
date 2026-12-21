@@ -358,6 +358,7 @@ fun ReaderBottomPanel(
     onTranslateAll: () -> Unit,
     onCancelBatch: () -> Unit,
     translationProgress: TranslationProgress?,
+    nextChapterPreloading: Boolean = false,
     hasPrevChapter: Boolean,
     onNavigatePrev: () -> Unit,
     hasNextChapter: Boolean,
@@ -521,6 +522,7 @@ fun ReaderBottomPanel(
                 onTranslateAll = onTranslateAll,
                 onCancelBatch = onCancelBatch,
                 translationProgress = translationProgress,
+                nextChapterPreloading = nextChapterPreloading,
                 panelMode = panelMode,
                 onTogglePanelMode = onTogglePanelMode,
                 onSleepTimerClick = onSleepTimerClick,
@@ -560,6 +562,7 @@ private fun ReaderAdvancedSheetContent(
     onTranslateAll: () -> Unit,
     onCancelBatch: () -> Unit,
     translationProgress: TranslationProgress?,
+    nextChapterPreloading: Boolean = false,
     panelMode: Boolean,
     onTogglePanelMode: () -> Unit,
     onSleepTimerClick: () -> Unit,
@@ -864,6 +867,25 @@ private fun ReaderAdvancedSheetContent(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     color = Color(0xFF4FC3F7),
                     trackColor = Color.White.copy(alpha = 0.2f),
+                )
+            }
+        }
+
+        // D1 - surfacing ticheho prefetchu: pristi kapitola se prave preklada na pozadi,
+        // prechod na ni pak bude bez cekani. Ciste informativni, zadna interakce.
+        if (nextChapterPreloading && translationProgress == null) {
+            Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    TablerIcons.Language,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.5f),
+                    modifier = Modifier.size(14.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    stringResource(R.string.reader_next_chapter_preloading),
+                    color = Color.White.copy(alpha = 0.5f),
+                    style = MaterialTheme.typography.labelMedium,
                 )
             }
         }

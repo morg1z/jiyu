@@ -59,6 +59,7 @@ fun ReaderContent(
     currentPage: Int,
     translateMode: Boolean,
     translationProgress: TranslationProgress?,
+    nextChapterPreloading: Boolean = false,
     translatedPages: Map<Int, List<TranslatedBlock>>,
     // Jen pro WebtoonReader - viz ReaderViewModel._translatedPagesByChapter.
     translatedPagesByChapter: Map<String, Map<Int, List<TranslatedBlock>>> = emptyMap(),
@@ -531,6 +532,7 @@ fun ReaderContent(
                     onTranslateAll = onTranslateAll,
                     onCancelBatch = onCancelBatch,
                     translationProgress = translationProgress,
+                    nextChapterPreloading = nextChapterPreloading,
                     hasPrevChapter = hasPrevChapter,
                     onNavigatePrev = onNavigatePrev,
                     hasNextChapter = hasNextChapter,
