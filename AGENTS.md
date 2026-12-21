@@ -73,6 +73,13 @@ architektury projektu.
 **PRs piš VŽDY anglicky** (title, body, komentáře, review — uživatel opakovaně
 připomínal; konverzace samotná je česky, ale cokoli jde na GitHub je anglicky).
 
+**PRs malé a inkrementální** (pravidlo uživatele 2026-12-21) — jedna oprava/feature
+= jeden PR proti masteru, merguje se postupně. Žádné velké kumulované PRs. Proxy
+deploy postup: supabase MCP `deploy_edge_function` (files name `translate-proxy/index.ts`,
+entrypoint `translate-proxy/index.ts` — NE holé `index.ts`!), pak verifikace přes
+`get_edge_function` byte-for-byte sha256 proti lokálnímu souboru. supabase CLI není
+na stroji přihlášené — MCP je jediná cesta.
+
 Náročné úkoly (překlady, OCR/LaMa evaluace a podobné heavy lifting) deleguj
 v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).

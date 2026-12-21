@@ -78,36 +78,18 @@ class OnDeviceTranslator {
         }
     }
 
-    private fun prepareGlossary(glossary: Map<String, String>): List<GlossaryEntry> {
-        if (glossary.isEmpty()) return emptyList()
-        // Nejdřív nejdelší termíny, aby kratší nezničily podslova delších.
-        return glossary.entries
-            .sortedByDescending { it.key.length }
-            .mapIndexed { index, entry ->
-                GlossaryEntry(
-                    source = entry.key,
-                    target = entry.value,
-                    placeholder = "__G${index}__",
-                )
-            }
-    }
+    // Substituce/obnova glosářových pojmů je od 2026-12-21 sdílená s Google Web lanem
+    // v [MtGlossaryPlaceholders] - obě lanes měly stejný bug (case-sensitive shoda
+    // nechala all-caps lettering bez ochrany → produkční POPOCHITA/BOCHITĚ/DEDENJI,
+    // validace v68 U1) a fix se nesmí znovu rozejít.
+    private fun prepareGlossary(glossary: Map<String, String>) = MtGlossaryPlaceholders.prepare(glossary)
 
-    private fun applyGlossaryPlaceholders(text: String, entries: List<GlossaryEntry>): String {
-        if (entries.isEmpty()) return text
-        var result = text
-        for (entry in entries) {
-            result = result.replace(entry.source, entry.placeholder)
-        }
-        return result
-    }
+    private fun applyGlossaryPlaceholders(text: String, entries: List<MtGlossaryPlaceholders.Entry>) =
+        MtGlossaryPlaceholders.substitute(text, entries)
 
-    private fun restoreGlossary(text: String, entries: List<GlossaryEntry>): String? {
+    private fun restoreGlossary(text: String, entries: List<MtGlossaryPlaceholders.Entry>): String? {
         if (text.isBlank()) return null
-        var result = text
-        for (entry in entries) {
-            result = result.replace(entry.placeholder, entry.target)
-        }
-        return result.takeIf { it.isNotBlank() }
+        return MtGlossaryPlaceholders.restore(text, entries).takeIf { it.isNotBlank() }
     }
 
     private fun chunkTexts(texts: List<String>): List<List<String>> {
@@ -131,7 +113,7 @@ class OnDeviceTranslator {
     private suspend fun translateChunk(
         translator: Translator,
         chunk: List<String>,
-        entries: List<GlossaryEntry>,
+        entries: List<MtGlossaryPlaceholders.Entry>,
     ): List<String?> {
         val joined = chunk.joinToString(ITEM_SEPARATOR)
         return try {
@@ -152,7 +134,7 @@ class OnDeviceTranslator {
     private suspend fun safeTranslateOne(
         translator: Translator,
         text: String,
-        entries: List<GlossaryEntry>,
+        entries: List<MtGlossaryPlaceholders.Entry>,
     ): String? {
         if (text.isBlank()) return null
         return try {
@@ -233,11 +215,6 @@ class OnDeviceTranslator {
         else -> null
     }
 
-    private data class GlossaryEntry(
-        val source: String,
-        val target: String,
-        val placeholder: String,
-    )
 
     companion object {
         private const val TAG = "OnDeviceTranslator"

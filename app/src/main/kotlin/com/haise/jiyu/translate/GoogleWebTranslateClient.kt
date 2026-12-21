@@ -125,7 +125,7 @@ class GoogleWebTranslateClient @Inject constructor(
         chunk: List<String>,
         sourceCode: String,
         targetCode: String,
-        entries: List<GlossaryEntry>,
+        entries: List<MtGlossaryPlaceholders.Entry>,
     ): List<String?>? {
         val joined = chunk.joinToString(ITEM_SEPARATOR)
         for (attempt in 0..1) {
@@ -217,46 +217,19 @@ class GoogleWebTranslateClient @Inject constructor(
         return chunks
     }
 
-    private fun prepareGlossary(glossary: Map<String, String>): List<GlossaryEntry> {
-        if (glossary.isEmpty()) return emptyList()
-        return glossary.entries
-            .sortedByDescending { it.key.length }
-            .mapIndexed { index, entry ->
-                GlossaryEntry(entry.key, entry.value, "__G${index}__")
-            }
-    }
+    // Substituce/obnova glosářových pojmů je od 2026-12-21 sdílená s ML Kit lanem
+    // v [MtGlossaryPlaceholders] - obě lanes měly stejný bug (case-sensitive shoda
+    // nechala all-caps lettering bez ochrany → produkční POPOCHITA/BOCHITĚ/DEDENJI,
+    // validace v68 U1) a fix se nesmí znovu rozejít.
+    private fun prepareGlossary(glossary: Map<String, String>) = MtGlossaryPlaceholders.prepare(glossary)
 
-    private fun applyGlossaryPlaceholders(text: String, entries: List<GlossaryEntry>): String {
-        if (entries.isEmpty()) return text
-        var result = text
-        for (entry in entries) {
-            result = result.replace(entry.source, entry.placeholder)
-        }
-        return result
-    }
+    private fun applyGlossaryPlaceholders(text: String, entries: List<MtGlossaryPlaceholders.Entry>) =
+        MtGlossaryPlaceholders.substitute(text, entries)
 
-    private fun restoreGlossary(text: String, entries: List<GlossaryEntry>): String? {
+    private fun restoreGlossary(text: String, entries: List<MtGlossaryPlaceholders.Entry>): String? {
         if (text.isBlank()) return null
-        var result = text
-        for (entry in entries) {
-            result = result.replace(entry.placeholder, entry.target)
-        }
-        // Placeholder mohou GT rozbít velikostí písmen nebo mezerou - druhý průchod
-        // tolerantní k case-variantám, aby token neunikl do renderu (viz v43 zápis
-        // v PIPELINE_VERSION - stejná kategorie problému).
-        if (entries.isNotEmpty() && result.contains("__G")) {
-            for (entry in entries) {
-                result = result.replace(entry.placeholder.lowercase(), entry.target, ignoreCase = true)
-            }
-        }
-        return result.takeIf { it.isNotBlank() }
+        return MtGlossaryPlaceholders.restore(text, entries).takeIf { it.isNotBlank() }
     }
-
-    private data class GlossaryEntry(
-        val source: String,
-        val target: String,
-        val placeholder: String,
-    )
 
     companion object {
         private const val TAG = "GoogleWebTranslate"
