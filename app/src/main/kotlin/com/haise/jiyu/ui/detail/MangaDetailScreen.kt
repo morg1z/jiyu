@@ -182,6 +182,10 @@ fun MangaDetailScreen(
     val clipboardManager = LocalClipboardManager.current
     val coroutineScope = rememberCoroutineScope()
     fun openChapter(chapter: ChapterEntity, incognito: Boolean = false) {
+        // B1 - spekulativni prefetch page-listu uz z detailu (viz viewModel) - tap na
+        // kapitolu je silny signal, reader pak ze sdilene cache cte rozbehnuty fetch
+        // misto aby serial waterfall (init -> page list -> first image) zacinal z nuly.
+        viewModel.prefetchChapterContent(chapter)
         if (chapter.sourceId == "comick") {
             onResolveChapter(chapter.id, incognito)
         } else if (incognito) {
