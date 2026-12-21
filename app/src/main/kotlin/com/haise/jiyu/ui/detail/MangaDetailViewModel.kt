@@ -520,6 +520,25 @@ class MangaDetailViewModel @Inject constructor(
     val isFavorite: StateFlow<Boolean> = manga.map { it?.isFavorite ?: false }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    /**
+     * B1 - spekulativni prefetch page-listu pri tapu na kapitolu. Driv se seznam stranek
+     * zacal stahovat az uvnitr readeru (serial waterfall: navigace -> reader init ->
+     * page list fetch ze site -> teprve pak prvni image). Tap na kapitolu je silny signal
+     * ctenarskeho umyslu - fetch zacne okamzite a reader (volajici [MangaRepository.getChapterPages]
+     * se stejnym klicem) si rozbehnute volani precte ze sdilene cache SourceContentCache,
+     * takze se zadna prace nezduplikuje: loader bezi v aplikacnim scope cache i kdyby se
+     * detail mezitim zavrel. Fire-and-forget - vysledek tady nikoho nezajima, jde jen o
+     * naplneni cache pred prichodem readeru.
+     */
+    fun prefetchChapterContent(chapter: com.haise.jiyu.data.db.entity.ChapterEntity) {
+        viewModelScope.launch {
+            runCatching {
+                val manga = repository.getManga(chapter.mangaId) ?: return@launch
+                repository.getChapterPages(chapter.sourceId, chapter.url, manga.url)
+            }
+        }
+    }
+
     fun toggleFavorite() = viewModelScope.launch {
         repository.setFavorite(mangaId, !isFavorite.value)
     }
