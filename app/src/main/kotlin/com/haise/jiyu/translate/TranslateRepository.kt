@@ -430,7 +430,15 @@ class TranslateRepository @Inject constructor(
             val corrected = if (b.isSfx || b.isArtText) {
                 b
             } else {
-                val fixed = CzechTypoCorrections.correct(b.translatedText)
+                // Restaurace celovětní ztráty diakritiky (PRACE→PRÁCE - validace v68)
+                // před lintem i typo korekcemi: restaurované tvary jsou platná čeština,
+                // lint je proto neflaguje a neplýtvá se repair kvóta na reprodukci
+                // deterministického stripu. Idempotentní - text s diakritikou gate
+                // neprojde a funkce je pro něj identita (viz [CzechDiacriticsRestorer]).
+                val restored = if (CzechDiacriticsRestorer.needsRestoration(b.translatedText, csCoreWordlist())) {
+                    CzechDiacriticsRestorer.restore(b.translatedText, csCoreWordlist())
+                } else b.translatedText
+                val fixed = CzechTypoCorrections.correct(restored)
                 if (fixed != b.translatedText) {
                     changed = true
                     b.copy(translatedText = fixed)
@@ -913,6 +921,7 @@ class TranslateRepository @Inject constructor(
             gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel),
             qualityGate = { b, c -> isRetryResultSuspicious(b.translatedText, c.raw.text, targetLanguage) },
             translateSfx = translateSfx,
+            czechCore = if (targetLanguage == "Czech") csCoreWordlist() else emptySet(),
         )
         // Degradovaný upstream model (vyčerpaná kvóta primárního - viz DEGRADED_MODELS)
         // se propíše na bloky, ať UI i při znovuotevření z cache pozná, že kvalita byla
@@ -1607,6 +1616,7 @@ class TranslateRepository @Inject constructor(
                 gapFillSteps(glossary, targetLanguage, sourceLanguage, mangaId, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel),
                 qualityGate = { b, c -> isRetryResultSuspicious(b.translatedText, c.raw.text, targetLanguage) },
                 translateSfx = translateSfx,
+                czechCore = if (targetLanguage == "Czech") csCoreWordlist() else emptySet(),
             )
             // Degradace platí pro celou dávku najednou - bubliny z ní se rozdělují po
             // stránkách až dodatečně, takže slabý model zasáhl i stránky, kde se nic
@@ -3042,8 +3052,17 @@ class TranslateRepository @Inject constructor(
          *   Aplikuje se před lintem (jinak krátké věty zbytečně pálí repair kvótu na
          *   reprodukci téže deterministické halucinace) i na retry výstupy. Změna
          *   překladových výstupů → invalidace.
+         * v72: restaurace celovětní ztráty diakritiky [CzechDiacriticsRestorer] -
+         *   GT občas vrátí překlad systematicky bez české diakritiky (validace v68,
+         *   comics str.46: „PRACE" za „PRÁCE", „ZAMESTNANCE" za „ZAMĚSTNANCE").
+         *   Slovníkový lint je slepý, protože frekvenční slovník z OpenSubtitles
+         *   obsahuje internetovou češtinu bez diakritiky - stripnuté tvary jsou v něm
+         *   samy „platná slova". Gate (≥15 písmen, nulová diakritika, ≥2 unikátně
+         *   restaurovatelné tokeny) + reverse index nad cs_core; ambiguální klíče
+         *   (jeste/porad) se zásadně nerestauují - zůstane čitelný stripped tvar
+         *   místo hádanky měnící význam. Změna překladových výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 71
+        internal const val PIPELINE_VERSION = 72
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -3545,6 +3564,10 @@ internal suspend fun fillUntranslatedBlocks(
      */
     qualityGate: (TranslatedBlock, ClassifiedBubble) -> Boolean = { _, _ -> false },
     translateSfx: Boolean = false,
+    // Český core slovník jen pro restauraci diakritiky retry výstupů - retry reprodukuje
+    // strip stejně jako primární pokus. Neprázný jen pro český cíl (call site rozhoduje);
+    // default prázdný kvůli testovacím harnessům = restaurace se neaplikuje, chování jako dřív.
+    czechCore: Set<String> = emptySet(),
 ): List<TranslatedBlock> {
     if (blocks.size != classified.size) return blocks
     var remaining = classified.indices.filter { i ->
@@ -3582,7 +3605,13 @@ internal suspend fun fillUntranslatedBlocks(
                     // zředěná pod třtinovým prahem quality gate projde. Bezpečné pro
                     // všechny cílové jazyky: korektované tvary nejsou platná slova
                     // v žádném z nich (viz [CzechTypoCorrections]).
-                    translatedText = CzechTypoCorrections.correct(candidate.translatedText),
+                    translatedText = run {
+                        val raw = candidate.translatedText
+                        val restored = if (czechCore.isNotEmpty() && CzechDiacriticsRestorer.needsRestoration(raw, czechCore)) {
+                            CzechDiacriticsRestorer.restore(raw, czechCore)
+                        } else raw
+                        CzechTypoCorrections.correct(restored)
+                    },
                     repairAttempts = result[i].repairAttempts + 1,
                     untranslatedReason = null,
                     lintFlaggedTokens = result[i].lintFlaggedTokens,
