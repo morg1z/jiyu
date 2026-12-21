@@ -104,4 +104,15 @@ class ChapterPrefetchTest {
         detailVm(repository).prefetchChapterContent(chapter())
         advanceUntilIdle() // zadna vyjimka nesmi uniknout
     }
+    @Test
+    fun `prefetch fetches pages even on metered network but skips nothing structural`() = runTest(dispatcher) {
+        // strukturni chovani: page list se stahne VZDY (je to levna metadata cache
+        // pro reader), image prefetch gating testuje LazyPageUrlDisplayUrlTest
+        // a integracni cesta je tenka - coil enqueue je fire-and-forget
+        val repository = mockk<MangaRepository>(relaxed = true)
+        coEvery { repository.getManga("manga-1") } returns manga()
+        detailVm(repository).prefetchChapterContent(chapter())
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.getChapterPages(any(), any(), any()) }
+    }
 }
