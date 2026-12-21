@@ -76,6 +76,7 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     if (hasHan) {
         result = result.replace("\\", "")
     }
+    result = expandCjkMyriadNumerals(result)
     result = STRETCHED_LETTER.replace(result) { m -> m.groupValues[1] }
     // OCR číslicové záměny v letteringových tokenech: nula za O. Písmen musí být aspoň
     // tolik co číslic, jinak jde spíš o skutečný alfanumerický kód (T800, N7) - a token
@@ -96,3 +97,58 @@ internal fun normalizeMtInput(text: String, enWords: Set<String>): String {
     }
     return result
 }
+
+
+/**
+ * Číslice následovaná jednotkou myriad soustavy (万/億/亿/千/百) - kotva na arabské
+ * číslici těsně před jednotkou vylučuje slovní použití (万能 „všemocný", 千葉 „Čiba").
+ */
+private val MYRIAD_TERM = Regex("(\\d+(?:\\.\\d+)?)([万億亿千百])")
+
+/** Hodnoty myriad jednotek - 万=1e4, 億/亿=1e8, 千=1e3, 百=1e2. */
+private val MYRIAD_VALUES = mapOf('万' to 10_000L, '億' to 100_000_000L, '亿' to 100_000_000L, '千' to 1_000L, '百' to 100L)
+
+/**
+ * Deterministická expanze CJK myriad numeriků do arabských číslic PŘED MT voláním -
+ * NENÍ to překlad, ale přepis téhož čísla do tvaru, který statistický MT zvládá
+ * (validace v68, U3: „3804万円" GT zhalucinoval na nesouvisející „NAJETO 99.800 KM",
+ * „120万" vyšlo jako „11,2 MILIONU" - desetiná chyba o řád; „右目が30万" číslo ztratilo).
+ * GT/ML Kit myriad jednotky systematicky přepočítávají špatně nebo je ignorují,
+ * zatímco holé arabské číslo přenesou věrně.
+ *
+ * Řetězené tvary se sčítají podle pravidel myriad soustavy: „3万5千" = 3×10000+5×1000
+ * = 35000, „1億2000万" = 1×1e8+2000×1e4 = 120 000 000. Desetinná čísla se násobí přesně
+ * („1.5万" = 15000). Transformace je bezeztrátová - význam se nemění nikdy, takže se
+ * nevěší na slovník ani jazyk stránky. Kanji číslice (三百万) se neexpandují - jiný
+ * grammar, v1 scope; holé „万" bez číslice (slovní kontext) se nezasáhne díky kotvě.
+ *
+ * Aplikuje se jen na MT vstup - LLM lanes myriad soustavu rozumí nativně a cache/
+ * display/original se netýká (pairing je poziční, originalText zůstává původní).
+ */
+internal fun expandCjkMyriadNumerals(text: String): String {
+    if (!text.any { it in MYRIAD_VALUES }) return text
+    return expandMyriadChains(text)
+}
+
+/**
+ * Řetězec myriad členů - číslice+jednotka opakované těsně za sebou („3万5千", „1億2000万").
+ * Negativní lookahead za číslici: hovorový shorthand „12万5" (= 12万5千, tj. 125 000)
+ * končí holou číslicí bez jednotky - naivní expanze samotného „12万" by z něj udělala
+ * „1200005" (o řád vedle a ještě slepené). Radši neexpandovat vůbec (výstup není horší
+ * než baseline, který myriad nezvládá také) - správná expanze shorthandu by vyžadovala
+ * dovozovat vynechanou jednotku, což je gramatika, ne přepis.
+ */
+private val MYRIAD_CHAIN = Regex("(?:\\d+(?:\\.\\d+)?[万億亿千百])+(?!\\d)")
+
+private fun expandMyriadChains(text: String): String =
+    MYRIAD_CHAIN.replace(text) { chainMatch ->
+        var sum = 0.0
+        for (term in MYRIAD_TERM.findAll(chainMatch.value)) {
+            val number = term.groupValues[1].toDoubleOrNull() ?: return@replace chainMatch.value
+            val unit = MYRIAD_VALUES[term.groupValues[2].single()] ?: return@replace chainMatch.value
+            sum += number * unit
+        }
+        // Desetinná myriad čísla jsou v praxi max 1-2 místa a jednotky jsou stovky+,
+        // takže součet je vždy celé číslo; kdyby ne, zachovej rozumnou přesnost.
+        if (sum == Math.floor(sum)) sum.toLong().toString() else sum.toString()
+    }
