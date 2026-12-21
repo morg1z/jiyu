@@ -187,6 +187,23 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **Restaurace celovětní ztráty diakritiky (v72, validace v68 comics str.46)**: GT občas
+  vrátí překlad systematicky bez české diakritiky („PRACE" za „PRÁCE", „ZAMESTNANCE" za
+  „ZAMĚSTNANCE") a slovníkový lint je slepý - frekvenční slovník z OpenSubtitles obsahuje
+  internetovou češtinu bez diakritiky, takže stripnuté tvary jsou v něm samy „platná slova"
+  a žádný token se neflaguje. `CzechDiacriticsRestorer`: gate (≥15 písmen, nulová diakritika,
+  ≥2 unikátně restaurovatelné tokeny - silná bariéra false-positive, cizí/anglický ASCII
+  text branou neprojde) + reverse index stripped→unikátní tvar nad cs_core (top 50k,
+  čistá hlava - ocásek common slovníku má korpusový šum, který by se sám stal cílem;
+  kandidáti s nečeskými akcenty ù/à/è se filtrují). Ambiguální klíče (jeste/porad/muzu)
+  se zásadně NERESTAUUJÍ - čitelný stripped tvar je přísně lepší než hádanka měnící význam.
+  Aplikuje se před lintem i typo korekcemi (restaurované tvary lint neflaguje - úspora
+  repair kvóty) a na retry výstupy přes nový parametr `czechCore` fillUntranslatedBlocks
+  (neprázdný jen pro český cíl). Idempotentní. POZOR na cache reverse indexu: klíčovaná
+  identitou slovníku, ne globálně - jinak první zavolání navždy určí index pro všechny.
+  Meze: míchaný/poloviční strip branou neprojde (evidence je systematický strip celého
+  výstupu); kolize validní ASCII slovo × strip-obraz („plane"~„plané") se uvnitř gated
+  textu restauuje na diakritický tvar - přijatý tradeoff jako „lowec".
 - **Perzistence translateMode per kapitola (A1.4, 2026-12-21)**: reopen čtečky obnoví
   překlad automaticky - dřív se resetoval na OFF a překlad "mizel" i přes plnou cache.
   Pravidla: pozitivní záměr se neukládá vůbec (existence cache překladu v aktuálním
