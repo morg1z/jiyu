@@ -116,9 +116,10 @@ class MangaRepository @Inject constructor(
         chapterDao.observeUpdates().debounce(AGGREGATE_DEBOUNCE_MS)
     suspend fun markEverythingRead() = chapterDao.markAllRead()
     fun observeRecentlyRead(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyRead()
-    fun observeContinueReading(): Flow<List<com.haise.jiyu.data.db.ContinueReadingItem>> = mangaDao.observeContinueReading()
-    fun observeRecentlyAdded(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyAdded()
-    fun observeCompleted(): Flow<List<MangaEntity>> = mangaDao.observeCompleted()
+    // Apply the type before limiting the shelf; the full section uses SQLite's LIMIT -1.
+    fun observeContinueReading(type: String = "ALL", limit: Int = 20) = mangaDao.observeContinueReading(type, limit)
+    fun observeRecentlyAdded(type: String = "ALL", limit: Int = 20) = mangaDao.observeRecentlyAdded(type, limit)
+    fun observeCompleted(type: String = "ALL", limit: Int = 20) = mangaDao.observeCompleted(type, limit)
 
     // ── Chapters ─────────────────────────────────────────────────────────────
 
@@ -240,6 +241,7 @@ class MangaRepository @Inject constructor(
                 libraryStateWriterId = writerId,
             )
         )
+        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
     }
 
     private suspend fun upsertMangaMetadata(manga: SManga, forceInLibrary: Boolean): String {
@@ -276,6 +278,7 @@ class MangaRepository @Inject constructor(
             mangaDao.upsert(
                 MangaEntity(
                     id = id,
+                    canonicalId = "ct-$id",
                     sourceId = manga.sourceId,
                     url = manga.url,
                     title = manga.title,
@@ -290,6 +293,13 @@ class MangaRepository @Inject constructor(
                     contentType = manga.contentType,
                     addedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
                     libraryStateChangedAt = if (forceInLibrary) System.currentTimeMillis() else 0L,
+                )
+            )
+            db.canonicalTitleDao().insertIgnore(
+                com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                    id = "ct-$id",
+                    displayTitle = manga.title,
+                    createdAt = System.currentTimeMillis(),
                 )
             )
         }
@@ -324,6 +334,113 @@ class MangaRepository @Inject constructor(
     suspend fun previewChapterCount(manga: SManga): Int {
         val source = sourceManager.getById(manga.sourceId) ?: return 0
         return try { source.getChapterList(manga).size } catch (_: Exception) { 0 }
+    }
+
+    // ── Kanonické tituly (JIYU-32/34) ────────────────────────────────────────
+
+    /**
+     * Všechny edice kanonické grupy titulu VČETNĚ jeho samotného. Titul bez
+     * grupy (osobní canonical ct-<id> z backfillu, nebo prázdné) = jednoedicní.
+     * Read-only pohled pro detail (JIYU-30/35) - sam o sobě nic nemění.
+     */
+    suspend fun getCanonicalEditions(mangaId: String): List<MangaEntity> {
+        val manga = mangaDao.getById(mangaId) ?: return emptyList()
+        if (manga.canonicalId.isBlank()) return listOf(manga)
+        return mangaDao.getByCanonicalId(manga.canonicalId).ifEmpty { listOf(manga) }
+    }
+
+    /**
+     * Sdruží zdrojové záznamy pod jeden kanonický titul. Nedestruktivní - záznamy
+     * zůstávají se svými kapitolami/soubory/trackery, jen sdílejí canonicalId.
+     * Atomické (jedna transakce); zvolený canonicalId je ten prvního člena, pokud
+     * už grupu má (jinak se založí nový). Recovery = [ungroupFromCanonical].
+     *
+     * NIKDY nevolat automaticky - JIYU-34 zakazuje auto-merge; jen z potvrzeného
+     * dry-run dialogu uživatele.
+     */
+    suspend fun groupIntoCanonical(mangaIds: List<String>, displayTitle: String): String {
+        require(mangaIds.size >= 2) { "grupovat je potřeba aspoň 2 záznamy" }
+        val canonicalDao = db.canonicalTitleDao()
+        return db.withTransaction {
+            val members = mangaDao.getByIds(mangaIds)
+            require(members.size == mangaIds.size) { "některý záznam mezitím zmizel" }
+            // Vzdy cerstvy grupovy canonical - jednoznacne oddeluje "osobni" canonicaly
+            // (ct-<mangaId>) od grupovych, cimz je recovery v [ungroupFromCanonical] ciste.
+            // Existujici grupa se rozsiri jen tehdy, kdyz nektery clen uz v ni je -
+            // bez toho by opakovane grupovani podskupin vytvarelo vnorene zbytecne id.
+            val memberCanonicals = members.map { it.canonicalId }.distinct()
+            val target = memberCanonicals.firstOrNull { it.startsWith("ct-group-") }
+                ?: "ct-group-${java.util.UUID.randomUUID()}"
+            if (canonicalDao.getById(target) == null) {
+                canonicalDao.insertIgnore(
+                    com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                        id = target,
+                        displayTitle = displayTitle,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                )
+            } else {
+                canonicalDao.rename(target, displayTitle)
+            }
+            canonicalDao.assignMangas(mangaIds, target)
+            // uklidit osobni canonicaly, co po prerazeni zbyly bez clenu
+            for (prev in memberCanonicals) {
+                if (prev != target) canonicalDao.deleteIfUnused(prev)
+            }
+            target
+        }
+    }
+
+    /**
+     * Vyčlení záznam z kanonické grupy zpět k vlastnímu kanonickému titulu
+     * `ct-<mangaId>` (recovery z JIYU-34 - grupování je plně vratné, protože nic
+     * nemigruje mimo canonicalId). Nepoužitý grupový canonical se uklidí.
+     */
+    suspend fun ungroupFromCanonical(mangaId: String) {
+        val canonicalDao = db.canonicalTitleDao()
+        db.withTransaction {
+            val manga = mangaDao.getById(mangaId) ?: return@withTransaction
+            val previous = manga.canonicalId
+            val own = "ct-$mangaId"
+            if (canonicalDao.getById(own) == null) {
+                canonicalDao.insertIgnore(
+                    com.haise.jiyu.data.db.entity.CanonicalTitleEntity(
+                        id = own,
+                        displayTitle = manga.title,
+                        createdAt = System.currentTimeMillis(),
+                    )
+                )
+            }
+            canonicalDao.assignManga(mangaId, own)
+            if (previous.isNotBlank() && previous != own) canonicalDao.deleteIfUnused(previous)
+        }
+    }
+
+    /**
+     * Udržovací invariant: každý záznam mangy musí mít canonicalId a jemu odpovídající
+     * řádek v canonical_title. Importní/legacy cesty, co canonicalId nevyplní, se tím
+     * opraví - voláno při startu appky (levný no-op, když je vše konzistentní).
+     */
+    suspend fun repairCanonicalIntegrity() {
+        db.withTransaction {
+            db.openHelper.writableDatabase.execSQL("UPDATE manga SET canonicalId = 'ct-' || id WHERE canonicalId = ''")
+            // osobni canonicaly ct-<mangaId>
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO canonical_title (id, displayTitle, createdAt) " +
+                    "SELECT 'ct-' || id, title, COALESCE(addedAt, 0) FROM manga " +
+                    "WHERE NOT EXISTS (SELECT 1 FROM canonical_title WHERE canonical_title.id = 'ct-' || manga.id)"
+            )
+            // grupove canonicaly odkazene z manga, ktere v tabulce chybi - scenar restore
+            // ze zalohy na cistem zarizeni (backup nese canonicalId, ale samotnou tabulku
+            // ne; nazev grupy vezmeme od nejlepsiho clena).
+            db.openHelper.writableDatabase.execSQL(
+                "INSERT OR IGNORE INTO canonical_title (id, displayTitle, createdAt) " +
+                    "SELECT canonicalId, MIN(title), MAX(COALESCE(addedAt, 0)) FROM manga " +
+                    "WHERE canonicalId != '' AND canonicalId != 'ct-' || id " +
+                    "AND NOT EXISTS (SELECT 1 FROM canonical_title WHERE canonical_title.id = manga.canonicalId) " +
+                    "GROUP BY canonicalId"
+            )
+        }
     }
 
     suspend fun setMangaReaderDirection(mangaId: String, direction: String?) =
@@ -383,6 +500,7 @@ class MangaRepository @Inject constructor(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             downloadedPaths.forEach { ChapterStorage.deleteRecursively(context, it) }
         }
+        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
         // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
         // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
         settings.addPendingRemovedMangaId(mangaId)
@@ -628,16 +746,72 @@ class MangaRepository @Inject constructor(
      * backfill = addedAt mangy, takže záložka Novinky (`c.discoveredAt > m.addedAt`)
      * je taky neukazuje jako nové.
      */
-    suspend fun refreshChapters(mangaId: String, manga: SManga): List<ChapterEntity> {
+    suspend fun refreshChapters(mangaId: String, manga: SManga): List<ChapterEntity> =
+        refreshChaptersInternal(mangaId, manga, nowMs = System.currentTimeMillis(), forceFullScan = false)
+
+    internal suspend fun refreshChaptersInternal(
+        mangaId: String,
+        manga: SManga,
+        nowMs: Long = System.currentTimeMillis(),
+        forceFullScan: Boolean = false,
+    ): List<ChapterEntity> {
         val source = sourceManager.getById(manga.sourceId) ?: return emptyList()
-        val previousMax = chapterDao.getMaxChapterNumber(mangaId)
-        val baselineTs = mangaDao.getById(mangaId)?.addedAt ?: 0L
-        val chapters = source.getChapterList(manga)
+        val mangaEntity = mangaDao.getById(mangaId)
+        val baselineTs = mangaEntity?.addedAt ?: 0L
+
+        // JIYU-109/116: zdroje implementující IncrementalChapterSource (ComicK) dostanou
+        // známé lokální kapitoly + uložený watermark + případný comickHid, aby nemusely
+        // při každém refreshi stránkovat celý archiv. JIYU-112 detekce novinek (množina
+        // dvojic číslo+jazyk) zůstává beze změny napříč oběma cestami.
+        val knownKeys: HashSet<Pair<Float, String?>>
+        val chapters: List<SChapter>
+        val incrementalResult: com.haise.jiyu.source.IncrementalChapterResult?
+        if (source is com.haise.jiyu.source.IncrementalChapterSource) {
+            val hostMeta = chapterDao.getHostChapterMeta(mangaId)
+            knownKeys = hostMeta.mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+            val knownByUrl = HashMap<String, Float>(hostMeta.size)
+            for (row in hostMeta) {
+                knownByUrl[row.url] = row.chapterNumber
+            }
+            val savedState = chapterDao.getChapterFeedState(mangaId)
+            val watermark = savedState?.let {
+                com.haise.jiyu.source.ChapterFeedWatermark(
+                    lastFullScanAt = it.lastFullScanAt,
+                    lastRemoteTotal = it.lastRemoteTotal,
+                    lastRemoteTopChapter = it.lastRemoteTopChapter,
+                    lastRemotePage1Fingerprint = it.lastRemotePage1Fingerprint,
+                )
+            }
+            val result = source.getChapterListIncremental(
+                manga = manga,
+                context = com.haise.jiyu.source.IncrementalChapterContext(
+                    knownChaptersByUrl = knownByUrl,
+                    watermark = watermark,
+                    knownRemoteId = if (manga.sourceId == "comick") mangaEntity?.comickHid else null,
+                    nowMs = nowMs,
+                    forceFullScan = forceFullScan,
+                ),
+            )
+            incrementalResult = result
+            chapters = result.chapters
+        } else {
+            // JIYU-112: detekce novinek podle mnoziny znamych dvojic (cislo, jazyk), ne jen
+            // maximalniho cisla. Scanlatori obcas doplni mezeru (143 az po 144) nebo vydaji
+            // novou jazykovou variantu znameho cisla - oboji je pro uzivatele skutecne novy
+            // obsah, zatimco reupload stejne dvojice novinka neni. Maximum samo o sobe by
+            // mezery pod nim navzdy umlcelo.
+            knownKeys = chapterDao.getChapterKeys(mangaId)
+                .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+            incrementalResult = null
+            chapters = source.getChapterList(manga)
+        }
+        val hadRows = knownKeys.isNotEmpty()
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
-        val now = System.currentTimeMillis()
+        val now = nowMs
         val entities = chapters.map { chapter ->
-            val isNew = previousMax != null && chapter.chapterNumber > previousMax
+            val key = chapter.chapterNumber to chapter.language?.lowercase()
+            val isNew = hadRows && key !in knownKeys
             ChapterEntity(
                 id = chapterId(chapter),
                 mangaId = mangaId,
@@ -656,8 +830,11 @@ class MangaRepository @Inject constructor(
         // Zdroj změnil schéma URL kapitol (nebo je uložené kapitoly z importu zálohy měly jinou
         // podobu URL): všechny by se vložily jako nové a staré řádky by zůstaly i se stavem čtení.
         // Přemapují se podle čísla kapitoly. Agregátory (víc skupin/jazyků na jedno číslo)
-        // se přeskakují - číslo tam není unikátní klíč a spárování by se spletlo.
-        val migratedIds = if (manga.sourceId in AGGREGATOR_SOURCE_IDS) emptySet() else migrateOrphanedChapters(mangaId, chapters)
+        // i částečný inkrementální výsledek (early-exit / nedokončený scan) se přeskakují -
+        // u částečného seznamu by starší kapitoly vypadaly falešně jako osiřelé.
+        val isPartialIncremental = incrementalResult != null &&
+            (incrementalResult.mode == com.haise.jiyu.source.ChapterFetchMode.INCREMENTAL_EARLY_EXIT || !incrementalResult.isComplete)
+        val migratedIds = if (manga.sourceId in AGGREGATOR_SOURCE_IDS || isPartialIncremental) emptySet() else migrateOrphanedChapters(mangaId, chapters)
         val toInsert = entities.filter { it.id !in migratedIds }
         val rowIds = chapterDao.insertNewOnly(toInsert)
         // insertNewOnly existujici radky ignoruje, takze se jazyk musi doplnit zvlast -
@@ -670,18 +847,30 @@ class MangaRepository @Inject constructor(
                 .map { ChapterLanguageUpdate(it.id, it.language) }
             if (langUpdates.isNotEmpty()) chapterDao.updateLanguages(langUpdates)
         }
-        // Razitko uspesneho refresh az PO dokonceni vsech DB zapisu - driv se psalo rovnou
-        // po fetchi, takze crash/selhani insertu zanechalo lastChapterRefreshAt nastavene,
-        // pritom data v DB nebyla (falesna cerstvost - auto-refresh-on-open by titul
-        // preskocil). I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi
-        // backfillovat donekonecna).
-        mangaDao.setChapterRefreshAt(mangaId, System.currentTimeMillis())
-        // NULL previousMax = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic se
-        // nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen cisla nad maximem,
-        // ktera navic vydal zdroj AZ PO pridani titulu (viz doc - 2023 archiv neni novinka).
-        if (previousMax == null) return emptyList()
+        // Razitko uspesneho refresh i watermark az PO dokonceni vsech DB zapisu - driv se
+        // psalo rovnou po fetchi, takze crash/selhani insertu zanechalo falesnou cerstvost.
+        // I prazdny vysledek je platna odpoved (titul bez kapitol se nesmi backfillovat
+        // donekonecna), ale watermark se u podezrele prazdne odpovedi/timeoutu neaktualizuje.
+        incrementalResult?.updatedWatermark?.let { wm ->
+            chapterDao.upsertChapterFeedState(
+                com.haise.jiyu.data.db.entity.ChapterFeedStateEntity(
+                    mangaId = mangaId,
+                    lastFullScanAt = wm.lastFullScanAt,
+                    lastRemoteTotal = wm.lastRemoteTotal,
+                    lastRemoteTopChapter = wm.lastRemoteTopChapter,
+                    lastRemotePage1Fingerprint = wm.lastRemotePage1Fingerprint,
+                )
+            )
+        }
+        mangaDao.setChapterRefreshAt(mangaId, nowMs)
+        // Zadne zname dvojice = zakladni naplneni (zadne kapitoly ulozene nebyly) - nic
+        // se nehlasi jako nove ani pri vlozeni 200 kapitol; jinak jen dosud nezname
+        // dvojice (cislo, jazyk), ktere navic vydal zdroj AZ PO pridani titulu
+        // (viz doc - 2023 archiv neni novinka). Dvojicova detekce pokryva i mezery
+        // doplnene pod maximalnim cislem a nove jazykove varianty (JIYU-112).
+        if (!hadRows) return emptyList()
         return toInsert.filterIndexed { index, _ -> rowIds[index] != -1L }
-            .filter { it.chapterNumber > previousMax }
+            .filter { (it.chapterNumber to it.language?.lowercase()) !in knownKeys }
             .filter { it.dateUpload == 0L || it.dateUpload >= baselineTs - NEW_CHAPTER_UPLOAD_GRACE_MS }
     }
 
@@ -746,12 +935,13 @@ class MangaRepository @Inject constructor(
             applyChapterRelink(plan.relink)
             if (plan.newOnly.isNotEmpty()) {
                 val now = System.currentTimeMillis()
-                // Stejna baseline pravidla jako refreshChapters: jen kapitoly nad maximem
-                // dosavadniho archivu jsou novinky (Novinky filtruje discoveredAt > addedAt),
-                // zbytek je obsah, ktery uzivatel vlastne "mel" - recovery nesmi zaplavit
-                // Novinky celym archivem nove URL. Fallback radky do maxima nepocitat
-                // (stejny duvod jako u getMaxChapterNumber).
-                val previousMax = oldChapters.filter { !it.isFallbackSource }.maxOfOrNull { it.chapterNumber }
+                // Stejna baseline pravidla jako refreshChapters: jen dosud nezname dvojice
+                // (cislo, jazyk) jsou novinky (JIYU-112 - mezera doplnena pod maximem je
+                // novinka taky), zbytek je obsah, ktery uzivatel vlastne "mel" - recovery
+                // nesmi zaplavit Novinky celym archivem nove URL. Fallback radky do klicu
+                // nepocitat (stejny duvod jako u getMaxChapterNumber).
+                val knownKeys = oldChapters.filter { !it.isFallbackSource }
+                    .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
                 val entities = plan.newOnly.map { chapter ->
                     ChapterEntity(
                         id = chapterId(chapter),
@@ -765,7 +955,7 @@ class MangaRepository @Inject constructor(
                         volume = chapter.volume,
                         language = chapter.language,
                         groupsJson = serializeChapterGroups(chapter.groups),
-                        discoveredAt = if (previousMax != null && chapter.chapterNumber > previousMax) now else existing.addedAt,
+                        discoveredAt = if (knownKeys.isNotEmpty() && (chapter.chapterNumber to chapter.language?.lowercase()) !in knownKeys) now else existing.addedAt,
                     )
                 }
                 chapterDao.insertNewOnly(entities)
@@ -776,6 +966,7 @@ class MangaRepository @Inject constructor(
             // nahore a prepisoval i vse, co uzivatel mezitim zmenil (progres, inLibrary,
             // hodnoceni, MAL id) - audit nalez JIYU-DB-1.
             mangaDao.relinkManga(id = mangaId, url = match.url, title = match.title, coverUrl = match.coverUrl)
+            chapterDao.deleteChapterFeedState(mangaId)
         }
         return true
     }
@@ -818,9 +1009,10 @@ class MangaRepository @Inject constructor(
             if (plan.newOnly.isNotEmpty()) {
                 val now = System.currentTimeMillis()
                 // Stejna baseline pravidla jako refreshChapters: cilovy archiv je obsah,
-                // ktery uzivatel "mel" - jen kapitoly nad maximem puvodniho seznamu jsou
-                // novinky pro Novinky (discoveredAt > addedAt).
-                val previousMax = nonFallback.maxOfOrNull { it.chapterNumber }
+                // ktery uzivatel "mel" - jen dosud nezname dvojice (cislo, jazyk) jsou
+                // novinky pro Novinky (JIYU-112, discoveredAt > addedAt).
+                val knownKeys = nonFallback
+                    .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
                 val entities = plan.newOnly.map { chapter ->
                     ChapterEntity(
                         id = chapterId(chapter),
@@ -834,12 +1026,13 @@ class MangaRepository @Inject constructor(
                         volume = chapter.volume,
                         language = chapter.language,
                         groupsJson = serializeChapterGroups(chapter.groups),
-                        discoveredAt = if (previousMax != null && chapter.chapterNumber > previousMax) now else existing.addedAt,
+                        discoveredAt = if (knownKeys.isNotEmpty() && (chapter.chapterNumber to chapter.language?.lowercase()) !in knownKeys) now else existing.addedAt,
                     )
                 }
                 chapterDao.insertNewOnly(entities)
             }
             mangaDao.relinkMangaSource(id = mangaId, sourceId = target.sourceId, url = target.url, title = target.title, coverUrl = target.coverUrl)
+            chapterDao.deleteChapterFeedState(mangaId)
         }
         return true
     }

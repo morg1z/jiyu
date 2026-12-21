@@ -57,6 +57,45 @@ class PageGapDetectorTest {
         assertTrue(PageGapDetector.detect(urls(0..50)).isEmpty())
     }
 
+    // ── JIYU-25: tolerance a evidence duplicit ───────────────────────────────
+
+    @Test
+    fun `JIYU-25 - osamocena duplicita nezabije detekci mezery`() {
+        // 0..10 s duplikatem 4 a dirou 7: duplicita je anomalie uploaderu,
+        // dira za ni se ma detekovat i tak (drive step<=0 zabil celou detekci)
+        val nums = listOf(0, 1, 2, 3, 4, 4, 5, 6, 8, 9, 10)
+        val report = PageGapDetector.analyze(urls(nums))
+        assertEquals(listOf(7..7), report.gaps.map { it.missingNumbers })
+    }
+
+    @Test
+    fun `JIYU-25 - duplicity jsou evidovane jako podezreni`() {
+        val nums = listOf(0, 1, 2, 2, 3, 4)
+        val report = PageGapDetector.analyze(urls(nums))
+        assertEquals(listOf(2), report.duplicates.map { it.first })
+    }
+
+    @Test
+    fun `JIYU-25 - pokles sekvence porad zabije detekci - jine cislovani`() {
+        val nums = listOf(0, 1, 2, 10, 3, 4)
+        val report = PageGapDetector.analyze(urls(nums))
+        assertTrue(report.gaps.isEmpty())
+    }
+
+    @Test
+    fun `JIYU-25 - detect zustava zpetne kompatibilni wrapper`() {
+        val nums = (0..144) + (146..200)
+        assertEquals(1, PageGapDetector.detect(urls(nums)).size)
+    }
+
+    @Test
+    fun `JIYU-25 - tri a vic duplikatu za sebou zabije detekci - retez neni cislovani`() {
+        // opakovane stejne cislo typicky znamena strankovaci artefakt, ne cislovani souboru
+        val nums = listOf(0, 1, 2, 2, 2, 2, 3, 4)
+        val report = PageGapDetector.analyze(urls(nums))
+        assertTrue(report.gaps.isEmpty())
+    }
+
     @Test
     fun `malo stranek se nedetekuje`() {
         assertTrue(PageGapDetector.detect(urls(listOf(1, 5))).isEmpty())

@@ -17,4 +17,8 @@ class HistoryRepository @Inject constructor(
     suspend fun delete(chapterId: String) = dao.delete(chapterId)
     suspend fun deleteAll() = dao.deleteAll()
     suspend fun dailyReadCounts(sinceMs: Long): List<DayCount> = dao.getDailyReadCounts(sinceMs)
+
+    /** Pocet ruznych kapitol se cteci session - "skutecne precteno v Jiyu" (JIYU-22),
+     *  na rozdil od read-flagu z importu/manualniho oznaceni. */
+    suspend fun countDistinctReadChapters(): Int = dao.countDistinctReadChapters()
 }

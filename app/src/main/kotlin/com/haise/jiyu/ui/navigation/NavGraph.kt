@@ -1,6 +1,11 @@
 package com.haise.jiyu.ui.navigation
 
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -19,7 +24,6 @@ import com.haise.jiyu.ui.detail.MangaDetailInfoScreen
 import com.haise.jiyu.ui.detail.MangaDetailScreen
 import com.haise.jiyu.ui.downloads.DownloadManagerScreen
 import com.haise.jiyu.ui.group.GroupScreen
-import com.haise.jiyu.ui.history.HistoryScreen
 import com.haise.jiyu.ui.library.LibraryScreen
 import com.haise.jiyu.ui.library.LibrarySection
 import com.haise.jiyu.ui.library.LibrarySectionScreen
@@ -47,7 +51,8 @@ import com.haise.jiyu.ui.settings.TapZoneSettingsScreen
 import com.haise.jiyu.ui.settings.UpdateCheckSettingsScreen
 import com.haise.jiyu.ui.duplicates.DuplicateDetectorScreen
 import com.haise.jiyu.ui.stats.ExtendedStatsScreen
-import com.haise.jiyu.ui.updates.UpdatesScreen
+import com.haise.jiyu.ui.theme.JiyuMotion
+import com.haise.jiyu.ui.updates.UpdatesHistoryScreen
 
 internal object Routes {
     const val ONBOARDING    = "onboarding"
@@ -68,7 +73,7 @@ internal object Routes {
     const val RESET_PASSWORD = "reset_password"
     const val GLOBAL_SEARCH = "global_search?q={q}"
     const val STATS         = "stats"
-    const val LIBRARY_SECTION = "library_section/{section}"
+    const val LIBRARY_SECTION = "library_section/{section}?type={type}"
     const val CUSTOM_CSS    = "custom_css"
     const val DUPLICATES    = "duplicates"
     const val TAP_ZONES     = "tap_zones"
@@ -95,7 +100,7 @@ internal object Routes {
     const val SETTINGS_ABOUT        = "settings_about"
 
     /** Cesta nese název konstanty [LibrarySection] - proto se ty konstanty nesmí přejmenovat. */
-    fun librarySection(section: LibrarySection) = "library_section/${section.name}"
+    fun librarySection(section: LibrarySection, type: String = "ALL") = "library_section/${section.name}?type=$type"
 
     fun detail(mangaId: String) = "detail/${android.net.Uri.encode(mangaId)}"
     fun detailInfo(mangaId: String) = "detail_info/${android.net.Uri.encode(mangaId)}"
@@ -139,7 +144,22 @@ fun JiyuNavGraph(
     startDestination: String = Routes.LIBRARY,
     appMode: String,
 ) {
+    val tabs = mainTabs(appMode)
+    val tabFade by rememberUpdatedState(if (JiyuMotion.allowMovement()) JiyuMotion.feedback else snap())
     NavHost(navController = navController, startDestination = startDestination) {
+        // Only shorten the long default crossfade between dock destinations.
+        // Returning null leaves detail, reader and back gestures with their own transitions.
+        fun tab(route: String, screen: @Composable () -> Unit) {
+            composable(
+                route = route,
+                enterTransition = {
+                    if (tabs.any { it.route == initialState.destination.route }) fadeIn(tabFade) else null
+                },
+                exitTransition = {
+                    if (tabs.any { it.route == targetState.destination.route }) fadeOut(tabFade) else null
+                },
+            ) { screen() }
+        }
 
         composable(Routes.ONBOARDING) {
             OnboardingScreen(
@@ -151,20 +171,23 @@ fun JiyuNavGraph(
             )
         }
 
-        composable(Routes.LIBRARY) {
+        tab(Routes.LIBRARY) {
             LibraryScreen(
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
                 onOpenBrowse = { navController.navigate(Routes.browseRoute(appMode)) },
                 onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
                 onOpenStats = { navController.navigate(Routes.STATS) },
-                onOpenSection = { section -> navController.navigate(Routes.librarySection(section)) },
+                onOpenSection = { section, type -> navController.navigate(Routes.librarySection(section, type)) },
             )
         }
 
         composable(
             route = Routes.LIBRARY_SECTION,
-            arguments = listOf(navArgument("section") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("section") { type = NavType.StringType },
+                navArgument("type") { type = NavType.StringType; defaultValue = "ALL" },
+            ),
         ) { entry ->
             // Neznámý název sekce (stará zkratka, ručně zadaná cesta) skončí na "pokračovat
             // ve čtení" místo pádu - je to ta sekce, kterou uživatel otevírá nejčastěji.
@@ -173,13 +196,14 @@ fun JiyuNavGraph(
                 ?: LibrarySection.CONTINUE_READING
             LibrarySectionScreen(
                 section = section,
+                contentType = entry.arguments?.getString("type") ?: "ALL",
                 onBack = { navController.popBackStack() },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
                 onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
             )
         }
 
-        composable(Routes.MY_LIST) {
+        tab(Routes.MY_LIST) {
             MyListScreen(
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
                 onOpenBrowse = { navController.navigate(Routes.browseRoute(appMode)) },
@@ -188,14 +212,14 @@ fun JiyuNavGraph(
             )
         }
 
-        composable(Routes.UPDATES) {
-            UpdatesScreen(
+        tab(Routes.UPDATES) {
+            UpdatesHistoryScreen(
                 onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
             )
         }
 
-        composable(Routes.BROWSE) {
+        tab(Routes.BROWSE) {
             BrowseScreen(
                 onOpenSource = { sourceId -> navController.navigate(Routes.sourceBrowse(sourceId)) },
                 onGlobalSearch = { navController.navigate(Routes.globalSearch()) },
@@ -306,7 +330,7 @@ fun JiyuNavGraph(
             )
         }
 
-        composable(Routes.COMICK_HOME) {
+        tab(Routes.COMICK_HOME) {
             ComicKHomeScreen(
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
                 onOpenBrowse = { navController.navigate(Routes.COMICK_BROWSE) },
@@ -329,14 +353,14 @@ fun JiyuNavGraph(
         }
 
         // ── Novela: agregovaný režim pro novelové zdroje ────────────────────
-        composable(Routes.NOVEL_HOME) {
+        tab(Routes.NOVEL_HOME) {
             NovelHomeScreen(
                 onOpenTitle = { title -> navController.navigate(Routes.novelResolver(title)) },
             )
         }
 
         // ── Komiks: agregovaný režim pro komiksové zdroje ───────────────────
-        composable(Routes.COMIC_HOME) {
+        tab(Routes.COMIC_HOME) {
             ComicHomeScreen(
                 onOpenTitle = { title -> navController.navigate(Routes.comicResolver(title)) },
             )
@@ -379,7 +403,7 @@ fun JiyuNavGraph(
             )
         }
 
-        composable(Routes.SETTINGS) {
+        tab(Routes.SETTINGS) {
             SettingsScreen(
                 onBack = { navController.popBackStack() },
                 onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
@@ -468,10 +492,13 @@ fun JiyuNavGraph(
             DownloadManagerScreen(onBack = { navController.popBackStack() })
         }
 
+        // Historie uz neni samostatna zalozka v docku (slot zabralo Nastaveni) - route
+        // zustava pro deep linky/widgety a otevira sloucenou obrazovku s aktivnim segmentem.
         composable(Routes.HISTORY) {
-            HistoryScreen(
-                onResumeReading = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
+            UpdatesHistoryScreen(
+                onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
+                initialSegment = 1,
             )
         }
 

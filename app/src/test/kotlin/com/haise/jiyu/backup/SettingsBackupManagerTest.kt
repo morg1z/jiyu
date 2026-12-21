@@ -46,8 +46,9 @@ class SettingsBackupManagerTest {
     fun `ordinary user preferences are NOT excluded from the backup`() {
         // Ochrana proti nadmernemu vylouceni - bezne preference se maji zalohovat.
         val mustBeExported = setOf(
-            "theme", "theme_accent", "reading_mode", "reading_direction",
+            "theme", "theme_accent", "glass_style", "library_layout_mode", "reading_mode", "reading_direction",
             "target_language", "source_language", "mangadex_chapter_language",
+            "sfx_translation_mode", "art_text_translation_mode",
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
             "favorite_source_ids", "saved_searches", "custom_css_inject",
             "proxy_host", "proxy_port", "proxy_type",
@@ -184,6 +185,57 @@ class SettingsBackupManagerTest {
 
         assertEquals(1, result.size)
         assertEquals("fine", result.single().key)
+    }
+
+    @Test
+    fun `unknown keys are skipped when the whitelist is enforced`() {
+        // JIYU-15: rucne upravena/cizi zaloha nesmi zapsat libovolny neznamy klic do
+        // DataStore - blacklist-only kontrola propustila cokoli nezakazaneho.
+        val json = """{"version":1,"settings":[
+            {"key":"theme","type":"string","value":"dark"},
+            {"key":"evil_future_key","type":"string","value":"payload"}
+        ]}""".trimIndent().replace("\n", "")
+        val result = parseSettingsEntries(json, emptySet(), knownKeys = setOf("theme"))
+        assertEquals(listOf("theme"), result.map { it.key })
+    }
+
+    @Test
+    fun `empty whitelist keeps the legacy import-everything behavior for tests`() {
+        val json = """{"settings":[{"key":"anything","type":"string","value":"x"}]}"""
+        val result = parseSettingsEntries(json, emptySet())
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun `numeric value outside the declared range is dropped, in-range kept`() {
+        // Zapornej interval aktualizaci nebo nulove skalovani textu nejsou inertni -
+        // rozbiji funkci. Hodnota v rozsahu projde, mimo rozsah se zahodi misto zapsu.
+        val ranges = mapOf("update_interval_hours" to 1.0..720.0)
+        val bad = """{"settings":[{"key":"update_interval_hours","type":"long","value":-5}]}"""
+        assertTrue(parseSettingsEntries(bad, emptySet(), setOf("update_interval_hours"), ranges).isEmpty())
+        val good = """{"settings":[{"key":"update_interval_hours","type":"long","value":12}]}"""
+        assertEquals(1, parseSettingsEntries(good, emptySet(), setOf("update_interval_hours"), ranges).size)
+    }
+
+    @Test
+    fun `keys without a declared range accept any value of the right type`() {
+        val json = """{"settings":[{"key":"some_count","type":"int","value":-99999}]}"""
+        val result = parseSettingsEntries(json, emptySet(), setOf("some_count"))
+        assertEquals(1, result.size)
+    }
+
+    @Test
+    fun `the production whitelist covers the keys the export actually writes`() {
+        // Sanity cele restrikce: whitelist derivovany ze SettingsKeys musi obsahovat
+        // bezne uzivatelske preference, jinak by produkcni import zahodil legitimni zalohu.
+        val mustBeKnown = setOf(
+            "theme", "theme_accent", "glass_style", "library_layout_mode", "reading_mode", "target_language",
+            "update_interval_hours", "reader_text_scale", "webtoon_scroll_speed",
+        )
+        val missing = mustBeKnown - SettingsBackupManager.KNOWN_KEYS
+        assertTrue("KNOWN_KEYS is missing ordinary preferences: $missing", missing.isEmpty())
+        // A naopak: whitelist nesmi byt prazdny (reflexe by selhala potichu).
+        assertTrue("KNOWN_KEYS derivation yielded nothing", SettingsBackupManager.KNOWN_KEYS.size > 50)
     }
 }
 

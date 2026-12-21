@@ -64,6 +64,50 @@ import okhttp3.Request
  * posunou, takže při prvním úspěšném doplnění se staré překlady kapitoly mažou
  * (marker v SharedPreferences, při opakovaném doplnění už se nemaže).
  */
+/**
+ * JIYU-26/JIYU-40: vyber donor kapitoly z kandidatu se stejnym cislem. Drive se brala
+ * prvni shoda cisla bez ohledu na jazyk/scanlaci - donor tak mohl byt FR/ID/PT-BR varianta
+ * a do EN cteni se vlozila cizojazycna stranka (hlaseny bug-mix). Pravidla (sdilena EN
+ * politika, viz [com.haise.jiyu.data.repository.isEnglishChapterLanguage]):
+ * - explicitne cizojazycne varianty se NIKDY nevyberou (null jazyk projde - bezne zdroje
+ *   ho nehlasi a jsou implicitne EN-only),
+ * - explicitni EN ma prednost pred neznamym,
+ * - pri stejnem jazykovem ranku vyhrava scanlation shoda s host kapitolou.
+ *
+ * Ciste rozhodovaci - zadna sit, primo testovatelne.
+ */
+internal fun selectDonorChapter(
+    candidates: List<SChapter>,
+    chapterNumber: Float,
+    hostGroup: String?,
+): SChapter? {
+    val matching = candidates.filter { kotlin.math.abs(it.chapterNumber - chapterNumber) < 0.01f }
+    if (matching.isEmpty()) return null
+    // explicitne cizojazycne NIKDY - ani jako posledni zachranu (JIYU-40 "nikdy automaticky")
+    val eligible = matching.filter { com.haise.jiyu.data.repository.isEnglishChapterLanguage(it.language) }
+    if (eligible.isEmpty()) return null
+    val hostNorm = hostGroup?.trim()?.lowercase()?.ifBlank { null }
+    fun langRank(c: SChapter): Int {
+        val fam = c.language?.substringBefore('-')?.lowercase()?.ifBlank { null } ?: return 1
+        return if (fam == "en") 0 else 2 // rank 2 sem prakticky nedojde (vyfiltrvano vyse)
+    }
+    return eligible.sortedWith(
+        compareBy<SChapter> { langRank(it) }
+            .thenBy { c -> if (hostNorm != null && c.scanlationGroup?.trim()?.lowercase() == hostNorm) 0 else 1 },
+    ).first()
+}
+
+/**
+ * Efektivní obrazová identita (imageUrl ?: url) jedné stránky fill cache - čistá funkce
+ * kvůli testům konzistence se splice stranou porovnání (JIYU-28). Formát řádky:
+ * `url<TAB>imageUrl` (`-` = null imageUrl, prázdný = null taky).
+ */
+internal fun parseFillCachePageUrls(lines: List<String>): List<String> = lines.map { line ->
+    val url = line.substringBefore('\t')
+    val img = line.substringAfter('\t', "").takeIf { it != "-" && it.isNotEmpty() }
+    img ?: url
+}
+
 @Singleton
 class PageGapFiller @Inject constructor(
     private val crossSourceSearch: CrossSourceSearch,
@@ -114,10 +158,13 @@ class PageGapFiller @Inject constructor(
             if (result == null && BuildConfig.DEBUG) android.util.Log.i(TAG,
                 "gap fill timed out after ${GAP_FILL_TIMEOUT_MS}ms for $chapterUrl")
             // Ukládat jen kompletně doplněné výsledky - částečný fill nechat
-            // znovu zkusit, příště může pomalý donor doběhnout.
-            if (result != null && result !== pages &&
-                result.size == pages.size + gaps.sumOf { it.missingCount }) {
-                saveCachedFill(dirKey, urls, result)
+            // znovu zkusit, příště může pomalý donor doběhnout. Částečný fill ale
+            // zapíše baseline záznam (marker partial, jako cache hit neservovatelný),
+            // aby JIYU-28 invalidace poznala, že překlady počítané na této sekvenci
+            // platí dál - jinak by se při reprodukovaném částečném fillu mazaly znovu.
+            if (result != null && result !== pages) {
+                val complete = result.size == pages.size + gaps.sumOf { it.missingCount }
+                saveCachedFill(dirKey, urls, result, if (complete) "host" else "partial")
             }
             result ?: pages
         } catch (e: CancellationException) {
@@ -164,7 +211,7 @@ class PageGapFiller @Inject constructor(
                         crossSourceSearch.seeds(manga, source, relaxedTitleMatch = true).collect { seed ->
                             if (!donorsSeen.add(seed.source.id)) return@collect
                             seed.chapters
-                                .firstOrNull { abs(it.chapterNumber - chapterNumber) < 0.01f }
+                                .let { chapters -> selectDonorChapter(chapters, chapterNumber, chapter?.scanlationGroup) }
                                 ?.let { donorChapter ->
                                     launch {
                                         val donorPages = try {
@@ -238,6 +285,10 @@ class PageGapFiller @Inject constructor(
                         "seed ${seed.source.id}: '${seed.manga.title}' (${seed.chapters.size} chapters)")
                     seed.chapters
                         .filter { abs(it.chapterNumber - chapterNumber) < 0.01f }
+                        // JIYU-40: explicitne cizojazycne varianty se z donor zavodu
+                        // vylouci - nikdy automaticky nemichat jazyky. Obsahova
+                        // verifikace zustava na tryDonor/alignByContent.
+                        .filter { com.haise.jiyu.data.repository.isEnglishChapterLanguage(it.language) }
                         .forEach { donorChapter ->
                             // Stejný donor zdroj+kapitola umí dorazit ve více seedech
                             // (sweep posílá víc dotazů) - bez deduplikace by dvě tryDonor
@@ -311,6 +362,7 @@ class PageGapFiller @Inject constructor(
                 pages,
                 insertions.mapValues { (_, l) -> l.filterNotNull() },
                 chapterId,
+                dirKey,
             )
         }
         // 2) Kontentové zarovnání (řádkové profily + ořez do lokálního souboru).
@@ -322,7 +374,7 @@ class PageGapFiller @Inject constructor(
         }
         if (decorated * 2 <= donorUrls.size) {
             alignByContent(source, gaps, pages, donorSource, donorPages, dirKey)?.let { byContent ->
-                return spliceAndInvalidate(pages, byContent, chapterId)
+                return spliceAndInvalidate(pages, byContent, chapterId, dirKey)
             }
         } else if (BuildConfig.DEBUG) {
             android.util.Log.i(TAG, "donor ${donorSource.id}: skipped content scan, $decorated/${donorUrls.size} decorated urls")
@@ -570,6 +622,46 @@ class PageGapFiller @Inject constructor(
         return sig
     }
 
+    /**
+     * JIYU-26: verifikace same-index donor splicingu z readeru (onPagePermanentlyFailed).
+     * Reader při trvalém výpadku stránky i dosud naslepo splajchnul donor[i] na pozici
+     * host[i] - ale číslo kapitoly samo o sobě NEZARUČUJE stejné řezání stránek: donor
+     * může mít credit/endcard stránky navíc, jiný počet dílů webtoon řezu nebo úplně
+     * jiný upload. Same-index splice je pak tiše vloží cizí kus příběhu.
+     *
+     * Důkazní trik: host stránka na [hostNeighbor] je ŽIVÁ (soused výpadku) - když se
+     * její obsah shoduje s donor stranou na TÉŽ indexové pozici, donor řeže kapitolu
+     * stejně jako host a same-index splice je věrohodný. Nesedí = zamítnout.
+     *
+     * @return true = shoda ověřena (splice povolit), false = prokázaný mismatch (donor
+     *   řeže jinak / cizí obsah - pro kapitolu donor zavrhnout), null = neprůkazné
+     *   (stahování/dekód selhalo, scrambled, holá stránka - volající zkusí druhého souseda).
+     */
+    suspend fun verifyDonorNeighbor(
+        hostSource: MangaSource,
+        hostNeighbor: Page,
+        donorSource: MangaSource,
+        donorNeighbor: Page,
+    ): Boolean? = withContext(Dispatchers.IO) {
+        // Scrambled tiling se descrambluje az klient-side - surove bajty nesou rozsekanou
+        // podobu, ktera se ani u tehoz obsahu neshoduje (jine seedy). Neverifikovatelne.
+        val hostRaw = hostNeighbor.imageUrl ?: hostNeighbor.url
+        val donorRaw = donorNeighbor.imageUrl ?: donorNeighbor.url
+        if (ScrambledImageUrl.parse(hostRaw) != null || ScrambledImageUrl.parse(donorRaw) != null) {
+            return@withContext null
+        }
+        val hostSig = profileOf(hostSource, hostNeighbor) ?: return@withContext null
+        val donorSig = profileOf(donorSource, donorNeighbor) ?: return@withContext null
+        val score = RowProfileMatcher.pageSimilarity(hostSig, donorSig)
+        if (BuildConfig.DEBUG) android.util.Log.i(TAG,
+            "donor verify ${hostSource.id}<-${donorSource.id} idx${hostNeighbor.index}: score=$score")
+        when {
+            score == null -> null
+            score >= RowProfileMatcher.MIN_PAGE_SIMILARITY -> true
+            else -> false
+        }
+    }
+
     /** Donor stránka: bajty → dočasný soubor (pro přesný ořez) + zmenšený profil. */
     private suspend fun loadDonorImage(source: MangaSource, page: Page, dirKey: String): DonorImage? {
         val t0 = System.nanoTime()
@@ -696,28 +788,41 @@ class PageGapFiller @Inject constructor(
     private fun cachedFillFile(dirKey: String): File =
         File(context.filesDir, "gapfill/$dirKey/pages.txt")
 
-    private fun saveCachedFill(dirKey: String, hostUrls: List<String>, filled: List<Page>) {
+    /**
+     * [marker] `host` = kompletní doplnění servovatelné jako cache hit; `partial` = částečné
+     * doplnění, které se jako cache hit SERVOVAT NESMÍ (chybějící mezery se mají zkusit
+     * znovu), ale jeho URL sekvence je platný baseline pro JIYU-28 invalidační porovnání -
+     * jinak by se při každém znovuotevření kapitoly s reprodukovaným částečným fillem
+     * překlady mazaly znovu a znovu (baseline by chyběl), i když byly počítané právě na něm.
+     */
+    private fun saveCachedFill(dirKey: String, hostUrls: List<String>, filled: List<Page>, marker: String = "host") {
         runCatching {
             val f = cachedFillFile(dirKey)
             f.parentFile?.mkdirs()
             f.writeText(buildString {
-                append("host ").append(hostUrls.size).append(' ')
+                append(marker).append(' ').append(hostUrls.size).append(' ')
                     .append(md5(hostUrls.joinToString("\n"))).append('\n')
                 filled.forEach { p ->
                     append(p.url).append('\t').append(p.imageUrl ?: "-").append('\n')
                 }
             })
-            if (BuildConfig.DEBUG) android.util.Log.i(TAG, "saved fill cache $dirKey (${filled.size} pages)")
+            if (BuildConfig.DEBUG) android.util.Log.i(TAG, "saved fill cache $dirKey (${filled.size} pages, $marker)")
         }
     }
-
     private fun loadCachedFill(dirKey: String, hostUrls: List<String>): List<Page>? {
         val f = cachedFillFile(dirKey)
         if (!f.isFile) return null
         return runCatching {
             val lines = f.readLines()
             val expect = "host ${hostUrls.size} ${md5(hostUrls.joinToString("\n"))}"
-            if (lines.firstOrNull() != expect) { f.delete(); return null }
+            if (lines.firstOrNull() != expect) {
+                // partial záznam se nemaže - není servovatelný jako cache hit (mezery se
+                // mají zkusit doplnit znovu), ale jeho URL sekvence je jediný baseline
+                // pro JIYU-28 invalidační porovnání. Smazání by znamenalo, že reprodukovaný
+                // částečný fill nepozná shodu a překlady by se mazaly při každém otevření.
+                if (lines.firstOrNull()?.startsWith("partial ") == true) return null
+                f.delete(); return null
+            }
             lines.drop(1).mapIndexed { i, line ->
                 val url = line.substringBefore('\t')
                 val img = line.substringAfter('\t', "").takeIf { it != "-" && it.isNotEmpty() }
@@ -744,28 +849,55 @@ class PageGapFiller @Inject constructor(
         pages: List<Page>,
         insertions: Map<Int, List<Page>>,
         chapterId: String?,
+        dirKey: String,
     ): List<Page> {
         if (insertions.isEmpty()) return pages
         val reindexed = PageGapAligner.splice(pages, insertions)
         if (BuildConfig.DEBUG) android.util.Log.i(TAG,
             "filled ${insertions.size} gaps, ${pages.size} -> ${reindexed.size} pages")
-        if (chapterId != null) invalidateChapterTranslationsOnce(chapterId)
+        if (chapterId != null) invalidateChapterTranslationsIfFillChanged(chapterId, dirKey, reindexed)
         return reindexed
     }
 
     /**
-     * Klíč překladové cache je chapterId::pageIndex - vložené stránky indexy posunuly,
-     * takže staré strojové překlady by se aplikovaly na špatné stránky. Smažou se,
-     * ale JEN při prvním doplnění téhle kapitoly (flag v prefs) - při dalších
-     * doplněních (TTL refresh page listu) už indexy sedí a mazání by zahodilo
-     * čerstvé překlady počítané na doplněném seznamu.
+     * JIYU-28: přesná per-operace invalidace místo dřívějšího "jen poprvé za kapitolu"
+     * (flag v prefs). Klíč překladové cache je chapterId::pageIndex - vložené stránky
+     * indexy posouvají, takže staré strojové překlady by seděly na špatných stránkách.
+     * Once-only logika ale selhala, když se doplnění časem ZMĚNILO (donor pro dřív
+     * nesplnitelnou mezeru se objevil později - druhý fill vložil další stránky, indexy
+     * se posunuly podruhé a invalidace se přeskočila, protože "už jednou proběhla").
+     *
+     * Správná invarianta: překlady jsou platné právě tehdy, když byly počítané nad stejnou
+     * URL sekvencí, jakou fill právě vyprodukoval. Baseline je persistentní fill cache
+     * (filesDir/gapfill, prune se netýká) - čte se PŘED přepsáním novým výsledkem, takže
+     * v okamžiku splice ještě drží PŘEDCHOZÍ stav:
+     * - žádná předchozí cache (první fill vůbec, nebo host změnil page list a cache se
+     *   zahodila v loadCachedFill) -> překlady byly počítané nad nedoplněným/jiným seznamem
+     *   -> invalidovat,
+     * - stejná URL sekvence -> překlady počítané na tomto filli platí dál -> nemazat
+     *   (zbytečné mazání by pálilo LLM kvótu za překlad celé kapitoly),
+     * - jiná sekvence -> indexy se posunuly -> invalidovat.
+     *
+     * Ruční edity (ManualTranslationEntity) mazáním neumírají - žijí mimo strojovou cache
+     * a applyManualEditsAware je naparuje zpět textově/geometry-aware, takže korektní edit
+     * identitou shodné bubliny přežije (požadavek položky).
      */
-    private suspend fun invalidateChapterTranslationsOnce(chapterId: String) {
-        val prefs = context.getSharedPreferences(GAPFILL_PREFS, Context.MODE_PRIVATE)
-        val key = md5(chapterId)
-        if (prefs.getBoolean(key, false)) return
+    private suspend fun invalidateChapterTranslationsIfFillChanged(chapterId: String, dirKey: String, reindexed: List<Page>) {
+        val previousUrls = readCachedFillUrls(dirKey)
+        val newUrls = reindexed.map { it.imageUrl ?: it.url }
+        if (previousUrls != null && previousUrls == newUrls) return
         translatedPageDao.deleteForChapter(chapterId)
-        prefs.edit().putBoolean(key, true).apply()
+    }
+
+    /**
+     * Efektivní obrazová identita (imageUrl ?: url) stránek z persistovaného fill cache
+     * (null = žádný/nečitelný) - stejná extrakce, jakou používá splice strana porovnání,
+     * jinak by sekvence neseděly nikdy. Formát řádky: `url<TAB>imageUrl` (`-` = null imageUrl).
+     */
+    private fun readCachedFillUrls(dirKey: String): List<String>? {
+        val f = cachedFillFile(dirKey)
+        if (!f.isFile) return null
+        return runCatching { parseFillCachePageUrls(f.readLines().drop(1)) }.getOrNull()
     }
 
     private companion object {
@@ -795,6 +927,5 @@ class PageGapFiller @Inject constructor(
          *  Live data: správná stránka měla score 0.9999 / margin 0.0065. */
         const val RELAXED_MATCH_SCORE = 0.60f
         const val RELAXED_MATCH_MARGIN = 0.002f
-        const val GAPFILL_PREFS = "jiyu_gapfill"
     }
 }

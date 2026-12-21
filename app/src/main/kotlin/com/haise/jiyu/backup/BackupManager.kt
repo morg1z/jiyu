@@ -211,6 +211,9 @@ class BackupManager @Inject constructor(
                 // PREPSAL obnoveny readingStatus (regrese MIGRATION_47_48).
                 f("comickHid",           m.comickHid ?: "")
                 f("resolvedMangaId",     m.resolvedMangaId ?: "")
+                // JIYU-32: kanonicka grupa - bez ni by restore na jinem zarizeni
+                // ztratil uzivatelem potvrzene grupovani duplicit.
+                f("canonicalId",         m.canonicalId)
                 f("statusUpdatedAt",     m.statusUpdatedAt)
                 f("contentTypeVerified", m.contentTypeVerified)
                 f("detailFetchedAt",     m.detailFetchedAt)
@@ -582,6 +585,7 @@ internal fun parseBackupJson(json: String): ParsedBackup {
                 translationContextNote  = m.optString("translationContextNote").ifBlank { null },
                 comickHid               = m.optString("comickHid").ifBlank { null },
                 resolvedMangaId         = m.optString("resolvedMangaId").ifBlank { null },
+                canonicalId             = m.optString("canonicalId"),
                 statusUpdatedAt         = m.optLong("statusUpdatedAt", 0L),
                 contentTypeVerified     = m.optBoolean("contentTypeVerified", false),
                 detailFetchedAt         = m.optLong("detailFetchedAt", 0L),

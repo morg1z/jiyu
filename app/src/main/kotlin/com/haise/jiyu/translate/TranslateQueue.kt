@@ -33,7 +33,12 @@ class TranslateQueue @Inject constructor(
      *  Jazyky předává volající - zamrazí se při ENQUEUE, ne při exekuci (worker dřív
      *  četl settings až při spuštění a změna nastavení mezitím přeložila dávku do
      *  jiného jazyka, než uživatel tapnul - audit #35). */
-    fun enqueue(chapterIds: List<String>, targetLanguage: String, sourceLanguage: String) {
+    fun enqueue(
+        chapterIds: List<String>,
+        targetLanguage: String,
+        sourceLanguage: String,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+    ) {
         if (chapterIds.isEmpty()) return
 
         val requests = chapterIds.map { chapterId ->
@@ -43,6 +48,7 @@ class TranslateQueue @Inject constructor(
                         .putString(TranslateChapterWorker.KEY_CHAPTER_ID, chapterId)
                         .putString(TranslateChapterWorker.KEY_TARGET_LANGUAGE, targetLanguage)
                         .putString(TranslateChapterWorker.KEY_SOURCE_LANGUAGE, sourceLanguage)
+                        .putString(TranslateChapterWorker.KEY_SFX_MODE, sfxMode.key)
                         .build(),
                 )
                 .setConstraints(

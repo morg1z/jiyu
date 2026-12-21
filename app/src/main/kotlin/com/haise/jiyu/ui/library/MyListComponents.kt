@@ -21,6 +21,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,6 +108,7 @@ import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
+import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.Blue
 import com.haise.jiyu.ui.theme.CyanLight
 import com.haise.jiyu.ui.theme.Danger
@@ -121,6 +123,11 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.choiceShape
+import com.haise.jiyu.ui.theme.glassCard
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.violetGlow
 
@@ -304,9 +311,10 @@ internal fun LibraryListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (useGlassStyle) Modifier.padding(horizontal = 6.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp)) else Modifier)
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
                 .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) }
-                .padding(horizontal = 6.dp, vertical = 10.dp),
+                .padding(horizontal = if (useGlassStyle) 10.dp else 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -317,7 +325,7 @@ internal fun LibraryListRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                Box(
+                if (!useGlassStyle) Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(4.dp)
@@ -347,12 +355,20 @@ internal fun LibraryListRow(
                         Icon(TablerIcons.CloudDownload, contentDescription = stringResource(R.string.mylist_downloaded_offline), tint = GlowCyan, modifier = Modifier.size(12.dp))
                     }
                 }
+                if (useGlassStyle) {
+                    Text(
+                        "${contentTypeLabel(manga.contentType)} · $readCount / $totalCount",
+                        color = LibraryGlass.tint, fontSize = 12.sp,
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
                     Box(modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().background(GlowViolet, RoundedCornerShape(50)))
                 }
             }
-            if (totalCount > 0) {
+            if (useGlassStyle && totalCount > 0) {
+                Text("${(100 * progress).toInt()} %", color = TextSecondary, fontSize = 12.sp)
+            } else if (totalCount > 0) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
@@ -369,7 +385,7 @@ internal fun LibraryListRow(
                 Icon(TablerIcons.DotsVertical, contentDescription = stringResource(R.string.detail_more_options), tint = TextSecondary, modifier = Modifier.size(18.dp))
             }
         }
-        HorizontalDivider(color = CardBorder, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
+        if (!useGlassStyle) HorizontalDivider(color = CardBorder, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
     }
 }
 
@@ -400,7 +416,7 @@ internal fun FilterSortBottomSheet(
             Text(stringResource(R.string.mylist_category_section), color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CategoryChip(label = stringResource(R.string.common_all), colorHex = "#8B5CF6", selected = selectedCategoryId == null, onClick = { onSelectCategory(null) })
+                CategoryChip(label = stringResource(R.string.common_all), colorHex = null, selected = selectedCategoryId == null, onClick = { onSelectCategory(null) })
                 categories.forEach { cat ->
                     CategoryChip(label = cat.name, colorHex = cat.colorHex, selected = selectedCategoryId == cat.id, onClick = { onSelectCategory(cat.id) })
                 }
@@ -468,10 +484,14 @@ internal fun ReadingStatusChip(label: String, selected: Boolean, onClick: () -> 
     Box(
         modifier = Modifier
             .height(34.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) GlowViolet else NightBlue)
-            .border(1.dp, if (selected) GlowViolet else CardBorder, RoundedCornerShape(50))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .then(
+                if (useGlassStyle) {
+                    if (selected) Modifier.glassPanel(choiceShape, LibraryGlass.accentFill(.85f), LibraryGlass.accentRim)
+                    else Modifier.glassPanel(choiceShape)
+                } else Modifier.clip(CircleShape).background(if (selected) GlowViolet else NightBlue)
+                    .border(1.dp, if (selected) GlowViolet else CardBorder, CircleShape)
+            )
+            .selectable(selected = selected, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -485,10 +505,10 @@ private fun ContentTypeChip(label: String, selected: Boolean, onClick: () -> Uni
     Box(
         modifier = Modifier
             .height(30.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(choiceShape)
             .background(if (selected) GlowCyan.copy(alpha = 0.18f) else Color.Transparent)
-            .border(1.dp, if (selected) GlowCyan.copy(alpha = 0.7f) else TextSecondary.copy(alpha = 0.3f), RoundedCornerShape(50))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .border(1.dp, if (selected) GlowCyan.copy(alpha = 0.7f) else TextSecondary.copy(alpha = 0.3f), choiceShape)
+            .selectable(selected = selected, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -497,17 +517,22 @@ private fun ContentTypeChip(label: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun CategoryChip(label: String, colorHex: String, selected: Boolean, onClick: () -> Unit) {
-    val color = remember(colorHex) {
-        try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) }
+private fun CategoryChip(label: String, colorHex: String?, selected: Boolean, onClick: () -> Unit) {
+    // Null hex = cip vlastnene appky (napr. "Vše") - sleduje akcent uzivatele.
+    // Stejne tak fallback pri necitelnem hexu - fialova hardcoded byla odporujici
+    // si s akcenty, ktere si uzivatel muze zvolit ve Vzhledu.
+    val accent = Accent
+    val color = remember(colorHex, accent) {
+        if (colorHex == null) accent
+        else try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { accent }
     }
     Box(
         modifier = Modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(50))
+            .clip(choiceShape)
             .background(if (selected) color.copy(alpha = 0.25f) else Color.Transparent)
-            .border(1.dp, if (selected) color else color.copy(alpha = 0.35f), RoundedCornerShape(50))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .border(1.dp, if (selected) color else color.copy(alpha = 0.35f), choiceShape)
+            .selectable(selected = selected, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -101,7 +101,7 @@ class ReaderViewModelPrependTest {
         every { settings.targetLanguage } returns flowOf("Czech")
         every { settings.infiniteScrollEnabled } returns flowOf(true)
         every { context.getString(any()) } returns "chybova-hlaska"
-        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any()) } returns null
+        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any(), any()) } returns null
     }
 
     @After
@@ -131,6 +131,7 @@ class ReaderViewModelPrependTest {
         sourceManager = mockk(relaxed = true),
         pageGapFiller = mockk(relaxed = true),
             comicKResolver = mockk(relaxed = true),
+        canonicalChapterAnalyzer = mockk(relaxed = true),
     )
 
     private suspend fun awaitLoaded(vm: ReaderViewModel) {

@@ -36,6 +36,7 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.Lock
 import compose.icons.tablericons.LockOpen
 import compose.icons.tablericons.X
+import com.haise.jiyu.ui.theme.Accent
 
 // ── Slovník AI překladu - rychlý přístup přímo z čtečky ─────────────────────
 // Použito jak z ReaderControls.kt (manga/webtoon mód), tak z NovelContent.kt (novely).
@@ -101,7 +102,7 @@ fun GlossaryBottomSheet(
                     checked = protectExact,
                     onCheckedChange = { protectExact = it },
                     modifier = Modifier.size(32.dp),
-                    colors = CheckboxDefaults.colors(checkedColor = Color(0xFF8B5CF6), uncheckedColor = Color(0xFFB0BEC5)),
+                    colors = CheckboxDefaults.colors(checkedColor = Accent, uncheckedColor = Color(0xFFB0BEC5)),
                 )
                 Text(
                     stringResource(R.string.reader_glossary_protect_label),
@@ -117,7 +118,7 @@ fun GlossaryBottomSheet(
                     targetText = ""
                     protectExact = false
                 }
-            }) { Text(stringResource(R.string.reader_glossary_add_button, targetLanguage), color = Color(0xFF8B5CF6)) }
+            }) { Text(stringResource(R.string.reader_glossary_add_button, targetLanguage), color = Accent) }
 
             if (glossary.isEmpty()) {
                 Text(stringResource(R.string.reader_glossary_empty), color = Color(0xFFB0BEC5), fontSize = 13.sp)
@@ -138,7 +139,7 @@ fun GlossaryBottomSheet(
                                 contentDescription = stringResource(
                                     if (entry.protectExact) R.string.reader_glossary_protect_on_description else R.string.reader_glossary_protect_off_description,
                                 ),
-                                tint = if (entry.protectExact) Color(0xFF8B5CF6) else Color(0xFFB0BEC5),
+                                tint = if (entry.protectExact) Accent else Color(0xFFB0BEC5),
                                 modifier = Modifier.size(14.dp),
                             )
                         }

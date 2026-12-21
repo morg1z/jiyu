@@ -79,6 +79,29 @@ class SourceBrowseViewModelTest {
     )
 
     @Test
+    fun `latest ordering and genre survive pagination and retry`() = runTest(dispatcher) {
+        val popular = MangaFilter(genres = listOf("action"))
+        val latest = popular.copy(sortBy = "latest")
+        coEvery { repository.getPopular("src", 1, any(), any()) } returns fullPage()
+        coEvery { repository.getPopular("src", 2, latest) } returns listOf(manga(21))
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.setFilters(popular)
+        advanceUntilIdle()
+        vm.setShowLatest(true)
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(21, vm.results.value.size)
+        vm.retry()
+        advanceUntilIdle()
+        coVerify { repository.getPopular("src", 1, latest, force = true) }
+        vm.setShowLatest(false)
+        advanceUntilIdle()
+        assertEquals(popular, vm.activeFilter.value)
+    }
+
+    @Test
     fun `a cloudflare error exposes the solve action and performing it retries the load`() = runTest(dispatcher) {
         val handler = mockk<com.haise.jiyu.source.ErrorActionHandler>()
         coEvery { handler.perform(any()) } returns true

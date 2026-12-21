@@ -102,6 +102,7 @@ enum class RecoveryState {
  */
 @Singleton
 class TextPatchProvider @Inject constructor(
+    @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
     private val pageBitmapLoader: PageBitmapLoader,
     private val pageRegionSource: PageRegionSource,
 ) {
@@ -129,26 +130,36 @@ class TextPatchProvider @Inject constructor(
         pageUrl: String,
         positioned: List<PositionedTranslationBlock>,
         crop: CropFractions? = null,
+        sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+        artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
     ): Map<Int, BubbleOverlayFix> {
-        val plan = patchPlan(positioned)
+        val plan = patchPlan(positioned, sfxMode, artTextMode)
         // Kandidáti na obnovu obrysu: bloky, které se vykreslí a tvar nemají - u nich hrozí
         // heuristický box přetékající přes okraj bubliny (viz [recoverBubble]). Bloky s
-        // obrysem z OCR i SFX/nepřeložené/art-text (ty se nekreslí vůbec) se přeskočí.
-        // Text-na-kresbě (bgUniform=false) se sem nevyřazuje: recovery je právě ten
-        // mechanismus, který pozná, jestli jde o skutečnou bublinu (viz art_lettering
-        // v BubbleOverlayLayer) - u lettering v malbě vrátí null a blok se pak vykreslí
-        // jen přes záplatu, jinak zůstane originál nedotčený.
+        // obrysem z OCR i ponechané/anotované SFX / nepřeložené / dekorativní art-text se
+        // přeskočí. Text-na-kresbě (bgUniform=false) u ne-SFX se sem nevyřazuje ani v
+        // režimech KEEP_ORIGINAL/ANNOTATE: recovery je právě ten mechanismus, který odliší
+        // skutečnou bublinu (obrys se najde -> běžná bublina) od skutečného nápisu v kresbě
+        // (obrys null -> řídí se `artTextMode`).
         val recoverable = positioned.withIndex()
-            .filter { (_, pos) -> pos.block.shape == null && !pos.block.isSfx && !pos.block.isUntranslated && !pos.block.isArtText }
+            .filter { (_, pos) ->
+                val b = pos.block
+                b.shape == null && !b.isUntranslated && !b.isArtText &&
+                    (!b.isSfx || (sfxMode == SfxTranslationMode.TRANSLATE && b.sfxTranslated))
+            }
             .map { it.index }
-        if (plan.isEmpty() && recoverable.isEmpty()) return emptyMap()
+        if (plan.isEmpty() && recoverable.isEmpty()) {
+            if (BuildConfig.DEBUG) Log.d("PatchCapture", "skip: plan+recoverable empty url=${pageUrl.takeLast(40)}")
+            return emptyMap()
+        }
+        if (BuildConfig.DEBUG) Log.d("PatchCapture", "plan=${plan.size} recoverable=${recoverable.size} url=${pageUrl.takeLast(40)}")
 
-        // Klíč pokrývá VŠECHNY bloky - obrys souseda (přes clampShapeToOwnLobe) i heuristické
-        // boxy ovlivňují, kam recovery/layout dosáhne, takže změna libovolného z nich musí
-        // cache zneplatnit.
+        // Klíč pokrývá VŠECHNY bloky i aktivní režimy (JIYU-94) - obrys souseda (přes
+        // clampShapeToOwnLobe), heuristické boxy i volba záplat ovlivňují výsledek, takže
+        // změna libovolného z nich musí cache zneplatnit.
         // crop je součást klíče: fixy se počítají nad souřadnicemi zobrazeného obrázku
         // (viz parametr crop), takže po přepnutí ořezu nesmí sedět stará položka.
-        val key = "$pageUrl#crop=${crop?.let { "${it.leftF},${it.topF},${it.rightF},${it.bottomF}" } ?: "none"}#" +
+        val key = "$pageUrl#sfx=${sfxMode.key}#art=${artTextMode.key}#crop=${crop?.let { "${it.leftF},${it.topF},${it.rightF},${it.bottomF}" } ?: "none"}#" +
             positioned.withIndex().joinToString(",") { (i, pos) ->
                 val b = pos.block
                 "$i:${pos.leftF},${pos.minTopF},${pos.rightF},${pos.maxBottomF},${b.leftF},${b.topF},${b.rightF},${b.bottomF}"
@@ -274,6 +285,8 @@ class TextPatchProvider @Inject constructor(
         val patches = HashMap<Int, Pair<Bitmap, Int?>>()
         val patchDiag = HashMap<Int, PatchState>()
         val patchDims = HashMap<Int, Pair<Int, Int>>()
+        // Diagnostické masky (jen pro visual capture) - finální maska písma před fill kaskádou.
+        val patchMasks = HashMap<Int, Pair<BooleanArray, Pair<Int, Int>>>()
 
         // Rasterizace scanline-obrysu ([BubbleShapePoint] yF+leftF/rightF, normované
         // souřadnice PŮVODNÍ bitmapy) do patch-lokální BooleanArray pro flat-fill
@@ -298,10 +311,34 @@ class TextPatchProvider @Inject constructor(
             return if (any) inside else null
         }
 
+        // Neurální tier zakreslení pro texturu/kresbu pod textem (viz NeuralInpaint) -
+        // jen když je model dostupný; jinak null a běží čistě klasická kaskáda.
+        val neuralFill: ((IntArray, BooleanArray, Int, Int) -> IntArray?)? =
+            if (NeuralInpaint.isAvailable()) { px, mask, pw, ph ->
+                NeuralInpaint.inpaint(appContext, px, mask, pw, ph)
+            } else null
+
         fun runPatchLoop(session: PageRegionSource.Session?) {
             for ((index, rect) in plan) {
                 val b = positioned[index].block
                 val shape = recovered[index]?.shape
+                // Polygon pro flat-fill a bránu masky v [buildTextPatch]: obnovený obrys má
+                // přednost (je přesnější, recovery běžela nad plnou bitmapou), ale hlavní
+                // zdroj je OCR-time detekce tvaru v bloku - bez ní polygon chyběl u všech
+                // bublin, kde recovery neběžela (= skoro všechny), a maska/expanze se
+                // mohla utrhnout do pozadí mimo bublinu (audit taxuedongman str.10 b1:
+                // ink-flood přemaloval tmavé pozadí na bílé pruhy). Souřadný systém je
+                // stejný (normované zlomky stránky), takže fallback je přímý.
+                // POZOR: na rozdíl od recovery shape se OCR shape NIKDY neúčastní effRect
+                // větve - render pozice už tvar zohlednila v layoutu.
+                //
+                // OCR shape je v normovaných souřadnicích ZOBRAZENÉHO (případně cropnutého)
+                // prostoru - rasterizeShape ale čeká prostor původní bitmapy stejně jako
+                // recovery shape, takže se body přemapují přes origX/origY (bez cropu
+                // identita).
+                val fillPolygonShape = shape ?: positioned[index].block.shape?.map { p ->
+                    BubbleShapePoint(yF = origY(p.yF), leftF = origX(p.leftF), rightF = origX(p.rightF))
+                }
                 // Obnovený obrys + jednolitý interiér: záplata nemá co zlepšit - oříznutá
                 // výplň sedí na konturu přesně a nenese inpaint artefakty. Navíc bitmapa
                 // by zbytečně stála místo v cache (viz CACHE_BYTES).
@@ -400,10 +437,12 @@ class TextPatchProvider @Inject constructor(
                                 // Flat-fill interiéru jen uvnitř obnoveného obrysu
                                 // (prokázaná bublina) - kresbu mimo něj to nepřejme.
                                 insidePolygon = rasterizeShape(
-                                    shape, tileW, tileH,
+                                    fillPolygonShape, tileW, tileH,
                                     toX = { ((it * session.width - cLeft) / sample).toInt() },
                                     toY = { ((it * session.height - cTop) / sample).toInt() },
                                 ),
+                                neuralFill = neuralFill,
+                                maskOut = BooleanArray(tileW * tileH).also { maskBuf -> patchMasks[index] = maskBuf to (tileW to tileH) },
                             )
                             tile.recycle()
                             if (out.isNotEmpty()) {
@@ -435,12 +474,18 @@ class TextPatchProvider @Inject constructor(
                         textBottom = (origY(b.bottomF) * h).toInt(),
                         meanTextArgbOut = textArgbOut,
                         insidePolygon = rasterizeShape(
-                            shape,
+                            fillPolygonShape,
                             (right.coerceIn(0, w) - px0).coerceAtLeast(0),
                             (bottom.coerceIn(0, h) - py0).coerceAtLeast(0),
                             toX = { (it * w).toInt() - px0 },
                             toY = { (it * h).toInt() - py0 },
                         ),
+                        neuralFill = neuralFill,
+                        maskOut = run {
+                            val mw = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
+                            val mh = (bottom.coerceIn(0, h) - top.coerceIn(0, h)).coerceAtLeast(0)
+                            if (mw > 0 && mh > 0) BooleanArray(mw * mh).also { patchMasks[index] = it to (mw to mh) } else null
+                        },
                     )
                     argbW = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
                 }
@@ -482,6 +527,54 @@ class TextPatchProvider @Inject constructor(
 
         pageRegionSource.withSession(pageUrl) { session -> runPatchLoop(session) }
             ?: runPatchLoop(null)
+
+        // Vizualni capture pro evaluaci kvality (debug; viz TranslationVisualCapture) - cte
+        // jen vysledne stavy, na pipeline nic nemeni a nikdy nesmi shodit preklad.
+        if (BuildConfig.DEBUG) Log.d("PatchCapture", "buildFixes done patches=${patches.size} enabled=${TranslationVisualCapture.enabled}")
+        if (TranslationVisualCapture.enabled) runCatching {
+            val keys = (patches.keys + recovered.keys + patchDiag.keys + recoverable).toSet()
+            val captureBubbles = keys.mapNotNull { i ->
+                val blk = positioned.getOrNull(i)?.block ?: return@mapNotNull null
+                val rect = when {
+                    recovered[i]?.shape != null -> {
+                        val s = recovered[i]!!.shape!!
+                        floatArrayOf(s.minOf { it.leftF }, s.first().yF, s.maxOf { it.rightF }, s.last().yF)
+                    }
+                    plan[i] != null -> {
+                        val pr = plan[i]!!
+                        floatArrayOf(origX(pr.leftF), origY(pr.topF), origX(pr.rightF), origY(pr.bottomF))
+                    }
+                    else -> floatArrayOf(origX(blk.leftF), origY(blk.topF), origX(blk.rightF), origY(blk.bottomF))
+                }
+                TranslationVisualCapture.BubbleCapture(
+                    index = i,
+                    state = patchDiag[i]?.name ?: if (recovered.containsKey(i)) "RECOVERED_FILL" else "NOT_PLANNED",
+                    rectNorm = rect,
+                    shapeRecovered = recovered.containsKey(i),
+                    bgUniform = blk.bgUniform,
+                    kind = when {
+                        blk.isSfx -> "sfx"
+                        blk.isArtText -> "art_text"
+                        blk.isUntranslated -> "untranslated"
+                        else -> "normal"
+                    },
+                    rejectReason = recoveryRejects[i],
+                    patchNative = patches[i]?.first?.let { it.width > patchDims[i]?.first ?: 0 } ?: false,
+                    patchWidth = patchDims[i]?.first ?: 0,
+                    patchHeight = patchDims[i]?.second ?: 0,
+                    originalText = blk.originalText,
+                    translatedText = blk.translatedText,
+                )
+            }
+            TranslationVisualCapture.capture(
+                context = appContext,
+                pageUrl = pageUrl,
+                pageBitmap = bitmap,
+                bubbles = captureBubbles,
+                patches = patches.mapValues { it.value.first },
+                masks = patchMasks.mapValues { (_, v) -> Triple(v.first, v.second.first, v.second.second) },
+            )
+        }
 
         return (patches.keys + recovered.keys + patchDiag.keys + recoverable).associateWith { i ->
             BubbleOverlayFix(

@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,19 +72,22 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
+import com.haise.jiyu.translate.ArtTextTranslationMode
+import com.haise.jiyu.translate.BlockRenderDecision
 import com.haise.jiyu.translate.BubbleOverlayFix
 import com.haise.jiyu.translate.BubbleShapePoint
 import com.haise.jiyu.translate.BubbleType
 import com.haise.jiyu.translate.LineMetrics
 import com.haise.jiyu.translate.PositionedTranslationBlock
+import com.haise.jiyu.translate.SfxTranslationMode
 import com.haise.jiyu.translate.TextMeasurement
 import com.haise.jiyu.translate.TranslatedBlock
 import com.haise.jiyu.translate.averageArgb
-import com.haise.jiyu.translate.bubbleSkipReason
+import com.haise.jiyu.translate.computeAnnotationPlacement
+import com.haise.jiyu.translate.decideBlockPresentation
 import com.haise.jiyu.translate.estimateNativeFontPx
 import com.haise.jiyu.translate.fitFontSizeToBox
-import com.haise.jiyu.translate.hasLeakedToken
-import com.haise.jiyu.translate.hasTranslatableLetters
+import com.haise.jiyu.translate.isFailedPatchAttempt
 import com.haise.jiyu.translate.isMidWordBreak
 import com.haise.jiyu.translate.fitFixedLinesToShape
 import com.haise.jiyu.translate.fitTextToShape
@@ -91,8 +96,12 @@ import com.haise.jiyu.translate.largestInscribedRect
 import com.haise.jiyu.translate.layoutTranslationBlocks
 import com.haise.jiyu.translate.longestIndivisibleRunWidthPx
 import com.haise.jiyu.translate.matchOriginalCase
-import com.haise.jiyu.translate.minTranslationFontSp
+import com.haise.jiyu.translate.readabilityMinFontSp
 import com.haise.jiyu.translate.patchMeanArgb
+import com.haise.jiyu.translate.patchLuminanceSpread
+import com.haise.jiyu.translate.strokeWidthFactorForSpread
+import com.haise.jiyu.translate.translationHorizontalPaddingDp
+import com.haise.jiyu.translate.STROKE_WIDTH_BASE_FACTOR
 import com.haise.jiyu.translate.PatchRect
 import com.haise.jiyu.translate.renderBoxRect
 import dagger.hilt.android.EntryPointAccessors
@@ -123,9 +132,6 @@ private val TRANSLATION_BOX_BLEED = 2.dp
  * původního textu). Reference (clean scanlation appky) mají výplň 100% krycí.
  */
 private const val TRANSLATION_BOX_ALPHA = 1.0f
-
-/** Horizontální padding uvnitř přeloženého boxu - sdíleno mezi voláním `.padding(horizontal = ...)` a [AutoFitTranslatedText], aby fitter měřil text proti stejné šířce, jakou Text ve skutečnosti dostane. */
-private val TRANSLATION_TEXT_HORIZONTAL_PADDING = 6.dp
 
 /** Svislý padding uvnitř přeloženého boxu - text nesmí sahat až na horní/dolní okraj, jinak ho obrys bubliny ořízne. */
 private val TRANSLATION_TEXT_VERTICAL_PADDING = 3.dp
@@ -272,6 +278,19 @@ fun BubbleOverlayLayer(
     onToggleFlip: (pageIndex: Int, bubbleIndex: Int) -> Unit = { _, _ -> },
     onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit = { _, _, _, _, _, _, _ -> },
 ) {
+    // JIYU-94: živé režimy SFX a art-textu ze SettingsRepository (sdílený EntryPoint vzor
+    // jako TextPatchEntryPoint/CustomFontEntryPoint, takže MangaReader, PageCurl i Webtoon
+    // reagují na přepnutí okamžitě).
+    val context = LocalContext.current
+    val settingsRepository = remember(context) {
+        EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            TranslationSettingsEntryPoint::class.java,
+        ).settingsRepository()
+    }
+    val sfxMode by settingsRepository.sfxTranslationMode.collectAsStateWithLifecycle(initialValue = SfxTranslationMode.DEFAULT)
+    val artTextMode by settingsRepository.artTextTranslationMode.collectAsStateWithLifecycle(initialValue = ArtTextTranslationMode.DEFAULT)
+
     // Bloky se remapuji na prostor UZ OŘÍZNUTÉHO obrázku PŘED layoutem - tak se stejná
     // korekce automaticky projeví i do heuristické expanze (TranslationLayout.kt) a do
     // shape bodů, misto aby se muselo opravovat kazde pouziti frakci zvlast.
@@ -285,7 +304,7 @@ fun BubbleOverlayLayer(
             blocks.map { it.remapForCrop(crop) }
         }
     }
-    val positioned = remember(adjustedBlocks) { layoutTranslationBlocks(adjustedBlocks) }
+    val positioned = remember(adjustedBlocks, sfxMode) { layoutTranslationBlocks(adjustedBlocks, sfxMode) }
     // Záplaty (viz níž) se řežou přímo z PIXELŮ stránky - ale [PageBitmapLoader] (na rozdíl
     // od zobrazovací cesty) crop okrajů nikdy neaplikuje, takže bitmapa, ze které se řeže, je
     // vždy ta PŮVODNÍ, neořízlá. Provider proto dostává `positioned` (stejný seznam, ze
@@ -298,30 +317,36 @@ fun BubbleOverlayLayer(
     // Provider se bere přes Hilt EntryPoint: BubbleOverlayLayer volají dvě různé čtečky
     // (MangaReader i WebtoonPage) a protahovat ho parametrem přes celý strom by znamenalo
     // měnit podpisy několika composable jen kvůli tomuhle.
-    val context = LocalContext.current
     val patchProvider = remember(context) {
         EntryPointAccessors.fromApplication(
             context.applicationContext,
             TextPatchEntryPoint::class.java,
         ).textPatchProvider()
     }
-    val fixes by produceState(initialValue = emptyMap<Int, BubbleOverlayFix>(), pageUrl, blocks, crop) {
+    // Pair(fixesBySourceIndex, fixesLoaded) — fixesLoaded brání probliknutí poznámky u
+    // skutečné bubliny s neúspěšnou OCR detekcí dřív, než doběhne recoverBubble.
+    val fixesState by produceState(
+        initialValue = emptyMap<Int, BubbleOverlayFix>() to (pageUrl == null),
+        pageUrl, blocks, crop, sfxMode, artTextMode,
+    ) {
         val url = pageUrl
         value = if (url == null) {
-            emptyMap()
+            emptyMap<Int, BubbleOverlayFix>() to true
         } else {
-            val result = patchProvider.patchesFor(url, positioned, crop)
+            val result = patchProvider.patchesFor(url, positioned, crop, sfxMode, artTextMode)
             // Autoritativní záznam "jak se stránka doopravdy vykreslila" - na rozdíl od
             // kind="page" diagnostiky překladu tady známe výsledky záplat a recovery,
-            // takže skip=módy odpovídají skutečné obrazovce (viz TranslationDiagnostics).
+            // takže skip/módy odpovídají skutečné obrazovce (viz TranslationDiagnostics).
             withContext(Dispatchers.IO) {
-                TranslationDiagnostics.recordRender(context, url, pageIndex, positioned, result)
+                TranslationDiagnostics.recordRender(context, url, pageIndex, positioned, result, sfxMode, artTextMode)
             }
             // Klíče převedeme z pozice v `positioned` na sourceIndex - renderer
             // níže hledá přes `fixes[pos.sourceIndex]`. -1 se nikdy netrefí a je bezpečný.
-            result.mapKeys { (i, _) -> positioned[i].sourceIndex }
+            result.mapKeys { (i, _) -> positioned[i].sourceIndex } to true
         }
     }
+    val fixes = fixesState.first
+    val fixesLoaded = fixesState.second
     // Vlastní font uživatele (viz CustomFontRepository, item 15) - stejný EntryPoint důvod
     // jako u patchProvider výš. Null = žádný nastavený/stažený, render zůstává na vestavěné
     // sadě Comic Neue/Exo2 (viz fontFamilyFor).
@@ -344,83 +369,183 @@ fun BubbleOverlayLayer(
         val recoveredShape = fix?.recovered?.shape?.let { shape ->
             if (crop == null) shape else shape.remapForCrop(crop)
         }
-        // Lettering přímo v malbě (titulkové captiony, ručně kreslené nápisy): žádný obrys
-        // bubliny z OCR ani znovunalezený a pestré pozadí kolem textu. Takový blok se SMÍ
-        // překreslit - ale jedině záplatou, která smaže právě tahy původního písma a zbytek
-        // kresby nechá (viz buildTextPatch); překlad se napíše barvou původního písma (viz
-        // BubbleOverlayFix.textArgb), takže výsledek vypadá jako lettering, ne nálepka.
-        // Bez záplaty (bitmapa se nenačetla / obrovský box / recovery místo ní našla obrys)
-        // by tu ležela pevná výplň = placka přes malbu, jakou uživatel odmítl u "THE BATTLE
-        // OF SEKIGAHARA" - proto radši přeskočíme a originál zůstane nedotčený.
-        val isArtLettering = pos.block.shape == null && !pos.block.bgUniform && recoveredShape == null
-        val skipArtLettering = isArtLettering && fix?.patch == null
-        // seamCover: poražený fragment přešité webtoon bubliny - překlad se vykreslil na
-        // sousední stránce, TADY se položí jen záplata přes kopii originálního textu.
-        // Kryjeme VŽDY (i bez záplaty jednolitou výplní) - alternativa je viditelný
-        // anglický originál vedle češtiny, což je přesně ten bug, kvůli kterému dedup
-        // vznikl (audit RWS ch.215 - "AND NOW, EVEN THE RESIDUAL RECOIL OF" nad
-        // českým překladem). Bez textu, bez tap/long-press gest.
-        if (pos.block.seamCover) {
-            TranslationOverlay(
-                pos = pos,
-                imageRect = imageRect,
-                patch = fix?.patch,
-                recoveredShape = recoveredShape,
-                recoveredBgArgb = fix?.recovered?.interiorArgb,
-                coverOnly = true,
-            )
-        } else if (!pos.block.isSfx && !pos.block.isArtText && !pos.block.isUntranslated && !skipArtLettering &&
-            hasTranslatableLetters(pos.block.displayText) && !hasLeakedToken(pos.block.displayText)) {
-            // Blok s obnoveným obrysem se vykreslí přesně jako bublina s tvarem z OCR:
-            // box = obalový obdélník obrysu (žádná heuristická expanze mimo bublinu),
-            // výplň/záplata se ořízne konturou a text se sází do vepsaného obdélníku.
-            val effPos = if (recoveredShape != null) {
-                pos.copy(
-                    leftF = recoveredShape.minOf { it.leftF },
-                    topF = recoveredShape.first().yF,
-                    rightF = recoveredShape.maxOf { it.rightF },
-                    maxBottomF = recoveredShape.last().yF,
-                    minTopF = recoveredShape.first().yF,
+        // Jediný sdílený predikát prezentace pro všechny typy bloků (JIYU-94):
+        // dialog, SFX (keep / annotate / translate), art-text (keep / annotate / translate)
+        // i dekorativní echo (isArtText zůstává vždy nedotčené).
+        val decision = decideBlockPresentation(
+            block = pos.block,
+            sfxMode = sfxMode,
+            artTextMode = artTextMode,
+            hasRecoveredShape = recoveredShape != null,
+            hasPatch = fix?.patch != null,
+            patchAttemptFailed = fix?.patchState?.isFailedPatchAttempt() == true,
+            awaitingRecoveryCheck = !fixesLoaded,
+        )
+        when (decision) {
+            BlockRenderDecision.SeamCover -> {
+                TranslationOverlay(
+                    pos = pos,
+                    imageRect = imageRect,
+                    patch = fix?.patch,
+                    recoveredShape = recoveredShape,
+                    recoveredBgArgb = fix?.recovered?.interiorArgb,
+                    coverOnly = true,
                 )
-            } else {
-                pos
             }
-            TranslationOverlay(
-                pos = effPos,
-                imageRect = imageRect,
-                textScale = textScale,
-                isFlipped = "$pageIndex:$bubbleIndex" in flippedBubbles,
-                // Klíčem je `sourceIndex` = pozice v `blocks` - stejně, jako se klíčuje
-                // mapa záplat výš. Dřív se dohledávalo přes blocks.indexOf(pos.block),
-                // jenže dva shodné bloky jsou si podle data class rovny a druhý z nich
-                // pak dostal cizí záplatu; pozice v `positioned` zase není stabilní vůči
-                // přerovnání dvou layoutů (original vs crop-remap).
-                patch = fix?.patch,
-                patchTextArgb = fix?.textArgb,
-                recoveredShape = recoveredShape,
-                recoveredBgArgb = fix?.recovered?.interiorArgb,
-                customFontFile = customFontFile,
-                onTap = { onToggleFlip(pageIndex, bubbleIndex) },
-                onLongPress = {
-                    onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp, (pos.block.leftF + pos.block.rightF) / 2f, (pos.block.topF + pos.block.bottomF) / 2f)
-                },
-            )
-        } else {
-            logBubbleSkipped(pos.block.originalText, pos.block.isSfx, pos.block.isUntranslated, hasTranslatableLetters(pos.block.displayText), pos.block.isArtText, hasLeakedToken(pos.block.displayText), skipArtLettering)
+            BlockRenderDecision.RenderInPlace -> {
+                // Blok s obnoveným obrysem se vykreslí přesně jako bublina s tvarem z OCR:
+                // box = obalový obdélník obrysu (žádná heuristická expanze mimo bublinu),
+                // výplň/záplata se ořízne konturou a text se sází do vepsaného obdélníku.
+                val effPos = if (recoveredShape != null) {
+                    pos.copy(
+                        leftF = recoveredShape.minOf { it.leftF },
+                        topF = recoveredShape.first().yF,
+                        rightF = recoveredShape.maxOf { it.rightF },
+                        maxBottomF = recoveredShape.last().yF,
+                        minTopF = recoveredShape.first().yF,
+                    )
+                } else {
+                    pos
+                }
+                TranslationOverlay(
+                    pos = effPos,
+                    imageRect = imageRect,
+                    textScale = textScale,
+                    isFlipped = "$pageIndex:$bubbleIndex" in flippedBubbles,
+                    // Klíčem je `sourceIndex` = pozice v `blocks` - stejně, jako se klíčuje
+                    // mapa záplat výš. Dřív se dohledávalo přes blocks.indexOf(pos.block),
+                    // jenže dva shodné bloky jsou si podle data class rovny a druhý z nich
+                    // pak dostal cizí záplatu; pozice v `positioned` zase není stabilní vůči
+                    // přerovnání dvou layoutů (original vs crop-remap).
+                    patch = fix?.patch,
+                    patchTextArgb = fix?.textArgb,
+                    recoveredShape = recoveredShape,
+                    recoveredBgArgb = fix?.recovered?.interiorArgb,
+                    customFontFile = customFontFile,
+                    onTap = { onToggleFlip(pageIndex, bubbleIndex) },
+                    onLongPress = {
+                        onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp, (pos.block.leftF + pos.block.rightF) / 2f, (pos.block.topF + pos.block.bottomF) / 2f)
+                    },
+                )
+            }
+            BlockRenderDecision.RenderAnnotation -> {
+                AnnotationNoteOverlay(
+                    pos = pos,
+                    imageRect = imageRect,
+                    textScale = textScale,
+                    isFlipped = "$pageIndex:$bubbleIndex" in flippedBubbles,
+                    customFontFile = customFontFile,
+                    onTap = { onToggleFlip(pageIndex, bubbleIndex) },
+                    onLongPress = {
+                        onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp, (pos.block.leftF + pos.block.rightF) / 2f, (pos.block.topF + pos.block.bottomF) / 2f)
+                    },
+                )
+            }
+            is BlockRenderDecision.Skip -> {
+                if (BuildConfig.DEBUG) Log.d("BubbleSkip", "reason=${decision.reason} original=\"${pos.block.originalText}\"")
+            }
         }
     }
 }
 
 /**
- * Loguje, PROČ [BubbleOverlayLayer] tuhle bublinu vůbec nevykreslil (originál zůstane
- * prosvítat) - viz [com.haise.jiyu.translate.bubbleSkipReason]. Zatím čistě observabilita:
- * `adb logcat -s BubbleSkip` u nahlášeného "zmizelo YAH!" ukáže, jestli appka bublinu
- * schválně přeskočila (a proč), nebo se ztratila až při vykreslení (viz [logTinyBubbleBox]).
+ * Kompaktní, nepřekrývající poznámkový štítek s překladem pro režim `ANNOTATE` (SFX i
+ * nápisy přímo v kresbě) nebo jako bezpečný fallback, když záplata na pestré kresbě
+ * selže (JIYU-94). Originální lettering zůstává zcela nedotčený, poznámka se ukotví
+ * těsně pod/nad blok přes [computeAnnotationPlacement] uvnitř `imageRect`.
+ *
+ * Tap přepne mezi překladem a originálním OCR textem; dlouhý stisk otevře ruční editaci
+ * (včetně možnosti štítek jemně posunout přes `offsetXDp`/`offsetYDp`).
  */
-private fun logBubbleSkipped(originalText: String, isSfx: Boolean, isUntranslated: Boolean, hasLetters: Boolean, isArtText: Boolean = false, leakedToken: Boolean = false, artLettering: Boolean = false) {
-    val reason = bubbleSkipReason(isSfx, isUntranslated, hasLetters, isArtText, leakedToken, artLettering)
-    if (reason != null) {
-        if (BuildConfig.DEBUG) Log.d("BubbleSkip", "reason=$reason original=\"$originalText\"")
+@Composable
+private fun AnnotationNoteOverlay(
+    pos: PositionedTranslationBlock,
+    imageRect: Rect,
+    textScale: Float = 1f,
+    isFlipped: Boolean = false,
+    customFontFile: java.io.File? = null,
+    onTap: () -> Unit = {},
+    onLongPress: () -> Unit = {},
+) {
+    val block = pos.block
+    val fontSizeSp = (10.5f * textScale).coerceIn(8.5f, 16f)
+    val estHeightDp = (fontSizeSp * 1.45f + 8f).coerceAtLeast(22f)
+    val placement = remember(
+        block.leftF, block.topF, block.rightF, block.bottomF,
+        imageRect.width, imageRect.height, estHeightDp,
+    ) {
+        computeAnnotationPlacement(
+            blockLeftF = block.leftF,
+            blockTopF = block.topF,
+            blockRightF = block.rightF,
+            blockBottomF = block.bottomF,
+            imageWidthDp = imageRect.width,
+            imageHeightDp = imageRect.height,
+            estimatedHeightDp = estHeightDp,
+        )
+    }
+    val customFontFamily = customFontFile?.let { file ->
+        remember(file) { runCatching { FontFamily(Font(file)) }.getOrNull() }
+    }
+    val fontFamily = customFontFamily ?: if (block.isSfx) ComicNeueItalic else ComicNeueRegular
+    val noteText = remember(block.displayText, block.originalText, isFlipped) {
+        if (isFlipped) {
+            block.originalText.trim()
+        } else {
+            tidyFrenchStyleSpacing(
+                tidyStrandedPunctuation(block.displayText.replace("\u00AD", "")),
+            ).trim()
+        }
+    }
+    val borderColor = if (block.isSfx) Color(0x99FFB74D) else Color(0x77CBD5E1)
+    val textColor = if (block.isSfx) Color(0xFFFFE0B2) else Color.White
+    val shape = RoundedCornerShape(6.dp)
+    val entranceState = remember {
+        MutableTransitionState(false).apply { targetState = true }
+    }
+
+    AnimatedVisibility(
+        visibleState = entranceState,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)),
+    ) {
+        // Vnější obal drží pouze zarovnání k horizontálnímu středu originálního bloku uvnitř
+        // bezpečné šířky stránky (bez pointerInput, aby klepnutí mimo samotný štítek
+        // procházelo do tap zón čtečky).
+        Box(
+            modifier = Modifier
+                .offset(
+                    x = (imageRect.left + placement.leftDp + block.offsetXDp).dp,
+                    y = (imageRect.top + placement.topDp + block.offsetYDp).dp,
+                )
+                .width(placement.maxWidthDp.dp),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Box(
+                modifier = Modifier
+                    .widthIn(max = placement.maxWidthDp.dp)
+                    .clip(shape)
+                    .background(Color(0xD9111827))
+                    .border(width = 0.75.dp, color = borderColor, shape = shape)
+                    .pointerInput(onTap, onLongPress) {
+                        detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
+                    }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                androidx.compose.material3.Text(
+                    text = noteText,
+                    color = textColor,
+                    fontSize = fontSizeSp.sp,
+                    lineHeight = (fontSizeSp * 1.2f).sp,
+                    fontFamily = fontFamily,
+                    fontStyle = if (block.isSfx) FontStyle.Italic else FontStyle.Normal,
+                    fontWeight = if (block.isSfx) FontWeight.SemiBold else FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -675,6 +800,20 @@ fun TranslationOverlay(
                 ?: averageArgb(snappedBgTop, snappedBgBottom)
         }
     }
+    // Adaptivní šířka obrysu (2E2): na rušivém podkladu záplaty nese čitelnost obrys -
+    // výplň z principu splývá s některou z poloh art pozadí (bílá na jasném kouři, černá
+    // ve stínu). Spread se měří ze stejného středu záplaty jako barva výš, takže popisuje
+    // přesně tu plochu, kam se text sází. Bez záplaty (jednolitá výplň/gradient) základní
+    // faktor - podklad je uniformní a tenký obrys stačí, jako dosud.
+    val adaptiveStrokeFactor = remember(patch) {
+        if (patch == null) {
+            STROKE_WIDTH_BASE_FACTOR
+        } else {
+            strokeWidthFactorForSpread(
+                patchLuminanceSpread(patch::getPixel, patch.width, patch.height)
+            )
+        }
+    }
     // tidyStrandedPunctuation: mezera před koncovou tečkou nabízí zalamovači zlom, po kterém
     // tečka zůstane sama na řádku - viz [tidyStrandedPunctuation] a nahlášené "ODLÉTÁME" + tečka.
     // tidyFrenchStyleSpacing: model si někdy plete interpunkční styl se zdrojovým jazykem a
@@ -812,7 +951,10 @@ fun TranslationOverlay(
                         detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
                     }
                 }
-                .padding(horizontal = TRANSLATION_TEXT_HORIZONTAL_PADDING, vertical = TRANSLATION_TEXT_VERTICAL_PADDING),
+                // Horizontální padding je proporcionální k šířce boxu (2E3): v úzkých
+                // vertikálních sloupcích by fixní 6dp sežral až třetinu šířky a sazba
+                // by se zbytečně natřískala - viz translationHorizontalPaddingDp.
+                .padding(horizontal = translationHorizontalPaddingDp(w.value).dp, vertical = TRANSLATION_TEXT_VERTICAL_PADDING),
             // U kotveného art-letteringu (viz anchorTextToOcr) vnější box drží
             // TopCenter - vnitřní podbox se teprve posune na OCR otisk originálu,
             // jinak by dynamická výška boxu kotvu rozbila.
@@ -875,6 +1017,7 @@ fun TranslationOverlay(
                     nativeLineHeightF = pos.block.nativeLineHeightF,
                     originalText = pos.block.originalText,
                     customFontFile = customFontFile,
+                    strokeWidthFactor = adaptiveStrokeFactor,
                 )
                 }
             }
@@ -937,7 +1080,8 @@ private fun fontFamilyFor(bubbleType: BubbleType): FontFamily = when (bubbleType
     BubbleType.SHOUT -> ComicNeueBold
     BubbleType.THOUGHT, BubbleType.WHISPER -> ComicNeueItalic
     BubbleType.SYSTEM -> Exo2System
-    BubbleType.SPEECH, BubbleType.NARRATION, BubbleType.SFX -> ComicNeueRegular
+    BubbleType.SFX -> ComicNeueBoldItalic
+    BubbleType.SPEECH, BubbleType.NARRATION -> ComicNeueRegular
 }
 
 /**
@@ -985,6 +1129,13 @@ private fun AutoFitTranslatedText(
     textArgbOverride: Int? = null,
     /** Vlastní font uživatele (viz CustomFontRepository) - když je nastavený, nahradí vestavěnou sadu pro VŠECHNY typy bublin (jeden font, ne čtyři řezy). */
     customFontFile: java.io.File? = null,
+    /**
+     * Podíl velikosti písma pro šířku obrysu (viz [strokeWidthFactorForSpread]) - na rušivém
+     * podkladu záplaty zesílený až na 0,20. MUSÍ být stejný pro měření i vykreslení:
+     * fitter si rezervu na obrys odečítá od šířky a jiné číslo při renderu by přeskládalo
+     * zalamování (slova by se lámla jinde než při výběru velikosti).
+     */
+    strokeWidthFactor: Float = STROKE_WIDTH_BASE_FACTOR,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
@@ -997,9 +1148,6 @@ private fun AutoFitTranslatedText(
     }
     val fontFamily = customFontFamily ?: fontFamilyFor(bubbleType)
     val maxFontSp = 36f * textScale
-    // Podlaha se ZÁMĚRNĚ nenásobí textScale nahoru - viz [minTranslationFontSp]. Zvětšené písmo
-    // v nastavení jinak text z malých bublin mazalo, protože přebytek ořízne .clip(clipShape) níž.
-    val minFontSp = minTranslationFontSp(textScale)
 
     // Velikost, jakou mělo písmo v ORIGINÁLU, převedená na sp - viz [fitFontSizeToBox]/
     // [fitTextToShape] parametr preferredFontSp. Řádek o výšce nativeLineHeightF (zlomek výšky
@@ -1019,6 +1167,12 @@ private fun AutoFitTranslatedText(
     } else {
         null
     }
+
+    // Čitelnostní floor (audit yaoshenji ch.2): mikroskopické nečitelné plné znění je horší
+    // než čitelné zkrácení s výpustkou - floor je kotvený zlomkem velikosti originálního
+    // písma, viz [readabilityMinFontSp]. Zvětšené písmo v nastavení podlahu přes textScale
+    // NEZVEDÁ - viz minTranslationFontSp v BubbleTextFit; samotný preferredFontSp už textScale obsahuje.
+    val minFontSp = readabilityMinFontSp(textScale, preferredFontSp)
 
     // Vzorkovaná barva pozadí bubliny může být i tmavá (stínovaný/černý shout box) - černý text
     // na černém pozadí by byl nečitelný, proto volíme barvu textu (a opačnou barvu obrysu)
@@ -1056,8 +1210,11 @@ private fun AutoFitTranslatedText(
     // celý šedý obdélník, box kopíruje jen užší OCR rozsah textu), a sazba podle obrysu pak
     // prošla kontrolou "slovo se vejde", jenže Compose měl při vykreslení míň místa a slovo
     // rozsekal po písmenech ("SPOLEČNOS" + "T", viz uživatelský screenshot).
+    // Padding MUSÍ být stejný jako v modifikátoru vnějšího boxu (translationHorizontalPaddingDp
+    // z téže šířky - renderWidth je w z call site) - jinak by měření a render počítaly s jinou
+    // šířkou a zalamování by se přeskládalo.
     val renderableWidthPx = with(density) {
-        (renderWidth - TRANSLATION_TEXT_HORIZONTAL_PADDING * 2).toPx()
+        (renderWidth.value - translationHorizontalPaddingDp(renderWidth.value) * 2).dp.toPx()
     }.coerceAtLeast(1f)
     val pageHeightPx = with(density) { imageHeightDp.dp.toPx() }.coerceAtLeast(1f)
     // Tvarovou sazbu zúžíme o svislý padding vnějšího Boxu - jinak fitter myslí, že má k
@@ -1083,14 +1240,14 @@ private fun AutoFitTranslatedText(
     val isStructuredFieldText = text.contains('\n')
     val measureLineWidth: (String, Float) -> Float = { line, fontSp ->
         val style = TextStyle(fontSize = fontSp.sp, fontFamily = fontFamily)
-        val strokeReserve = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+        val strokeReserve = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
         textMeasurer.measure(text = line, style = style, softWrap = false).size.width + strokeReserve
     }
     val lineHeightForFontSp: (Float) -> Float = { fontSp -> with(density) { (fontSp * 1.25f).sp.toPx() } }
     val shapedLayout = if (shape != null && shapeCenterF != null && imageHeightDp > 0f && fitShapeBottomF > fitShapeTopF) {
         if (isStructuredFieldText) {
             val fixedLines = remember(text) { text.split('\n') }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitFixedLinesToShape(
                     lines = fixedLines,
                     minFontSp = minFontSp,
@@ -1111,7 +1268,7 @@ private fun AutoFitTranslatedText(
             }
         } else {
             val words = remember(text) { text.split(' ').filter { it.isNotBlank() } }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitTextToShape(
                     words = words,
                     minFontSp = minFontSp,
@@ -1165,6 +1322,7 @@ private fun AutoFitTranslatedText(
                 textColor = textColor,
                 strokeColor = strokeColor,
                 preWrapped = true,
+                strokeWidthFactor = strokeWidthFactor,
             )
         }
         return
@@ -1186,7 +1344,7 @@ private fun AutoFitTranslatedText(
         // kreslí kolem stejného textu ve stejné velikosti, takže vizuálně "vykousne"
         // trochu místa navíc kolem glyphů. Bez rezervy by fitter vybral velikost, co
         // se vejde jen do samotné výplně (Fill), a obrys by pak u okrajů bubliny přetekl.
-        val strokeReservePx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+        val strokeReservePx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
         val style = TextStyle(
             fontSize = fontSp.sp,
             lineHeight = (fontSp * 1.25f).sp,
@@ -1231,7 +1389,7 @@ private fun AutoFitTranslatedText(
             hasMidWordBreak = hasMidWordBreak,
         )
     }
-    val fitResult = remember(text, widthPx, maxHeightPx, maxFontSp, fontFamily, preferredFontSp) {
+    val fitResult = remember(text, widthPx, maxHeightPx, maxFontSp, fontFamily, preferredFontSp, strokeWidthFactor) {
         fitFontSizeToBox(
             minFontSp = minFontSp,
             maxFontSp = maxFontSp,
@@ -1246,7 +1404,7 @@ private fun AutoFitTranslatedText(
     // Nouzový post-řez (audit: "TO JSEM NEMYSL." uříznuté klipou uprostřed glyfu) - když
     // se ani na podlaze nevejde, zkrátit slova od konce s výpustkou místo viditelně
     // useknutého řádku. Celý originál je pořád o klepnutí daleko (flip na originál).
-    val fittedText = remember(text, fitResult.fontSp, widthPx, maxHeightPx) {
+    val fittedText = remember(text, fitResult.fontSp, widthPx, maxHeightPx, strokeWidthFactor) {
         val candidate = truncateToFit(text) { c ->
             val m = measureBlock(c, fitResult.fontSp, widthPx.toFloat())
             m.totalHeightPx <= maxHeightPx.toFloat() &&
@@ -1268,6 +1426,19 @@ private fun AutoFitTranslatedText(
         } else candidate
     }
 
+    // Render-validace (JIYU-96), cast preteceni: zkraceny/zahozeny text je viditelna
+    // degradace, ktera se jinak nikam nezaznamena - ctenar proste nikdy nevi, ze slova
+    // chybi. Observabilita ve stejnem vzoru jako VerbatimCopy/DroppedSentence logy;
+    // remember pocita jen pri zmene vstupu, takze log bezi prave jednou za vysledek.
+    // adb logcat -s RenderValidation
+    if (com.haise.jiyu.BuildConfig.DEBUG && fittedText != text) {
+        val severity = if (fittedText == "…") "DROPPED-ALL" else "TRUNCATED"
+        android.util.Log.d(
+            "RenderValidation",
+            "$severity fit: \"" + fittedText.take(60) + "\" (z \"" + text.take(80) + "\" zkraceno, orig \"" + originalText.take(60) + "\")",
+        )
+    }
+
     Box(
         modifier = Modifier.width(boxWidth).offset(x = offsetX, y = offsetY),
         contentAlignment = Alignment.Center,
@@ -1281,12 +1452,13 @@ private fun AutoFitTranslatedText(
             // Zalamování se měří proti stejné šířce, jakou použil fitter (viz measureBlock) -
             // jinak by text mohl zalomit jinak než při výběru velikosti.
             maxWidthPx = widthPx.toFloat(),
+            strokeWidthFactor = strokeWidthFactor,
         )
     }
 }
 
-/** Podíl velikosti písma použitý jako šířka obrysu (viz [StrokedTranslatedText]), s dolní hranicí 2.dp pro malá písmena, kde by procentuální obrys byl neviditelně tenký. */
-private const val STROKE_WIDTH_FACTOR = 0.12f
+/** Podíl velikosti písma použitý jako šířka obrysu (viz [StrokedTranslatedText]), s dolní hranicí 2.dp pro malá písmena, kde by procentuální obrys byl neviditelně tenký. Jde o ZÁKLADNÍ faktor - na rušivém podkladu záplaty se zesiluje adaptivně, viz [strokeWidthFactorForSpread]. */
+private const val STROKE_WIDTH_FACTOR = STROKE_WIDTH_BASE_FACTOR
 
 // Poznámka pro budoucí ladění: NENASTAVOVAT tady TextStyle.hyphens. Nabízí se to - výchozí
 // hodnota je Hyphens.None, což zní jako "měkké rozdělovníky se ignorují", a vysvětlovalo by to
@@ -1314,16 +1486,17 @@ private fun StrokedTranslatedText(
     strokeColor: Color,
     preWrapped: Boolean = false,
     maxWidthPx: Float = Float.MAX_VALUE,
+    strokeWidthFactor: Float = STROKE_WIDTH_FACTOR,
 ) {
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
-    val strokeWidthPx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * STROKE_WIDTH_FACTOR) }
+    val strokeWidthPx = with(density) { maxOf(2.dp.toPx(), fontSp.sp.toPx() * strokeWidthFactor) }
 
     // preWrapped: řádky už zalomila tvarová sazba ([fitTextToShape]) podle šířky bubliny v dané
     // výšce. Compose je nesmí zalamovat podruhé - softWrap=false + neomezená šířka nechá řádek
     // dopadnout přesně tak, jak byl navržen (jinak se slovo rozseklo uprostřed po písmenech -
     // "POSLEDNÍC"/"H"); obrys bubliny stejně ořezává BubbleClipShape.
-    val layout = remember(text, fontSp, fontFamily, preWrapped, maxWidthPx) {
+    val layout = remember(text, fontSp, fontFamily, preWrapped, maxWidthPx, strokeWidthFactor) {
         textMeasurer.measure(
             text = text,
             style = TextStyle(

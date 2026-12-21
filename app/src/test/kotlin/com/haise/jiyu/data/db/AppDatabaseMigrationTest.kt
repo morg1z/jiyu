@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import com.haise.jiyu.data.db.entity.ManualTranslationEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -339,6 +340,93 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(name)
     }
     @Test
+    fun `MIGRATION_52_53 adds sourceHash to translated_novel preserving legacy rows`() = runTest {
+        val context = context()
+        val name = "v52-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 52, name)
+        // Legacy radek z v52 - bez sourceHash sloupce. Migrace ho musi zachovat s prazdnym
+        // hashem (politika duvery s backfill - viz getCachedNovel), ne ho zahodit.
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(52) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO translated_novel (id, translatedText, createdAt) " +
+                "VALUES ('ch1::Auto::Czech::v44', 'prelozeny text', 123456)"
+        )
+        helper.close()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+        val row = db.translatedNovelDao().getById("ch1::Auto::Czech::v44")!!
+        assertEquals("prelozeny text", row.translatedText)
+        assertEquals("", row.sourceHash)
+        // Novy sloupec je zapisovatelny - hashovy radek projde round-tripem.
+        db.translatedNovelDao().upsert(row.copy(sourceHash = "abcdef0123456789"))
+        assertEquals("abcdef0123456789", db.translatedNovelDao().getById("ch1::Auto::Czech::v44")!!.sourceHash)
+        db.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
+    fun `MIGRATION_53_54 seeds notification evidence and backfills seenAt for legacy rows`() = runTest {
+        val context = context()
+        val name = "v54-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 53, name)
+
+        // Legacy v53 stav: manga v knihovne + dve kapitoly objevene po pridani
+        // (update-eligible). Po migraci musi mit evidence (jinak by prvni beh
+        // po upgradu znovu notifikoval) a seenAt backfill (jinak badge flood).
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(53) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        val chCols = "('c1','m1','src','https://x/1','Ch 1',10.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,null,null,1000,null,0,null)"
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manga (id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, genres, autoDownload, contentType, contentTypeVerified, excludeFromUpdates, addedAt, libraryStateChangedAt, libraryStateWriterId, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles) " +
+                "VALUES ('m1','src','https://x/m','Manga',1,0,0,'',0,'MANGA',0,0,500,0,'',0,0,0,0,0,'')"
+        )
+        // dve update-eligible kapitoly - jedna EN, druha bezciselna
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, `read`, lastPageRead, lastReadAt, progressUpdatedAt, progressWriterId, lastScrollOffset, downloadStatus, localPath, pageCount, scanlationGroup, volume, language, groupsJson, discoveredAt, verifiedPageCount, isFallbackSource, fallbackChapterId) VALUES " +
+                "('c1','m1','src','https://x/1','Ch 10',10.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,'en',null,1000,null,0,null)," +
+                "('c2','m1','src','https://x/special','Special',0.0,1,0,0,0,0,'',0,'NONE',null,0,null,null,null,null,2000,null,0,null)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        // evidence pre-seedovana pro obe - kontrola pres recovery sweep dotaz:
+        // kapitoly s evidenci by ve sweepu porad figurují (sweep evidenci nefiltruje),
+        // ale DAO evidence dotaz je musi najit
+        val events = db.chapterDao().getNotificationEvents(listOf("m1"))
+        org.junit.Assert.assertEquals(2, events.size)
+        // seenAt backfill - obe kapitoly povazovany za videne, badge zustane prazdne
+        val unseen = db.chapterDao().observeUnseenUpdatesCount().first()
+        org.junit.Assert.assertEquals(0, unseen)
+        // nove vlozena kapitola (jako by ji objevil beh po upgradu) evidence nema
+        // a je nevidena
+        db.chapterDao().upsertAll(listOf(com.haise.jiyu.data.db.entity.ChapterEntity(
+            id = "c3", mangaId = "m1", sourceId = "src", url = "https://x/11",
+            name = "Ch 11", chapterNumber = 11f, dateUpload = 0L, discoveredAt = 3000,
+        )))
+        val eventsAfter = db.chapterDao().getNotificationEvents(listOf("m1"))
+        org.junit.Assert.assertEquals(2, eventsAfter.size)
+        db.close()
+        context.deleteDatabase(name)
+    }
+
+    @Test
     fun `MIGRATION_50_51 adds identity columns as NULL without touching legacy manual edits`() = runTest {
         val context = context()
         val name = "v51-migration-test.db"
@@ -381,6 +469,61 @@ class AppDatabaseMigrationTest {
         assertEquals(0.25f, updated.centerY!!, 0.0001f)
         assertEquals(2, updated.occurrenceOrdinal)
         db.close()
+    }
+
+    @Test
+    fun `MIGRATION_56_57 creates chapter_feed_state and pre-seeds only refreshed ComicK titles with host chapters`() = runTest {
+        val context = context()
+        val name = "v57-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 56, name)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(56) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        val mangaInsertPrefix =
+            "INSERT INTO manga (id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, genres, autoDownload, contentType, contentTypeVerified, excludeFromUpdates, addedAt, canonicalId, libraryStateChangedAt, libraryStateWriterId, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles) VALUES "
+        helper.writableDatabase.execSQL(
+            mangaInsertPrefix +
+                "('ck_ready','comick','https://api.comick.dev/comic/a','A',1,0,0,'',0,'MANGA',0,0,500,'ct-a',0,'',0,0,123456,0,0,'')," +
+                "('ck_never','comick','https://api.comick.dev/comic/b','B',1,0,0,'',0,'MANGA',0,0,500,'ct-b',0,'',0,0,0,0,0,'')," +
+                "('ck_empty','comick','https://api.comick.dev/comic/c','C',1,0,0,'',0,'MANGA',0,0,500,'ct-c',0,'',0,0,123456,0,0,'')," +
+                "('md_ready','mangadex','https://mangadex.org/title/d','D',1,0,0,'',0,'MANGA',0,0,500,'ct-d',0,'',0,0,123456,0,0,'')"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, `read`, lastPageRead, lastReadAt, progressUpdatedAt, progressWriterId, lastScrollOffset, downloadStatus, localPath, pageCount, scanlationGroup, volume, language, groupsJson, discoveredAt, seenAt, verifiedPageCount, isFallbackSource, fallbackChapterId) VALUES " +
+                "('ch_ck1','ck_ready','comick','https://api.comick.dev/chapter/1','Ch.1',1.0,1000,1,5,999,999,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('ch_ck_never','ck_never','comick','https://api.comick.dev/chapter/2','Ch.1',1.0,1000,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('ch_md1','md_ready','mangadex','https://mangadex.org/chapter/1','Ch.1',1.0,1000,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        // ComicK titul s kapitolami a lastChapterRefreshAt > 0 -> pre-seedován.
+        val readyState = db.chapterDao().getChapterFeedState("ck_ready")
+        assertEquals(123456L, readyState?.lastFullScanAt)
+        assertEquals(null, readyState?.lastRemoteTotal)
+
+        // Nikdy nerefreshovaný ComicK, prázdný ComicK i ne-ComicK -> NEpre-seedovány.
+        assertEquals(null, db.chapterDao().getChapterFeedState("ck_never"))
+        assertEquals(null, db.chapterDao().getChapterFeedState("ck_empty"))
+        assertEquals(null, db.chapterDao().getChapterFeedState("md_ready"))
+
+        // Existující uživatelský pokrok čtení zůstal 100% nedotčen.
+        val ch = db.chapterDao().getById("ch_ck1")!!
+        assertEquals(true, ch.read)
+        assertEquals(5, ch.lastPageRead)
+
+        db.close()
+        context.deleteDatabase(name)
     }
 
 }

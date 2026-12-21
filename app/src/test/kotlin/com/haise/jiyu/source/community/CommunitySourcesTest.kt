@@ -2,7 +2,6 @@ package com.haise.jiyu.source.community
 
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import com.haise.jiyu.source.zeistmanga.ZeistMangaSource
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,16 +27,20 @@ class CommunitySourcesTest {
     }
 
     @Test
-    fun `catalog sources stay out of global search and are not marked broken`() {
+    fun `catalog sources stay out of global search and broken ones carry a reason`() {
         assertTrue(sources.none { it.includeInGlobalSearch })
-        assertFalse(sources.any { it.isBroken })
+        // isBroken je legitimni stav pro overene mrtve weby (audit 2026-12:
+        // NXDOMAIN i pres DoH) - invariant je, ze broken zdroj ma vzdy davod
+        // a ze broken je jen mensina katalogu (jina by sel oznacit engine).
+        assertTrue(sources.filter { it.isBroken }.all { !it.brokenReason.isNullOrBlank() })
+        assertTrue(sources.count { it.isBroken } < sources.size / 2)
     }
 
     @Test
     fun `adult flag and content type are carried over`() {
         assertTrue("v katalogu mají být i 18+ zdroje", sources.any { it.isAdult })
         assertTrue(sources.any { !it.isAdult })
-        assertTrue(sources.all { it.contentType in setOf("MANGA", "COMIC") })
+        assertTrue(sources.all { it.contentType in setOf("MANGA", "MANHWA", "MANHUA", "COMIC") })
     }
 
     @Test

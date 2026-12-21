@@ -1,12 +1,11 @@
 package com.haise.jiyu.source.ranobescom
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
-import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
-import com.haise.jiyu.source.fetchPagesBatched
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
@@ -19,6 +18,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.URLEncoder
@@ -73,7 +73,7 @@ class RanobesComSource(
 
     private fun genreUrl(name: String, page: Int): String {
         val enc = URLEncoder.encode(name, "UTF-8").replace("+", "%20")
-        return "$root/cloud/genre/$enc/" + if (page > 1) "page/$page/" else ""
+        return "$root/tags/genre/$enc/" + if (page > 1) "page/$page/" else ""
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -104,42 +104,85 @@ class RanobesComSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
-            // Katalog žánrů /cloud/genre/ - odkazy /cloud/genre/{název}/ (id = název pro URL).
-            val doc = Jsoup.parse(get("$root/cloud/genre/"))
-            val tags = doc.select("a[href*='/cloud/genre/']").mapNotNull { a ->
-                val slug = a.attr("href").substringAfter("/cloud/genre/").trim('/')
-                    .ifBlank { null } ?: return@mapNotNull null
-                // Nazev zanru je v ".title" - a.text() by tahal i popisek
-                // v "span.small" a label by byl nekolik vet (audit).
-                val label = a.selectFirst(".title, h3, h5")?.text()?.trim()?.ifBlank { null }
-                    ?: a.text().trim().ifBlank { slug }
-                FilterTag(id = slug, label = label)
-            }.distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            // Katalog žánrů se přesunul z /cloud/genre/ na /tags/genre/ (Fáze 2, 2026-12-15);
+            // držíme fallback na /cloud/genre/ pro kompatibilitu.
+            val tags = parseGenresFromPath("/tags/genre/").ifEmpty { parseGenresFromPath("/cloud/genre/") }
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
+
+    private fun parseGenresFromPath(prefix: String): List<FilterTag> {
+        val doc = runCatching { Jsoup.parse(get("$root$prefix")) }.getOrNull() ?: return emptyList()
+        return doc.select("a[href*='$prefix']").mapNotNull { a ->
+            val rawSlug = a.attr("href").substringAfter(prefix).trim('/')
+                .substringBefore('/').ifBlank { null } ?: return@mapNotNull null
+            val slug = runCatching { java.net.URLDecoder.decode(rawSlug, "UTF-8") }.getOrDefault(rawSlug)
+                .trim().ifBlank { return@mapNotNull null }
+            val label = a.selectFirst(".title, h3, h5")?.text()?.trim()?.ifBlank { null }
+                ?: a.text().trim().ifBlank { slug }
+            FilterTag(id = slug, label = label)
+        }.distinctBy { it.id }.sortedBy { it.label }
+    }
+
+    /** Numerické ID novely z URL titulu - "/ranobe/659867-foo.html" → "659867". */
+    private fun bookId(mangaUrl: String): String? =
+        Regex("/ranobe/(\\d+)-").find(mangaUrl)?.groupValues?.get(1)
 
     /** Slug novely z URL titulu - "/ranobe/640842-sevens.html" → "sevens". */
     private fun titleSlug(mangaUrl: String): String? =
         Regex("/ranobe/\\d+-([a-z0-9-]+)\\.html").find(mangaUrl)?.groupValues?.get(1)
 
     /**
-     * Slug kapitoloveho archivu. Web slugy usekava na ~48 znaku, takze
-     * "/chapters/{plny-slug}/" pro dlouhe nazvy vraci 404 (audit: 0 kapitol).
-     * Spravny (zkraceny) slug vytahneme z odkazu na kapitoly na strance titulu;
-     * sidebar odkazy na jine tituly se odfiltruji prefixovou shodou.
+     * Archiv kapitol nově používá numerické bookId (`/chapters/659867/`) s daty v `window.__DATA__`
+     * JSON objektu; starší slug cesta zůstává jako fallback.
      */
-    private fun chaptersSlug(doc: Document, titleSlug: String): String =
-        doc.select("a[href*='/chapters/']")
-            .mapNotNull { Regex("/chapters/([^/]+)/\\d+").find(it.attr("href"))?.groupValues?.get(1) }
-            .firstOrNull { titleSlug.startsWith(it) || it.startsWith(titleSlug) }
-            ?: titleSlug
+    private fun chaptersKey(doc: Document, mangaUrl: String): String? {
+        val idFromLink = doc.select("a[href*='/chapters/']")
+            .mapNotNull { Regex("/chapters/([^/]+)/").find(it.attr("href"))?.groupValues?.get(1) }
+            .firstOrNull { key ->
+                val bid = bookId(mangaUrl)
+                val slug = titleSlug(mangaUrl)
+                (bid != null && key == bid) || (slug != null && (slug.startsWith(key) || key.startsWith(slug)))
+            }
+        return idFromLink ?: bookId(mangaUrl) ?: titleSlug(mangaUrl)
+    }
+
+    /** Vytáhne vybalancovaný JSON objekt z `window.__DATA__ = {...}`. */
+    private fun extractWindowData(html: String): JSONObject? {
+        val idx = html.indexOf("window.__DATA__")
+        if (idx < 0) return null
+        val start = html.indexOf('{', idx)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var i = start
+        while (i < html.length) {
+            val c = html[i]
+            if (inString) {
+                if (c == '\\') { i += 2; continue }
+                if (c == '"') inString = false
+            } else {
+                when (c) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) {
+                            return runCatching { JSONObject(html.substring(start, i + 1)) }.getOrNull()
+                        }
+                    }
+                }
+            }
+            i++
+        }
+        return null
+    }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
@@ -149,8 +192,8 @@ class RanobesComSource(
                 description = doc.selectFirst(".r-fullstory .moreless, .r-fullstory-content, .fullstory")
                     ?.text()?.trim()
                     ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
-                status = doc.selectFirst("a[href*='/cloud/status-trs/']")?.text()?.trim(),
-                year = doc.selectFirst("a[href*='/cloud/year/']")?.text()?.trim()?.toIntOrNull(),
+                status = doc.selectFirst("a[href*='/tags/status-trs/'], a[href*='/cloud/status-trs/']")?.text()?.trim(),
+                year = doc.selectFirst("a[href*='/tags/year/'], a[href*='/cloud/year/']")?.text()?.trim()?.toIntOrNull(),
                 coverUrl = doc.selectFirst(".r-fullstory figure.cover, figure.cover")?.attr("style")
                     ?.substringAfter("url(", "")?.substringBefore(")")?.trim('"', '\'', ' ')
                     ?.takeIf { it.isNotBlank() }?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
@@ -162,30 +205,53 @@ class RanobesComSource(
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val mangaAbsUrl = resolveSourceUrl(baseUrl, manga.url)
-            val titleSlug = titleSlug(mangaAbsUrl) ?: return@withContext emptyList()
-            val slug = chaptersSlug(Jsoup.parse(get(mangaAbsUrl)), titleSlug)
-            // Další stránka existuje, jen když paginace ukazuje na page/(page+1);
-            // bezpečnostní limit 60. Dávky souběžně, vyhodnocení v pořadí stránek.
-            val chapters = fetchPagesBatched(maxPages = 60) { page ->
-                val url = "$root/chapters/$slug/" + if (page > 1) "page/$page/" else ""
-                val doc = Jsoup.parse(get(url))
-                val items = doc.select(".cat_block.cat_line a, .cat_line a").mapNotNull { a ->
-                    val href = a.attr("href").ifBlank { return@mapNotNull null }
-                    val title = a.selectFirst(".title")?.text()?.trim()
-                        ?: a.attr("title").trim().ifBlank { a.text().trim() }
-                    Triple(
-                        href,
-                        title,
-                        parseChapterDate(
-                            a.selectFirst("small")?.text(),
-                            Locale.forLanguageTag("ru"),
-                        ),
-                    )
+            val key = bookId(mangaAbsUrl) ?: run {
+                val detailDoc = Jsoup.parse(get(mangaAbsUrl))
+                chaptersKey(detailDoc, mangaAbsUrl)
+            } ?: return@withContext emptyList()
+            // Sekvenční stránkování místo paralelního fetchPagesBatched: ranobes.com nasazuje
+            // burst anti-bot bránu při souběžných dotazech na /chapters/{id}/page/N/.
+            val chapters = mutableListOf<Triple<String, String, Long>>()
+            for (page in 1..60) {
+                val url = "$root/chapters/$key/" + if (page > 1) "page/$page/" else ""
+                val html = get(url)
+                val data = extractWindowData(html)
+                if (data != null && data.has("chapters")) {
+                    val arr = data.optJSONArray("chapters")
+                    val items = if (arr != null) {
+                        (0 until arr.length()).mapNotNull { idx ->
+                            val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                            val href = o.optString("link").trim().ifBlank { return@mapNotNull null }
+                            val title = o.optString("title").trim()
+                            val date = parseChapterDate(
+                                o.optString("date").trim().ifBlank { o.optString("showDate").trim() },
+                                Locale.forLanguageTag("ru"),
+                            )
+                            Triple(href, title, date)
+                        }
+                    } else emptyList()
+                    chapters += items
+                    val pagesCount = data.optInt("pages_count", 1).coerceAtLeast(1)
+                    if (items.isEmpty() || page >= pagesCount) break
+                } else {
+                    val doc = Jsoup.parse(html)
+                    val items = doc.select(".cat_block.cat_line a, .cat_line a").mapNotNull { a ->
+                        val href = a.attr("href").trim().ifBlank { return@mapNotNull null }
+                        if (href == "chapter.link") return@mapNotNull null
+                        val title = a.selectFirst(".title")?.text()?.trim()
+                            ?: a.attr("title").trim().ifBlank { a.text().trim() }
+                        Triple(
+                            href,
+                            title,
+                            parseChapterDate(
+                                a.selectFirst("small")?.text(),
+                                Locale.forLanguageTag("ru"),
+                            ),
+                        )
+                    }
+                    chapters += items
+                    if (items.isEmpty() || doc.select("a[href*='/chapters/$key/page/${page + 1}']").isEmpty()) break
                 }
-                PageBatch(
-                    items,
-                    isLast = items.isEmpty() || doc.select("a[href*='/chapters/$slug/page/${page + 1}']").isEmpty(),
-                )
             }
             // Fallback čísla/názvu závisí na pozici v celém seznamu - přečísluje se
             // až po složení všech dávek v původním pořadí.

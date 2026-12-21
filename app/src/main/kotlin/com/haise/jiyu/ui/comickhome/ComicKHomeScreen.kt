@@ -90,6 +90,9 @@ import com.haise.jiyu.ui.theme.TrendingTitleStyle
 import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.CatalogSegments
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
@@ -104,6 +107,7 @@ import compose.icons.tablericons.X
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
 @Composable
 fun ComicKHomeScreen(
@@ -516,7 +520,10 @@ private fun ComicKHomeHeader(
                     Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
                 }
             }
-            Row(
+            if (useGlassStyle) GlassSegments(
+                stringResource(R.string.comick_home_tab_home), stringResource(R.string.main_screen_tab_browse),
+                false, { if (it) onOpenBrowse() }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            ) else Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -563,7 +570,7 @@ private fun SectionHeader(title: String, style: SectionTitleStyle, onViewAll: ()
         }
         Text(
             title,
-            style = TextStyle(brush = style.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+            style = sectionTitleTextStyle(style.brush),
             modifier = Modifier.weight(1f),
         )
         Text(
@@ -590,7 +597,9 @@ private fun ToggleSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            if (useGlassStyle) GlassSegments(
+                leftLabel, rightLabel, rightSelected, onToggle, Modifier.weight(1f).padding(end = 8.dp),
+            ) else Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f),
@@ -605,7 +614,7 @@ private fun ToggleSection(
                 if (!rightSelected) {
                     Text(
                         leftLabel,
-                        style = TextStyle(brush = LatestTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
                     )
                 } else {
@@ -619,7 +628,7 @@ private fun ToggleSection(
                 if (rightSelected) {
                     Text(
                         rightLabel,
-                        style = TextStyle(brush = CompletedTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(CompletedTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
                     )
                 } else {
@@ -723,7 +732,7 @@ private fun UpdatesFeedHeader(order: String, onOrderChange: (String) -> Unit, on
             Icon(TablerIcons.Bolt, contentDescription = null, tint = UpdatesTitleStyle.iconTint, modifier = Modifier.size(16.dp))
             Text(
                 stringResource(R.string.comick_home_tab_updates),
-                style = TextStyle(brush = UpdatesTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                style = sectionTitleTextStyle(UpdatesTitleStyle.brush),
             )
         }
         Row(
@@ -731,21 +740,23 @@ private fun UpdatesFeedHeader(order: String, onOrderChange: (String) -> Unit, on
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            UpdatesOrderChip(
+            if (useGlassStyle) CatalogSegments(
+                order == "new", { onOrderChange(if (it) "new" else "hot") }, Modifier.weight(1f),
+            ) else UpdatesOrderChip(
                 label = stringResource(R.string.source_browse_popular),
                 icon = TablerIcons.Flame,
                 selectedColor = Color(0xFFF97316),
                 selected = order == "hot",
                 onClick = { onOrderChange("hot") },
             )
-            UpdatesOrderChip(
+            if (!useGlassStyle) UpdatesOrderChip(
                 label = stringResource(R.string.source_browse_latest),
                 icon = TablerIcons.Sun,
                 selectedColor = Violet,
                 selected = order == "new",
                 onClick = { onOrderChange("new") },
             )
-            Spacer(modifier = Modifier.weight(1f))
+            if (!useGlassStyle) Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onOpenPreferences) {
                 Icon(TablerIcons.Settings, contentDescription = stringResource(R.string.comick_prefs_button), tint = TextSecondary, modifier = Modifier.size(18.dp))
             }

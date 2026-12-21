@@ -32,10 +32,10 @@ class ComixImageInterceptor : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
         val host = request.url.host
-        if (!isComixHost(host)) return chain.proceed(request)
+        if (!isComixHost(host) && !isComixCdnHost(host, request.url.encodedPath)) return chain.proceed(request)
 
         if (request.url.fragment == ComixScramble.LEGACY_FRAGMENT && request.header("Origin") == null) {
-            request = request.newBuilder().header("Origin", "https://comix.to").build()
+            request = request.newBuilder().header("Origin", "https://comix.li").build()
         }
 
         var response = chain.proceed(request)
@@ -78,7 +78,16 @@ class ComixImageInterceptor : Interceptor {
             .build()
     }
 
-    private fun isComixHost(host: String): Boolean = host == "comix.to" || host.endsWith(".comix.to")
+    // domena se 2026-12 premistila z .to na .li
+    private fun isComixHost(host: String): Boolean = host == "comix.li" || host.endsWith(".comix.li")
+
+    /**
+     * Nove CDN domeny cteciho retezce po redesignu 2026-12: rotujici `{prefix}.{jmeno}.site/hi/{token}`
+     * (pq4/1xx/... x everydaylittlemoments/thestevieblog/...). Pokryvame jen pozadavky
+     * s cestou `/hi/`, ne cele `.site` TLD - viz PAGES_CAPTURE v ComixScripts.
+     */
+    private fun isComixCdnHost(host: String, path: String): Boolean =
+        host.endsWith(".site") && path.startsWith("/hi/")
 
     /** CDN drží stejný obrázek pod několika zaměnitelnými segmenty cesty (`/i5/`, `/si/`,
      * `/i/`, `/sii/`, `/ii/`) a ten z page listu nemusí existovat - na 404 se zkouší

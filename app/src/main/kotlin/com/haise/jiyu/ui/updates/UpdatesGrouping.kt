@@ -36,3 +36,28 @@ fun groupUpdatesByDate(
     else listOf(noDateLabel to undated.sortedByDescending { it.chapterNumber })
     return datedGroups + undatedGroups
 }
+
+
+/**
+ * Dedup feedu aktualizací napříč edicemi kanonické grupy (JIYU-35).
+ *
+ * SQL dotaz feedu dedupuje skupinové duplicity jen uvnitř jednoho mangaId - stejná
+ * logická kapitola objevená ve dvou edicích tehoz titulu (např. scanlation na dvou
+ * zdrojích potvrzených jako edice jedné grupy) by se ve feedu ukázala dvakrát.
+ * Klíč dedupu je (kanonická grupa, logické číslo) se stejnou defenzivní sémantikou
+ * jako DAO statistiky: prázdné canonicalId = samostatné dílo (klíč mangaId),
+ * bezčíselné kapitoly se neslučují (klíč chapterId - nelze logicky spárovat).
+ *
+ * Reprezentant = PRVNÍ výskyt ve vstupu. Vstup je řazen discoveredAt DESC, takže
+ * jde o nejnověji objevenou edici - u "Kapitola 24 vyšla jen v edici B" je reprezentant
+ * správně řádek edice B (je jediný). Přístup k alternativním edicím zůstává přes
+ * detail titulu (agregace edici), feed jen neruší duplicitním řádkem.
+ */
+fun dedupeCanonicalUpdates(updates: List<UpdateItem>): List<UpdateItem> {
+    val seen = HashSet<String>()
+    return updates.filter { item ->
+        val canonKey = item.canonicalId.ifBlank { item.mangaId }
+        val chapterKey = if (item.chapterNumber > 0) item.chapterNumber.toString() else "id:${item.chapterId}"
+        seen.add("$canonKey|$chapterKey")
+    }
+}

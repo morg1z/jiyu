@@ -21,6 +21,8 @@ class ComixSourceTest {
             script: String,
             contentFilter: String?,
             timeoutMs: Long,
+            blockNetworkImages: Boolean,
+            tallViewport: Boolean,
         ): ComixCapture = throw ComixCaptureException("no webview in tests")
     })
 
@@ -28,7 +30,7 @@ class ComixSourceTest {
 
     private fun htmlWithInitialData(json: String) = Jsoup.parse(
         """<html><head></head><body><script id="initial-data">$json</script></body></html>""",
-        "https://comix.to",
+        "https://comix.li",
     )
 
     @Test
@@ -75,7 +77,7 @@ class ComixSourceTest {
     @Test
     fun `extractInitialDataPages finds result pages`() {
         val doc = htmlWithInitialData(
-            """{"queries":{"k":{"result":{"pages":{"baseUrl":"https://static.comix.to","items":[]}}}}}""",
+            """{"queries":{"k":{"result":{"pages":{"baseUrl":"https://static.comix.li","items":[]}}}}}""",
         )
         assertNotNull(source.extractInitialDataPages(doc))
     }
@@ -86,13 +88,13 @@ class ComixSourceTest {
     fun `itemToManga maps fields`() {
         val item = JSONObject(
             """{"hid":"lly3j","title":"How to Use a Returner","type":"manhwa","status":"releasing",
-            "poster":{"large":"https://static.comix.to/l.webp","medium":"m.webp"},
+            "poster":{"large":"https://static.comix.li/l.webp","medium":"m.webp"},
             "latestChapter":204,"ratedAvg":8.6,"followsTotal":29484,"rank":383,"year":2021}""",
         )
         val m = source.itemToManga(item)
         assertEquals("/title/lly3j", m.url)
         assertEquals("MANHWA", m.contentType)
-        assertEquals("https://static.comix.to/l.webp", m.coverUrl)
+        assertEquals("https://static.comix.li/l.webp", m.coverUrl)
         assertEquals(204f, m.lastChapter)
         assertEquals(8.6, m.rating!!, 0.001)
         assertEquals(29484, m.followCount)
@@ -133,7 +135,7 @@ class ComixSourceTest {
     @Test
     fun `mangaParamsFrom splits content_rating and adds limit`() {
         val params = source.mangaParamsFrom(
-            "https://comix.to/browse?order%5Bscore%5D=desc&content_rating=safe%2Csuggestive&page=1",
+            "https://comix.li/browse?order%5Bscore%5D=desc&content_rating=safe%2Csuggestive&page=1",
         )
         assertEquals(listOf("safe", "suggestive"), params["content_rating"])
         assertEquals(listOf("28"), params["limit"])
@@ -154,38 +156,13 @@ class ComixSourceTest {
     // ---------- chapters ----------
 
     @Test
-    fun `parseChaptersCompact reconstructs urls and groups`() {
-        val payload = JSONObject(
-            """{"prefix":"/title/lly3j-how-to-use-a-returner/",
-               "groups":[{"o":0,"name":"TeamX"},{"o":1}],
-               "items":[
-                 {"i":11388064,"n":204.0,"u":"11388064-chapter-204","g":0,"c":1700000000},
-                 {"i":3113253,"n":0.1,"u":"3113253-chapter-0.1","g":1,"t":"Prolog"}
-               ]}""",
-        )
-        val chapters = source.parseChaptersCompact(payload, "lly3j", "/title/lly3j")
-        assertEquals(2, chapters.size)
-        // serazeno od nejnovejsi (204 prvni)
-        assertEquals(204f, chapters[0].chapterNumber)
-        assertEquals(
-            "https://comix.to/title/lly3j-how-to-use-a-returner/11388064-chapter-204",
-            chapters[0].url,
-        )
-        assertEquals("TeamX", chapters[0].scanlationGroup)
-        assertEquals(1700000000L * 1000L, chapters[0].dateUpload)
-        assertEquals(0.1f, chapters[1].chapterNumber)
-        assertEquals("Chapter 0.1: Prolog", chapters[1].name)
-        assertEquals("Official", chapters[1].scanlationGroup)
-    }
-
-    @Test
     fun `chapterToSChapter native format`() {
         val ch = JSONObject(
             """{"id":55,"number":12.5,"name":"x","url":"/title/lly3j-s/55-chapter-12.5",
             "group":{"name":"G"},"createdAt":1700000000}""",
         )
         val s = source.chapterToSChapter(ch, "lly3j", "/title/lly3j")!!
-        assertEquals("https://comix.to/title/lly3j-s/55-chapter-12.5", s.url)
+        assertEquals("https://comix.li/title/lly3j-s/55-chapter-12.5", s.url)
         assertEquals("Chapter 12.5: x", s.name)
         assertEquals("G", s.scanlationGroup)
         assertEquals(1700000000000L, s.dateUpload)
@@ -196,17 +173,17 @@ class ComixSourceTest {
     @Test
     fun `parsePages builds urls with baseUrl`() {
         val root = JSONObject(
-            """{"result":{"pages":{"baseUrl":"https://static.comix.to/manga/x","items":[{"url":"1.webp"},{"url":"2.webp"}]}}}""",
+            """{"result":{"pages":{"baseUrl":"https://static.comix.li/manga/x","items":[{"url":"1.webp"},{"url":"2.webp"}]}}}""",
         )
         val pages = source.parsePages(root)!!
         assertEquals(2, pages.size)
-        assertEquals("https://static.comix.to/manga/x/1.webp", pages[0].imageUrl)
+        assertEquals("https://static.comix.li/manga/x/1.webp", pages[0].imageUrl)
     }
 
     @Test
     fun `parsePages marks v3 with query flag and fragment`() {
         val root = JSONObject(
-            """{"result":{"pages":{"baseUrl":"https://static.comix.to","items":[{"url":"/i5/a.webp","s":1}]}}}""",
+            """{"result":{"pages":{"baseUrl":"https://static.comix.li","items":[{"url":"/i5/a.webp","s":1}]}}}""",
         )
         val page = source.parsePages(root)!![0]
         assertTrue(page.imageUrl!!.contains("v3"))
@@ -217,13 +194,13 @@ class ComixSourceTest {
     fun `parsePages marks every fourth page legacy`() {
         val items = JSONArray((1..8).map { JSONObject().put("url", "/i5/$it.webp") })
         val root = JSONObject().put("result", JSONObject().put("pages",
-            JSONObject().put("baseUrl", "https://static.comix.to").put("items", items)))
+            JSONObject().put("baseUrl", "https://static.comix.li").put("items", items)))
         val pages = source.parsePages(root)!!
         assertTrue(pages[3].imageUrl!!.endsWith("#${ComixScramble.LEGACY_FRAGMENT}"))
         assertTrue(pages[7].imageUrl!!.endsWith("#${ComixScramble.LEGACY_FRAGMENT}"))
         assertTrue(!pages[0].imageUrl!!.contains('#'))
         assertTrue(!pages[1].imageUrl!!.contains('#'))
-        assertEquals("https://static.comix.to/i5/1.webp", pages[0].imageUrl)
+        assertEquals("https://static.comix.li/i5/1.webp", pages[0].imageUrl)
     }
 
     @Test

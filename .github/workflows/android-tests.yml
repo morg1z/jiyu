@@ -54,6 +54,13 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Rust targety pro cross-kompilaci native-core jadra - runner image sice obsahuje
+      # cargo+rustc, ale bez android targetu (cargo build by spadl s E0463 "can't find
+      # crate for core"). buildRustCore je opportunisticky (bez targetu ABI preskoci),
+      # ale v CI chceme skutecne overit native cestu, ne ji tise preskocit.
+      - name: Install Rust Android targets
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
       # local.properties neni v repu (obsahuje citlive udaje) - bez nej BuildConfig dostane
       # "placeholder" hodnoty a realny GeminiTranslateClient hlasi isConfigured=false. Testy
       # pocitajici s nakonfigurovanou proxy (TR-8) pak spadnou na NPE, protoze request se
@@ -128,6 +135,13 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      # Rust targety pro cross-kompilaci native-core jadra - runner image sice obsahuje
+      # cargo+rustc, ale bez android targetu (cargo build by spadl s E0463 "can't find
+      # crate for core"). buildRustCore je opportunisticky (bez targetu ABI preskoci),
+      # ale v CI chceme skutecne overit native cestu, ne ji tise preskocit.
+      - name: Install Rust Android targets
+        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
 
       - name: Create local.properties stubs
         run: |

@@ -4,6 +4,7 @@ import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -68,10 +69,10 @@ class PururinSource @Inject constructor(private val client: OkHttpClient) : Mang
     // ekvivalent zanru (ostatni typy = artist/circle/parody...). Index je
     // "/tags/content?page=N" (strankovany, ~30 tagu/strana). Tagovy archiv se
     // strankuje stejnym "?page=N" parametrem. Vice tagu najednou web nepodporuje.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val out = mutableListOf<FilterTag>()
             var p = 1
@@ -86,8 +87,8 @@ class PururinSource @Inject constructor(private val client: OkHttpClient) : Mang
                 p++
             }
             out.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

@@ -96,15 +96,16 @@ class ReaderViewModelBatchTranslateTest {
         every { context.getString(any()) } returns "chybova-hlaska"
         // Room keš je v testech prázdná - bez stubu ji relaxed mockk naplní syntetickými
         // bloky a preloadCachedTranslations by je pak nasypal do translatedPages.
-        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any()) } returns null
+        coEvery { translateRepository.getCachedPage(any(), any(), any(), any(), any(), any()) } returns null
     }
 
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun block(text: String, sfx: Boolean = false) = TranslatedBlock(
+    private fun block(text: String, sfx: Boolean = false, sfxTranslated: Boolean = false) = TranslatedBlock(
         originalText = "orig", translatedText = text,
-        leftF = 0.1f, topF = 0.1f, rightF = 0.4f, bottomF = 0.2f, isSfx = sfx,
+        leftF = 0.1f, topF = 0.1f, rightF = 0.4f, bottomF = 0.2f,
+        isSfx = sfx, sfxTranslated = sfxTranslated,
     )
 
     private fun viewModel() = ReaderViewModel(
@@ -131,15 +132,16 @@ class ReaderViewModelBatchTranslateTest {
         sourceManager = mockk(relaxed = true),
         pageGapFiller = mockk(relaxed = true),
             comicKResolver = mockk(relaxed = true),
+        canonicalChapterAnalyzer = mockk(relaxed = true),
     )
 
     /** Nasimuluje průběh translateChapter - pro každou dvojici (index, bloky) zavolá callback. */
     private fun stubTranslateChapter(vararg pages: Pair<Int, List<TranslatedBlock>>) {
         coEvery {
-            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             pages.forEach { (i, blocks) -> onPageReady(i, blocks) }
         }
     }
@@ -170,8 +172,8 @@ class ReaderViewModelBatchTranslateTest {
 
     @Test
     fun `pages containing only sfx do not count as a successful translation`() = runBlocking {
-        // SFX bubliny se nikdy nevykresluji, takze stranka slozena jen z nich je pro
-        // uzivatele vizualne uplne stejna jako neprelozena.
+        // Záměrně nepřeložené SFX (sfxTranslated = false) se nevykreslují, takže stránka
+        // složená jen z nich je pro uživatele vizuálně stejná jako nepřeložená.
         stubTranslateChapter(0 to listOf(block("BOOM", sfx = true), block("BANG", sfx = true)))
 
         val vm = viewModel()
@@ -179,6 +181,19 @@ class ReaderViewModelBatchTranslateTest {
 
         assertFalse(vm.translateMode.value)
         assertNotNull(vm.translationError.value)
+    }
+
+    @Test
+    fun `pages containing translated sfx count as a successful translation`() = runBlocking {
+        // JIYU-94: pokud uživatel zapne překlad/anotaci SFX a SFX se přeloží (sfxTranslated = true),
+        // stránka má viditelný překlad a započítává se jako úspěch.
+        stubTranslateChapter(0 to listOf(block("BUM", sfx = true, sfxTranslated = true)))
+
+        val vm = viewModel()
+        vm.translateAllPages()
+
+        assertTrue(vm.translateMode.value)
+        assertNull(vm.translationError.value)
     }
 
     @Test
@@ -195,7 +210,7 @@ class ReaderViewModelBatchTranslateTest {
     fun `hitting the rate limit shows the rate-limit message, not the generic failure`() = runBlocking {
         every { context.getString(com.haise.jiyu.R.string.reader_error_rate_limited) } returns "limit"
         coEvery {
-            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any(), any())
         } throws RateLimitedException()
 
         val vm = viewModel()
@@ -232,18 +247,18 @@ class ReaderViewModelBatchTranslateTest {
         // pozadavek, ktery jeste nedobehl v okamziku, kdy uzivatel odejde na dalsi kapitolu.
         val ch1Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         coEvery {
-            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             ch1Gate.await()
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             onPageReady(0, listOf(block("STARY PREKLAD Z KAPITOLY 1")))
         }
         coEvery {
-            translateRepository.translateChapter(any(), eq("ch2"), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), eq("ch2"), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             onPageReady(0, listOf(block("Nova kapitola")))
         }
 
@@ -295,7 +310,7 @@ class ReaderViewModelBatchTranslateTest {
         // v putTranslatedPage, ne jen samotny cancel.
         val ch1Gate = kotlinx.coroutines.CompletableDeferred<Unit>()
         coEvery {
-            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             try {
                 ch1Gate.await()
@@ -303,7 +318,7 @@ class ReaderViewModelBatchTranslateTest {
                 // Job byl zrusen, ale naplany callback se stejne jeste vykona.
             }
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             onPageReady(0, listOf(block("STARY PREKLAD Z KAPITOLY 1")))
         }
 
@@ -402,17 +417,17 @@ class ReaderViewModelBatchTranslateTest {
             com.haise.jiyu.source.Page(0, "q1.jpg", "q1.jpg"),
         )
         coEvery {
-            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), eq("ch1"), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             onPageReady(0, listOf(block("Kapitola 1")))
         }
         coEvery {
-            translateRepository.translateChapter(any(), eq("ch2"), any(), any(), any(), any(), any(), any())
+            translateRepository.translateChapter(any(), eq("ch2"), any(), any(), any(), any(), any(), any(), any())
         } coAnswers {
             @Suppress("UNCHECKED_CAST")
-            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(7)
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(8)
             onPageReady(0, listOf(block("Kapitola 2")))
         }
 

@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -30,6 +31,13 @@ class MangagoSource @Inject constructor(
     override val id = "mangago"
     override val name = "Mangago"
     override val isAdult = true // dominantne yaoi/BL katalog s explicitnim obsahem
+    // Fáze 3 triáž (2026-12-15): čtečka šifruje stránky v `var imgsrcs = '<base64>'`
+    // (AES-CBC + canvas unscrambling přes 340+ KB obfuskované `chapter_ini.js` /
+    // `chapter_init.js` / `chapter.js`), detail pod mobilním CHROME_UA nedodává
+    // `#chapter_table` a při opakovaných dotazech spouští Cloudflare Managed Challenge.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Čtečka Mangago používá šifrované imgsrcs + obfuskovaný JS dekodér (chapter_ini.js) s canvas scramblingem a Cloudflare výzvy"
     override val homepageUrl get() = base
     private val base = "https://www.mangago.me"
 
@@ -53,10 +61,10 @@ class MangagoSource @Inject constructor(
     // najednou (URL cesta ma pro jeden slug misto) - stejny vzor jako Madara zdroje.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/list/"))
             val tags = doc.select("a.genre_select_div").mapNotNull { a ->
@@ -64,9 +72,9 @@ class MangagoSource @Inject constructor(
                 val label = a.ownText().replace(' ', ' ').trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreArchiveUrl(slug: String, page: Int): String {

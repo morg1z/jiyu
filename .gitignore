@@ -45,3 +45,19 @@ relnotes.tmp
 # Crash/recording artefakty a scratch DB z lokalniho ladeni (faze 9 auditu).
 /replay_pid*.log
 /work.db
+
+# Rust native-core cargo build artefakty (native/jiyu-core/target)
+**/target/
+
+# Interni pracovni dokumenty - zustavaji jen lokalne, nepushuji se
+docs/audit/
+docs/delegation/
+docs/native-core/
+docs/perf/
+docs/scraping/
+docs/testing/
+docs/JIYU_EXECUTION_PLAN.md
+docs/JIYU_IMPLEMENTATION_STATUS.md
+docs/LLM_FREE_OPTIONS.md
+docs/SOURCE_INVENTORY.md
+docs/source-inventory.json

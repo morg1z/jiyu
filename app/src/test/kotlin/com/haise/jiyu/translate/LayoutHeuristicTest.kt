@@ -76,4 +76,77 @@ class LayoutHeuristicTest {
             actualWidth <= 1.15f * ownWidth + 0.001f,
         )
     }
+
+    @Test
+    fun `art text on non-uniform bg does not expand vertically toward distant neighbor`() {
+        // Produkcni pripad yaoshenji str. 7: text-na-kresbe ('陆飘......杜泽......他们都没有死!')
+        // v hornim panelu - shapeless + bgUniform=false. Pod nim v prekryvnem pasu dalsi
+        // bublina az na 0.366 stranky. Expanze k ni roztahla render box z vysky 6% na 36%
+        // stranky a zaplata premalovala cely panel jednolitou sedou.
+        val artText = TranslatedBlock(
+            originalText = "陆飘社译 色合部没有死",
+            translatedText = "Lu Piao... Du Ze... všichni jsou naživu!",
+            leftF = 0.699f,
+            topF = 0.019f,
+            rightF = 0.946f,
+            bottomF = 0.079f,
+            bgUniform = false,
+            lineCount = 2,
+        )
+        val neighborBelow = TranslatedBlock(
+            originalText = "T还有她/",
+            translatedText = "A také ona",
+            leftF = 0.514f,
+            topF = 0.366f,
+            rightF = 0.784f,
+            bottomF = 0.402f,
+            bgUniform = true,
+            lineCount = 1,
+        )
+
+        val positioned = layoutTranslationBlocks(listOf(artText, neighborBelow))
+        val art = positioned.single { it.block.originalText == artText.originalText }
+
+        val lineH = (artText.bottomF - artText.topF) / artText.lineCount
+        val cap = artText.bottomF + lineH * 0.5f
+        assertTrue(
+            "art text bottom ${art.maxBottomF} exceeds small-reserve cap $cap (inflace pres panel)",
+            art.maxBottomF <= cap + 0.001f,
+        )
+    }
+
+    @Test
+    fun `uniform bubble still expands vertically toward neighbor below`() {
+        // Protipovedni test: uniformni bubliny si expanzi k sousedovi drzi - bile pozadi
+        // je zdarma, preklad potrebuje prostor (navrzene chovani z puvodniho auditovaneho
+        // systemu se nesmi zmenit).
+        val bubble = TranslatedBlock(
+            originalText = "uni-src",
+            translatedText = "dlouhý český překlad, co potřebuje místo",
+            leftF = 0.699f,
+            topF = 0.019f,
+            rightF = 0.946f,
+            bottomF = 0.079f,
+            bgUniform = true,
+            lineCount = 2,
+        )
+        val neighborBelow = TranslatedBlock(
+            originalText = "nbr-src",
+            translatedText = "soused",
+            leftF = 0.514f,
+            topF = 0.366f,
+            rightF = 0.784f,
+            bottomF = 0.402f,
+            bgUniform = true,
+            lineCount = 1,
+        )
+
+        val positioned = layoutTranslationBlocks(listOf(bubble, neighborBelow))
+        val uni = positioned.single { it.block.originalText == bubble.originalText }
+
+        assertTrue(
+            "uniform bubble bottom ${uni.maxBottomF} did not expand toward neighbor (expected > 0.2)",
+            uni.maxBottomF > 0.2f,
+        )
+    }
 }

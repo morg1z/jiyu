@@ -2,6 +2,7 @@ package com.haise.jiyu.source.yaoimangaonline
 
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -9,6 +10,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -122,7 +124,28 @@ class YaoiMangaOnlineSourceTest {
     }
 
     @Test
-    fun `malformed json returns empty list, not an exception`() = runTest {
+    fun `getAvailableTags paginates multiple tag pages in parallel batches and stops on short page`() = runTest {
+        val page1 = (1..100).joinToString(",", "[", "]") { """{"id":$it,"name":"Tag $it"}""" }
+        val page2 = """[{"id":101,"name":"Tag 101"},{"id":102,"name":"Tag 102"}]"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.contains("&page=1&") -> MockResponse().setBody(page1)
+                    path.contains("&page=2&") -> MockResponse().setBody(page2)
+                    else -> MockResponse().setBody("[]")
+                }
+            }
+        }
+        val freshSource = YaoiMangaOnlineSource(redirectingClient(server))
+        val tags = freshSource.getAvailableTags()
+        assertEquals(102, tags.size)
+        assertEquals("1", tags.first().id)
+        assertEquals("102", tags.last().id)
+    }
+
+    @Test
+    fun `malformed json leaves listing empty but propagates tag parse error`() = runTest {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -131,6 +154,10 @@ class YaoiMangaOnlineSourceTest {
         server.start()
         val emptySource = YaoiMangaOnlineSource(redirectingClient(server))
         assertTrue(emptySource.getPopular(1).isEmpty())
-        assertTrue(emptySource.getAvailableTags().isEmpty())
+        // JIYU-63: rozbitý JSON znamená CHYBU, ne absenci tagů - tiché emptyList
+        // by v pickru vypadalo jako "zdroj tagy nemá". Viz doktrínu v SourceExceptions.kt.
+        assertThrows(org.json.JSONException::class.java) {
+            runBlocking { emptySource.getAvailableTags() }
+        }
     }
 }

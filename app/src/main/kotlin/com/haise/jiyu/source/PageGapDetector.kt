@@ -45,37 +45,67 @@ object PageGapDetector {
         return match.groupValues[1].toIntOrNull()
     }
 
+    /** Vysledek [analyze] - numericke mezery + vedlejsi evidence o anomaliich sekvence. */
+    data class GapReport(
+        val gaps: List<PageGap>,
+        /** Duplicitni cisla v sekvenci jako (cislo, index duplicitniho vyskytu) - anomalie
+         *  uploaderu (stranka vlozena 2x). Samo o sobe neznamena mezeru, ale je to signal
+         *  nekvality uploadu - JIYU-25 evidence pro pripadne dalsi vyuziti/log. */
+        val duplicates: List<Pair<Int, Int>>,
+    )
+
     /**
      * Najde vnitřní díry v číslování. Prázdný výsledek = žádná mezera NEBO sekvence
      * nedetikovatelná (málo číslovaných URL, neostrost) - obojí znamená "nechat být".
+     * Zpetne kompatibilni wrapper nad [analyze].
      */
-    fun detect(urls: List<String>): List<PageGap> {
-        if (urls.size < 3) return emptyList()
+    fun detect(urls: List<String>): List<PageGap> = analyze(urls).gaps
+
+    /**
+     * JIYU-25: analyza sekvence s toleranci duplicit. Driv jakakoli duplicita/pokles
+     * zabila celou detekci (`step <= 0 -> emptyList`) - u realnych uploadu s jednim
+     * zdvojenym souborem se tak mezery nedetikovaly vubec. Pravidla:
+     * - osamocena duplicita (step == 0) se eviduje a preskoci, sekvence pokracuje,
+     * - retez 2+ duplicit za sebou (3+ stejnych cisel) zabije detekci - to uz typicky
+     *   neni cislovani souboru, ale strankovaci artefakt/extras,
+     * - pokles (step < 0) zabije detekci porad - znamena jine cislovani (rady/extras).
+     */
+    fun analyze(urls: List<String>): GapReport {
+        if (urls.size < 3) return GapReport(emptyList(), emptyList())
         val numbers = urls.map { stemNumber(it) }
         val parsed = numbers.count { it != null }
-        if (parsed < urls.size * MIN_PARSE_FRACTION) return emptyList()
+        if (parsed < urls.size * MIN_PARSE_FRACTION) return GapReport(emptyList(), emptyList())
 
         val gaps = mutableListOf<PageGap>()
+        val duplicates = mutableListOf<Pair<Int, Int>>()
         var totalMissing = 0
         var prevNum: Int? = null
+        var dupStreak = 0
         numbers.forEachIndexed { idx, num ->
             if (num == null) return@forEachIndexed
             val prev = prevNum
             if (prev != null) {
                 val step = num - prev
                 when {
-                    step <= 0 -> return emptyList() // pokles/duplicita = necíselná sekvence
+                    step < 0 -> return GapReport(emptyList(), duplicates) // pokles = jine cislovani
+                    step == 0 -> {
+                        duplicates += num to idx
+                        dupStreak++
+                        if (dupStreak >= 2) return GapReport(emptyList(), duplicates)
+                        return@forEachIndexed // duplicitu preskocit - prevNum zustava
+                    }
                     step == 1 -> {}
-                    step - 1 > MAX_GAP_SIZE -> return emptyList() // příliš velká díra = jiný schéma
+                    step - 1 > MAX_GAP_SIZE -> return GapReport(emptyList(), duplicates) // příliš velká díra = jiný schéma
                     else -> {
                         totalMissing += step - 1
-                        if (totalMissing > MAX_TOTAL_MISSING) return emptyList()
+                        if (totalMissing > MAX_TOTAL_MISSING) return GapReport(emptyList(), duplicates)
                         gaps += PageGap(insertIndex = idx, missingNumbers = prev + 1..num - 1)
                     }
                 }
             }
+            dupStreak = 0
             prevNum = num
         }
-        return gaps
+        return GapReport(gaps, duplicates)
     }
 }

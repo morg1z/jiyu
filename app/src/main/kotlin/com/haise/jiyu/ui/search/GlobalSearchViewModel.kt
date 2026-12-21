@@ -43,7 +43,7 @@ data class SourceResult(
 
 @HiltViewModel
 class GlobalSearchViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val sourceManager: SourceManager,
     private val repository: MangaRepository,
     private val settings: SettingsRepository,
@@ -76,6 +76,9 @@ class GlobalSearchViewModel @Inject constructor(
     fun search(q: String) {
         if (q.isBlank()) return
         _query.value = q
+        // JIYU-52: write-back do savedStateHandle - po process death init znovu
+        // spusti hledani se stejnym dotazem (vysledky jsou sitove, ty se necachuji).
+        savedStateHandle["q"] = q
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             val sources = sourceManager.getAll().filter { it.includeInGlobalSearch }

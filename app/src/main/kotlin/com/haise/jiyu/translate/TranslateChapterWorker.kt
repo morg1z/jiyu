@@ -67,6 +67,8 @@ class TranslateChapterWorker @AssistedInject constructor(
         // zarazene starsi verzi appky (audit #35).
         val targetLanguage = inputData.getString(KEY_TARGET_LANGUAGE) ?: settings.targetLanguage.first()
         val sourceLanguage = inputData.getString(KEY_SOURCE_LANGUAGE) ?: settings.sourceLanguage.first()
+        val sfxMode = inputData.getString(KEY_SFX_MODE)?.let(SfxTranslationMode::fromKey)
+            ?: settings.sfxTranslationMode.first()
 
         val notificationId = chapterId.hashCode() xor TRANSLATE_NOTIFICATION_SALT
         val title = applicationContext.getString(R.string.translate_worker_notification_title, manga.title)
@@ -107,6 +109,7 @@ class TranslateChapterWorker @AssistedInject constructor(
                 mangaId = manga.id,
                 targetLanguage = targetLanguage,
                 sourceLanguage = sourceLanguage,
+                sfxMode = sfxMode,
             ) { _, _ ->
                 done++
                 // Notifikace se překresluje jen po celých desetinách, ne po každé stránce:
@@ -143,6 +146,7 @@ class TranslateChapterWorker @AssistedInject constructor(
         const val KEY_CHAPTER_ID = "chapter_id"
         const val KEY_TARGET_LANGUAGE = "target_language"
         const val KEY_SOURCE_LANGUAGE = "source_language"
+        const val KEY_SFX_MODE = "sfx_mode"
 
         /** Sdílený prostor ID s ChapterDownloadWorker (progress 0x1000, failure 0x2000) -
          *  shoda 0x2000 znamenala, ze finally cancel() prekladu smazal i failure

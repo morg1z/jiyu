@@ -39,6 +39,7 @@ import com.haise.jiyu.ui.resolver.normalizeGroupToken
 import com.haise.jiyu.ui.resolver.rankCandidates
 import com.haise.jiyu.util.toFriendlyMessage
 import com.haise.jiyu.data.repository.preferEnglishChapters
+import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.settings.ReadingDirection
 import com.haise.jiyu.settings.ReadingMode
@@ -109,8 +110,30 @@ private const val PAGED_APPEND_PREFETCH_DISTANCE = 4
  *  spusti prependPreviousWebtoonSegment - viz [ReaderViewModel.onPagedFlatPageChanged]. */
 private const val PAGED_PREPEND_PREFETCH_DISTANCE = 4
 
+/**
+ * JIYU-27: TTL zamítnutí donoru obsahovou verifikací - zamítnutí je většinou trvalé
+ * (donor řeže jinak), ale host/donor zdroj se může změnit i uprostřed dlouhé čtecí session
+ * (scanlator doplní stránky, zdrojové přesměrování). 30min je kompromis: nekonečné retry
+ * by znamenalo donor sweep při každém selhání stránky, žádné TTL zase zamítnutí navěky.
+ */
+private const val DONOR_REJECT_TTL_MS = 30L * 60 * 1000
+
+/**
+ * JIYU-27: TTL donor-kandidát cache - pozitivní i negativní záznamy expirují. 15 minut:
+ * kratší než reject TTL, protože absence donoru je typicky přechodná (zdroj down, síť),
+ * zatímco obsahové zamítnutí je spíš trvalá vlastnost dvojice zdrojů.
+ */
+private const val DONOR_CACHE_TTL_MS = 15L * 60 * 1000
+
+/** Timestamped záznam donor-kandidát cache (JIYU-27) - null pages = negativní odpověď s vlastní expirací. */
+private data class DonorCacheEntry(val pages: Pair<com.haise.jiyu.source.MangaSource, List<com.haise.jiyu.source.Page>>?, val at: Long)
+
+
 /** Kolik stránek dopředu drží omezený (úsporný/zpoplatněná síť) prefetch - viz [ReaderViewModel.prefetchNextPage]. */
 private const val LIMITED_PREFETCH_AHEAD = 3
+
+/** Minimální odstup mezi force refreshi page listu jedné kapitoly - viz [ReaderViewModel.refreshSameSourcePages]. */
+private const val PAGES_REFRESH_WINDOW_MS = 120_000L
 
 private const val TAG = "ReaderPrefetch"
 
@@ -131,6 +154,7 @@ class ReaderViewModel @Inject constructor(
     private val sourceManager: com.haise.jiyu.source.SourceManager,
     private val pageGapFiller: com.haise.jiyu.source.PageGapFiller,
     private val comicKResolver: com.haise.jiyu.source.comick.ComicKChapterResolver,
+    private val canonicalChapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
 ) : ViewModel() {
 
     private val chapterEntityId: String = checkNotNull(savedStateHandle["chapterId"])
@@ -294,6 +318,14 @@ class ReaderViewModel @Inject constructor(
     val readerTextScale: StateFlow<Float> = settings.readerTextScale
         .stateIn(viewModelScope, SharingStarted.Eagerly, 1f)
 
+    /** JIYU-94: uživatelská volba chování zvukových efektů (SFX) při AI překladu. */
+    val sfxTranslationMode: StateFlow<com.haise.jiyu.translate.SfxTranslationMode> = settings.sfxTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.SfxTranslationMode.DEFAULT)
+
+    /** JIYU-94: uživatelská volba chování textu přímo v kresbě / nápisů při AI překladu. */
+    val artTextTranslationMode: StateFlow<com.haise.jiyu.translate.ArtTextTranslationMode> = settings.artTextTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT)
+
     val doublePageSpread: StateFlow<Boolean> = settings.doublePageSpread
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
@@ -317,6 +349,10 @@ class ReaderViewModel @Inject constructor(
 
     val autoNextChapter: StateFlow<Boolean> = settings.autoNextChapter
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    /** JIYU-123: nezavisly font noveloveho cteni - klic z UiFont katalogu. */
+    val novelFont: StateFlow<String> = settings.novelFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
 
     val infiniteScrollEnabled: StateFlow<Boolean> = settings.infiniteScrollEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -421,7 +457,46 @@ class ReaderViewModel @Inject constructor(
 
     private var rescanJob: Job? = null
 
-    private fun launchLoadChapter(id: String) {
+    // ── Cross-edition navigace v kanonické grupě (JIYU-30) ───────────────────
+    // Deklarace PŘED init blokem - viz poznámka výše u _comickParent (eager init
+    // v JVM unit testech s UnconfinedTestDispatcher).
+    private sealed interface CanonicalGroupContext {
+        data object SingleEdition : CanonicalGroupContext
+        data class MultiEdition(
+            val canonicalId: String,
+            val analysis: com.haise.jiyu.data.repository.LogicalChapters.Analysis,
+            val editionsById: Map<String, MangaEntity>,
+            val catalogsById: Map<String, EditionCatalog>,
+        ) : CanonicalGroupContext
+    }
+
+    // Cache analýzy kanonické grupy per mangaId - všechny edice téže grupy sdílí
+    // jeden objekt, takže CanonicalChapterAnalyzer.analyze běží nejvýše jednou za grupu.
+    private val canonicalGroupCache = ConcurrentHashMap<String, CanonicalGroupContext>()
+    // Kapitoly živé v aktivních segmentech nekonečného čtení (včetně cizích edic) -
+    // switchActiveSegment, append/prepend i onPagePermanentlyFailed je najdou mimo allChapters.
+    private val segmentChaptersById = ConcurrentHashMap<String, ChapterEntity>()
+    // Domovská edice, ve které uživatel čtečku otevřel (preferuje návrat po dočasném můstku).
+    private var homeEditionId: String? = null
+    // Jednorázový banner přechodu edice připravený pro následující loadChapter.
+    private var pendingCrossEditionNotice: String? = null
+
+    /** Banner „Pokračuje v jiném vydání: <název>“ při přechodu edice v pageru / infinite paged. */
+    private val _editionTransitionNotice = MutableStateFlow<String?>(null)
+    val editionTransitionNotice: StateFlow<String?> = _editionTransitionNotice.asStateFlow()
+    fun clearEditionTransitionNotice() { _editionTransitionNotice.value = null }
+
+    /** Dialog při pokusu o přechod přes nedostupnou logickou kapitolu (Pager / tlačítka). */
+    private val _unavailableGapPrompt = MutableStateFlow<GapInterstitialState?>(null)
+    val unavailableGapPrompt: StateFlow<GapInterstitialState?> = _unavailableGapPrompt.asStateFlow()
+
+    /** Stavová karta na konci nekonečného proudu (Webtoon / infinite paged) pro chybějící
+     *  logickou kapitolu - nikdy tiše nepřeskakuje. */
+    private val _webtoonEndGap = MutableStateFlow<GapInterstitialState?>(null)
+    val webtoonEndGap: StateFlow<GapInterstitialState?> = _webtoonEndGap.asStateFlow()
+
+    private fun launchLoadChapter(id: String, crossEditionNotice: String? = null) {
+        pendingCrossEditionNotice = crossEditionNotice
         loadJob?.cancel()
         loadJob = viewModelScope.launch { loadChapter(id) }
     }
@@ -711,17 +786,18 @@ class ReaderViewModel @Inject constructor(
             _novelTranslating.value = false
             return
         }
-        if (!translateRepository.isApiKeyConfigured) {
-            _translationError.value = context.getString(R.string.reader_error_missing_supabase_url)
-            return
-        }
+        // Pozor: tady záměrně NENÍ guard na isApiKeyConfigured - GoogleWeb úroveň v
+        // translateNovelChapter je keyless, takže novely se překládají i bez LLM klíčů.
         _novelTranslateMode.value = true
         val chapterId = currentChapter?.id ?: return
         val text = _novelText.value
         if (text.isBlank()) return
 
         novelTranslationJob = viewModelScope.launch {
-            val cached = translateRepository.getCachedNovel(chapterId, _targetLanguage.value, _sourceLanguage.value)
+            // Text se předává i do cache probe - JIYU-12 validace identity obsahu: bez ní
+            // by se po editaci kapitoly u zdroje servíroval překlad staré verze, přitom
+            // čtečka má čerstvý text přímo v ruce (viz getCachedNovel dokumentace).
+            val cached = translateRepository.getCachedNovel(chapterId, _targetLanguage.value, _sourceLanguage.value, text)
             if (cached != null) {
                 _novelTranslatedText.value = cached
                 preloadNextNovelChapter()
@@ -1000,7 +1076,8 @@ class ReaderViewModel @Inject constructor(
         // opakované klepnutí by se bez storna zařadilo do fronty a každý pokus by
         // znovu spálil OCR+API volání. Nový požadavek na stejnou kapitolu starý
         // zruší - čekající i běžící (OCR/API cesty jsou cancellable).
-        val mangaId = currentManga?.id ?: currentChapter?.mangaId ?: return
+        val mangaId = findLoadedChapter(chapterId)?.mangaId
+            ?: currentManga?.id ?: currentChapter?.mangaId ?: return
         // Stranky cilove kapitoly: pro aktualni z _pages, pro odscrollany webtoon
         // segment z jeho ulozeneho seznamu (audit RD-4 - _pages drzi jen aktualni
         // kapitolu, takze index z jineho segmentu by sil na cizi URL).
@@ -1019,6 +1096,7 @@ class ReaderViewModel @Inject constructor(
                 targetLanguage = _targetLanguage.value,
                 sourceLanguage = _sourceLanguage.value,
                 forceRefresh = true,
+                sfxMode = sfxTranslationMode.value,
                 // Dedup přešité bubliny může přepsat i PŘEDCHOZÍ stránku (poražený
                 // fragment -> seamCover) - bez re-emise by čtečka držela starý overlay
                 // a vykreslila duplicitní text (viz TranslateRepository.translatePage).
@@ -1137,8 +1215,14 @@ class ReaderViewModel @Inject constructor(
     private var handedOffPageJob = false
     private var handedOffBatchJob = false
     private val processLifecycleObserver = object : DefaultLifecycleObserver {
-        override fun onStop(owner: LifecycleOwner) = handoffTranslationToBackground()
-        override fun onStart(owner: LifecycleOwner) = resumeTranslationInForeground()
+        override fun onStop(owner: LifecycleOwner) {
+            flushReadingClockForBackground()
+            handoffTranslationToBackground()
+        }
+        override fun onStart(owner: LifecycleOwner) {
+            restartReadingClockForForeground()
+            resumeTranslationInForeground()
+        }
     }
     private var lastPageChangeMs = 0L
 
@@ -1147,6 +1231,10 @@ class ReaderViewModel @Inject constructor(
 
     /** Kapitoly, u kterych uz tato relace dosla na posledni stranku - trackery a auto-delete jen jednou. */
     private val markedReadChapterIds = mutableSetOf<String>()
+
+    /** Kapitoly s uz zapsanou cteci session v teto relaci ctecky - JIYU-22 eventova
+     *  historie zapisuje JEDEN radek za session (driv per-page upsert na PK chapterId). */
+    private val historyRecordedChapterIds = mutableSetOf<String>()
 
     /**
      * Kapitoly dočtené v téhle relaci, jejichž smazání (autoDeleteDelayDays == 0) čeká na OPUŠTĚNÍ
@@ -1184,6 +1272,21 @@ class ReaderViewModel @Inject constructor(
             _sourceLanguage.value = settings.sourceLanguage.first()
             _targetLanguage.value = settings.targetLanguage.first()
         }
+        // Reader-open prefetch rescue modelu (first-chapter race, cast B): uzivatel,
+        // ktery uz nekdy prekladal, dostane 21MB model na pozadí jeste behem cteni
+        // neprelozene kapitoly - kdyz pak preklad zapne, await v TranslateRepository
+        // uz nemusi cekat. Gate na unmetered: mobilni data si download zada az skutecne
+        // pouziti (await s timeouts stropem), ne spekulativne. Gate na hasUsedTranslation:
+        // ctenari, co preklad nikdy nezapnuli, za model neplati daty vubec.
+        viewModelScope.launch {
+            // runCatching: kdyz nastaveni nejde precist, prefetch proste nebezi - 21MB
+            // download nesmi zacit na nejistote (jde o uzivatelska data).
+            runCatching {
+                if (!settings.hasUsedTranslation.first()) return@launch
+                if (!networkMonitor.isUnmetered) return@launch
+                translateRepository.prefetchRapidOcrModelIfUseful(_sourceLanguage.value)
+            }
+        }
         // Série čtení je taky zapsaná stopa, takže ji anonymní čtení nezvedá. Rozhoduje stav
         // při otevření kapitoly - přepnutí přepínače uprostřed už zpětně nic neubírá.
         if (!startIncognito) viewModelScope.launch { settings.updateReadingStreak() }
@@ -1203,6 +1306,11 @@ class ReaderViewModel @Inject constructor(
     // ── Načítání kapitoly ────────────────────────────────────────────────────
 
     private suspend fun loadChapter(id: String) {
+        val crossNotice = pendingCrossEditionNotice
+        pendingCrossEditionNotice = null
+        _editionTransitionNotice.value = crossNotice
+        _unavailableGapPrompt.value = null
+        _webtoonEndGap.value = null
         _loading.value = true
         _chapterErrorAction.value = null
         _pages.value = emptyList()
@@ -1290,13 +1398,17 @@ class ReaderViewModel @Inject constructor(
         _allChaptersFlow.value = allChapters
         _chapterCount.value = allChapters.size
         _chapterIndex.value = chapterIndexOrTrace(chapter.id, "loadChapter").coerceAtLeast(0)
-        updateNavState()
+        segmentChaptersById.clear()
+        segmentChaptersById[chapter.id] = chapter
 
         val mangaForDir = repository.getManga(chapter.mangaId)
         currentManga = mangaForDir
         _currentMangaId.value = mangaForDir?.id
         _mangaTitle.value = mangaForDir?.title ?: ""
         _mangaDirectionOverride.value = mangaForDir?.readerDirectionOverride
+        if (homeEditionId == null) homeEditionId = chapter.mangaId
+        ensureCanonicalGroupLoaded(mangaForDir)
+        updateNavState()
 
         // Rozbehla detekce dvoustran z PREDCHOZI kapitoly nesmi po prepnuti zapsat do noveho stavu.
         spreadDetectJob?.cancel()
@@ -1440,7 +1552,16 @@ class ReaderViewModel @Inject constructor(
         // na nove kapitole navzdy, audit #25).
         _webtoonAppendingNext.value = false
         _webtoonPrependingPrev.value = false
-        _webtoonSegments.value = listOf(WebtoonSegment(chapter.id, chapter.name, _pages.value))
+        _webtoonSegments.value = listOf(
+            WebtoonSegment(
+                chapterId = chapter.id,
+                chapterName = chapter.name,
+                pages = _pages.value,
+                editionId = chapter.mangaId,
+                editionTitle = mangaForDir?.let(::formatEditionDisplayLabel),
+                referer = _pageReferer.value,
+            ),
+        )
         _webtoonEpoch.value = chapter.id
     }
 
@@ -1526,34 +1647,159 @@ class ReaderViewModel @Inject constructor(
      *
      * @return index v [allChapters], nebo -1 kdyz zadny cil neexistuje.
      */
-    private fun adjacentChapterIndex(fromIdx: Int, direction: Int, unreadOnly: Boolean): Int {
-        if (fromIdx !in allChapters.indices) return -1
-        val from = allChapters[fromIdx]
-        val fromGroup = from.scanlationGroup?.trim()?.lowercase()?.ifBlank { null }
-        fun sameGroup(i: Int) = fromGroup != null &&
-            allChapters[i].scanlationGroup?.trim()?.lowercase() == fromGroup
-        var i = fromIdx + direction
-        // Preskocit radky tehoz cisla jako vychozi kapitola (jen ocislovane).
-        if (from.chapterNumber != 0f) {
-            while (i in allChapters.indices &&
-                allChapters[i].chapterNumber == from.chapterNumber) i += direction
-        }
-        while (i in allChapters.indices) {
-            val num = allChapters[i].chapterNumber
-            // Konec bloku radku se stejnym nenulovym cislem.
-            var end = i
-            if (num != 0f) {
-                while (end + direction in allChapters.indices &&
-                    allChapters[end + direction].chapterNumber == num) end += direction
-            }
-            val block = minOf(i, end)..maxOf(i, end)
-            val pick = block.firstOrNull(::sameGroup) ?: i
-            if (!unreadOnly) return pick
-            if (block.none { allChapters[it].read }) return pick
-            i = end + direction
-        }
-        return -1
+    /** Zobrazovaný popisek edice (název + zdroj pro rozlišení stejně pojmenovaných vydání). */
+    private fun formatEditionDisplayLabel(manga: MangaEntity): String =
+        formatEditionLabel(manga.title, sourceNameOf(manga.sourceId))
+
+    private fun editionLabelFor(editionId: String): String? {
+        val group = canonicalGroupCache[editionId] as? CanonicalGroupContext.MultiEdition
+        group?.catalogsById?.get(editionId)?.displayLabel?.let { return it }
+        return currentManga?.takeIf { it.id == editionId }?.let(::formatEditionDisplayLabel)
     }
+
+    /**
+     * Dohledá entitu kapitoly v aktuální edici, v živých segmentech nekonečného čtení
+     * nebo v katalogu kanonické grupy (pro cross-edition přepínání segmentů a retry).
+     */
+    private fun findLoadedChapter(chapterId: String): ChapterEntity? {
+        allChapters.firstOrNull { it.id == chapterId }?.let { return it }
+        segmentChaptersById[chapterId]?.let { return it }
+        val activeMangaId = currentChapter?.mangaId ?: currentManga?.id
+        val group = activeMangaId?.let { canonicalGroupCache[it] } as? CanonicalGroupContext.MultiEdition
+        group?.catalogsById?.values?.forEach { cat ->
+            cat.chapters.firstOrNull { it.id == chapterId }?.let { return it }
+        }
+        return null
+    }
+
+    /**
+     * Jednorázová analýza kanonické grupy přes [CanonicalChapterAnalyzer] s cache per manga
+     * (všechny edice téže grupy sdílí stejnou instanci). Titul bez grupy (<= 1 edice) se
+     * nacachuje jako [CanonicalGroupContext.SingleEdition] bez spuštění analýzy = současné
+     * chování beze změny.
+     *
+     * Neobalujeme vlastním `withContext(Dispatchers.IO)`: Room DAO dotazy i
+     * `CanonicalChapterAnalyzer.analyze` už běží na IO vláknech samy, takže zbytečný
+     * přepínač dispatcheru by jen zdržoval start a rozbíjel determinismus `loadChapter`
+     * v unit testech na `UnconfinedTestDispatcher`.
+     */
+    private suspend fun ensureCanonicalGroupLoaded(manga: MangaEntity?) {
+        val m = manga ?: return
+        if (canonicalGroupCache.containsKey(m.id)) return
+        val editions = try {
+            repository.getCanonicalEditions(m.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("reader:canonicalEditions")
+            emptyList()
+        }
+        if (editions.size <= 1) {
+            canonicalGroupCache[m.id] = CanonicalGroupContext.SingleEdition
+            return
+        }
+        val analysis = try {
+            canonicalChapterAnalyzer.analyze(m.id)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("reader:canonicalAnalysis")
+            null
+        }
+        if (analysis == null) {
+            canonicalGroupCache[m.id] = CanonicalGroupContext.SingleEdition
+            return
+        }
+        val catalogs = LinkedHashMap<String, EditionCatalog>(editions.size)
+        for (ed in editions) {
+            val chapters = if (ed.id == currentChapter?.mangaId && allChapters.isNotEmpty()) {
+                allChapters
+            } else {
+                val raw = try {
+                    repository.getAllChapters(ed.id)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("reader:canonicalEditionChapters")
+                    emptyList()
+                }
+                val deduped = raw.preferEnglishChapters()
+                deduped.englishOnlyChapters().ifEmpty { deduped }
+            }
+            catalogs[ed.id] = EditionCatalog(
+                editionId = ed.id,
+                title = ed.title,
+                sourceId = ed.sourceId,
+                displayLabel = formatEditionDisplayLabel(ed),
+                chapters = chapters,
+            )
+        }
+        val ctx = CanonicalGroupContext.MultiEdition(
+            canonicalId = m.canonicalId,
+            analysis = analysis,
+            editionsById = editions.associateBy { it.id },
+            catalogsById = catalogs,
+        )
+        for (ed in editions) {
+            canonicalGroupCache[ed.id] = ctx
+        }
+    }
+
+    /**
+     * Vyhodnotí další/předchozí krok z kapitoly [chapter] přes čistou logiku
+     * [resolveNavigationWithSkipRead]. Pro aktuální edici vždy podkládá živé
+     * [allChapters], aby seděly i po případném relink-doplnění v [loadChapter].
+     */
+    private fun resolveNavigationFor(
+        chapter: ChapterEntity,
+        direction: NavDirection,
+        unreadOnly: Boolean,
+        excludedChapterIds: Set<String> = emptySet(),
+    ): NavigationStep {
+        val group = canonicalGroupCache[chapter.mangaId] as? CanonicalGroupContext.MultiEdition
+        val catalogs = if (group != null) {
+            val activeId = currentChapter?.mangaId
+            if (activeId != null && allChapters.isNotEmpty() && activeId in group.catalogsById) {
+                val existing = group.catalogsById.getValue(activeId)
+                if (existing.chapters !== allChapters) {
+                    group.catalogsById + (activeId to existing.copy(chapters = allChapters))
+                } else {
+                    group.catalogsById
+                }
+            } else {
+                group.catalogsById
+            }
+        } else {
+            emptyMap()
+        }
+        val chapterList = catalogs[chapter.mangaId]?.chapters
+            ?: if (chapter.mangaId == currentChapter?.mangaId) allChapters else emptyList()
+        return resolveNavigationWithSkipRead(
+            currentChapter = chapter,
+            direction = direction,
+            analysis = group?.analysis,
+            editions = catalogs,
+            currentEditionChapters = chapterList,
+            isOnline = networkMonitor.isOnline,
+            unreadOnly = unreadOnly,
+            preferredEditionId = homeEditionId,
+            sessionReadIds = markedReadChapterIds,
+            excludedChapterIds = excludedChapterIds,
+        )
+    }
+
+    private fun NavigationStep.UnavailableGap.toInterstitialState(anchorChapterId: String): GapInterstitialState =
+        GapInterstitialState(
+            anchorChapterId = anchorChapterId,
+            missingFrom = missingFrom,
+            missingTo = missingTo,
+            direction = direction,
+            skipTargetChapterId = skipTarget?.id,
+            skipTargetName = skipTarget?.name,
+            skipEditionLabel = skipEditionLabel,
+            unavailableOffline = unavailableOffline,
+            offlineEditionLabel = offlineEditionLabel,
+        )
 
     private fun updateNavState() {
         val chapter = currentChapter ?: return
@@ -1563,35 +1809,86 @@ class ReaderViewModel @Inject constructor(
         // idx == -1 = aktualni kapitola uz v seznamu neni (refresh/migrace mezi
         // getChapter a getAllChapters ji nahradil jinym id) - bez podminky by se
         // prev chapalo jako target=0 a skocilo na NEJNOVEJSI kapitolu.
-        _hasPrevChapter.value = idx >= 0 && adjacentChapterIndex(idx, +1, unreadOnly = false) >= 0
-        _hasNextChapter.value = idx >= 0 && adjacentChapterIndex(idx, -1, unreadOnly = false) >= 0
+        if (idx < 0) {
+            _hasPrevChapter.value = false
+            _hasNextChapter.value = false
+            return
+        }
+        _hasPrevChapter.value =
+            resolveNavigationFor(chapter, NavDirection.PREV, unreadOnly = false) !is NavigationStep.NoTarget
+        _hasNextChapter.value =
+            resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false) !is NavigationStep.NoTarget
     }
 
     fun jumpToChapter(chapterId: String) {
+        findLoadedChapter(chapterId)?.let { homeEditionId = it.mangaId }
         launchLoadChapter(chapterId)
     }
 
-    fun navigateNext() {
-        val chapter = currentChapter ?: return
-        val idx = chapterIndexOrTrace(chapter.id, "navigateNext")
-        if (idx < 0) return
-        val target = adjacentChapterIndex(idx, -1, skipReadChapters.value)
-            .takeIf { it >= 0 } ?: adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (target < 0) return
-        launchLoadChapter(allChapters[target].id)
-    }
+    fun navigateNext() = navigateDirection(NavDirection.NEXT)
 
-    fun navigatePrev() {
+    fun navigatePrev() = navigateDirection(NavDirection.PREV)
+
+    private fun navigateDirection(direction: NavDirection) {
         val chapter = currentChapter ?: return
-        val idx = chapterIndexOrTrace(chapter.id, "navigatePrev")
+        val where = if (direction == NavDirection.NEXT) "navigateNext" else "navigatePrev"
+        val idx = chapterIndexOrTrace(chapter.id, where)
         // idx == -1 = aktualni kapitola se v allChapters nenachazi (mezitim
         // probehla migrace/relink entit) - bez guardu by target=0 hodil na
         // allChapters[0], tedy NEJNOVEJSI kapitolu (hlaseny skok ch1 -> ch ~200).
         if (idx < 0) return
-        val target = adjacentChapterIndex(idx, +1, skipReadChapters.value)
-            .takeIf { it >= 0 } ?: adjacentChapterIndex(idx, +1, unreadOnly = false)
-        if (target < 0) return
-        launchLoadChapter(allChapters[target].id)
+        when (val step = resolveNavigationFor(chapter, direction, unreadOnly = skipReadChapters.value)) {
+            is NavigationStep.SameEdition -> launchLoadChapter(step.chapter.id)
+            is NavigationStep.CrossEdition -> launchLoadChapter(
+                id = step.chapter.id,
+                crossEditionNotice = context.getString(R.string.reader_cross_edition_continue, step.editionLabel),
+            )
+            is NavigationStep.UnavailableGap -> {
+                _unavailableGapPrompt.value = step.toInterstitialState(chapter.id)
+            }
+            NavigationStep.NoTarget -> Unit
+        }
+    }
+
+    /** Uživatel v dialogu nedostupné mezery zvolil „Zůstat“. */
+    fun dismissGapPrompt() {
+        _unavailableGapPrompt.value = null
+    }
+
+    /** Uživatel v dialogu nedostupné mezery explicitně potvrdil přeskočení na další dostupnou kapitolu. */
+    fun confirmSkipGapPrompt() {
+        val gap = _unavailableGapPrompt.value ?: return
+        _unavailableGapPrompt.value = null
+        val targetId = gap.skipTargetChapterId ?: return
+        val notice = gap.skipEditionLabel?.let {
+            context.getString(R.string.reader_cross_edition_continue, it)
+        }
+        launchLoadChapter(targetId, crossEditionNotice = notice)
+    }
+
+    /** Uživatel v mezerové kartě na konci webtoon proudu zvolil „Zůstat“. */
+    fun acknowledgeStayAtWebtoonEndGap() {
+        _webtoonEndGap.update { it?.copy(stayAcknowledged = true) }
+    }
+
+    /**
+     * Uživatel v mezerové kartě nekonečného proudu (Webtoon / infinite paged)
+     * explicitně potvrdil přeskočení na další dostupnou logickou kapitolu.
+     */
+    fun confirmSkipWebtoonEndGap() {
+        val gap = _webtoonEndGap.value ?: return
+        val targetId = gap.skipTargetChapterId ?: return
+        _webtoonEndGap.value = null
+        val targetChapter = findLoadedChapter(targetId)
+        if (infiniteScrollEnabled.value && targetChapter != null) {
+            val anchor = findLoadedChapter(gap.anchorChapterId) ?: currentChapter ?: return
+            appendSegmentFromStep(anchor, targetChapter, crossEditionStep = null)
+        } else {
+            val notice = gap.skipEditionLabel?.let {
+                context.getString(R.string.reader_cross_edition_continue, it)
+            }
+            launchLoadChapter(targetId, crossEditionNotice = notice)
+        }
     }
 
     // ── Čtení ────────────────────────────────────────────────────────────────
@@ -1600,9 +1897,12 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextChapter")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
+        if (nextChapter.sourceId == "comick" && nextChapter.fallbackChapterId.isNullOrBlank()) return
         if (adjacentChapterCache.containsKey(nextChapter.id)) return
         if (preloadChapterId == nextChapter.id) return // in-flight - dalsi otoceni ho nesmi restartovat
         if (nextChapter.downloadStatus == DownloadStatus.DOWNLOADED) return
@@ -1641,9 +1941,12 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadPrevChapter")
         if (idx < 0) return
-        val prevIdx = adjacentChapterIndex(idx, +1, unreadOnly = false)
-        if (prevIdx < 0) return
-        val prevChapter = allChapters[prevIdx]
+        val prevChapter = when (val step = resolveNavigationFor(chapter, NavDirection.PREV, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
+        if (prevChapter.sourceId == "comick" && prevChapter.fallbackChapterId.isNullOrBlank()) return
         if (adjacentChapterCache.containsKey(prevChapter.id)) return
         if (prevPreloadChapterId == prevChapter.id) return // in-flight
         if (prevChapter.downloadStatus == DownloadStatus.DOWNLOADED) return
@@ -1872,16 +2175,37 @@ class ReaderViewModel @Inject constructor(
         if (appendingSegmentJob?.isActive == true) return
         val segments = _webtoonSegments.value
         val lastChapterId = segments.lastOrNull()?.chapterId ?: return
-        val lastIdx = chapterIndexOrTrace(lastChapterId, "appendNextWebtoonSegment")
-        // allChapters je DESC (nejnovější první) - dalsi/novejsi kapitola je NIZSI index.
-        // Dedup podle cisla + lepivost na skupinu - viz adjacentChapterIndex.
-        if (lastIdx < 0) return
-        val nextIdx = adjacentChapterIndex(lastIdx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
-        if (segments.any { it.chapterId == nextChapter.id }) return
+        // Za tímto segmentem už visí stavová karta nedostupné mezery - nesmíme
+        // ji při dalším scrollu přepisovat ani tiše přeskakovat.
+        if (_webtoonEndGap.value?.anchorChapterId == lastChapterId) return
+        val lastChapter = findLoadedChapter(lastChapterId) ?: run {
+            chapterIndexOrTrace(lastChapterId, "appendNextWebtoonSegment")
+            return
+        }
+        when (val step = resolveNavigationFor(lastChapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition ->
+                appendSegmentFromStep(lastChapter, step.chapter, crossEditionStep = null)
+            is NavigationStep.CrossEdition ->
+                appendSegmentFromStep(lastChapter, step.chapter, crossEditionStep = step)
+            is NavigationStep.UnavailableGap -> {
+                _webtoonEndGap.value = step.toInterstitialState(lastChapter.id)
+            }
+            NavigationStep.NoTarget -> Unit
+        }
+    }
+
+    private fun appendSegmentFromStep(
+        anchorChapter: ChapterEntity,
+        nextChapter: ChapterEntity,
+        crossEditionStep: NavigationStep.CrossEdition?,
+        excludedChapterIds: Set<String> = emptySet(),
+    ) {
+        if (_webtoonSegments.value.any { it.chapterId == nextChapter.id }) return
         _webtoonAppendingNext.value = true
         appendingSegmentJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val self = coroutineContext.job
+            var retryOtherEdition: NavigationStep.CrossEdition? = null
+            val nextExcluded = excludedChapterIds + nextChapter.id
             try {
                 var pages: List<String>? = null
                 // Az 3 pokusy - driv jeden neuspesny/timeoutnuty fetch znamenal tichy
@@ -1902,8 +2226,42 @@ class ReaderViewModel @Inject constructor(
                     if (!pages.isNullOrEmpty()) break
                     if (attempt < APPEND_FETCH_ATTEMPTS) delay(APPEND_RETRY_DELAY_MS)
                 }
-                if (pages.isNullOrEmpty()) return@launch
-                val newSegment = WebtoonSegment(nextChapter.id, nextChapter.name, pages)
+                if (pages.isNullOrEmpty()) {
+                    // Pokud selhal fetch cross-edition kapitoly (zdroj nedostupný / výpadek
+                    // sítě během načítání), zkusíme případnou další edici z grupy, jinak
+                    // degradujeme gracefuly na stavovou mezeru (nikdy tiché přeskočení).
+                    if (crossEditionStep != null) {
+                        when (
+                            val fallback = resolveNavigationFor(
+                                chapter = anchorChapter,
+                                direction = NavDirection.NEXT,
+                                unreadOnly = false,
+                                excludedChapterIds = nextExcluded,
+                            )
+                        ) {
+                            is NavigationStep.CrossEdition -> retryOtherEdition = fallback
+                            is NavigationStep.UnavailableGap -> {
+                                _webtoonEndGap.value = fallback.toInterstitialState(anchorChapter.id).copy(
+                                    unavailableOffline = !networkMonitor.isOnline,
+                                    offlineEditionLabel = if (!networkMonitor.isOnline) crossEditionStep.editionLabel else fallback.offlineEditionLabel,
+                                )
+                            }
+                            else -> Unit
+                        }
+                    }
+                    return@launch
+                }
+                segmentChaptersById[nextChapter.id] = nextChapter
+                val editionLabel = crossEditionStep?.editionLabel ?: editionLabelFor(nextChapter.mangaId)
+                val newSegment = WebtoonSegment(
+                    chapterId = nextChapter.id,
+                    chapterName = nextChapter.name,
+                    pages = pages,
+                    editionId = nextChapter.mangaId,
+                    editionTitle = editionLabel,
+                    referer = repository.sourceHomepage(nextChapter.sourceId),
+                )
+                _webtoonEndGap.value = null
                 _webtoonSegments.value = _webtoonSegments.value + newSegment
                 // LazyColumn komponuje jen ~1-2 stranky predem - rychly scroll by drive
                 // dojel na nepreddstazene stranky a kazda dalsi cekala na sit.
@@ -1920,7 +2278,11 @@ class ReaderViewModel @Inject constructor(
             } catch (e: Exception) {
                 e.report("reader:infiniteScroll:appendNextSegment")
             } finally {
+                if (appendingSegmentJob === self) appendingSegmentJob = null
                 _webtoonAppendingNext.value = false
+                retryOtherEdition?.let { alt ->
+                    appendSegmentFromStep(anchorChapter, alt.chapter, alt, nextExcluded)
+                }
             }
         }
     }
@@ -1941,16 +2303,23 @@ class ReaderViewModel @Inject constructor(
         if (prependingSegmentJob?.isActive == true) return
         val segments = _webtoonSegments.value
         val firstChapterId = segments.firstOrNull()?.chapterId ?: return
-        val firstIdx = chapterIndexOrTrace(firstChapterId, "prependPreviousWebtoonSegment")
-        // allChapters je DESC (nejnovější první) - predchozi/starsi kapitola je VYSSI index.
-        // Dedup podle cisla + lepivost na skupinu - viz adjacentChapterIndex.
-        if (firstIdx < 0) return
-        val prevIdx = adjacentChapterIndex(firstIdx, +1, unreadOnly = false)
-        if (prevIdx < 0) return
-        val prevChapter = allChapters[prevIdx]
+        val firstChapter = findLoadedChapter(firstChapterId) ?: run {
+            chapterIndexOrTrace(firstChapterId, "prependPreviousWebtoonSegment")
+            return
+        }
+        val step = resolveNavigationFor(firstChapter, NavDirection.PREV, unreadOnly = false)
+        val prevChapter = when (step) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            // U nedostupné mezery při prependu zastavíme (nikdy potichu nepřeskakovat).
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         if (segments.any { it.chapterId == prevChapter.id }) return
+        val crossEditionLabel = (step as? NavigationStep.CrossEdition)?.editionLabel
+            ?: editionLabelFor(prevChapter.mangaId)
         _webtoonPrependingPrev.value = true
         prependingSegmentJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val self = coroutineContext.job
             try {
                 // Kdyz uz preloadPrevChapter pro tuto kapitolu bezi, pripojit se na nej
                 // (stejny pattern jako appendNextWebtoonSegment nad preloadJob) a vzit
@@ -1971,7 +2340,15 @@ class ReaderViewModel @Inject constructor(
                     }
                 }
                 if (pages.isNullOrEmpty()) return@launch
-                val newSegment = WebtoonSegment(prevChapter.id, prevChapter.name, pages)
+                segmentChaptersById[prevChapter.id] = prevChapter
+                val newSegment = WebtoonSegment(
+                    chapterId = prevChapter.id,
+                    chapterName = prevChapter.name,
+                    pages = pages,
+                    editionId = prevChapter.mangaId,
+                    editionTitle = crossEditionLabel,
+                    referer = repository.sourceHomepage(prevChapter.sourceId),
+                )
                 _webtoonSegments.value = listOf(newSegment) + _webtoonSegments.value
                 prefetchChapterStart(pages, prevChapter.sourceId)
                 if (_translateMode.value) {
@@ -1982,6 +2359,7 @@ class ReaderViewModel @Inject constructor(
             } catch (e: Exception) {
                 e.report("reader:infiniteScroll:prependPrevSegment")
             } finally {
+                if (prependingSegmentJob === self) prependingSegmentJob = null
                 _webtoonPrependingPrev.value = false
             }
         }
@@ -1995,9 +2373,10 @@ class ReaderViewModel @Inject constructor(
     private suspend fun preloadCachedTranslations(chapterId: String, pages: List<String>) {
         val target = _targetLanguage.value
         val source = _sourceLanguage.value
+        val sfxMode = sfxTranslationMode.value
         for ((index, url) in pages.withIndex()) {
             if (_webtoonSegments.value.none { it.chapterId == chapterId }) return
-            translateRepository.getCachedPage(chapterId, index, target, source, pageUrl = url)
+            translateRepository.getCachedPage(chapterId, index, target, source, pageUrl = url, sfxMode = sfxMode)
                 ?.let { putTranslatedPage(chapterId, index, it) }
         }
     }
@@ -2032,29 +2411,207 @@ class ReaderViewModel @Inject constructor(
     // donor lookup je drahý (cross-source sweep) - jednou na kapitolu, výsledek
     // (i negativní) se kešuje. Mutex serializuje souběžná selhání více stránek.
     private val donorMutex = kotlinx.coroutines.sync.Mutex()
-    private val donorCache = HashMap<String, Pair<String, List<Page>>?>()
+    // JIYU-27: timestamped entries - negativní cache (null = donor nenalezen/zdroj nedostupný)
+    // dřív platila po celý život ViewModelu, takže přechodný výpadek donor zdroje znamenal
+    // žádnou další šanci po zbytek (potenciálně hodinové) čtecí session. TTL je kratší než
+    // u zamítnutí obsahem, protože absence donoru je typicky přechodný stav.
+    private val donorCache = HashMap<String, DonorCacheEntry>()
 
-    /** Stránka definitivně selhala (retries vyčerpány) - zkusit ji doplnit z jiného zdroje. */
+
+    // JIYU-26: donor zamítnutý obsahovou verifikací (sousední stránky nesedí =
+    // donor řeže jinak) - pro kapitolu se už nezkouší znova. Kapitola-id z viewModelScope,
+    // single-threaded, bez zámku. Klíč "chapterId|donorSourceId".
+    // JIYU-27: hodnota je čas zamítnutí, ne pouhá přítomnost - TTL znamená, že zamítnutí
+    // neplatí po celý život ViewModelu (dlouhá čtecí session může trvat hodiny a donor
+    // se mezitím může změnit - scanlator doplní chybějící stránky, zdroj se uzdraví).
+    private val donorRejected = HashMap<String, Long>()
+
+    // Same-source refresh page listu (JIYU-24) - okno proti flakiness/offline masovému
+    // selhání: pri vypadku site by jinak KAZDA selhavsi stranka spustila vlastni fetch.
+    private val pagesRefreshMutex = kotlinx.coroutines.sync.Mutex()
+    private val lastPagesRefreshAt = HashMap<String, Long>()
+
+    /** Stránka definitivně selhala (retries vyčerpány) - nejdřív obnovit URL ze stejného
+     *  zdroje (expirované signatury), teprve pak zkusit doplnit z jiného zdroje. */
     fun onPagePermanentlyFailed(chapterId: String, pageIndex: Int) {
-        val chapter = allChapters.firstOrNull { it.id == chapterId } ?: return
+        val chapter = findLoadedChapter(chapterId) ?: return
         if (chapter.sourceId == "comick") return
         viewModelScope.launch {
-            val (donorSourceId, donorPages) = donorFor(chapter) ?: return@launch
-            val donorPage = donorPages.getOrNull(pageIndex) ?: return@launch
-            spliceDonorPage(chapterId, pageIndex, donorPage, donorSourceId)
+            if (!refreshSameSourcePages(chapter, pageIndex)) {
+                val (donorSource, donorPages) = donorFor(chapter) ?: return@launch
+                val donorPage = donorPages.getOrNull(pageIndex) ?: return@launch
+                if (!verifyDonorSplice(chapter, pageIndex, donorPages, donorSource)) return@launch
+                spliceDonorPage(chapterId, pageIndex, donorPage, donorSource.id)
+            }
         }
     }
 
-    private suspend fun donorFor(chapter: ChapterEntity): Pair<String, List<Page>>? =
+    /**
+     * JIYU-24: force-refetch page listu ze STEJNÉHO zdroje a splice všech změněných URL.
+     * Podepsané CDN URL (comix tokeny, expiring signatury) po čase umřou - retry stejné
+     * adresy je pak k ničemu, ale zdroj sám žije a čerstvý fetch vrací nové signatury.
+     * Same-source shoda je kvalitnější než donor (stejná scanlace/řez stránek), proto
+     * běží před donor fallbackem.
+     *
+     * Splícují se všechny změněné pozice najednou - preventivně se opraví i stránky,
+     * které by selhaly až za chvíli. Pozice už nahrazené DONOREM se zachovají (pozná se
+     * podle lazy markeru cizího zdroje) - donor je závaznější náhrada než zdroj, co už
+     * jednou stránku nedoručil.
+     *
+     * Bržděno oknem [PAGES_REFRESH_WINDOW_MS] na kapitolu - při výpadku sítě/zdroje by
+     * jinak každá selhávající stránka spustila vlastní (u WebView zdrojů drahý) fetch.
+     * V okně se čte obyčejná cache - po nedávném force refreshi už drží čerstvá data.
+     *
+     * @return true = URL na [failedIndex] se změnila (a splice proběhl) - donor netřeba.
+     */
+    private suspend fun refreshSameSourcePages(chapter: ChapterEntity, failedIndex: Int): Boolean {
+        val now = System.currentTimeMillis()
+        val force = pagesRefreshMutex.withLock {
+            val last = lastPagesRefreshAt[chapter.id] ?: 0L
+            if (now - last >= PAGES_REFRESH_WINDOW_MS) {
+                lastPagesRefreshAt[chapter.id] = now
+                true
+            } else {
+                false
+            }
+        }
+        val manga = repository.getManga(chapter.mangaId) ?: return false
+        val fresh = runCatching {
+            repository.getChapterPages(chapter.sourceId, chapter.url, manga.url, force)
+        }.getOrNull()?.takeIf { it.isNotEmpty() } ?: return false
+
+        var indexFixed = false
+        for (i in fresh.indices) {
+            val freshDisplay = pageDisplayUrl(fresh[i], chapter.sourceId)
+            if (freshDisplay.isBlank()) continue
+            if (spliceFreshUrlIfChanged(chapter.id, i, freshDisplay, chapter.sourceId) && i == failedIndex) {
+                indexFixed = true
+            }
+        }
+        return indexFixed
+    }
+
+    /**
+     * Přepíše URL na pozici [pageIndex] za [freshDisplay] v `_pages` i webtoon segmentu
+     * kapitoly - ale jen když se liší od současné a současná není donor splice (lazy
+     * marker cizího zdroje). @return true = aspoň jeden kontejner se změnil.
+     */
+    private fun spliceFreshUrlIfChanged(
+        chapterId: String,
+        pageIndex: Int,
+        freshDisplay: String,
+        sourceId: String,
+    ): Boolean {
+        fun isDonorSplice(url: String): Boolean {
+            // substring misto android.net.Uri - ten je v JVM unit testech nedostupny
+            // (stejny duvod jako '#' string check v spliceDonorPage). '#' v query
+            // musi byt validne percent-encoded, prvni vyskyt je vzdy zacatek fragmentu.
+            val marked = LazyPageUrl.decodeFragment(url.substringAfter('#', "")) ?: return false
+            return marked.first != sourceId
+        }
+        var changed = false
+        if (_currentChapterId.value == chapterId && pageIndex in _pages.value.indices) {
+            val cur = _pages.value[pageIndex]
+            if (cur != freshDisplay && !isDonorSplice(cur)) {
+                _pages.value = _pages.value.toMutableList().also { it[pageIndex] = freshDisplay }
+                changed = true
+            }
+        }
+        _webtoonSegments.value = _webtoonSegments.value.map { seg ->
+            if (seg.chapterId != chapterId || pageIndex !in seg.pages.indices) {
+                seg
+            } else {
+                val cur = seg.pages[pageIndex]
+                if (cur != freshDisplay && !isDonorSplice(cur)) {
+                    changed = true
+                    seg.copy(pages = seg.pages.toMutableList().also { it[pageIndex] = freshDisplay })
+                } else {
+                    seg
+                }
+            }
+        }
+        return changed
+    }
+
+    /**
+     * JIYU-26: ověří same-index donor splice porovnáním ŽIVÉ sousední stránky hosta
+     * s donor stranou na téže pozici (viz PageGapFiller.verifyDonorNeighbor). Zkouší
+     * postupně sousedy i±1, i±2, i±3 - první průkazný rozhodne:
+     * - shoda (true) = donor řeže stejně, splice povolen,
+     * - mismatch (false) = donor pro kapitolu zavržen (cache - neověřuje se znovu),
+     * - neprůkazno u všech = konzervativní zamítnutí BEZ cache (může být flaky síť).
+     */
+    private suspend fun verifyDonorSplice(
+        chapter: ChapterEntity,
+        pageIndex: Int,
+        donorPages: List<Page>,
+        donorSource: MangaSource,
+    ): Boolean {
+        val donorSourceId = donorSource.id
+        val rejectKey = "${chapter.id}|$donorSourceId"
+        // JIYU-27 TTL: expirované zamítnutí se smaže a donor dostane novou šanci -
+        // zdrojová strana se mezitím mohla změnit. Bez TTL by jedno zamítnutí platilo
+        // po celou (potenciálně hodinovou) čtecí session.
+        donorRejected[rejectKey]?.let { rejectedAt ->
+            if (System.currentTimeMillis() - rejectedAt > DONOR_REJECT_TTL_MS) donorRejected.remove(rejectKey)
+        }
+        if (rejectKey in donorRejected) return false
+
+        val hostSource = sourceManager.getById(chapter.sourceId) ?: return false
+        val hostPages: List<String> = if (_currentChapterId.value == chapter.id) {
+            _pages.value
+        } else {
+            _webtoonSegments.value.firstOrNull { it.chapterId == chapter.id }?.pages
+        } ?: return false
+
+        for (distance in 1..3) {
+            for (neighborIdx in listOf(pageIndex - distance, pageIndex + distance)) {
+                if (neighborIdx !in hostPages.indices) continue
+                val displayUrl = hostPages[neighborIdx]
+                if (displayUrl.isBlank()) continue
+                // Soused, co už je sám donor splajch (lazy marker cizího zdroje),
+                // nedokazuje nic o hostovi - donor-vs-donor shoda je prázdný důkaz.
+                val lazyMark = LazyPageUrl.decodeFragment(displayUrl.substringAfter('#', ""))
+                if (lazyMark != null && lazyMark.first != chapter.sourceId) continue
+                // Rekonstrukce Page: lazy zdroje potřebují url před '#' a imageUrl=null
+                // (profileOf zavolá getImageUrl), direct zdroje stáhnou imageUrl rovnou.
+                val hostPage = if (lazyMark != null) {
+                    Page(index = neighborIdx, url = displayUrl.substringBefore('#'))
+                } else {
+                    Page(index = neighborIdx, url = displayUrl, imageUrl = displayUrl)
+                }
+                val donorNeighbor = donorPages.getOrNull(neighborIdx) ?: continue
+                when (pageGapFiller.verifyDonorNeighbor(hostSource, hostPage, donorSource, donorNeighbor)) {
+                    true -> return true
+                    false -> {
+                        donorRejected[rejectKey] = System.currentTimeMillis()
+                        if (com.haise.jiyu.BuildConfig.DEBUG) Log.i(TAG,
+                            "donor $donorSourceId pro ${chapter.id} zamitnut - soused $neighborIdx nesedi")
+                        return false
+                    }
+                    null -> Unit // neprukazne - zkusit dalsiho souseda
+                }
+            }
+        }
+        if (com.haise.jiyu.BuildConfig.DEBUG) Log.i(TAG,
+            "donor $donorSourceId pro ${chapter.id} neoveritelny - zadny pouzitelny soused")
+        return false
+    }
+
+    private suspend fun donorFor(chapter: ChapterEntity): Pair<MangaSource, List<Page>>? =
         donorMutex.withLock {
-            if (donorCache.containsKey(chapter.id)) return donorCache[chapter.id]
+            donorCache[chapter.id]?.let { entry ->
+                if (System.currentTimeMillis() - entry.at <= DONOR_CACHE_TTL_MS) return@withLock entry.pages
+                donorCache.remove(chapter.id)
+            }
             val manga = repository.getManga(chapter.mangaId)
             val source = sourceManager.getById(chapter.sourceId)
+            // MangaSource objekt se drzi cele - donor nemusi byt zaregistrovany v manageru
+            // (dynamicke zdroje) a relookup by byl zbytecny (JIYU-26 verifikace ho potrebuje).
             val result = if (manga != null && source != null) {
                 pageGapFiller.donorPagesFor(source, chapter.url, manga.url)
-                    ?.let { (src, pages) -> src.id to pages }
             } else null
-            donorCache[chapter.id] = result
+            donorCache[chapter.id] = DonorCacheEntry(result, System.currentTimeMillis())
             result
         }
 
@@ -2085,12 +2642,20 @@ class ReaderViewModel @Inject constructor(
 
     /** Sdílená logika stažení stránek jedné kapitoly (offline i online) - viz stejné větvení v loadChapter. */
     private suspend fun fetchChapterPagesForSegment(chapter: ChapterEntity): List<String>? {
-        if (chapter.downloadStatus == DownloadStatus.DOWNLOADED && chapter.localPath != null) {
-            return ChapterStorage.listPageUrls(context, chapter.localPath).takeIf { it.isNotEmpty() }
+        val effective = if (chapter.sourceId == "comick") {
+            chapter.fallbackChapterId
+                ?.let { repository.getChapter(it) }
+                ?.takeIf { it.sourceId != "comick" }
+                ?: return null
+        } else {
+            chapter
         }
-        val manga = repository.getManga(chapter.mangaId) ?: return null
-        val rawPages = repository.getChapterPages(chapter.sourceId, chapter.url, manga.url)
-        return rawPages.map { pageDisplayUrl(it, chapter.sourceId) }.filter { it.isNotBlank() }
+        if (effective.downloadStatus == DownloadStatus.DOWNLOADED && effective.localPath != null) {
+            return ChapterStorage.listPageUrls(context, effective.localPath).takeIf { it.isNotEmpty() }
+        }
+        val manga = repository.getManga(effective.mangaId) ?: return null
+        val rawPages = repository.getChapterPages(effective.sourceId, effective.url, manga.url)
+        return rawPages.map { pageDisplayUrl(it, effective.sourceId) }.filter { it.isNotBlank() }
             .takeIf { it.isNotEmpty() }
     }
 
@@ -2103,8 +2668,9 @@ class ReaderViewModel @Inject constructor(
      */
     private fun switchActiveSegment(chapterId: String, prefetchCenter: Int): Boolean {
         if (chapterId == _currentChapterId.value) return false
-        val chapter = allChapters.firstOrNull { it.id == chapterId } ?: return false
+        val chapter = findLoadedChapter(chapterId) ?: return false
         val segment = _webtoonSegments.value.firstOrNull { it.chapterId == chapterId } ?: return false
+        val previousEditionId = currentChapter?.mangaId
         // Rozjeté překladové joby (translationJob i batchJob) sevědomě NEZRUŠUJEME -
         // jejich zápisy jdou přes putTranslatedPage, která je klíčovaná chapterId,
         // takže bezpečně doběhnou "na pozadí" pro původní kapitolu; zrušení by zabilo
@@ -2125,6 +2691,38 @@ class ReaderViewModel @Inject constructor(
         spreadDetectJob?.cancel()
         spreadDetectJob = null
         currentChapter = chapter
+        if (chapter.mangaId != previousEditionId) {
+            // Přechod do jiné edice kanonické grupy (JIYU-30): přepnout aktivní edici
+            // (currentManga, allChapters), aby progress, historie, slovník i tlačítka
+            // patřily skutečně čtené entitě (nikdy automatický přesun progressu - JIYU-36).
+            val group = canonicalGroupCache[chapter.mangaId] as? CanonicalGroupContext.MultiEdition
+            val newManga = group?.editionsById?.get(chapter.mangaId)
+            if (newManga != null) {
+                currentManga = newManga
+                _currentMangaId.value = newManga.id
+                _mangaTitle.value = newManga.title
+            } else {
+                _currentMangaId.value = chapter.mangaId
+            }
+            val editionChapters = group?.catalogsById?.get(chapter.mangaId)?.chapters
+            if (editionChapters != null) {
+                allChapters = if (editionChapters.any { it.id == chapter.id }) {
+                    editionChapters
+                } else {
+                    editionChapters.insertSortedDesc(chapter)
+                }
+                _allChaptersFlow.value = allChapters
+                _chapterCount.value = allChapters.size
+            }
+            // V nekonečném stránkovaném režimu není mezi segmenty ChapterBoundaryCard,
+            // proto přechod edice signalizujeme horním bannerem.
+            if (!isWebtoonMode.value && !segment.editionTitle.isNullOrBlank()) {
+                _editionTransitionNotice.value = context.getString(
+                    R.string.reader_cross_edition_continue,
+                    segment.editionTitle,
+                )
+            }
+        }
         _currentChapterId.value = chapter.id
         // Stejny zapis jako v loadChapter - nekonecne rezimy meni aktivni kapitolu
         // pres segmenty, ne pres loadChapter; bez tohohle by process-death obnova
@@ -2253,9 +2851,11 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextNovelChapter")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         val targetLanguage = _targetLanguage.value
         val sourceLanguage = _sourceLanguage.value
 
@@ -2296,9 +2896,11 @@ class ReaderViewModel @Inject constructor(
         val chapter = currentChapter ?: return
         val idx = chapterIndexOrTrace(chapter.id, "preloadNextChapterMangaTranslation")
         if (idx < 0) return
-        val nextIdx = adjacentChapterIndex(idx, -1, unreadOnly = false)
-        if (nextIdx < 0) return
-        val nextChapter = allChapters[nextIdx]
+        val nextChapter = when (val step = resolveNavigationFor(chapter, NavDirection.NEXT, unreadOnly = false)) {
+            is NavigationStep.SameEdition -> step.chapter
+            is NavigationStep.CrossEdition -> step.chapter
+            is NavigationStep.UnavailableGap, NavigationStep.NoTarget -> return
+        }
         val targetLanguage = _targetLanguage.value
         val sourceLanguage = _sourceLanguage.value
 
@@ -2323,6 +2925,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = nextChapter.mangaId,
                     targetLanguage = targetLanguage,
                     sourceLanguage = sourceLanguage,
+                    sfxMode = sfxTranslationMode.value,
                 ) { _, _ -> } // jen zápis do cache, žádný viditelný UI stav pro tuhle kapitolu
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -2330,6 +2933,34 @@ class ReaderViewModel @Inject constructor(
                 e.report("reader:preloadNextChapterTranslation")
             }
         }
+    }
+
+    /**
+     * JIYU-22: aktivni cas cteni je lifecycle-aware. Kdyz appka odejde na pozadi uprostred
+     * stranky, bez flushu by se cas v pozadi pripocital k dalsimu otoceni (az do 3min capu
+     * na epizodu). Flush zapocita cas do okamziku pozadi (ten je realny) a vynuluje hodiny;
+     * restart pri navratu je nastartuje znovu, takze delta pristiho otoceni meri jen cas
+     * v popredi. Zapis respektuje inkognito stejne jako processPageProgress.
+     * Viditelne pro testy - JVM harness neregistruje lifecycle observer, vola je primo.
+     */
+    internal fun flushReadingClockForBackground() {
+        val last = lastPageChangeMs
+        if (last <= 0) return
+        lastPageChangeMs = 0L
+        val pending = minOf(System.currentTimeMillis() - last, 3 * 60_000L)
+        if (pending <= 0) return
+        if (_incognitoMode.value) return
+        val mangaId = currentChapter?.mangaId ?: return
+        viewModelScope.launch {
+            settings.addReadingTime(pending)
+            repository.addMangaReadingTime(mangaId, pending)
+        }
+    }
+
+    /** Protejsek [flushReadingClockForBackground] - po navratu do popredi hodiny nastartuje
+     *  od NOW, takze delta pristiho otoceni stranky pocita jen cas straveny v popredi. */
+    internal fun restartReadingClockForForeground() {
+        if (currentChapter != null) lastPageChangeMs = System.currentTimeMillis()
     }
 
     /**
@@ -2443,7 +3074,9 @@ class ReaderViewModel @Inject constructor(
                 settings.addReadingTime(event.deltaMs)
                 repository.addMangaReadingTime(chapter.mangaId, event.deltaMs)
             }
-            if (manga != null) {
+            // JIYU-22: jeden event za session - opakovane otaceni stranek uz nezapisuje
+            // (driv per-page upsert, ktery by s eventovou tabulkou spamoval radky).
+            if (manga != null && historyRecordedChapterIds.add(chapterId)) {
                 historyRepository.record(
                     ReadHistoryEntity(
                         chapterId = chapterId,
@@ -2472,6 +3105,13 @@ class ReaderViewModel @Inject constructor(
                 viewModelScope.launch { trackerSyncCoordinator.syncComickParentProgress(comickTargets) }
             }
         }
+
+        // Home-screen widgety: docteni kapitoly je nizkofrekvencni smysluplny event pro
+        // refresh (systemovy 30min hint OEM optimalizace casto ignoruji - widget by jinak
+        // ukazoval zastaraly progress, nahlaseno v auditu widgetu).
+        if (reachedEnd && !incognito) {
+            com.haise.jiyu.widget.refreshWidgetsAsync(context, viewModelScope)
+        }
     }
 
     // ── Překlad ──────────────────────────────────────────────────────────────
@@ -2499,6 +3139,40 @@ class ReaderViewModel @Inject constructor(
         _translateMode.value = false
     }
 
+    /**
+     * Změna uživatelského režimu SFX (JIYU-94).
+     *
+     * Přepnutí mezi `ANNOTATE` a `TRANSLATE` sdílí tentýž `::sfx` cache prostor a mění
+     * jen vizuální prezentaci v `BubbleOverlayLayer` (žádné nové API volání ani mazání
+     * paměti). Přechod `KEEP_ORIGINAL` -> `ANNOTATE`/`TRANSLATE` potřebuje data z `::sfx`
+     * cache / nový překlad, takže při zapnutém překladu čistě reloaduje kapitolu.
+     */
+    fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) {
+        val previous = sfxTranslationMode.value
+        viewModelScope.launch { settings.setSfxTranslationMode(mode) }
+        if (previous.translatesSfx != mode.translatesSfx) {
+            val wasActive = _translateMode.value
+            val hadRunningJob = translationJob?.isActive == true
+            if (mode.translatesSfx) {
+                cancelActiveTranslation()
+                _translatedPages.value = emptyMap()
+                _translatedPagesByChapter.value = emptyMap()
+                if (wasActive) {
+                    _translateMode.value = true
+                    startChapterTranslation(sfxModeOverride = mode)
+                }
+            } else if (hadRunningJob) {
+                cancelActiveTranslation()
+                if (wasActive) startChapterTranslation(sfxModeOverride = mode)
+            }
+        }
+    }
+
+    /** Změna režimu textu v kresbě / nápisů (JIYU-94) — čistě render-time, okamžitý efekt bez API. */
+    fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) {
+        viewModelScope.launch { settings.setArtTextTranslationMode(mode) }
+    }
+
     fun toggleTranslate() {
         when {
             translationJob?.isActive == true -> {
@@ -2522,7 +3196,9 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    private fun startChapterTranslation() {
+    private fun startChapterTranslation(
+        sfxModeOverride: com.haise.jiyu.translate.SfxTranslationMode? = null,
+    ) {
         // Stejná kapitola může být zařazená v TranslateQueue (handoff po ON_STOP, nebo
         // "přeložit dalších N" z detailu) - přebíráme ji do interaktivního režimu,
         // jinak by worker i tento job překládali zbylé stránky dvakrát.
@@ -2530,6 +3206,9 @@ class ReaderViewModel @Inject constructor(
         // Nastavit synchronně PŘED launch - coroutine by to vyzvedla až později a
         // handoff při okamžitém ON_STOP by kapitolu přehlédl.
         translationJobChapterId = currentChapter?.id
+        val effectiveSfxMode = sfxModeOverride ?: sfxTranslationMode.value
+        // Jednorazovy signal "uzivatel preklada" - gate reader-open prefetchu modelu.
+        viewModelScope.launch { settings.setHasUsedTranslation() }
         translationJob = viewModelScope.launch {
             val pages = _pages.value
             val lang = _targetLanguage.value
@@ -2553,6 +3232,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = mangaId,
                     targetLanguage = lang,
                     sourceLanguage = _sourceLanguage.value,
+                    sfxMode = effectiveSfxMode,
                     onOcrProgress = { ocrDone, ocrTotal ->
                         // Úvodní OCR fáze - counter teď počítá rozpoznané stránky,
                         // ne přeložené (jinak progress "zmrzl" celou dobu OCR).
@@ -2637,6 +3317,7 @@ class ReaderViewModel @Inject constructor(
                     mangaId = mangaId,
                     targetLanguage = lang,
                     sourceLanguage = _sourceLanguage.value,
+                    sfxMode = sfxTranslationMode.value,
                     onOcrProgress = { ocrDone, ocrTotal ->
                         if (chapterId == _currentChapterId.value) {
                             _batchProgress.value = TranslationProgress(ocrDone, ocrTotal, ocrStage = true)
@@ -2698,7 +3379,9 @@ class ReaderViewModel @Inject constructor(
                 // mohl preklopit _translateMode/_translationError pro kontext, ktereho
                 // se uz netyka (obsah plochy mapy se hodi k jeho chapterId, ne k novemu).
                 if (chapterId == _currentChapterId.value) {
-                    val hasAnyTranslation = _translatedPages.value.values.any { blocks -> blocks.any { !it.isSfx } }
+                    val hasAnyTranslation = _translatedPages.value.values.any { blocks ->
+                        blocks.any { !it.isSfx || it.sfxTranslated }
+                    }
                     if (hasAnyTranslation) {
                         _translateMode.value = true
                     } else if (_translationError.value == null) {
@@ -2748,7 +3431,7 @@ class ReaderViewModel @Inject constructor(
         handedOffPageJob = translationJob?.isActive == true
         handedOffBatchJob = batchJob?.isActive == true || pendingBatchChapterIds.isNotEmpty()
         handedOffChapterIds = ids
-        translateQueue.enqueue(ids, _targetLanguage.value, _sourceLanguage.value)
+        translateQueue.enqueue(ids, _targetLanguage.value, _sourceLanguage.value, sfxTranslationMode.value)
         translationJob?.cancel()
         translationJob = null
         translationJobChapterId = null

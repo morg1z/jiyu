@@ -8,6 +8,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -69,10 +70,10 @@ class DynastySource @Inject constructor(
 
     // "/tags" je staticky seznam (~120 polozek, overeno zive 2026-09-04) - stejny
     // vzor kesovani jako u ostatnich zdroju s vlastnim seznamem tagu.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/tags"))
             val tags = doc.select("dl.tag-list dd a[href^=/tags/]").mapNotNull { a ->
@@ -80,9 +81,9 @@ class DynastySource @Inject constructor(
                 val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     /**

@@ -237,6 +237,12 @@ class GroqTranslateClient @Inject constructor(
                 throw e
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
+            } catch (e: java.net.UnknownHostException) {
+                // DNS hosta nezna - proxy projekt je smazany/pozastaveny. Odstavit
+                // vsechny proxy providery najednou (sdili hosta), jinak stoji ~7s
+                // na kazde davce - viz stejna oprava v GeminiTranslateClient.
+                providerHealth.markAllUnavailable()
+                retryable = false
             } catch (_: IOException) {
                 retryable = true // síť/timeout - druhý pokus o chvíli později běžně projde
             } catch (_: Exception) {

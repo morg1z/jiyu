@@ -11,6 +11,7 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -21,6 +22,7 @@ import java.net.URLEncoder
 import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 /**
  * skythewood.blogspot.com (puvodni ".sg" adresa v uzivatelove tabulce 302
@@ -105,14 +107,18 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
     private fun upgradeThumbnail(url: String): String =
         url.replace(Regex("/s\\d+(-c)?/"), "/s400-c/")
 
+    /** Cache seznamu sérií (blog má statický seznam ~25 štítků), aby search() nestahoval 25+ feedů znovu. */
+    @Volatile private var cachedSeries: List<SManga>? = null
+
     /**
      * Feed s max-results=150 obsahuje zaroven feed-level kategorie (vsechny
      * stitky blogu) i entry-level thumbnaily. NEFILTROVANY feed ale Blogger
      * tise orizava (viz komentar tridy - typicky jen ~4 polozky), takze vetsina
-     * labelu cover z nej nema. Pro chybejici labely se proto paralelne dotazeme
-     * per-label feedu (ten je spolehlivy) na prvni polozku a jeji thumbnail.
+     * labelu cover z nej nema. Pro chybejici labely se proto dotazeme per-label
+     * feedu v omezenych davkach po 4 (misto neomezeneho fan-outu vsech 25+ najednou).
      */
     private suspend fun fetchSeries(): List<SManga> {
+        cachedSeries?.let { return it }
         val feed = JSONObject(get("$base/feeds/posts/default?alt=json&max-results=150"))
             .optJSONObject("feed") ?: return emptyList()
         val coverByLabel = mutableMapOf<String, String>()
@@ -136,19 +142,25 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
         val missing = labels.filter { coverByLabel[it] == null }
         if (missing.isNotEmpty()) {
             coroutineScope {
-                missing.map { label ->
-                    label to async {
-                        runCatching {
-                            JSONObject(get("$base/feeds/posts/default/-/${encodeLabel(label)}?alt=json&max-results=1"))
-                                .optJSONObject("feed")?.optJSONArray("entry")?.optJSONObject(0)
-                                ?.optJSONObject("media\$thumbnail")?.optString("url")
-                                ?.takeIf { it.isNotBlank() }?.let(::upgradeThumbnail)
-                        }.getOrNull()
+                for (batch in missing.chunked(4)) {
+                    batch.map { label ->
+                        async {
+                            label to runCatching {
+                                JSONObject(get("$base/feeds/posts/default/-/${encodeLabel(label)}?alt=json&max-results=1"))
+                                    .optJSONObject("feed")?.optJSONArray("entry")?.optJSONObject(0)
+                                    ?.optJSONObject("media\$thumbnail")?.optString("url")
+                                    ?.takeIf { it.isNotBlank() }?.let(::upgradeThumbnail)
+                            }.getOrNull()
+                        }
+                    }.awaitAll().forEach { (label, thumb) ->
+                        if (thumb != null) coverByLabel[label] = thumb
                     }
-                }.forEach { (label, deferred) -> deferred.await()?.let { coverByLabel[label] = it } }
+                }
             }
         }
-        return labels.map { labelToManga(it, coverByLabel[it]) }
+        val result = labels.map { labelToManga(it, coverByLabel[it]) }
+        if (result.isNotEmpty()) cachedSeries = result
+        return result
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -197,8 +209,9 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
             val raws = mutableListOf<RawPost>()
             var start = 1
             var iterations = 0
-            // Postupuje o skutecny pocet vracenych polozek (ne o pozadovany
-            // "max-results") - viz komentar u tridy, proc je to nutne.
+            // Záměrně sekvenční: Blogger tiše ořezává max-results=150 na proměnlivý
+            // počet položek podle velikosti HTML obsahu (4-15), takže další start-index
+            // nejde určit dopředu bez odpovědi předchozí stránky.
             while (iterations < 40) {
                 iterations++
                 val json = JSONObject(get("${manga.url}&max-results=150&start-index=$start"))
@@ -229,7 +242,7 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
         try {
             val entry = JSONObject(get(chapter.url)).optJSONObject("entry") ?: return@withContext emptyList()
             val html = entry.optJSONObject("content")?.optString("\$t").orEmpty()
-            val text = Jsoup.parse(html).text().trim()
+            val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

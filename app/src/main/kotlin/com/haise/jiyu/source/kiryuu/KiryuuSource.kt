@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -44,7 +45,17 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     override val name = "Kiryuu"
     override val language = "id" // indonesky scanlation web (overeno zive)
     override val homepageUrl get() = base
-    private val base = "https://v7.kiryuu.to"
+    // Doména přesunuta z v7.kiryuu.to na v8.kiryuu.to (Fáze 2, 2026-12-15);
+    // normalizeUrl přepisuje uložené v7/starší URL z knihovny na aktuální base.
+    private val base = "https://v8.kiryuu.to"
+
+    private val legacyHostRegex = Regex("""^https?://v\d+\.kiryuu\.to(?=/|$)""", RegexOption.IGNORE_CASE)
+
+    private fun normalizeUrl(url: String): String = when {
+        url.startsWith("/") -> "$base$url"
+        legacyHostRegex.containsMatchIn(url) -> legacyHostRegex.replace(url, base)
+        else -> url
+    }
 
     // "/manga/" ma vlastni (ne-Madara) JS filtr formular s hidden inputem
     // "the_genre" naplnovanym z <ul id="genre-selector"> (151 polozek, hodnota
@@ -55,10 +66,10 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     // Kombinuje se i s "search_term" (overeno zive - prusecik obou filtru).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/manga/"))
             val tags = doc.select("ul#genre-selector li[value]").mapNotNull { li ->
@@ -66,9 +77,9 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
                 val label = li.selectFirst("a")?.attr("data-show")?.trim()?.ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = value, label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun archiveUrl(page: Int, genre: String?, searchTerm: String?): String {
@@ -161,7 +172,7 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
-            val html = get(manga.url)
+            val html = get(normalizeUrl(manga.url))
             val series = extractLdJsonBlocks(html)
                 .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
                 .firstOrNull { ldJsonHasType(it, "ComicSeries") } ?: return@withContext manga
@@ -182,7 +193,8 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
+            val targetUrl = normalizeUrl(manga.url)
+            val doc = Jsoup.parse(get(targetUrl), targetUrl)
             doc.select("div#chapter-list div[data-chapter-number] > a[href]").mapNotNull { a ->
                 val href = a.absUrl("href").ifBlank { return@mapNotNull null }
                 val num = a.parent()?.attr("data-chapter-number")?.toFloatOrNull() ?: return@mapNotNull null
@@ -203,12 +215,25 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     private fun parseIsoDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)
 
 
-    private val pageImageRegex = Regex("""https://yuucdn\.com/[^"'\s]+/(\d+)\.(?:jpg|jpeg|png|webp)""")
+    private val pageImageRegex = Regex("""https://(?:cdn\.kiryuu\.io|yuucdn\.com)/[^"'\s]+/(\d+)\.(?:jpg|jpeg|png|webp)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val html = get(chapter.url)
-            pageImageRegex.findAll(html)
+            val targetUrl = normalizeUrl(chapter.url)
+            val html = get(targetUrl)
+            val doc = Jsoup.parse(html, targetUrl)
+            // Primárně přímý DOM kontejner čtečky (`[data-image-data] img` - funguje pro
+            // jakoukoliv CDN doménu vč. cdn.kiryuu.io i yuucdn.com bez bannerových GIFů).
+            val domImages = doc.select("[data-image-data] img, section.w-full img[alt*=Page], #readerarea img")
+                .mapNotNull { img ->
+                    val src = img.attr("data-src").trim().ifBlank { img.attr("src").trim() }
+                    src.takeIf { it.startsWith("http") && !it.endsWith(".gif", ignoreCase = true) }
+                }
+                .distinct()
+            if (domImages.isNotEmpty()) {
+                return@withContext domImages.mapIndexed { i, url -> Page(i, url, url) }
+            }
+            pageImageRegex.findAll(doc.body().html())
                 .map { it.value to (it.groupValues[1].toIntOrNull() ?: 0) }
                 .distinctBy { it.first }
                 .sortedBy { it.second }

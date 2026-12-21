@@ -26,8 +26,31 @@ package com.haise.jiyu.translate
 private const val MIN_BOX_DIM_PX = 24
 private const val MIN_BOX_AREA_PX = 1200
 
-/** Maska pokrývající víc než tolik % boxu = pole textury, ne řada glyphů. */
-private const val MAX_MASK_COVERAGE_PERCENT = 60
+/**
+ * Maska pokrývající víc než tolik % boxu = pole textury, ne řada glyphů.
+ *
+ * Původních 60 % zabíjelo skutečnou hustou CJK sazbu (produkce v59, yaoshenji
+ * str. 10: caption strip i bílá bublina s coverage 64-69 % zmizely bez překladu;
+ * rescue logy ukazují legitimní texty v bublinách na 62-85 %). Měření sondou
+ * [TextureFieldProbeTest]: saturujici textura (crosshatch/extra husté šrafování)
+ * jde na 95-100 % jedinou spojitou komponentou, zatímco reálný text nikdy
+ * nepřesáhne ~85 %, protože glyphy mají vnitrní prosvity a řádky mezery.
+ * 92 leží uprostřed mezi oběma režimy.
+ */
+private const val MAX_MASK_COVERAGE_PERCENT = 92
+
+/**
+ * Strukturalni statistiky inkoustove masky boxu - vystup pro merici harness
+ * (separace texture vs husty CJK lettering, kde coverage samo o sobe selhava:
+ * realna cinska sazba v bublinach meri 62-85 %, viz logcat OcrBlockFilter).
+ */
+data class TextBlockStats(
+    val coveragePct: Int,
+    val componentCount: Int,
+    val largestComponentPct: Int,
+    val elongatedPct: Int,
+    val elongatedCount: Int = 0,
+)
 
 /** Aspekt komponenty, od kterého se počítá jako "dlouhý tah" (hatching). */
 private const val ELONGATED_ASPECT = 8
@@ -75,6 +98,7 @@ internal fun isPlausibleTextBlock(
     topF: Float,
     rightF: Float,
     bottomF: Float,
+    onStats: ((TextBlockStats) -> Unit)? = null,
     onReject: (String) -> Unit = {},
 ): Boolean {
     val l = (leftF * pageW).toInt().coerceIn(0, pageW - 1)
@@ -140,6 +164,8 @@ internal fun isPlausibleTextBlock(
     val area = bw * bh
     val coveragePct = masked * 100 / area
     val elongatedPct = elongatedPx * 100 / masked.coerceAtLeast(1)
+    val largestPct = (comps.maxOfOrNull { it.size } ?: 0) * 100 / masked.coerceAtLeast(1)
+    onStats?.invoke(TextBlockStats(coveragePct, comps.size, largestPct, elongatedPct, elongatedCount))
 
     // 1) Maska žere skoro celý box = adaptivní práh označil pole textury za
     //    "text" (šrafování, rastr, slunce) - lettering nikdy nenasytí tolik %.

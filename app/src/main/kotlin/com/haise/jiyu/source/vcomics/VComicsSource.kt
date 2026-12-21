@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -73,14 +74,14 @@ class VComicsSource(
     // "color" (odlisuje to od jinych "id"/"name" dvojic v datech, napr. u titulu).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private val genreEntryRegex = Regex(
         """&quot;id&quot;:\[0,(\d+)],&quot;name&quot;:\[0,&quot;(.*?)&quot;],&quot;color&quot;""",
     )
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val html = get("$root/series")
             val tags = genreEntryRegex.findAll(html)
@@ -89,9 +90,9 @@ class VComicsSource(
                 .filter { it.label.isNotBlank() }
                 .sortedBy { it.label }
                 .toList()
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreUrl(genreId: String, page: Int): String =

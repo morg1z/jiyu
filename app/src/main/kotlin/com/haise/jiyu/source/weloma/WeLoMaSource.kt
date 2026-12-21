@@ -6,6 +6,7 @@ import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -64,10 +65,10 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
     // "/l/" prefix, ale jejich odkazy data-title="Genre" nemaji, takze se
     // nepleteji. Archiv "/l/{id}?page=N" strankuje stejne jako manga-list.
     // Vice zanru najednou web nepodporuje - pri vice vybranych se pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             Jsoup.parse(get("$base/")).select("a[data-title^=Genre]").mapNotNull { a ->
                 val tagId = a.attr("href").substringAfter("/l/").trim('/').ifBlank { return@mapNotNull null }
@@ -75,8 +76,8 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
                     .ifBlank { a.text().trim() }.ifBlank { return@mapNotNull null }
                 FilterTag(id = tagId, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

@@ -61,6 +61,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun DuplicateDetectorScreen(
@@ -71,6 +72,38 @@ fun DuplicateDetectorScreen(
     val groups   by viewModel.groups.collectAsStateWithLifecycle()
     val isLoading by viewModel.isLoading.collectAsStateWithLifecycle()
     var pendingRemovalId by remember { mutableStateOf<String?>(null) }
+    var pendingGroup by remember { mutableStateOf<DuplicateGroup?>(null) }
+
+    // JIYU-34: dry-run potvrzovaci dialog - evidencni vyhled pred nevratnejsi akci.
+    // Grupovani samotne je vratne (ungroup), ale je to zmena semanticke identity,
+    // takze potvrzeni s prehledem dukazu.
+    pendingGroup?.let { group ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingGroup = null },
+            title = { Text(stringResource(R.string.duplicates_confirm_title)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.duplicates_confirm_body), fontSize = 13.sp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(stringResource(R.string.duplicates_evidence_label), fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    group.evidence.forEach { ev ->
+                        Text("• $ev", fontSize = 12.sp, color = TextSecondary, modifier = Modifier.padding(top = 2.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    viewModel.groupItems(group.items.map { it.id }, group.items.first().title)
+                    pendingGroup = null
+                }) { Text(stringResource(R.string.duplicates_group_action)) }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { pendingGroup = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
 
     pendingRemovalId?.let { id ->
         com.haise.jiyu.ui.library.RemoveFromLibraryDialog(
@@ -99,7 +132,7 @@ fun DuplicateDetectorScreen(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.duplicates_title),
-                    style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                    style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 )
                 Text(
                     text = pluralStringResource(R.plurals.duplicates_groups_found, groups.size, groups.size),
@@ -135,6 +168,8 @@ fun DuplicateDetectorScreen(
                         group = group,
                         onOpen = { onOpenManga(it) },
                         onRemove = { pendingRemovalId = it },
+                        onGroup = { pendingGroup = group },
+                        onUngroup = { viewModel.ungroupItem(it) },
                     )
                 }
             }
@@ -147,6 +182,8 @@ private fun DuplicateGroupCard(
     group: DuplicateGroup,
     onOpen: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onGroup: () -> Unit,
+    onUngroup: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -157,17 +194,67 @@ private fun DuplicateGroupCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = group.normalizedTitle.replaceFirstChar { it.uppercase() },
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-            color = Violet,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = group.normalizedTitle.replaceFirstChar { it.uppercase() },
+                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
+                color = Violet,
+                modifier = Modifier.weight(1f),
+            )
+            val (confLabel, confColor) = when (group.confidence) {
+                com.haise.jiyu.data.repository.CanonicalDetection.Confidence.CERTAIN ->
+                    stringResource(R.string.duplicates_confidence_certain) to GlowCyan
+                com.haise.jiyu.data.repository.CanonicalDetection.Confidence.LIKELY ->
+                    stringResource(R.string.duplicates_confidence_likely) to Violet
+                com.haise.jiyu.data.repository.CanonicalDetection.Confidence.UNCERTAIN ->
+                    stringResource(R.string.duplicates_confidence_uncertain) to com.haise.jiyu.ui.theme.Warning
+            }
+            Text(
+                text = confLabel,
+                fontSize = 10.sp,
+                color = confColor,
+                modifier = Modifier
+                    .border(1.dp, confColor.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            if (group.alreadyGrouped) {
+                Text(
+                    text = stringResource(R.string.duplicates_grouped_badge),
+                    fontSize = 10.sp,
+                    color = TextSecondary,
+                    modifier = Modifier
+                        .border(1.dp, TextSecondary.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+        }
+        // evidence shody - transparentni dry-run vyhled (JIYU-34)
+        if (group.evidence.isNotEmpty()) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                group.evidence.take(4).forEach { ev ->
+                    Text("• $ev", fontSize = 11.sp, color = TextSecondary)
+                }
+            }
+        }
+        // grupovaci akce: nesgrupovane nabidnou group, sgrupovane ungroup per-radek
+        if (!group.alreadyGrouped) {
+            androidx.compose.material3.TextButton(
+                onClick = onGroup,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(stringResource(R.string.duplicates_group_action), color = GlowCyan, fontSize = 12.sp)
+            }
+        }
         HorizontalDivider(color = GlowViolet.copy(alpha = 0.15f))
         group.items.forEachIndexed { idx, manga ->
             DuplicateMangaRow(
                 manga = manga,
                 onOpen = { onOpen(manga.id) },
                 onRemove = { onRemove(manga.id) },
+                onUngroup = if (group.alreadyGrouped) ({ onUngroup(manga.id) }) else null,
             )
             if (idx < group.items.lastIndex) {
                 HorizontalDivider(color = GlowViolet.copy(alpha = 0.08f))
@@ -181,6 +268,7 @@ private fun DuplicateMangaRow(
     manga: MangaEntity,
     onOpen: () -> Unit,
     onRemove: () -> Unit,
+    onUngroup: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -217,6 +305,16 @@ private fun DuplicateMangaRow(
                 fontSize = 11.sp,
                 maxLines = 1,
             )
+        }
+        if (onUngroup != null) {
+            IconButton(onClick = onUngroup) {
+                Icon(
+                    TablerIcons.Unlink,
+                    contentDescription = stringResource(R.string.duplicates_ungroup_action),
+                    tint = Violet.copy(alpha = 0.8f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
         IconButton(onClick = onRemove) {
             Icon(

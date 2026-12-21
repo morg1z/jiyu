@@ -338,6 +338,7 @@ class CloudflareInterceptor @Inject constructor(
             lateinit var webView: WebView
             webView = WebView(context).apply {
                 webViewRef.set(this)
+                com.haise.jiyu.util.WebViewHardening.layoutOffscreen(this) // 0x0 viewport je bot-detekcni signal
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true

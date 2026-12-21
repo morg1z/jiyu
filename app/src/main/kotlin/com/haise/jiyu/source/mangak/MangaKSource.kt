@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -68,10 +69,10 @@ class MangaKSource @Inject constructor(private val client: OkHttpClient) : Manga
     // cesta = jeden slug), takze pri vice vybranych se pouzije jen prvni.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val genres = pageProps(get("$base/filters")).optJSONArray("initialGenres") ?: return@withContext emptyList()
             val tags = (0 until genres.length()).mapNotNull { i ->
@@ -80,9 +81,9 @@ class MangaKSource @Inject constructor(private val client: OkHttpClient) : Manga
                 val name = g.optString("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 FilterTag(id = slug, label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

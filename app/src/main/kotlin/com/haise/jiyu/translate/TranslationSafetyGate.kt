@@ -73,7 +73,7 @@ internal fun findShiftedEchoIndices(blocks: List<TranslatedBlock>): Set<Int> {
     val sourceKeys = blocks.map { echoKey(it.originalText) }
     return blocks.indices.filterTo(HashSet()) { i ->
         val b = blocks[i]
-        if (b.isSfx || b.isUntranslated || b.isArtText) return@filterTo false
+        if (b.isPreservedSfx() || b.isUntranslated || b.isArtText) return@filterTo false
         val key = echoKey(b.translatedText)
         if (key.length < 4) return@filterTo false // příliš krátké na smysluplný důkaz
         sourceKeys.indices.any { j -> j != i && sourceKeys[j] == key }
@@ -98,13 +98,14 @@ private fun normalizeEllipsis(text: String): String = MULTI_DOT.replace(text, "�
 internal fun List<TranslatedBlock>.applyRenderSafetyGate(): List<TranslatedBlock> {
     val shifted = findShiftedEchoIndices(this)
     return mapIndexed { i, b ->
-        if (b.isSfx || b.isArtText) return@mapIndexed b
+        if (b.isPreservedSfx() || b.isArtText) return@mapIndexed b
         if (i in shifted) {
             Log.w(TAG, "shifted_echo: blok $i obsahuje zdroj cizí bubliny -> ponechávám originál")
             b.copy(
                 translatedText = b.originalText,
                 displayText = b.originalText,
                 isUntranslated = true,
+                untranslatedReason = "safety_gate",
             )
         } else if (!b.isUntranslated &&
             (hasLeakedToken(b.translatedText) || hasLeakedToken(b.displayText))) {
@@ -113,6 +114,7 @@ internal fun List<TranslatedBlock>.applyRenderSafetyGate(): List<TranslatedBlock
                 translatedText = b.originalText,
                 displayText = b.originalText,
                 isUntranslated = true,
+                untranslatedReason = "safety_gate",
             )
         } else if (!b.isUntranslated) {
             val fixed = normalizeEllipsis(b.translatedText)

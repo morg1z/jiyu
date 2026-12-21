@@ -33,6 +33,10 @@ data class UpdateItem(
     val coverUrl: String?,
     val sourceId: String,
     val read: Boolean,
+    /** JIYU-35: kanonicka grupa edice ("" = bez grupy) - feed dedupuje logickou
+     * kapitolu napric edicemi tehoz titulu, viz dedupeCanonicalUpdates. */
+    val canonicalId: String = "",
+    val downloadStatus: DownloadStatus = DownloadStatus.NOT_DOWNLOADED,
 )
 
 @Dao
@@ -198,6 +202,29 @@ interface ChapterDao {
     @Query("SELECT MAX(chapterNumber) FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
     suspend fun getMaxChapterNumber(mangaId: String): Float?
 
+    /** Vsechny zname dvojice (cislo, jazyk) hostitelskych kapitol titulu - JIYU-112:
+     * detekce novinek podle mnoziny znamych cisel, ne jen maxima. Mezera doplnena
+     * pozdeji (143 az po 144) nebo nove jazykova varianta znameho cisla je skutecna
+     * novinka; reupload stejne dvojice nikoli. Fallback radky se opet vynechavaji. */
+    @Query("SELECT chapterNumber, language FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
+    suspend fun getChapterKeys(mangaId: String): List<ChapterKeyProjection>
+
+    /** Lehká projekce hostitelských kapitol (url + číslo + jazyk) pro inkrementální fetch
+     * (JIYU-109/116) i JIYU-112 detekci novinek jedním dotazem místo dvou. */
+    @Query("SELECT url, chapterNumber, language FROM chapter WHERE mangaId = :mangaId AND isFallbackSource = 0")
+    suspend fun getHostChapterMeta(mangaId: String): List<HostChapterMetaProjection>
+
+    // ---- JIYU-109/116: per-manga watermark pro bezpečný inkrementální fetch kapitol ----
+
+    @Query("SELECT * FROM chapter_feed_state WHERE mangaId = :mangaId")
+    suspend fun getChapterFeedState(mangaId: String): com.haise.jiyu.data.db.entity.ChapterFeedStateEntity?
+
+    @Upsert
+    suspend fun upsertChapterFeedState(state: com.haise.jiyu.data.db.entity.ChapterFeedStateEntity)
+
+    @Query("DELETE FROM chapter_feed_state WHERE mangaId = :mangaId")
+    suspend fun deleteChapterFeedState(mangaId: String)
+
     /** Batched varianta [countForManga] - pro seznam manga id vrátí počty jedním dotazem
      * místo N+1 (viz [com.haise.jiyu.data.repository.MangaRepository.findLibraryMatchesByTitle]). */
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE mangaId IN (:mangaIds) GROUP BY mangaId")
@@ -210,11 +237,20 @@ interface ChapterDao {
      * COUNT(read=1): nafukoval se skupinovymi duplicitami ComicK (jedna kapitola = N radek
      * za N prekladatelskych skupin) a pocital i prectene kapitoly mimo knihovnu, takze
      * dialog v Seznamu ukazoval jine cislo nez rozsirene Statistiky. */
+    // JIYU-35: klicem je (kanonicka grupa, logicke cislo) - kapitola 23 prectena
+    // v edici A i edici B tehoz titulu se pocita jednou. BezcanonicalId fallback
+    // na mangaId jako u ostatnich canonical-aware dotazu. Bezciselne kapitoly
+    // (chapterNumber = 0) se per-edici neslucuji - klic id je edicni, coz je spravne
+    // (nejde logicky sparovat).
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE read = 1 AND mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE c.read = 1 AND m.inLibrary = 1
+            )
         )
         """
     )
@@ -227,8 +263,12 @@ interface ChapterDao {
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE m.inLibrary = 1
+            )
         )
         """
     )
@@ -240,8 +280,12 @@ interface ChapterDao {
     @Query(
         """
         SELECT COUNT(*) FROM (
-            SELECT DISTINCT mangaId, (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey
-            FROM chapter WHERE read = 1 AND mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)
+            SELECT DISTINCT canonKey, chapterKey FROM (
+                SELECT (CASE WHEN m.canonicalId != '' THEN m.canonicalId ELSE c.mangaId END) AS canonKey,
+                       (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) AS chapterKey
+                FROM chapter c JOIN manga m ON m.id = c.mangaId
+                WHERE c.read = 1 AND m.inLibrary = 1
+            )
         )
         """
     )
@@ -333,41 +377,56 @@ interface ChapterDao {
     //    novejsich timestampoch = pocet DISTINCT chapterNumber, a baseline radky do nej
     //    nikdy nepatri (nejstarsi mozny timestamp), takze vysledek je ekvivalentni
     //    originalnimu COUNT(DISTINCT ...).
+    //
+    // JIYU-41 prepis na exaktne ekvivalentni pipeline s pushdownem (V4): puvodni window-CTE
+    // scanovalo CELOU tabulku kapitol (570 ms pri 290k radcich na SM-S948B). Ted baselines
+    // = MIN per manga (covering index v55), candidates = partitions s post-baseline radky,
+    // relevant = vsechny radky tech partitions - reprezentant se musi vybrat mezi VSEMI
+    // variantami vcetne baseline (baseline varianta rep ukradne a reupload existujici
+    // kapitoly zustane skryty - zamerna konzistence s necitlivosti na reuploady z JIYU-114).
+    // On-device zmereno bitove identicky vystup, median 114 ms (5x zrychleni).
+    // Merici infrastruktura: androidTest perf/FeedQueryVariantsTest.
     @Query("""
-        WITH first_rows AS (
-            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt,
+        WITH baselines AS (
+            SELECT c.mangaId, MIN(c.discoveredAt) as minDisc
+            FROM chapter c
+            INNER JOIN manga m0 ON c.mangaId = m0.id AND m0.inLibrary = 1
+            GROUP BY c.mangaId
+        ), candidates AS (
+            SELECT DISTINCT c.mangaId, c.chapterNumber
+            FROM chapter c
+            INNER JOIN manga m0 ON c.mangaId = m0.id AND m0.inLibrary = 1
+            INNER JOIN baselines b ON b.mangaId = c.mangaId
+            WHERE c.discoveredAt > b.minDisc AND c.discoveredAt > m0.addedAt
+        ), relevant AS (
+            SELECT c.id, c.name, c.chapterNumber, c.dateUpload, c.mangaId, c.sourceId, c.read, c.discoveredAt, c.language, c.downloadStatus
+            FROM chapter c
+            INNER JOIN candidates ca ON ca.mangaId = c.mangaId AND ca.chapterNumber = c.chapterNumber
+        ), ranked AS (
+            SELECT r.*,
                    ROW_NUMBER() OVER (
-                       PARTITION BY c.mangaId, c.chapterNumber
+                       PARTITION BY r.mangaId, r.chapterNumber
                        ORDER BY
-                           -- JIYU-111: jazykove aware poradi reprezentanta. Feed driv bral
-                           -- slepe nejdriv objeveny radek, zatimco worker/detail preferuji
-                           -- EN - uzivatel tak videl ve feedu indonesky nazev kapitoly,
-                           -- kterou by strict EN gate vubec neotevrel. Poradi zrcadli
-                           -- languageOpenRank v ChapterLanguage.kt: explicitni EN (0),
-                           -- neznamy jazyk null/blank (1 - prochazi strict gate, zdroj
-                           -- jazyk nerozlisuje), teprve pak explicitni ne-EN (2). Uvnitr
-                           -- stejne ranku rozhoduje nejdriv objeveny radek jako drive.
                            CASE
-                               WHEN LOWER(CASE WHEN INSTR(c.language, '-') > 0
-                                               THEN SUBSTR(c.language, 1, INSTR(c.language, '-') - 1)
-                                               ELSE IFNULL(c.language, '') END) = 'en' THEN 0
-                               WHEN c.language IS NULL OR TRIM(c.language) = '' THEN 1
+                               WHEN LOWER(CASE WHEN INSTR(r.language, '-') > 0
+                                               THEN SUBSTR(r.language, 1, INSTR(r.language, '-') - 1)
+                                               ELSE IFNULL(r.language, '') END) = 'en' THEN 0
+                               WHEN r.language IS NULL OR TRIM(r.language) = '' THEN 1
                                ELSE 2
                            END ASC,
-                           c.discoveredAt ASC, c.id ASC
-                   ) AS chapterRowNumber,
-                   MIN(c.discoveredAt) OVER (PARTITION BY c.mangaId) AS minDiscoveredAt
-            FROM chapter c
+                           r.discoveredAt ASC, r.id ASC
+                   ) AS chapterRowNumber
+            FROM relevant r
         ), eligible AS (
-            SELECT f.id as chapterId, f.name as chapterName, f.chapterNumber, f.dateUpload,
-                   f.mangaId, f.sourceId, f.read, f.discoveredAt,
-                   m.title as mangaTitle, m.coverUrl
-            FROM first_rows f
-            INNER JOIN manga m ON f.mangaId = m.id
-            WHERE m.inLibrary = 1
-              AND f.chapterRowNumber = 1
-              AND f.discoveredAt > m.addedAt
-              AND f.discoveredAt > f.minDiscoveredAt
+            SELECT rk.id as chapterId, rk.name as chapterName, rk.chapterNumber, rk.dateUpload,
+                   rk.mangaId, rk.sourceId, rk.read, rk.discoveredAt, rk.downloadStatus,
+                   m.title as mangaTitle, m.coverUrl, m.canonicalId
+            FROM ranked rk
+            INNER JOIN manga m ON rk.mangaId = m.id
+            INNER JOIN baselines b2 ON b2.mangaId = rk.mangaId
+            WHERE rk.chapterRowNumber = 1
+              AND rk.discoveredAt > m.addedAt
+              AND rk.discoveredAt > b2.minDisc
         ), newer_counts AS (
             SELECT mangaId, discoveredAt,
                    SUM(rowsAtTimestamp) OVER (
@@ -378,7 +437,7 @@ interface ChapterDao {
             FROM (SELECT mangaId, discoveredAt, COUNT(*) as rowsAtTimestamp FROM eligible GROUP BY mangaId, discoveredAt)
         )
         SELECT e.chapterId, e.chapterName, e.chapterNumber, e.dateUpload,
-               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read
+               e.mangaId, e.mangaTitle, e.coverUrl, e.sourceId, e.read, e.canonicalId, e.downloadStatus
         FROM eligible e
         LEFT JOIN newer_counts n ON n.mangaId = e.mangaId AND n.discoveredAt = e.discoveredAt
         WHERE COALESCE(n.newerCount, 0) < 20
@@ -410,4 +469,60 @@ interface ChapterDao {
 
     @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
     suspend fun markReadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
+
+    // ---- JIYU-114: evidence doruceni notifikaci + oddeleni seen od read ----
+
+    @Query("SELECT * FROM notification_event WHERE mangaId IN (:mangaIds)")
+    suspend fun getNotificationEvents(mangaIds: List<String>): List<com.haise.jiyu.data.db.entity.NotificationEventEntity>
+
+    /** Evidence se vklada az v okamziku zpracovani notifikacni davky. Duplicitni
+     * radky jsou neškodne (lookup je EXISTS), ale IGNORE je stejne cistsi. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNotificationEvents(events: List<com.haise.jiyu.data.db.entity.NotificationEventEntity>)
+
+    /** Recovery sweep (JIYU-114): nedavno objevene kapitoly v knihovne, bez ohledu
+     * na evidenci - filtr evidence se aplikuje az v Kotlinu, kde je languageFamily
+     * normalizace. Slouzi k dohnani notifikaci ztracenych padnutim workera mezi
+     * insertem kapitol a odeslanim notifikace. */
+    @Query(
+        """SELECT c.* FROM chapter c INNER JOIN manga m ON m.id = c.mangaId
+           WHERE m.inLibrary = 1 AND c.isFallbackSource = 0
+             AND c.discoveredAt > m.addedAt AND c.discoveredAt >= :since"""
+    )
+    suspend fun getRecentlyDiscoveredChapters(since: Long): List<ChapterEntity>
+
+    /** Oznaci vsechny dosud nevidene novinky za videne - vola se pri otevreni
+     * feedu Novinky (badge se ukldizi skrze seenAt, ne pres pocitadlo). */
+    @Query(
+        """UPDATE chapter SET seenAt = :nowAt
+           WHERE seenAt IS NULL AND isFallbackSource = 0
+             AND discoveredAt > (SELECT addedAt FROM manga WHERE manga.id = chapter.mangaId)"""
+    )
+    suspend fun markAllUpdatesSeen(nowAt: Long = System.currentTimeMillis())
+
+    /** Badge novinek - pocet neviděnych update-eligible kapitol s dedupem per
+     * (mangaId, cislo) pro cislovane a per id pro bezciselne, konzistentni
+     * se zobrazenim feedu. */
+    @Query(
+        """SELECT COUNT(DISTINCT CASE WHEN c.chapterNumber > 0
+             THEN c.mangaId || '#' || c.chapterNumber
+             ELSE c.mangaId || '@' || c.id END)
+           FROM chapter c INNER JOIN manga m ON m.id = c.mangaId
+           WHERE m.inLibrary = 1 AND c.isFallbackSource = 0 AND c.seenAt IS NULL
+             AND c.discoveredAt > m.addedAt AND c.discoveredAt > 0"""
+    )
+    fun observeUnseenUpdatesCount(): kotlinx.coroutines.flow.Flow<Int>
 }
+
+/** Projekce pro [ChapterDao.getChapterKeys] - jen dva sloupce, zadne nacitani celych radku. */
+data class ChapterKeyProjection(
+    val chapterNumber: Float,
+    val language: String?,
+)
+
+/** Projekce pro [ChapterDao.getHostChapterMeta] - stačí pro watermark i JIYU-112 klíče bez čtení celých řádků. */
+data class HostChapterMetaProjection(
+    val url: String,
+    val chapterNumber: Float,
+    val language: String?,
+)

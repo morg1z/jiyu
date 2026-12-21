@@ -56,6 +56,10 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -70,6 +74,7 @@ import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Jeden řádek breakdownu ve statistikách - popisek, počet, barva tečky/segmentu. */
 private data class BreakdownItem(val label: String, val count: Int, val color: Color)
@@ -81,6 +86,11 @@ fun ExtendedStatsScreen(
 ) {
     val stats by viewModel.stats.collectAsStateWithLifecycle()
     val exportState by viewModel.exportState.collectAsStateWithLifecycle()
+    // JIYU-22: reaktivita - ViewModel prezije backstack, takze bez reloadu by po navratu
+    // z ctecky statistiky ukazovaly stara data (novy cas/prectene kapitoly by chybely).
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+        viewModel.loadStats()
+    }
     var exportMenuExpanded by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -119,7 +129,7 @@ fun ExtendedStatsScreen(
             }
             Text(
                 text = stringResource(R.string.stats_title),
-                style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             Box {
@@ -171,6 +181,25 @@ fun ExtendedStatsScreen(
             modifier = Modifier.fillMaxSize().navigationBarsPadding(),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (useGlassStyle) {
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                            .glassPanel(RoundedCornerShape(16.dp), LibraryGlass.accentFill(.46f)).padding(18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        listOf(
+                            R.string.stats_reading_time_label to formatTime(stats.readingTimeMs),
+                            R.string.stats_streak_label to formatCount(stats.readingStreak.toLong()),
+                        ).forEach { (label, value) ->
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(label), color = Color.White.copy(.84f), fontSize = 13.sp)
+                                Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                            }
+                        }
+                    }
+                }
+            }
             // ── Souhrn - dva sloupce s vertikálním skládaným pruhem + legendou,
             // styl souhrnu účtu na ComicK (typ obsahu | stav čtení). ──────────
             if (typeItems.isNotEmpty() || statusItems.isNotEmpty()) {
@@ -204,8 +233,10 @@ fun ExtendedStatsScreen(
                     TotalRow(R.string.stats_total_chapters, formatCount(stats.totalChaptersInLibrary.toLong()))
                     TotalRow(R.string.stats_total_read_chapters, formatCount(stats.chaptersRead.toLong()))
                     TotalRow(R.string.stats_total_rated, formatCount(stats.ratedCount.toLong()))
-                    TotalRow(R.string.stats_reading_time_label, formatTime(stats.readingTimeMs))
-                    TotalRow(R.string.stats_streak_label, formatCount(stats.readingStreak.toLong()))
+                    if (!useGlassStyle) {
+                        TotalRow(R.string.stats_reading_time_label, formatTime(stats.readingTimeMs))
+                        TotalRow(R.string.stats_streak_label, formatCount(stats.readingStreak.toLong()))
+                    }
                     if (stats.lastReadAt > 0L) {
                         TotalRow(R.string.stats_last_read, relativeTimeLabel(stats.lastReadAt))
                     }
@@ -234,6 +265,8 @@ fun ExtendedStatsScreen(
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 20.dp),
                         )
+                    } else if (useGlassStyle) {
+                        ReadingChart(stats.dailyCounts)
                     } else {
                         CalendarHeatmap(data = stats.dailyCounts, modifier = Modifier.fillMaxWidth())
                     }
@@ -349,12 +382,39 @@ private fun TotalRow(labelRes: Int, value: String) {
 
 @Composable
 private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
+    if (useGlassStyle) {
+        GlassHeading(title.lowercase().replaceFirstChar { it.titlecase() }, modifier.padding(bottom = 8.dp))
+        return
+    }
     Text(
         text = title,
         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
         color = Violet,
         modifier = modifier.padding(bottom = 8.dp),
     )
+}
+
+@Composable
+private fun ReadingChart(days: List<Pair<String, Int>>) {
+    val peak = days.maxOf { it.second }.coerceAtLeast(1)
+    val fill = Brush.verticalGradient(listOf(LibraryGlass.tint, LibraryGlass.highlight))
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(formatCount(days.sumOf { it.second.toLong() }), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+        Row(
+            Modifier.fillMaxWidth().height(110.dp),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            days.forEach { (_, count) ->
+                Spacer(Modifier.weight(1f).height(110.dp * (count.toFloat() / peak)).background(fill, RoundedCornerShape(3.dp)))
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            days.filterIndexed { index, _ -> index == 0 || index == days.lastIndex }.forEach {
+                Text(it.first, color = TextSecondary, fontSize = 12.sp)
+            }
+        }
+    }
 }
 
 /**

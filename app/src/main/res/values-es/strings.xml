@@ -103,6 +103,23 @@
     <!-- Ajustes: Apariencia -->
     <string name="settings_appearance_theme_title">Tema</string>
     <string name="settings_appearance_accent_title">Color de la aplicación</string>
+    <string name="settings_appearance_font_title">Fuente de la app</string>
+    <string name="settings_appearance_font_desc">Cada vista previa se muestra en su propia fuente: el cambio se aplica al instante en toda la interfaz</string>
+    <string name="settings_appearance_font_scale_title">Tamaño de fuente</string>
+    <string name="settings_appearance_font_scale_small">Pequeña</string>
+    <string name="settings_appearance_font_scale_default">Predeterminada</string>
+    <string name="settings_appearance_font_scale_large">Grande</string>
+    <string name="settings_appearance_font_scale_xl">Máxima</string>
+    <string name="settings_novel_font_title">Fuente de lectura de novelas</string>
+    <string name="settings_novel_font_desc">Independiente de la fuente de la app – cambiar la fuente de UI no afecta la de lectura</string>
+    <string name="settings_novel_font_inherit">Heredar de la app</string>
+    <string name="settings_heading_font_title">Fuente de títulos</string>
+    <string name="settings_heading_font_desc">Independiente de la fuente de la app – p. ej. display para títulos, legible para texto</string>
+    <string name="settings_heading_font_shared">Compartir con la app</string>
+    <string name="settings_font_import_button">Importar fuente propia (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Eliminar</string>
+    <string name="settings_font_import_success">Fuente «%1$s» importada</string>
+    <string name="settings_font_import_error">Importación fallida: %1$s</string>
     <string name="accent_violet">Violeta</string>
     <string name="accent_blue">Azul</string>
     <string name="accent_teal">Turquesa</string>
@@ -117,6 +134,19 @@
     <string name="settings_appearance_theme_dark">Oscuro</string>
     <string name="settings_appearance_theme_true_black">Negro puro (OLED)</string>
     <string name="settings_appearance_library_title">Biblioteca</string>
+    <string name="app_style_title">Estilo de la aplicación</string>
+    <string name="app_style_original">Original</string>
+    <string name="app_style_glass">Cristal</string>
+    <string name="app_style_per_page_hint">Estilo global predeterminado. El lápiz en el encabezado de una página cambia solo esa página – cambiar esto lo unifica todo de nuevo.</string>
+    <string name="app_style_toggle">Cambiar estilo de la aplicación</string>
+    <string name="settings_environment">Interfaz</string>
+    <string name="settings_library_data">Biblioteca y datos</string>
+    <string name="settings_more_group">Más</string>
+    <string name="activity_heading">Actividad</string>
+    <string name="browse_sources_heading">Todas las fuentes</string>
+    <string name="settings_appearance_library_mode_title">Diseño de biblioteca</string>
+    <string name="settings_appearance_library_mode_modern">Nuevo (hero y estantes)</string>
+    <string name="settings_appearance_library_mode_classic">Clásico</string>
     <string name="settings_appearance_grid_columns_title">Columnas de la cuadrícula</string>
     <string name="settings_appearance_columns_2">2 columnas</string>
     <string name="settings_appearance_columns_3_default">3 columnas (por defecto)</string>
@@ -197,6 +227,16 @@
     <string name="settings_reader_theme_sepia">Sepia</string>
     <string name="settings_reader_theme_paper">Papel</string>
     <string name="settings_reader_translate_section_title">Traducción</string>
+    <string name="settings_reader_sfx_mode_title">Efectos de sonido (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Onomatopeyas y sonidos en el dibujo (marcas de agua y ruido siempre se conservan)</string>
+    <string name="settings_reader_sfx_mode_keep">Mantener original (por defecto)</string>
+    <string name="settings_reader_sfx_mode_annotate">Nota junto al original</string>
+    <string name="settings_reader_sfx_mode_translate">Traducir sobre la imagen</string>
+    <string name="settings_reader_art_text_mode_title">Texto en el dibujo y carteles</string>
+    <string name="settings_reader_art_text_mode_desc">Carteles y títulos pintados directamente sobre el arte fuera de los globos (los logotipos se conservan)</string>
+    <string name="settings_reader_art_text_mode_keep">Mantener original</string>
+    <string name="settings_reader_art_text_mode_annotate">Nota junto al dibujo</string>
+    <string name="settings_reader_art_text_mode_translate">Traducir sobre la imagen (parche)</string>
     <string name="settings_reader_custom_font_title">Fuente personalizada</string>
     <string name="settings_reader_custom_font_desc">Sube tu propio .ttf/.otf mediante un enlace directo (https) - sustituye la fuente de cómic integrada en todas las burbujas.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>
@@ -685,9 +725,11 @@
     <string name="library_empty_title">Tu biblioteca te espera</string>
     <string name="library_empty_subtitle">Añade tu primer manga y empieza a leer</string>
     <string name="library_browse_manga_button">Explorar manga</string>
-    <string name="library_continue_reading">CONTINUAR LEYENDO</string>
-    <string name="library_recently_added">AÑADIDOS RECIENTEMENTE</string>
-    <string name="library_completed">COMPLETADOS</string>
+    <string name="library_continue_reading">Continuar leyendo</string>
+    <string name="library_recently_read">Lecturas recientes</string>
+    <string name="library_recently_added">Añadidos recientemente</string>
+    <string name="library_completed">Completados</string>
+    <string name="library_type_empty">Aún no hay títulos de este tipo en tu biblioteca</string>
     <string name="library_section_empty">Todavía no hay nada aquí</string>
     <string name="library_section_chapter_number">Capítulo %1$s</string>
     <string name="library_show_all">Ver todo</string>
@@ -1047,6 +1089,7 @@
     <string name="tip_comick_title">FILTROS DE COMICK</string>
     <string name="tip_comick_body">Mantén pulsado el título ComicK en la barra superior para abrir los filtros de contenido — elige lo que quieres y no quieres ver.</string>
     <string name="main_screen_tab_history">Historial</string>
+    <string name="main_screen_tab_settings">Ajustes</string>
 
     <!-- Widget -->
     <string name="widget_library_label">Biblioteca</string>
@@ -1087,6 +1130,7 @@
     <string name="detail_remove_favorite">Quitar de favoritos</string>
 
     <string name="library_stats_books">Libros en la biblioteca</string>
+    <string name="library_stats_books_short">Títulos</string>
     <string name="library_stats_favorites">Favoritos</string>
     <string name="library_stats_read_today">Leído hoy</string>
     <string name="library_minutes_short">min</string>
@@ -1097,6 +1141,7 @@
     <string name="mylist_filter_on_hold">En pausa</string>
     <string name="mylist_filter_plan_to_read">Pendiente de leer</string>
     <string name="mylist_filter_and_sort">Filtrar y ordenar</string>
+    <string name="mylist_filter_short">Filtrar</string>
     <string name="mylist_status_unset">En la biblioteca</string>
     <string name="mylist_search">Buscar</string>
     <string name="mylist_sort_by">Ordenar por</string>
@@ -1357,4 +1402,64 @@
     <string name="browse_filter_language_all">Todos los idiomas</string>
     <string name="browse_filters_clear_all">Borrar todo</string>
     <string name="browse_filter_remove">Quitar filtro</string>
+    <string name="duplicates_group_action">Agrupar como una obra</string>
+    <string name="duplicates_ungroup_action">Separar del grupo</string>
+    <string name="duplicates_grouped_badge">Agrupado</string>
+    <string name="duplicates_confirm_title">¿Agrupar duplicados?</string>
+    <string name="duplicates_confirm_body">Los registros se conservan con capítulos y archivos; solo compartirán el título canónico y contarán como una obra. Totalmente reversible.</string>
+    <string name="duplicates_evidence_label">Evidencia de coincidencia:</string>
+    <string name="duplicates_confidence_certain">coincidencia cierta</string>
+    <string name="duplicates_confidence_likely">coincidencia probable</string>
+    <string name="duplicates_confidence_uncertain">incierta – verifica</string>
+    <!-- JIYU-30/36: huecos lógicos, ediciones, duplicados en detalle -->
+    <string name="detail_other_editions">Otras ediciones</string>
+    <string name="detail_gap_missing">Falta el capítulo %1$d</string>
+    <string name="detail_gap_unavailable">Aún no está disponible públicamente</string>
+    <string name="detail_gap_fillable">Disponible en otra edición</string>
+    <string name="detail_gap_dialog_title">Capítulo %1$d – elegir edición</string>
+    <string name="detail_dup_marker">Posible duplicado</string>
+    <string name="detail_dup_dialog_title">Posible capítulo duplicado</string>
+    <string name="detail_dup_uncertain_note">Coincidencia incierta: el progreso de lectura nunca se mueve automáticamente.</string>
+    <string name="detail_dup_other_edition">El mismo contenido puede aparecer como capítulo %1$s en la edición %2$s</string>
+    <string name="dup_evidence_same_name">Mismo nombre «%1$s»</string>
+    <string name="dup_evidence_same_scanlator">Mismo scanlator</string>
+    <string name="dup_evidence_close_pages">Número de páginas similar (%1$d contra %2$d)</string>
+    <string name="dup_evidence_same_window">Subido en la misma ventana</string>
+    <string name="detail_dup_marker_verified">Duplicado verificado</string>
+    <string name="detail_dup_marker_refuted">Duplicado descartado</string>
+    <string name="detail_dup_dialog_title_verified">Capítulo duplicado verificado</string>
+    <string name="detail_dup_dialog_title_refuted">Duplicado de capítulo descartado</string>
+    <string name="detail_dup_status_verified">Duplicado verificado</string>
+    <string name="detail_dup_status_refuted">Descartado</string>
+    <string name="detail_dup_status_inconclusive">No concluyente</string>
+    <string name="detail_dup_status_unavailable">No disponible</string>
+    <string name="dup_evidence_content_verified">Contenido verificado: coincidencia en %1$d de %2$d páginas interiores (%3$d %%)</string>
+    <string name="dup_evidence_content_refuted">Descartado por contenido: solo %1$d de %2$d páginas interiores coincidieron</string>
+    <string name="dup_evidence_content_inconclusive">Contenido no concluyente (%1$d de %2$d páginas comparadas)</string>
+    <string name="detail_dup_verify_recommended">Se recomienda verificar el contenido de varias páginas bajo demanda.</string>
+    <string name="detail_dup_progress_note">El progreso de lectura nunca se mueve automáticamente.</string>
+    <string name="detail_dup_verifying">Comparando varias páginas…</string>
+    <string name="detail_dup_verify_action">Verificar contenido de páginas</string>
+    <string name="detail_dup_verify_retry">Reintentar verificación</string>
+    <string name="detail_dup_unavailable_offline">Verificación no disponible: sin conexión y ambos capítulos no están descargados.</string>
+    <string name="detail_dup_unavailable_source">Verificación no disponible: la fuente no ofrece páginas directas para comparar.</string>
+    <string name="detail_dup_unavailable_not_image">Verificación no disponible: el capítulo no es de imágenes.</string>
+    <string name="detail_dup_unavailable_scrambled">Verificación no disponible: la fuente usa mosaicos cifrados.</string>
+    <string name="detail_dup_unavailable_fetch">Verificación no disponible por ahora: no se pudieron cargar las páginas.</string>
+    <!-- JIYU-30: navegación entre ediciones y huecos lógicos no disponibles en el lector -->
+    <string name="reader_cross_edition_continue">Continúa en otra edición: %1$s</string>
+    <string name="reader_gap_missing_single">Falta el capítulo %1$d</string>
+    <string name="reader_gap_missing_range">Faltan los capítulos %1$d–%2$d</string>
+    <string name="reader_gap_unavailable_desc">Aún no está disponible públicamente en ninguna edición.</string>
+    <string name="reader_gap_unavailable_range_desc">Aún no están disponibles públicamente en ninguna edición.</string>
+    <string name="reader_gap_offline_edition">Disponible en la edición %1$s, pero no descargado para lectura sin conexión.</string>
+    <string name="reader_gap_skip_to">Saltar a %1$s</string>
+    <string name="reader_gap_skip_other_edition_hint">Saltar abrirá la edición: %1$s</string>
+    <string name="reader_gap_stay">Quedarse</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Seguir leyendo</string>
+    <string name="widget_no_reading_yet">Nada en curso — toca para abrir la biblioteca</string>
+    <string name="widget_load_error">El widget no se pudo cargar — toca para abrir la app</string>
+    <string name="widget_chapter_progress">Cap. %1$s%2$s</string>
 </resources>

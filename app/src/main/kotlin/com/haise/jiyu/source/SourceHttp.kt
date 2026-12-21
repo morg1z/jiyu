@@ -23,4 +23,14 @@ object SourceHttp {
      */
     const val USER_AGENT_ANDROID =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"
+
+    /**
+     * Identita vlastni aplikace pro API, ktera browser UA aktivne odmitaji. Overeno zive
+     * 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
+     * challenge (HTML misto JSON), zatimco nebrowser UA (okhttp/x, vlastni) projde 200.
+     * MangaDex v API dokumentaci primo pozaduje odlisny UA klienta. Verze se meni s appkou,
+     * proto neni const - BuildConfig neni compile-time konstanta.
+     */
+    val USER_AGENT_APP: String
+        get() = "jiyu/" + com.haise.jiyu.BuildConfig.VERSION_NAME
 }

@@ -85,6 +85,7 @@ class SettingsViewModel @Inject constructor(
     private val settingsBackupManager: SettingsBackupManager,
     private val customSourceTester: CustomSourceTester,
     private val catalogManager: SourceCatalogManager,
+    private val importedFontStore: com.haise.jiyu.ui.theme.ImportedFontStore,
     private val sourceManager: SourceManager,
     private val tachiyomiBackupImporter: TachiyomiBackupImporter,
     private val malAuthManager: MalAuthManager,
@@ -104,6 +105,14 @@ class SettingsViewModel @Inject constructor(
 
     val targetLanguage: StateFlow<String> = settings.targetLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, "Czech")
+
+    /** JIYU-94: nezávislá uživatelská volba chování SFX při AI překladu. */
+    val sfxTranslationMode: StateFlow<com.haise.jiyu.translate.SfxTranslationMode> = settings.sfxTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.SfxTranslationMode.DEFAULT)
+
+    /** JIYU-94: nezávislá uživatelská volba chování textu přímo v kresbě / nápisů při AI překladu. */
+    val artTextTranslationMode: StateFlow<com.haise.jiyu.translate.ArtTextTranslationMode> = settings.artTextTranslationMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT)
 
     // ── Vlastní font pro bubliny v čtečce (viz CustomFontRepository, item 15) ──
     val customFontUrl: StateFlow<String> = settings.customFontUrl
@@ -172,6 +181,26 @@ class SettingsViewModel @Inject constructor(
 
     val themeAccent: StateFlow<String> = settings.themeAccent
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.AccentOption.VIOLET)
+    val uiFont: StateFlow<String> = settings.uiFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
+
+    /** JIYU-123: nezavisly font noveloveho cteni. */
+    val novelFont: StateFlow<String> = settings.novelFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+
+    /** JIYU-123: nezavisly font nadpisu. */
+    val headingFont: StateFlow<String> = settings.headingFont
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+
+    /** JIYU-122: importovane UI fonty - refreshovane rucne po importu/smazani. */
+    private val _importedFonts = kotlinx.coroutines.flow.MutableStateFlow<List<com.haise.jiyu.ui.theme.ImportedFontMeta>>(emptyList())
+    val importedFonts: StateFlow<List<com.haise.jiyu.ui.theme.ImportedFontMeta>> = _importedFonts
+
+    /** One-shot udalost importu pro snackbar v UI (true = success). */
+    private val _fontImportResult = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+    val fontImportResult: StateFlow<String?> = _fontImportResult
+    val uiFontScale: StateFlow<Float> = settings.uiFontScale
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
 
     val readingDirection: StateFlow<String> = settings.readingDirection
         .stateIn(viewModelScope, SharingStarted.Eagerly, "ltr")
@@ -236,6 +265,8 @@ class SettingsViewModel @Inject constructor(
     val malUsername: StateFlow<String> = _malUsername.asStateFlow()
 
     init {
+        refreshImportedFonts()
+
         refreshCacheCount()
         viewModelScope.launch {
             malAuthManager.isLoggedIn.collect { loggedIn ->
@@ -250,7 +281,40 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun setTargetLanguage(lang: String)  = viewModelScope.launch { settings.setTargetLanguage(lang) }
+    fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) = viewModelScope.launch { settings.setSfxTranslationMode(mode) }
+    fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) = viewModelScope.launch { settings.setArtTextTranslationMode(mode) }
     fun setTheme(t: String)              = viewModelScope.launch { settings.setTheme(t) }
+    fun setUiFont(key: String)           = viewModelScope.launch { settings.setUiFont(key) }
+    fun setNovelFont(key: String)        = viewModelScope.launch { settings.setNovelFont(key) }
+    fun setHeadingFont(key: String)      = viewModelScope.launch { settings.setHeadingFont(key) }
+
+    fun refreshImportedFonts() = viewModelScope.launch {
+        _importedFonts.value = importedFontStore.loadValid()
+    }
+
+    /** Import fontu z SAF uri - vysledek hlasi pres fontImportResult pro snackbar. */
+    fun importFont(uri: Uri) = viewModelScope.launch {
+        val result = importedFontStore.import(uri)
+        refreshImportedFonts().join()
+        _fontImportResult.value = result.fold(
+            onSuccess = { "OK:${it.displayName}" },
+            onFailure = { "ERR:${it.message ?: "import selhal"}" },
+        )
+    }
+
+    fun deleteImportedFont(id: String) = viewModelScope.launch {
+        importedFontStore.delete(id)
+        // aktivni preference ukazujici na smazany font se resetuji na vychozi -
+        // jinak by az do restartu resolution fallbackoval bez vedeni uzivatele
+        val key = "imported:$id"
+        if (settings.uiFont.first() == key) settings.setUiFont(com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
+        if (settings.novelFont.first() == key) settings.setNovelFont(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+        if (settings.headingFont.first() == key) settings.setHeadingFont(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+        refreshImportedFonts()
+    }
+
+    fun consumeFontImportResult() { _fontImportResult.value = null }
+    fun setUiFontScale(scale: Float)     = viewModelScope.launch { settings.setUiFontScale(scale) }
     fun setThemeAccent(a: String)        = viewModelScope.launch { settings.setThemeAccent(a) }
     /** Živý náhled akcentu během tahu hue sliderem (in-memory, bez DataStore zápisu). */
     fun previewThemeAccent(a: String?)   = settings.setThemeAccentPreview(a)
@@ -824,6 +888,14 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setSaveAsCbz(enabled: Boolean) = viewModelScope.launch { settings.setSaveAsCbz(enabled) }
+
+    // ── Režim rozložení knihovny (nový vs. klasický) ─────────────────────────
+    val libraryLayoutMode: StateFlow<String> = settings.libraryLayoutMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.LibraryLayoutMode.MODERN)
+
+    fun setLibraryLayoutMode(mode: String) = viewModelScope.launch { settings.setLibraryLayoutMode(mode) }
+
+    fun setGlassStyle(enabled: Boolean) = viewModelScope.launch { settings.setGlassStyle(enabled) }
 
     // ── Mřížka knihovny — počet sloupců ──────────────────────────────────────
     val libraryGridColumns: StateFlow<Int> = settings.libraryGridColumns

@@ -109,4 +109,30 @@ class TranslationSafetyGateTest {
         )
         assertEquals(blocks, blocks.applyRenderSafetyGate())
     }
+
+    // ── Forenzní stopa (proč je blok nepřeložený) ──
+
+    @Test
+    fun `leaked placeholder marks the block with safety_gate reason`() {
+        val out = listOf(block("CHAPTER FIVE", "KAPITOLA __g8__ PĚT")).applyRenderSafetyGate()
+        assertEquals("safety_gate", out.single().untranslatedReason)
+    }
+
+    @Test
+    fun `shifted echo marks the block with safety_gate reason`() {
+        val blocks = listOf(
+            block("WE WERE THIEVES.", "COLLECT SWORDS FROM EVERY CORPSE."),
+            block("COLLECT SWORDS FROM EVERY CORPSE.", "SBÍREJ MEČE Z KAŽDÉ MRTVOLY."),
+        )
+        val out = blocks.applyRenderSafetyGate()
+        assertEquals("safety_gate", out[0].untranslatedReason)
+        // Nedotčený blok bez stopy - reason se nesmí objevit tam, kde gate nezasáhl.
+        assertEquals(null, out[1].untranslatedReason)
+    }
+
+    @Test
+    fun `clean blocks gain no untranslated reason`() {
+        val out = listOf(block("HMM..", "HM..")).applyRenderSafetyGate()
+        assertEquals(null, out.single().untranslatedReason)
+    }
 }

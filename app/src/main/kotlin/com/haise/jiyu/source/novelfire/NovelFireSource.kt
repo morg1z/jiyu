@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -22,6 +23,7 @@ import org.jsoup.Jsoup
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 /**
  * Novel Fire (driv novelfire.net, dnes novelphoenix.com) - server-rendered
@@ -85,22 +87,37 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         .replace(Regex("""[^a-z0-9]+"""), "-")
         .trim('-')
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
+    private val genrePathRegex = Regex("""/genre-([a-z0-9-]+)/""")
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
-            val doc = Jsoup.parse(get("$base/search-adv"))
-            val tags = doc.select("label.chk-item:has(input[name=\"categories[]\"])").mapNotNull { label ->
-                val name = label.ownText().trim().ifBlank { null } ?: return@mapNotNull null
-                val slug = slugify(name).ifBlank { return@mapNotNull null }
-                FilterTag(id = slug, label = name)
+            // /genre-all/sort-popular/status-all/all-novel vystavuje kompletni seznam
+            // zanrovych odkazu (/genre-{slug}/...) vcetne spravnych labelu (Faze 2, 2026-12-15).
+            val genreDoc = Jsoup.parse(get("$base/genre-all/sort-popular/status-all/all-novel"))
+            val fromGenreLinks = genreDoc.select("a[href*=/genre-]").mapNotNull { a ->
+                val slug = genrePathRegex.find(a.attr("href"))?.groupValues?.get(1)?.ifBlank { null }
+                    ?: return@mapNotNull null
+                if (slug == "all") return@mapNotNull null
+                val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
+                FilterTag(id = slug, label = label)
+            }.distinctBy { it.id }
+
+            val tags = fromGenreLinks.ifEmpty {
+                val doc = Jsoup.parse(get("$base/search-adv"))
+                doc.select("label.chk-item:has(input[name=\"categories[]\"])").mapNotNull { label ->
+                    val name = label.ownText().trim().ifBlank { null } ?: return@mapNotNull null
+                    val slug = slugify(name).ifBlank { return@mapNotNull null }
+                    FilterTag(id = slug, label = name)
+                }.distinctBy { it.id }
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Web filtruje status dvema cestami: v zanrove ceste jako segment
@@ -137,14 +154,15 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         if (filter.status != null) {
             return@withContext try { parseList(get(searchUrl(filter, page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
         }
-        // /ranking je pevny top-100 bez strankovani ("?page=N" web ignoruje a
-        // vraci znovu p1 - audit DUP), takze pro popular existuje jen stranka 1.
-        // /latest-release-novels paginuje korektne (p1/p2/p3 s rozdilnymi tituly).
-        if (filter.sortBy != "latest" && page > 1) return@withContext emptyList()
-        // /ranking pouziva layout s h2.title, /latest-release-novels h4.novel-title -
-        // parseList uz oboje umi (fallback na "h2.title a").
-        val path = if (filter.sortBy == "latest") "latest-release-novels" else "ranking"
-        try { parseList(get("$base/$path?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // /ranking je pevny top-100 bez strankovani, ale /search?sort=rank-top&page=N
+        // podporuje skutecne vicestrankove razeni podle popularity (overeno zive 2026-12-15:
+        // p1 Shadow Slave.. vs p2 Weapons of Mass Destruction..).
+        val url = if (filter.sortBy == "latest") {
+            "$base/latest-release-novels?page=$page"
+        } else {
+            searchUrl(filter.copy(sortBy = "popular"), page)
+        }
+        try { parseList(get(url)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -222,14 +240,18 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val url = resolveSourceUrl(base, chapter.url)
             var text = try {
-                Jsoup.parse(get(url)).selectFirst("div#content")?.text()?.trim().orEmpty()
+                Jsoup.parse(get(url)).selectFirst("div#content")?.let { c ->
+                    c.novelText().ifBlank { c.text().trim() }
+                }.orEmpty()
             } catch (e: Exception) { e.rethrowIfControl(); "" }
             if (text.isBlank()) {
                 // Stejny CF fallback jako getChapterList - challenge stranka se
                 // sparsuje, ale #content v ni neni, takze vysledek je prazdny.
                 text = try {
                     Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID))
-                        .selectFirst("div#content")?.text()?.trim().orEmpty()
+                        .selectFirst("div#content")?.let { c ->
+                            c.novelText().ifBlank { c.text().trim() }
+                        }.orEmpty()
                 } catch (e: Exception) { e.rethrowIfControl(); "" }
             }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))

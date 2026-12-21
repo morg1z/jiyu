@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.lightnovelwp
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -40,6 +41,8 @@ class LightNovelWpSource(
     private val isAdultOverride: Boolean = false,
     private val dateLocale: Locale = Locale.ENGLISH,
     private val inGlobalSearch: Boolean = false,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     private val root get() = baseUrl.trimEnd('/')
@@ -61,7 +64,7 @@ class LightNovelWpSource(
     }
 
     private fun parseListing(doc: Document): List<SManga> =
-        doc.select("article.maindet, div.bsx, div.listupd article").mapNotNull { item ->
+        doc.select("article.maindet, div.bsx, div.listupd article, article.kol-series-archive__item, article.kol-search__item").mapNotNull { item ->
             val link = item.selectFirst("h2 a, h3 a, h4 a, a.tip") ?: return@mapNotNull null
             val href = link.attr("href").ifBlank { return@mapNotNull null }
             SManga(
@@ -101,10 +104,10 @@ class LightNovelWpSource(
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             // Archivní stránka má filtrovací formulář s checkboxy input[name='genre[]']
             // (value = slug, popisek v labelu / vedlejším textu).
@@ -133,9 +136,9 @@ class LightNovelWpSource(
                     FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
                 }
             }).distinctBy { it.id }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -159,11 +162,14 @@ class LightNovelWpSource(
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            doc.select(".eplister ul li a, .epcheck li a").mapIndexedNotNull { i, a ->
+            doc.select(".eplister ul li a, .epcheck li a, li.kol-series-chapter a.kol-series-chapter__link").mapIndexedNotNull { i, a ->
                 val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
-                val numText = a.selectFirst(".epl-num")?.text() ?: ""
-                val titleText = a.selectFirst(".epl-title")?.text()?.trim()
+                val numText = a.selectFirst(".epl-num")?.text()
+                    ?: a.selectFirst("[data-kol-chapter-number]")?.attr("data-kol-chapter-number")
+                    ?: ""
+                val titleText = a.selectFirst(".epl-title, .kol-series-chapter__title")?.text()?.trim()
                 val dateText = a.selectFirst(".epl-date")?.text()
+                    ?: a.selectFirst("time")?.let { it.attr("datetime").ifBlank { it.text() } }
                 SChapter(
                     sourceId = id,
                     mangaUrl = manga.url,

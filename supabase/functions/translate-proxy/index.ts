@@ -143,6 +143,35 @@ function novelStyleInstruction(target: string): string {
   return general + czech;
 }
 
+/**
+ * JIYU-83: kriticka kvalitativni pravidla sjednocena s ultra (Gemini) cestou - destilace
+ * "sesti zeleznych pravidel" z GeminiUltraPrompt do kompaktni podoby pro proxy modely.
+ *
+ * NALEZ z auditu: bare cesta mela jen brevity/OCR/honorifiky, takze pri vypadku Gemini
+ * (kvota) preklady ztrácely zapor ("don't" -> kladna veta), vymyslely si rod mluvciho
+ * a prekladaly idiomy doslova - pritom prave tehdy jediná cesta, kterou uzivatel vidi.
+ * Pravidla jsou kompaktni schvalne: proxy modely jsou levnejsi a slabsi, dlouhe poucovani
+ * by zatizilo vstup i vysledek (viz poznamka u mediumRules v GeminiUltraPrompt).
+ */
+const MANGA_CRITICAL_RULES =
+  "Absolute rules, more important than brevity or style: " +
+  "1) Never lose or add a negation - \"don't/not/never/no\" flips the meaning of the sentence, " +
+  "and the translation must not contradict itself. " +
+  "2) Translate the meaning, never word-for-word; render idioms by their equivalent meaning in " +
+  "the target language, not literally. " +
+  "3) Never insert information that has no basis in the source - when uncertain, stay closer " +
+  "to the literal but still meaningful reading. " +
+  "4) Keep the speaker's tone and intensity (threat, fear, rudeness) and keep the original " +
+  "person, number and tense - never turn a statement into a command or a present into a past. ";
+
+const CZECH_GENDER_AND_TYKANI_INSTRUCTION =
+  "Since the target language is Czech: never invent the speaker's gender when the source does " +
+  "not imply it - Czech forces gender in past-tense verbs and adjectives, so infer it only from " +
+  "prior lines of the same speaker, and never switch the same character's gender mid-scene. " +
+  "Default to informal \"tykani\" between friends, family and peers - formal \"vykani\" only in " +
+  "clearly formal situations. Use the vocative case for direct address (\"ty malý bastarde\", " +
+  "not nominative). Diacritics are mandatory in ALL-CAPS text too (\"MUSĚLI\", not \"MUSELI\"). ";
+
 const MANGA_BREVITY_INSTRUCTION =
   "Keep dialogue natural and concise the way people actually speak, the way it would appear " +
   "in a comic speech bubble - avoid overly formal, literal, or wordy phrasing that would feel " +
@@ -200,21 +229,25 @@ function systemPromptFor(mode: string, fromClause: string, target: string): stri
       "translations in exactly the same order, preserving tone, dialogue formatting and paragraph " +
       "structure. Translate idioms, jokes and cultural references naturally so the prose reads " +
       `fluently in ${target}, not word-for-word. ` +
+      MANGA_CRITICAL_RULES +
       nameHandling +
       HONORIFICS_AND_TONE_INSTRUCTION +
       novelStyleInstruction(target) +
       "Return ONLY the JSON array, no explanations, no markdown."
     );
   }
+  const czechQuality = target.trim().toLowerCase() === "czech" ? CZECH_GENDER_AND_TYKANI_INSTRUCTION : "";
   return (
     "You are an experienced manga translator. Given a JSON array of manga text strings, " +
     `return a JSON array of ${fromClause}${target} translations in exactly the same order. ` +
     "Translate jokes, wordplay, slang, and cultural references naturally and idiomatically " +
     `so the result reads fluently in ${target}, rather than translating word-for-word. ` +
+    MANGA_CRITICAL_RULES +
     nameHandling +
     HONORIFICS_AND_TONE_INSTRUCTION +
     MANGA_OCR_NOISE_INSTRUCTION +
     MANGA_BREVITY_INSTRUCTION +
+    czechQuality +
     "Return ONLY the JSON array, no explanations, no markdown."
   );
 }
@@ -613,10 +646,57 @@ async function handleGemini(payload: Record<string, unknown>): Promise<Response>
  *   GROQ_FALLBACK_MODEL) - viz poznámku o poli "model" v handleGeminiApi.
  */
 async function callChatCompletion(
-  provider: "groq" | "openrouter" | "cerebras" | "mistral",
+  provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh",
   system: string,
   userContent: string,
 ): Promise<{ content: string | null; error?: string; retryAfterSeconds?: number; model?: string }> {
+  // OVHcloud AI Endpoints - anonymní veřejné API, ŽÁDNÝ klíč ani účet (2 req/min per IP
+  // per model, proto rotace přes víc modelů v rámci jednoho volání: každý má vlastní
+  // minutový košík). Je to jediný textový lane, který funguje i když jsou všechny
+  // ostatní klíče mrtvé nebo vyčerpané - proto ho appka řadí jako poslední LLM před
+  // keyless Google Translate. gpt-oss-120b ověřen živě 2026-12-19: český manga dialog
+  // se správným skloňováním, LLM kvalita zdarma bez karty.
+  // Reasoning modely (Qwen3.5-397B, Qwen3.6-27B) se SCHVÁLNĚ vynechávají - reasoning
+  // žere output tokeny a pro krátkou dávku bublin občas nevrátí finální content vůbec.
+  if (provider === "ovh") {
+    let sawRateLimit = false;
+    let sawError = false;
+    for (const model of OVH_TEXT_MODELS) {
+      const resp = await upstreamFetch(OVH_BASE_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          frequency_penalty: 0.3,
+          max_tokens: 4096,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: userContent },
+          ],
+        }),
+      });
+      if (!resp.ok) {
+        console.error(`ovh ${model} call failed`, resp.status, await resp.text());
+        if (resp.status === 429) sawRateLimit = true; else sawError = true;
+        continue;
+      }
+      const data = await resp.json();
+      const content: string = data?.choices?.[0]?.message?.content ?? "";
+      if (!content.trim()) {
+        console.error(`ovh ${model} returned empty content`);
+        sawError = true;
+        continue;
+      }
+      return { content, model };
+    }
+    // Všechny modely v rotaci selhaly. Když aspoň jeden 429, hlásíme rate limit -
+    // appka lane odstaví s backoffem místo marného opakování; jinak obecná chyba.
+    return {
+      content: null,
+      error: sawRateLimit ? "upstream_rate_limited" : sawError ? "upstream_error" : "upstream_error",
+    };
+  }
   if (provider === "cerebras") {
     if (!CEREBRAS_API_KEY) {
       console.error("CEREBRAS_API_KEY secret není nastavený na tomto projektu");
@@ -770,10 +850,11 @@ async function callChatCompletion(
 }
 
 async function handleGroq(payload: Record<string, unknown>, mode: "manga" | "novel"): Promise<Response> {
-  const provider: "groq" | "openrouter" | "cerebras" | "mistral" =
+  const provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh" =
     payload.provider === "openrouter" ? "openrouter"
     : payload.provider === "cerebras" ? "cerebras"
     : payload.provider === "mistral" ? "mistral"
+    : payload.provider === "ovh" ? "ovh"
     : "groq";
 
   const texts: unknown = payload.texts;
@@ -872,6 +953,187 @@ function isAuthenticatedUserJwt(token: string): boolean {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Vision OCR (mode "ocr") - eskalační stupeň nad ML Kit pro bloky, kde on-device
+// recognizer selhává (malé glyfy ~15px, hustá CJK sazba, roztroušená drama sazba,
+// nízká konfidence). Appka posílá crop regionu jako base64 + instrukční prompt,
+// proxy ho předá vision modelům ve stejném provider řetězci jako textový překlad.
+//
+// Klíčový rozdíl proti textovým cestám: OVH lane nepotřebuje ŽÁDNÝ klíč -
+// OVHcloud AI Endpoints je anonymní veřejné API (2 req/min per IP per model,
+// pro osobní čtení řádově dostatečné) a Qwen2.5-VL-72B-Instruct na něm je
+// uznávaný strop čínského OCR (produkčně ověřeno 2026-12-19 na yaoshenji cropu,
+// kde ML Kit halucinoval). Je to jediný lane, který funguje i když jsou všechny
+// ostatní klíče mrtvé nebo vyčerpané - proto v řetězci první.
+// ---------------------------------------------------------------------------
+
+/** Plochý náklad jednoho obrázku do denní znakové kvóty - aproximuje tokeny za image input. */
+const VISION_IMAGE_CHAR_COST = 2_000;
+
+/** Strop velikosti base64 payloadu obrázku (~1 MB raw). Appka cropy před odesláním škáluje. */
+const MAX_IMAGE_B64_CHARS = 1_400_000;
+
+// Prostředí/requesty na OCR jsou krátké - vision modely nemají dělat esej, ale přečíst text.
+const VISION_MAX_OUTPUT_TOKENS = 2_048;
+
+const OVH_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions";
+const OVH_VISION_MODEL = "Qwen2.5-VL-72B-Instruct";
+/**
+ * Rotace textových modelů pro provider "ovh" - pořadí podle ověřené české kvality
+ * (gpt-oss-120b živě ověřen 2026-12-19 jako nejlepší), každý má vlastní 2 req/min košík.
+ */
+const OVH_TEXT_MODELS = [
+  "gpt-oss-120b",
+  "DeepSeek-V4.1-Flash-1017",
+  "Meta-Llama-3_3-70B-Instruct",
+];
+const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
+const GEMINI_VISION_DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const OPENROUTER_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free";
+
+/** OpenAI-kompatibilní vision požadavek (OVH, Groq, OpenRouter sdílí tvar). */
+async function callOpenAiCompatibleVision(
+  url: string,
+  apiKey: string | null,
+  model: string,
+  prompt: string,
+  dataUrl: string,
+  extraHeaders: Record<string, string> = {},
+): Promise<Response> {
+  return await upstreamFetch(url, {
+    method: "POST",
+    headers: {
+      ...(apiKey ? { "Authorization": `Bearer ${apiKey}` } : {}),
+      "Content-Type": "application/json",
+      ...extraHeaders,
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.1,
+      max_tokens: VISION_MAX_OUTPUT_TOKENS,
+      messages: [{
+        role: "user",
+        content: [
+          { type: "image_url", image_url: { url: dataUrl } },
+          { type: "text", text: prompt },
+        ],
+      }],
+    }),
+  });
+}
+
+/** Čte text z OpenAI-kompatibilní odpovědi; prázdný string = upstream_empty. */
+function openAiVisionText(data: Record<string, unknown>): string {
+  const choices = data?.choices as Array<Record<string, unknown>> | undefined;
+  const message = choices?.[0]?.message as Record<string, unknown> | undefined;
+  return typeof message?.content === "string" ? message.content : "";
+}
+
+async function handleVisionOcr(payload: Record<string, unknown>): Promise<Response> {
+  const image: string = typeof payload.image === "string" ? payload.image : "";
+  const prompt: string = typeof payload.prompt === "string" ? payload.prompt : "";
+  const mediaType: string = typeof payload.mediaType === "string" ? payload.mediaType : "image/jpeg";
+  const provider = payload.provider === "gemini"
+    ? "gemini"
+    : payload.provider === "groq"
+    ? "groq"
+    : payload.provider === "openrouter"
+    ? "openrouter"
+    : "ovh";
+
+  if (!image || !prompt) return json({ text: "" }, 200);
+  if (image.length > MAX_IMAGE_B64_CHARS) return json({ text: "", error: "payload_too_large" }, 413);
+
+  // Chybějící klíč přeskočíme bez čerpání kvóty (stejný princip jako textová cesta).
+  // OVH klíč nepotřebuje vůbec - je to lane, který funguje i bez jakéhokoli secretu.
+  const missingKey = (provider === "gemini" && !GEMINI_API_KEY) ||
+    (provider === "groq" && !GROQ_API_KEY) ||
+    (provider === "openrouter" && !OPENROUTER_API_KEY);
+  if (missingKey) {
+    console.error(`vision: klíč pro providera "${provider}" není nastavený`);
+    return json({ text: "", error: "upstream_error" }, 200);
+  }
+
+  const charCount = prompt.length + VISION_IMAGE_CHAR_COST;
+  const { allowed, errored } = await checkQuota(charCount);
+  if (errored) return json({ text: "" }, 500);
+  if (!allowed) return json({ text: "", error: "daily_quota_exceeded" }, 429);
+
+  const dataUrl = `data:${mediaType};base64,${image}`;
+  let resp: Response;
+  let model: string;
+  let extractThink = false;
+
+  if (provider === "gemini") {
+    const requestedModel = typeof payload.model === "string" ? payload.model : "";
+    model = GEMINI_MODEL_PATTERN.test(requestedModel) ? requestedModel : GEMINI_VISION_DEFAULT_MODEL;
+    const geminiResp = await upstreamFetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+      {
+        method: "POST",
+        headers: { "x-goog-api-key": GEMINI_API_KEY, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{
+            role: "user",
+            parts: [
+              { inlineData: { mimeType: mediaType, data: image } },
+              { text: prompt },
+            ],
+          }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: VISION_MAX_OUTPUT_TOKENS },
+        }),
+      },
+    );
+    if (!geminiResp.ok) {
+      // Tělo jde přečíst jen jednou - nejdřív do proměnné, pak log i parsování retryDelay.
+      const bodyText = await geminiResp.text();
+      console.error("vision gemini call failed", geminiResp.status, bodyText);
+      const err = upstreamErrorCode(geminiResp.status);
+      if (shouldRefund(err)) await refundQuota(charCount);
+      return json({ text: "", error: err, retryAfterSeconds: retryDelaySecondsFromGeminiBody(bodyText) }, 200);
+    }
+    const data = await geminiResp.json();
+    const parts = data?.candidates?.[0]?.content?.parts;
+    const text: string = Array.isArray(parts)
+      ? parts.map((p: { text?: string }) => p.text ?? "").join("")
+      : "";
+    if (!text) {
+      console.error("vision gemini returned no text", data?.candidates?.[0]?.finishReason);
+      return json({ text: "", error: "upstream_empty" }, 200);
+    }
+    return json({ text, model }, 200);
+  } else if (provider === "groq") {
+    model = GROQ_VISION_MODEL;
+    resp = await callOpenAiCompatibleVision(
+      "https://api.groq.com/openai/v1/chat/completions", GROQ_API_KEY, model, prompt, dataUrl,
+    );
+    extractThink = true; // qwen modely občas vrací <think> úvahu před odpovědí
+  } else if (provider === "openrouter") {
+    model = OPENROUTER_VISION_MODEL;
+    resp = await callOpenAiCompatibleVision(
+      "https://openrouter.ai/api/v1/chat/completions", OPENROUTER_API_KEY, model, prompt, dataUrl,
+      { "HTTP-Referer": "https://github.com/morg1z/jiyu", "X-Title": "Jiyu" },
+    );
+  } else {
+    // OVH lane - anonymní, bez klíče. Žádný Authorization header.
+    model = OVH_VISION_MODEL;
+    resp = await callOpenAiCompatibleVision(OVH_BASE_URL, null, model, prompt, dataUrl);
+  }
+
+  if (!resp.ok) {
+    console.error(`vision ${provider} call failed`, resp.status, await resp.text());
+    const err = upstreamErrorCode(resp.status);
+    if (shouldRefund(err)) await refundQuota(charCount);
+    return json({ text: "", error: err, retryAfterSeconds: retryDelaySecondsFromHeader(resp) }, 200);
+  }
+
+  const data = await resp.json();
+  const raw = openAiVisionText(data);
+  const text = extractThink ? stripThinking(raw) : raw;
+  if (!text.trim()) return json({ text: "", error: "upstream_empty" }, 200);
+  return json({ text, model }, 200);
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
     return new Response(null, { headers: CORS_HEADERS });
@@ -885,9 +1147,16 @@ Deno.serve(async (req: Request) => {
 
   try {
     const declaredLength = Number(req.headers.get("content-length") ?? "0");
-    if (declaredLength > MAX_BODY_BYTES) return json({ translations: [], error: "payload_too_large" }, 413);
+    // Vision OCR payloady nesou base64 cropy - vyšší strop než textové překlady,
+    // které stejně hlídají vlastní znakové limity uvnitř handlerů.
+    const MAX_BODY_BYTES_VISION = 4_000_000;
+    if (declaredLength > MAX_BODY_BYTES_VISION) return json({ translations: [], error: "payload_too_large" }, 413);
     const payload = await req.json().catch(() => null);
     if (!payload) return json({ translations: [] }, 400);
+
+    if (payload.mode === "ocr") {
+      return await handleVisionOcr(payload);
+    }
 
     if (payload.mode === "gemini") {
       return await handleGemini(payload);

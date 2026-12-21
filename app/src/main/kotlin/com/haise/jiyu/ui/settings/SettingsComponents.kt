@@ -39,9 +39,13 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 /** Sdílená hlavička podstránek Nastavení - zpět + gradientní titulek, stejný styl jako hlavní obrazovka. */
 @Composable
@@ -65,7 +69,7 @@ internal fun SettingsSubScreenHeader(
         }
         Text(
             text = title,
-            style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+            style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
             modifier = Modifier.padding(start = 4.dp),
         )
     }
@@ -92,6 +96,11 @@ internal fun SelectorField(label: String, value: String, onValueChange: (String)
 
 @Composable
 internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
+    if (useGlassStyle) {
+        GlassHeading(title, Modifier.padding(bottom = 8.dp))
+        Column(Modifier.fillMaxWidth().glassPanel(RoundedCornerShape(16.dp))) { content() }
+        return
+    }
     Text(
         text = title.uppercase(),
         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),

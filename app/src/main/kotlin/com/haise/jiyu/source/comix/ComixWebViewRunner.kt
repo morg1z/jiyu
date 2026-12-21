@@ -36,6 +36,8 @@ interface ComixPageRunner {
         script: String,
         contentFilter: String? = null,
         timeoutMs: Long = 60_000L,
+        blockNetworkImages: Boolean = true,
+        tallViewport: Boolean = false,
     ): ComixCapture
 }
 
@@ -62,6 +64,8 @@ class ComixWebViewRunner @Inject constructor(
         script: String,
         contentFilter: String?,
         timeoutMs: Long,
+        blockNetworkImages: Boolean,
+        tallViewport: Boolean,
     ): ComixCapture = mutex.withLock {
         withTimeoutOrNull(timeoutMs) {
             withContext(Dispatchers.Main) {
@@ -72,6 +76,16 @@ class ComixWebViewRunner @Inject constructor(
                         cont.resumeWith(Result.failure(ComixCaptureException("WebView unavailable")))
                         return@suspendCancellableCoroutine
                     }
+                    // bez realnych rozmeru ma viewport 0x0 a virtualizovany reader
+                    // mountuje jen par pocatecnich stran (scroll je no-op). Pro pages
+                    // capture jeste viewport natahneme na 8x vysku - IntersectionObserver
+                    // virtualizace pak mountuje vsechny stranky najednou, protoze jsou
+                    // "vsechny videt", a scrollovat neni treba (headless scroll na
+                    // comix readeru overene nefunguje - scrollTop assignment je no-op).
+                    com.haise.jiyu.util.WebViewHardening.layoutOffscreen(
+                        webView,
+                        heightScale = if (tallViewport) 8 else 1,
+                    )
 
                     fun finish(result: ComixCapture?, error: String?) {
                         if (cont.isActive) {
@@ -107,7 +121,7 @@ class ComixWebViewRunner @Inject constructor(
                     val allowedHost = runCatching {
                         android.net.Uri.parse(url).host?.lowercase()
                     }.getOrNull()
-                    setup(webView, bridge)
+                    setup(webView, bridge, blockNetworkImages)
                     webView.webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(
                             view: WebView,
@@ -132,6 +146,27 @@ class ComixWebViewRunner @Inject constructor(
                             error: android.webkit.WebResourceError?,
                         ) {
                             if (request?.isForMainFrame == true) finish(null, "neterror: ${error?.description}")
+                        }
+
+                        override fun shouldInterceptRequest(
+                            view: WebView,
+                            request: android.webkit.WebResourceRequest,
+                        ): android.webkit.WebResourceResponse? {
+                            // Page-image CDN readeru ({prefix}.{domena}.site/hi/{token}):
+                            // skutecne bajty obrazku pri capture nepotrebujeme (URL
+                            // cteme z DOM), ale SPA ctecka potrebuje onload, jinak
+                            // drzi stranky v is-loading a nemountuje dalsi. Odpovime
+                            // 1x1 PNG - zadna datova cena, render pipeline bezi dal.
+                            val reqUrl = request.url?.toString() ?: return null
+                            return if (PAGE_IMAGE_CDN.matches(reqUrl)) {
+                                android.webkit.WebResourceResponse(
+                                    "image/png",
+                                    null,
+                                    java.io.ByteArrayInputStream(TRANSPARENT_PNG),
+                                )
+                            } else {
+                                null
+                            }
                         }
                     }
                     cont.invokeOnCancellation { webView.post { webView.destroy() } }
@@ -185,11 +220,16 @@ class ComixWebViewRunner @Inject constructor(
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setup(webView: WebView, bridge: ComixBridge) {
+    private fun setup(webView: WebView, bridge: ComixBridge, blockNetworkImages: Boolean = true) {
         com.haise.jiyu.util.WebViewHardening.applyDefaults(webView)
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
-        webView.settings.blockNetworkImage = true // obrazky stranky nepotrebujeme - setrime data
+        // obrazky stranky nepotrebujeme - setrime data. VYJIMKA: pages capture ctecky
+        // (blockNetworkImages=false) - reader mountuje dalsi stranky az po onload
+        // predchozich (rodic drzi tridu is-loading), blokovane obrazky by pipeline
+        // zasekly na prvnich par strankach. Naklady ale nesnasi uzivatel:
+        // page-image requesty odchytava shouldInterceptRequest a vraci 1x1 pixel.
+        webView.settings.blockNetworkImage = blockNetworkImages
         // SEC-2: cookies tretich stran nesmi - sdileny CookieManager by jinak cpal
         // cookies jineho hosta do subrequestu cizi domeny.
         com.haise.jiyu.util.WebViewHardening.blockThirdPartyCookies(webView)
@@ -217,6 +257,15 @@ class ComixWebViewRunner @Inject constructor(
 
     private companion object {
         const val POLL_MS = 400L
+
+        /** `^https://{prefix}.{domena}.site/hi/{token}` - rotujici CDN readeru comix. */
+        val PAGE_IMAGE_CDN = Regex("^https://[^/]+\\.site/hi/[A-Za-z0-9_-]+")
+
+        /** 1x1 transparentni PNG - nahrada page-image response pri capture. */
+        val TRANSPARENT_PNG: ByteArray = android.util.Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+            android.util.Base64.DEFAULT,
+        )
 
         /** Vloží skripty hned za <head> (nebo na začátek dokumentu) - musí běžet před skripty stránky. */
         fun inject(html: String, scripts: String): String {

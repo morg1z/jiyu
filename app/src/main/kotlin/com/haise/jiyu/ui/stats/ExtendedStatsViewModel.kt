@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.R
 import com.haise.jiyu.data.repository.MangaRepository
+import com.haise.jiyu.ui.library.dedupeCanonicalLibrary
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.util.report
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -52,6 +53,24 @@ sealed interface StatsExportState {
  * spadá pod "OTHER" (viz ComicK souhrn "Others"). */
 internal val KNOWN_TYPES = setOf("MANGA", "MANHWA", "MANHUA", "NOVEL")
 
+/** JIYU-22: nazvy FORMATU obsahu, ktere se v knihovnich genre sloupeccich objevuji
+ *  smichane se zanry (ComicK taxonomie nerozlisuje skupinu v slugu). Typ obsahu je
+ *  ve statistikach oddeleny (typeBreakdown), takze ze zanru filtrujeme. */
+internal val FORMAT_GENRE_NAMES = setOf(
+    "manga", "manhwa", "manhua", "comic", "comics", "novel", "novels", "webtoon",
+    "webtoons", "doujinshi", "oneshot", "one-shot", "light novel", "web novel",
+    "manga (jp)", "manhwa (kr)", "manhua (cn)",
+)
+
+/** JIYU-22: cesky format DD.MM. (drive "MM.DD" - prohozene poradi, bez tecky na konci).
+ *  Vstup je ISO `yyyy-MM-dd` klic z daily counts. Neparsujeme pres LocalDate - rez stringu
+ *  je deterministictejsi a levnejsi. */
+internal fun czechDayLabel(isoDay: String): String {
+    val parts = isoDay.split("-")
+    if (parts.size != 3) return isoDay
+    return "${parts[2]}.${parts[1]}."
+}
+
 @HiltViewModel
 class ExtendedStatsViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -77,20 +96,28 @@ class ExtendedStatsViewModel @Inject constructor(
             cal.time = today
             cal.add(Calendar.DAY_OF_YEAR, -29 + offset)
             val key = dbFmt.format(cal.time)
-            val label = key.substring(5).replace("-", ".")
-            label to (dailyMap[key] ?: 0)
+            czechDayLabel(key) to (dailyMap[key] ?: 0)
         }
 
         val genreMap = mutableMapOf<String, Int>()
         repository.getAllLibraryGenres().forEach { raw ->
             raw.split(",").forEach { g ->
                 val genre = g.trim()
-                if (genre.isNotBlank()) genreMap[genre] = (genreMap[genre] ?: 0) + 1
+                // JIYU-22: formaty (manga/manhwa/...) do zanrovych statistik nepatri -
+                // typ obsahu ma vlastni rozpad (typeBreakdown z contentType) a ComicK
+                // je v genre sluzich micha dohromady s opravdovymi zanry/themata.
+                if (genre.isNotBlank() && genre.lowercase() !in FORMAT_GENRE_NAMES) {
+                    genreMap[genre] = (genreMap[genre] ?: 0) + 1
+                }
             }
         }
         val topGenres = genreMap.entries.sortedByDescending { it.value }.take(12).map { it.key to it.value }
 
-        val library = repository.getAllLibraryManga()
+        // JIYU-35: rozpadove statistiky a celkovy pocet pocitaji kanonicka dila,
+        // ne edicni radky - dve edice tehoz titulu jsou v rozpadu jeden titul
+        // (reprezentant = ctena edice, viz dedupeCanonicalLibrary), jinak by
+        // "celkem v knihovne" nesedelo s canonical-aware pocitadlem v knihovne.
+        val library = dedupeCanonicalLibrary(repository.getAllLibraryManga())
         val statusBreakdown = library
             .groupBy { it.readingStatus ?: "UNSET" }
             .mapValues { it.value.size }
@@ -99,7 +126,10 @@ class ExtendedStatsViewModel @Inject constructor(
             .mapValues { it.value.size }
 
         _stats.value = ExtendedStats(
-            chaptersRead = repository.countLibraryReadChaptersDistinct(),
+            // JIYU-22: "Precteno kapitol" = skutecne cteci session v Jiyu (read_history),
+            // ne read-flagy z importu/manualniho oznaceni - ty progress meritka zobrazuji
+            // per-manga, ale statistika cetby ma popisovat cetbu.
+            chaptersRead = historyRepository.countDistinctReadChapters(),
             totalChaptersInLibrary = repository.countLibraryChaptersDistinct(),
             readingTimeMs = settings.totalReadingTimeMs.first(),
             readingStreak = settings.readingStreak.first(),

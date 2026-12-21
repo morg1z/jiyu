@@ -32,7 +32,12 @@ import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.db.entity.MangaNoteEntity
 import com.haise.jiyu.data.db.entity.MangaTagEntity
+import com.haise.jiyu.data.repository.DuplicateContentVerifier
 import com.haise.jiyu.data.repository.DuplicateMatch
+import com.haise.jiyu.data.repository.DuplicatePairKey
+import com.haise.jiyu.data.repository.DuplicateUnavailableReason
+import com.haise.jiyu.data.repository.DuplicateVerificationResult
+import com.haise.jiyu.data.repository.LogicalChapters
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.data.repository.chapterMatchKey
 import com.haise.jiyu.data.repository.englishOnlyChapters
@@ -63,7 +68,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -72,9 +79,10 @@ import com.haise.jiyu.util.report
 
 @HiltViewModel
 class MangaDetailViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     @param:dagger.hilt.android.qualifiers.ApplicationContext private val appContext: Context,
     private val repository: MangaRepository,
+    private val refresher: com.haise.jiyu.data.repository.LibraryRefresher,
     private val downloadQueue: DownloadQueue,
     private val translateQueue: com.haise.jiyu.translate.TranslateQueue,
     private val networkMonitor: NetworkMonitor,
@@ -94,11 +102,20 @@ class MangaDetailViewModel @Inject constructor(
     private val errorActionHandler: com.haise.jiyu.source.ErrorActionHandler,
     private val crossSourceSearch: CrossSourceSearch,
     private val trackerSyncCoordinator: com.haise.jiyu.data.tracking.TrackerSyncCoordinator,
+    private val chapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
+    private val duplicateVerifier: DuplicateContentVerifier,
 ) : ViewModel() {
 
     private val mangaId: String = checkNotNull(savedStateHandle["mangaId"])
 
     init {
+        // Načtení lokální cache výsledků obsahové verifikace duplicit (JIYU-36) –
+        // čistě lokální čtení z filesDir, nula sítě, žádné stahování stránek na pozadí.
+        viewModelScope.launch {
+            try { duplicateVerifier.preloadCache() } catch (e: Exception) {
+                e.report("detail:preloadDupVerifyCache")
+            }
+        }
         // Self-heal lastReadChapterId ukazujiciho na ne-EN radek (zapis z doby pred
         // EN preferenci) - namapuje se na EN radek tehoz cisla, jinak "Pokracovat"
         // i karta knihovny ukazuji spatnou kapitolu. Jednorazova DB operace.
@@ -160,13 +177,14 @@ class MangaDetailViewModel @Inject constructor(
             }
             _isRefreshing.value = true
             try {
-                val sManga = SManga(entity.sourceId, entity.url, entity.title, entity.coverUrl, entity.description, entity.status, contentType = entity.contentType)
-                repository.refreshChapters(mangaId, sManga)
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                _errorMessage.value = appContext.getString(R.string.detail_error_refresh_failed, e.toFriendlyMessage())
-                _errorAction.value = e.toErrorAction()
+                // Sdilena pipeline (JIYU-113): zamky dedupuji proti workeru - kdyz titul
+                // zrovna resi background sweep, nebudeme tahat dvakrat; vysledek dorazi
+                // reaktivne pres Room.
+                val result = refresher.refreshTitle(entity)
+                result.error?.let { e ->
+                    _errorMessage.value = appContext.getString(R.string.detail_error_refresh_failed, e.toFriendlyMessage())
+                    _errorAction.value = e.toErrorAction()
+                }
             } finally {
                 _isRefreshing.value = false
             }
@@ -208,6 +226,9 @@ class MangaDetailViewModel @Inject constructor(
         .distinctUntilChanged()
         .map { id -> id?.let { sourceManager.getById(it)?.name ?: it } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    /** Čitelný název libovolného zdroje - pro řádky alternativních vydání. */
+    fun sourceDisplayName(sourceId: String): String = sourceManager.getByIdSync(sourceId)?.name ?: sourceId
 
     // Galerie vsech historickych obalek - jen ComicK (viz ComicKSource.getCoverGallery
     // proc jinde nejde). null = jeste nenacteno, prazdny seznam = nacteno a fakt nic neni.
@@ -315,19 +336,17 @@ class MangaDetailViewModel @Inject constructor(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── Řazení + filtrování kapitol ───────────────────────────────────────────
-    private val _sortAscending = MutableStateFlow(false)
-    val sortAscending: StateFlow<Boolean> = _sortAscending.asStateFlow()
+    // JIYU-52: razeni/filtry seznamu kapitol persistovany v SavedStateHandle -
+    // preziji process death (klice jsou per nav-backstack-entry, tj. per-manga).
+    val sortAscending: StateFlow<Boolean> = savedStateHandle.getStateFlow("chapterSortAsc", false)
 
-    private val _chapterFilter = MutableStateFlow("")
-    val chapterFilter: StateFlow<String> = _chapterFilter.asStateFlow()
+    val chapterFilter: StateFlow<String> = savedStateHandle.getStateFlow("chapterQuery", "")
 
-    private val _statusFilter = MutableStateFlow("ALL")
-    val statusFilter: StateFlow<String> = _statusFilter.asStateFlow()
-    fun setStatusFilter(filter: String) { _statusFilter.value = filter }
+    val statusFilter: StateFlow<String> = savedStateHandle.getStateFlow("chapterStatusFilter", "ALL")
+    fun setStatusFilter(filter: String) { savedStateHandle["chapterStatusFilter"] = filter }
 
-    private val _selectedScanlator = MutableStateFlow<String?>(null)
-    val selectedScanlator: StateFlow<String?> = _selectedScanlator.asStateFlow()
-    fun setScanlator(s: String?) { _selectedScanlator.value = s }
+    val selectedScanlator: StateFlow<String?> = savedStateHandle.getStateFlow("chapterScanlator", null)
+    fun setScanlator(s: String?) { savedStateHandle["chapterScanlator"] = s }
 
     private val _rawChapters: Flow<List<ChapterEntity>> = repository.observeChapters(mangaId)
 
@@ -337,10 +356,10 @@ class MangaDetailViewModel @Inject constructor(
 
     val chapters: StateFlow<List<ChapterEntity>> = combine(
         _rawChapters,
-        _sortAscending,
-        _chapterFilter,
-        _statusFilter,
-        _selectedScanlator,
+        sortAscending,
+        chapterFilter,
+        statusFilter,
+        selectedScanlator,
     ) { list, asc, textFilter, statusFilter, scanlator ->
         var result = list
         if (textFilter.isNotBlank()) {
@@ -368,6 +387,104 @@ class MangaDetailViewModel @Inject constructor(
         if (asc) result.sortedBy { it.chapterNumber }
         else result.sortedByDescending { it.chapterNumber }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    // ── Logická kapitolová analýza (JIYU-30/36 integrace) ────────────────────
+    // Read-only report nad kanonickou grupou: krytí, mezery, kandidáti duplicit.
+    // Přepočet jen při STRUKTURÁLNÍ změně kapitol - read flag/lastPageRead se mění
+    // při každém čtení, analýzu neovlivňuje a u mega-seriálů je detekce duplicit
+    // kvadratická (běží na IO, ale zbytečné přepočty jsou nepřípustné). Změny v
+    // JINÝCH edicích grupy se sem nedostanou reaktivně - pokryté přepočtem při
+    // změně této edice a při znovuotevření detailu; mezery se ukazují z cache
+    // rychle a zpřesní se po prvním refreshi.
+    private val chapterStructure: Flow<List<ChapterStructureKey>> = _rawChapters.map { chs ->
+        chs.map {
+            ChapterStructureKey(it.id, it.chapterNumber, it.volume, it.scanlationGroup, it.name, it.pageCount, it.dateUpload)
+        }
+    }.distinctUntilChanged()
+
+    val chapterAnalysis: StateFlow<com.haise.jiyu.data.repository.LogicalChapters.Analysis?> =
+        chapterStructure
+            .mapLatest { structure ->
+                if (structure.isEmpty()) null
+                else try {
+                    chapterAnalyzer.analyze(mangaId)
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("detail:chapterAnalysis")
+                    null
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    // ── On-demand obsahová verifikace duplicit kapitol (JIYU-36) ─────────────
+    // Definitivní výsledky (ověřená duplicita / vyvráceno / neprůkazné) žijí v
+    // sdílené perzistentní cache [duplicateVerifier.cachedResults]; přechodné
+    // stavy nedostupnosti (offline degradace) drží jen tahle session mapa, aby
+    // šlo ověření zkusit znovu po návratu připojení.
+    private val _transientDuplicateResults =
+        MutableStateFlow<Map<DuplicatePairKey, DuplicateVerificationResult>>(emptyMap())
+    private val _verifyingDuplicatePairs = MutableStateFlow<Set<DuplicatePairKey>>(emptySet())
+    val verifyingDuplicatePairs: StateFlow<Set<DuplicatePairKey>> = _verifyingDuplicatePairs.asStateFlow()
+
+    val duplicateVerifications: StateFlow<Map<DuplicatePairKey, DuplicateVerificationResult>> =
+        combine(duplicateVerifier.cachedResults, _transientDuplicateResults) { cached, transient ->
+            transient + cached
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    /**
+     * Spustí on-demand multi-page obsahovou verifikaci kandidátského páru (JIYU-36).
+     * Výhradně na explicitní akci uživatele – nikdy se nevolá na pozadí a nikdy
+     * nemění čtenářský pokrok ani uživatelská data.
+     */
+    fun verifyDuplicateCandidate(candidate: LogicalChapters.DuplicationCandidate) {
+        val key = DuplicatePairKey.of(candidate)
+        if (key in _verifyingDuplicatePairs.value) return
+        viewModelScope.launch {
+            _verifyingDuplicatePairs.update { it + key }
+            try {
+                val result = duplicateVerifier.verify(candidate)
+                if (result is DuplicateVerificationResult.Unavailable) {
+                    _transientDuplicateResults.update { it + (key to result) }
+                } else {
+                    _transientDuplicateResults.update { it - key }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.report("detail:verifyDuplicate")
+                _transientDuplicateResults.update {
+                    it + (key to DuplicateVerificationResult.Unavailable(DuplicateUnavailableReason.FETCH_FAILED))
+                }
+            } finally {
+                _verifyingDuplicatePairs.update { it - key }
+            }
+        }
+    }
+
+    /** Edice kanonické grupy BEZ aktuální - pro sekci "Další vydání" (JIYU-35). */
+    val otherEditions: StateFlow<List<MangaEntity>> = manga.map { m ->
+        if (m == null) emptyList()
+        else try {
+            repository.getCanonicalEditions(mangaId).filter { it.id != mangaId }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("detail:otherEditions")
+            emptyList()
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Rozlišení mezery na konkrétní kapitolu v dané edici - pro akci gap řádku.
+     * Sdílená implementace [com.haise.jiyu.data.repository.resolveLogicalChapter]:
+     * EN-preferovaný řádek, celočíselná přednostně, jinak nejnižší díl (x.1),
+     * bonusy x.5+ vyloučeny. Čistě lokální DB dotaz, žádná síť.
+     */
+    suspend fun resolveGapChapter(editionId: String, logicalNumber: Int): ChapterEntity? {
+        val chs = repository.observeChapters(editionId).first()
+        return com.haise.jiyu.data.repository.resolveLogicalChapter(chs, logicalNumber)
+    }
 
     // ── Continue tlačítko ─────────────────────────────────────────────────────
     // Pozor na _rawChapters (NE filtrovaný `chapters`): aktivni text/status/scanlator
@@ -860,9 +977,9 @@ class MangaDetailViewModel @Inject constructor(
 
     // ── Akce ──────────────────────────────────────────────────────────────────
 
-    fun toggleSort() { _sortAscending.value = !_sortAscending.value }
+    fun toggleSort() { savedStateHandle["chapterSortAsc"] = !sortAscending.value }
 
-    fun setChapterFilter(query: String) { _chapterFilter.value = query }
+    fun setChapterFilter(query: String) { savedStateHandle["chapterQuery"] = query }
 
     fun markAllRead() {
         viewModelScope.launch {
@@ -990,16 +1107,8 @@ class MangaDetailViewModel @Inject constructor(
         }
     }
 
-    /** Označí kapitolu jako QUEUED a zařadí ji; když zařazení selže, vrátí ji zpět (jinak by zůstala viset ve frontě). */
-    private suspend fun queueDownload(chapter: ChapterEntity, mangaUrl: String) {
-        repository.setDownloadStatus(chapter.id, DownloadStatus.QUEUED)
-        try {
-            downloadQueue.enqueue(chapter, mangaUrl)
-        } catch (e: Exception) {
-            repository.setDownloadStatus(chapter.id, DownloadStatus.NOT_DOWNLOADED)
-            throw e
-        }
-    }
+    private suspend fun queueDownload(chapter: ChapterEntity, mangaUrl: String) =
+        downloadQueue.enqueueManual(repository, chapter, mangaUrl)
 
     fun downloadChapter(chapter: ChapterEntity) {
         if (chapter.sourceId == "comick") return
@@ -1013,6 +1122,10 @@ class MangaDetailViewModel @Inject constructor(
         val mangaUrl = manga.value?.url ?: return
         viewModelScope.launch {
             chapters.value
+                // JIYU-38: sdilena EN politika - cizojazycne radky strict ctecka neotevre,
+                // stahovat je je plytvani datama/mistom. Jednojazycne zdroje (null jazyk)
+                // filtr propuští beze zmeny.
+                .englishOnlyChapters()
                 .filter { it.downloadStatus == DownloadStatus.NOT_DOWNLOADED || it.downloadStatus == DownloadStatus.ERROR }
                 .filter { it.sourceId != "comick" }
                 .forEach { chapter ->
@@ -1025,6 +1138,7 @@ class MangaDetailViewModel @Inject constructor(
         val mangaUrl = manga.value?.url ?: return
         viewModelScope.launch {
             chapters.value
+                .englishOnlyChapters() // JIYU-38 - viz downloadAll
                 .filter { !it.read && (it.downloadStatus == DownloadStatus.NOT_DOWNLOADED || it.downloadStatus == DownloadStatus.ERROR) }
                 .filter { it.sourceId != "comick" }
                 .forEach { chapter ->
@@ -1055,6 +1169,7 @@ class MangaDetailViewModel @Inject constructor(
                 ids,
                 settings.targetLanguage.first(),
                 settings.sourceLanguage.first(),
+                settings.sfxTranslationMode.first(),
             )
         }
     }
@@ -1275,6 +1390,17 @@ internal fun isNotFoundError(e: Throwable): Boolean =
  * "Pokračovat 131" - remote progress.number je poslední přečtená, ne další).
  * Když za ní nic nepřečteného není, vrátí se poslední kapitola (dočtená série).
  */
+/** Strukturální fingerprint kapitoly pro distinctUntilChanged - bez read stavů. */
+private data class ChapterStructureKey(
+    val id: String,
+    val number: Float,
+    val volume: String?,
+    val scanlator: String?,
+    val name: String,
+    val pageCount: Int,
+    val dateUpload: Long,
+)
+
 internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String?): ChapterEntity? {
     if (rawChs.isEmpty()) return null
     // Jen EN-oteviratelne radky (resolver na ne-EN odpovi errorem); fallback na plny

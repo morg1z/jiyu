@@ -9,6 +9,10 @@ import com.haise.jiyu.source.hostednovel.HostedNovelSource
 import com.haise.jiyu.source.mangadenizi.MangaDeniziSource
 import com.haise.jiyu.source.manhuabuddy.ManhuaBuddySource
 import com.haise.jiyu.source.woopread.WoopReadSource
+import com.haise.jiyu.source.wuxiaworld.WuxiaWorldSource
+import com.haise.jiyu.source.wuxiaworldsite.WuxiaWorldSiteSource
+import com.haise.jiyu.source.elftoon.ElfToonSource
+import com.haise.jiyu.source.domscraper.WebViewDomScraper
 import com.haise.jiyu.source.dynasty.DynastySource
 import com.haise.jiyu.source.hitomi.HitomiSource
 import com.haise.jiyu.source.comix.ComixSource
@@ -17,6 +21,7 @@ import com.haise.jiyu.source.mangago.MangagoSource
 import com.haise.jiyu.source.asurascans.AsuraScansSource
 import com.haise.jiyu.source.flamecomics.FlameComicsSource
 import com.haise.jiyu.source.comic.BatCaveSource
+import com.haise.jiyu.source.comichubfree.ComicHubFreeSource
 import com.haise.jiyu.source.comic.ComicBookPlusSource
 import com.haise.jiyu.source.comic.ReadFreeComicsOnlineSource
 import com.haise.jiyu.source.comicskingdom.ComicsKingdomSource
@@ -159,6 +164,7 @@ class SourceManager @Inject constructor(
     comicBookPlusSource: ComicBookPlusSource,
     readFreeComicsOnlineSource: ReadFreeComicsOnlineSource,
     batCaveSource: BatCaveSource,
+    comicHubFreeSource: ComicHubFreeSource,
     comicsKingdomSource: ComicsKingdomSource,
     globalComixSource: GlobalComixSource,
     royalRoadSource: RoyalRoadSource,
@@ -197,6 +203,8 @@ class SourceManager @Inject constructor(
     hostedNovelSource: HostedNovelSource,
     manhuaBuddySource: ManhuaBuddySource,
     woopReadSource: WoopReadSource,
+    elfToonSource: ElfToonSource,
+    webViewDomScraper: WebViewDomScraper,
     mangaDeniziSource: MangaDeniziSource,
     likeMangaSource: LikeMangaSource,
     hachirawSource: HachirawSource,
@@ -265,7 +273,6 @@ class SourceManager @Inject constructor(
     private val jsRunner: com.haise.jiyu.util.WebViewJsRunner,
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val _cache = MutableStateFlow<List<MangaSource>>(emptyList())
 
     // Rozšířený katalog webů na šablonách Madara/MangaThemesia (viz CommunitySources).
     private val communitySources: List<MangaSource> = com.haise.jiyu.source.community.CommunitySources.build(client, jsRunner)
@@ -329,6 +336,7 @@ class SourceManager @Inject constructor(
         comicBookPlusSource,
         readFreeComicsOnlineSource,
         batCaveSource,
+        comicHubFreeSource,
         comicsKingdomSource,
         globalComixSource,
         royalRoadSource,
@@ -358,8 +366,10 @@ class SourceManager @Inject constructor(
         // MadaraSource.kt byl po tomto zjištění zase odstraněn (nepoužitá
         // komplexita, nikam jinam se nehodí).
         // Adult manhwa agregator (audit 2026-11 - katalog dominantne 18+ manhwa).
+        // Žánrová taxonomie je pod /manga-genre/{slug}/ (ověřeno živě 2026-12-15: 46 žánrů,
+        // dříve vypnuto kvůli výchozímu tagPrefix="genre").
         MadaraSource("manhuaplus",    "Manhuaplus",         "https://manhuaplus.com",       client, contentTypeOverride = "MANHUA", isAdultOverride = true,
-            supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            tagPrefix = "manga-genre",
         ),
         // ── Manhwa scanlation skupiny ────────────────────────────────────────
         // Adult manhwa agregator (audit 2026-11).
@@ -372,13 +382,14 @@ class SourceManager @Inject constructor(
         MadaraSource("manhwanex",     "ManhwaNex",          "https://manhwanex.com",        client, contentTypeOverride = "MANHWA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
-        // wuxiaworldsite: audit 2026-07-27 zjistil, ze vychozi "/manga/page/N/"
-        // archiv vraci 404 - web ma vlastni taxonomy slug pro novely.
-        MadaraSource(
-            "wuxiaworldsite", "Wuxiaworld.site", "https://wuxiaworld.site", client,
-            contentTypeOverride = "NOVEL",
-            popularUrl = { root, page, orderby -> "$root/novels-list/page/$page/?m_orderby=$orderby" },
-        ),
+        // Wuxiaworld Lite (lite.wuxiaworld.com) — oficiální odlehčený SSR katalog vydavatele
+        // Kakao/Wuxiaworld (nesouvisí se scraper klonem wuxiaworldsite výše).
+        // Globální hledání zapnuto (includeInGlobalSearch = true): rychlé SSR (~80-160 ms, bez CF).
+        WuxiaWorldSource(client),
+        // wuxiaworldsite: web presel z WordPress Madara (/novels-list/page/1/ -> 404)
+        // na Next.js App Router (/novels-list, /novel/{slug}/chapters?page=N,
+        // div.content-rendered p) - viz WuxiaWorldSiteSource (id zustava stejne).
+        WuxiaWorldSiteSource(client),
         // "demonscans" (demonscans.net) odstraneno 2026-07-24 - domena uplne prestala
         // existovat (DNS nerozresolvuje), nahrazeno DemonicScansSource (jiny tym/branding,
         // vlastni sablona - viz komentar ve tride).
@@ -432,9 +443,21 @@ class SourceManager @Inject constructor(
         ),
         MadaraSource("mangazin", "Mangazin", "https://mangazin.org", client, contentTypeOverride = "MANHUA", selectors = MadaraSelectors(commentStyle = MadaraCommentStyle.WPDISCUZ),
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            isBroken = true, brokenReason = "Domena mangazin.org je mrtva (NXDOMAIN, audit 2026-12)",
         ),
         // Cocomic - yaoi/BL web s dominantne explicitnim katalogem (audit 2026-11).
-        MadaraSource("cocomic",       "Cocomic",            "https://cocomic.co",           client, contentTypeOverride = "MANHWA", isAdultOverride = true,
+        // 2026-12: vlastni Madara child theme (article.asura-card, .asura-chap-card,
+        // div.asura-stream-images img), vyhledavani dal pouziva .c-tabs-item__content.
+        MadaraSource(
+            "cocomic", "Cocomic", "https://cocomic.co", client,
+            selectors = MadaraSelectors(
+                listItem = "article.asura-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "a.asura-card-title, .post-title a, a[href]",
+                description = "div.asura-synopsis-content, div.summary__content, div.description-summary",
+                chapterList = ".asura-chap-card, li.wp-manga-chapter",
+                pageImage = "div.asura-stream-images img, div.reading-content img, div.page-break img",
+            ),
+            contentTypeOverride = "MANHWA", isAdultOverride = true,
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
         // MangaGG - dominantne adult manhwa agregator (audit 2026-11).
@@ -467,11 +490,10 @@ class SourceManager @Inject constructor(
         MadaraSource(
             "lilymanga", "Lilymanga", "https://lilymanga.net", client,
             contentTypeOverride = "MANGA",
-            // "/gl/page/1/" web 301->"/gl/" a ta s query parametry serverove chybuje
-            // (HTTP 500 - audit 2026-11). Strana 1 proto jde na "/gl/?m_orderby=",
-            // "/gl/page/N/" az od strany 2.
+            // "/gl/" ignoriuje strankovani i m_orderby (vraci identicky obsah - Faze 2
+            // 2026-12-15); aktivni archiv "/ys/" paginuje i radi (views/latest) spravne.
             popularUrl = { root, page, orderby ->
-                if (page <= 1) "$root/gl/?m_orderby=$orderby" else "$root/gl/page/$page/?m_orderby=$orderby"
+                if (page <= 1) "$root/ys/?m_orderby=$orderby" else "$root/ys/page/$page/?m_orderby=$orderby"
             },
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
@@ -481,15 +503,13 @@ class SourceManager @Inject constructor(
         // uploadera, web běží na jiném WP pluginu (wp-theme-init-manga).
         // Vyžadovalo by vlastní MangaSource, viz project_jiyu_american_comics_audit
         // / manga source audit poznámky - zatím nepřidáno.
-        // Manhwaz odstraneno 2026-08-24 - manhwaz.com neodpovida (TCP timeout, overeno
-        // curlem i realnym prohlizecem) - server je nedostupny, ne bot-detekce.
+        // Manhwaz (manhwaz.com): 2026-08-24 odstraněno kvůli TCP timeoutu, 2026-12-15
+        // obnoveno jako ext:manhwaz v CommunitySources (inGlobalSearch = false).
         // ── Francouzské zdroje 🇫🇷 ──────────────────────────────────────────
         japscanSource,
-        // animesama: doména anime-sama.fr mrtvá, přesunuto na anime-sama.to.
-        // Web byl kompletně přepsán a seznam kapitol/stránek se negeneruje
-        // ve statickém HTML - AnimeSamaSource proto místo Jsoup selektorů
-        // volá interní JSON API webu (/s2/scans/get_nb_chap_et_img.php),
-        // kterou používá jeho vlastní JS reader. Viz komentář u třídy.
+        // animesama: doména přesunuta z anime-sama.to (dříve .fr) na anime-sama.tv
+        // (2026-12-15); katalog je SSR (div.as-carte.as-carte-oeuvre, type[]=Scans),
+        // seznam kapitol/stránek čte interní JSON API (/s2/scans/get_nb_chap_et_img.php).
         animeSamaSource,
         scanVFSource,
         // ── Španělské a portugalské zdroje 🇪🇸🇧🇷 ──────────────────────────
@@ -510,7 +530,7 @@ class SourceManager @Inject constructor(
         mangaDotNetSource,
         kaliScanSource,
         mangaCloudSource,
-        MangaThemesiaSource("galaxymanga", "Galaxy Manga", "https://galaxymanga.io", client, contentTypeOverride = "MANHWA"),
+        MangaThemesiaSource("galaxymanga", "Galaxy Manga", "https://galaxymanga.io", client, contentTypeOverride = "MANHWA", isBroken = true, brokenReason = "Domena galaxymanga.io je mrtva (NXDOMAIN); .org zije, ale je za JS vyzvou Joken (audit 2026-12)"),
         kuraMangaSource,
         // ── Novely (nový vlastní scraping) ───────────────────────────────────
         // LightNovelWorld odstraneno 2026-08-24 - web se oficialne zavrel a presunul
@@ -551,7 +571,7 @@ class SourceManager @Inject constructor(
         // Hive Scans (hivescans.com) prebrandovano 2026-07-26 na hivetoons.org -
         // kompletni redesign (Astro + schema.org microdata), viz HiveToonsSource.
         hiveToonsSource,
-        // MangaWorld (IT, mangaworld.ac -> mangaworld.mx) nikdy nebylo Madara -
+        // MangaWorld (IT, mangaworld.mx -> mangaworld.me, 2026-12-15) -
         // vlastni Laravel frontend, viz MangaWorldSource.
         mangaWorldSource,
         // Void Scans (voidscans.net) - maly staticky Hugo web, nikdy nebyl Madara.
@@ -563,13 +583,16 @@ class SourceManager @Inject constructor(
         // WoopRead (woopread.com) - textovy light-novel web, vlastni Next.js
         // App Router frontend, nikdy nebyl Madara.
         woopReadSource,
+        // ElfToon (elftoon.com) - Next.js CSR web s internim JSON API
+        // (/api/series) a SSR detaily/kapitolami; stranky v RSC payloadu.
+        elfToonSource,
         // MangaDenizi (mangadenizi.net, TR) - nikdy nebylo Madara. Nuxt SPA bez
         // dat ve statickem HTML, ale ma plne funkcni interni REST API (viz
         // komentar u tridy) - vcetne rozskladani zamichanych "tiled-v1"
         // dlazdic, viz TileScramble/TileScrambleBitmap.
         mangaDeniziSource,
-        // LikeManga (likemanga.ink) - vlastni sablona (ne Madara), kapitoly
-        // strankovane pres AJAX (load_list_chapter), obrazky na like.mgread.io.
+        // LikeManga (likemanga.ink -> mgread.io, 2026-12-15) - WP init-manga
+        // sablona + REST /wp-json/initmanga/v1/chapters, obrazky na mg.mgread.io.
         likeMangaSource,
         // (MangaGeko odstranen 2026-10: mangageko.com je zaparkovana domena -
         // parklogic.com redirect skript, zadny manga obsah.)
@@ -723,13 +746,14 @@ class SourceManager @Inject constructor(
             contentTypeOverride = "MANGA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
         ),
-        // Nyanu Kafe (nyanukafe.com) - stejna sdilena sablona jako Timeless Toons/Genz
-        // Toons (cdn.meowing.org, overeno zive primo v JS webu), maly katalog (6 serii).
-        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client),
-        // Asmodeus Scans / Asmotoon (asmotoon.com) - stejna sdilena sablona jako Timeless
-        // Toons/Genz Toons/Nyanu Kafe (cdn.meowing.org, overeno zive - tags atribut,
-        // #expand_content, img[uid] na kapitolach). Vetsi katalog (225 titulu).
-        MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client),
+        // Nyanu Kafe (nyanukafe.com) - LEGACY generace meowing sablony (/library/,
+        // /series/{hash}/, img[uid] stranky v SSR u free kapitol; paid chapters zamcene).
+        // Maly katalog (6 serii). Detekce generace je automaticke v MeowingToonsSource.
+        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper),
+        // Asmodeus Scans / Asmotoon (asmotoon.com) - NEW generace meowing sablony
+        // (/recently-updated ru-card listing, /{slug} detail, chapters fragment endpoint).
+        // Vetsi katalog (225 titulu).
+        MeowingToonsSource("asmotoon", "Asmodeus Scans", "https://asmotoon.com", client, webViewDomScraper),
         // Spider Scans (spiderscans.xyz) - bespoke web, vlastni trida. Maly katalog
         // (5 titulu, overeno zive), ale zanrovy filtr i fulltextove hledani funkcni.
         spiderScansSource,
@@ -886,6 +910,11 @@ class SourceManager @Inject constructor(
         // ktery uz je samostatny funkcni zdroj "kaynscans" - duplicita.)
         // Ken Scans presunuto na kencomics.com 2026-08-24 - kenscans.org presmerovava
         // (overeno zive), ale primy zapis odolnejsi nez spolehani na redirect.
+        // Faze 3 triaz (2026-12-15): web presel z Astro VComicsSource na Next.js;
+        // katalog/detail maji SSR RSC, ale ctecka (/manga/{slug}/chapter-N) je prazdny
+        // Suspense CSR shell a cele cteckove API (/api/v1/series, /api/v1/chapters/{id})
+        // vraci tvrdy Cloudflare WAF HTTP 403 ("Attention Required!"). V inventuri
+        // reklasifikovano jako CLOUDFLARE (cf_403_waf).
         VComicsSource("kenscans", "Ken Scans", "https://kencomics.com", client),
         // (Hades Scans odstranen 2026-10: hadesscans.com vraci jen maintenance
         // stranku - mrtvy web.)
@@ -927,7 +956,13 @@ class SourceManager @Inject constructor(
         // Lagoon Scans - MangaThemesia jako Thunderscans, jen jina info-karta
         // (table.infotable misto div.imptdt), viz komentar ve tride.
         // Lagoon: "/manga/page/2/?order=" vrací stále stránku 1 (ověřeno živě) - stránkování funguje jen přes "?page=N".
-        MangaThemesiaSource("lagoonscans", "Lagoon Scans", "https://lagoonscans.com", client, hasChapterComments = true),
+        // Lagoon Scans - domena presunuta z lagoonscans.com (dnes landing stranka)
+        // na lagoonscans.net (Faze 2, 2026-12-15 - opravuje vyhledavani /?s= i legacy URL).
+        MangaThemesiaSource(
+            "lagoonscans", "Lagoon Scans", "https://lagoonscans.net", client,
+            hasChapterComments = true,
+            legacyHosts = setOf("lagoonscans.com", "www.lagoonscans.com"),
+        ),
         // ManhuaNext - genuine nezmeneny Madara, zadny prepis netreba.
         MadaraSource("manhuanext", "ManhuaNext", "https://manhuanext.com", client, contentTypeOverride = "MANHUA", selectors = MadaraSelectors(commentStyle = MadaraCommentStyle.WPDISCUZ),
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
@@ -938,8 +973,8 @@ class SourceManager @Inject constructor(
         // NEPRIDAN ZVLAST - puvodni domena manhwafreak.com uz vubec neexistuje
         // (rebranding potvrzen i mimo appku), skupina ted zije pod Utoon (utoon.us),
         // ktery uz appka ma.
-        MeowingToonsSource("timelesstoons", "Timeless Toons", "https://timelesstoons.org", client),
-        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.org", client),
+        MeowingToonsSource("timelesstoons", "Timeless Toons", "https://timelesstoons.net", client, webViewDomScraper),
+        MeowingToonsSource("genztoons", "Genz Toons", "https://genztoons.net", client, webViewDomScraper),
         // Dusk Scans (duskscans.com) VYNECHÁN - plne klientsky renderovana Next.js
         // App Router aplikace (React Server Components), zadny obsah ani API
         // endpoint viditelny ve staticky stazenem HTML (overeno zive) - vyzadovalo
@@ -973,6 +1008,11 @@ class SourceManager @Inject constructor(
             languageOverride = "es", // obsah je spanelsky (overeno zive - html lang="es")
             popularUrl = { root, page, orderby -> "$root/son/page/$page/?m_orderby=$orderby" },
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            // Docasna domena j5z.xyz prestala zit - presmerovava na facebook.com
+            // (service shutdown, inventura JIYU-61 2026-07). Zdroj zustava registrovan
+            // kvuli existujicim knihovnim zaznamum, ale je oznacen jako mrtvy.
+            isBroken = true,
+            brokenReason = "Sluzba ukoncena - samurai.j5z.xyz presmerovava na facebook.com (inventura JIYU-61 2026-07)",
         ),
         // mangademon.com i mangademon.org VYNECHANY - oba stejny skodlivy ad-fraud
         // "Redirecting..." vzor jako drivejsi nalezy (mangayabu.top, kaiscans.org):
@@ -1014,6 +1054,11 @@ class SourceManager @Inject constructor(
         // obsah (jen par odkazu na CIZI blogspot ucty s kapitolami) - neni co
         // strukturovane scrapovat z jednoho zdroje.
     )
+
+    // JIYU-105: staticky katalog je pocatecni hodnota, ne emptyList - Browse tak neukazuje
+    // kratce po startu falesne prazdny seznam zdroju, dokud Room nedoda custom zdroje.
+    // Async merge v kolektoru nize jen doplni custom/community polozky.
+    private val _cache = MutableStateFlow<List<MangaSource>>(staticSources + communitySources + novelCommunitySources)
 
     init {
         // Uživatelská "zrcadla": původní host zdroje (z homepageUrl) -> nový host, ten pak přepisuje

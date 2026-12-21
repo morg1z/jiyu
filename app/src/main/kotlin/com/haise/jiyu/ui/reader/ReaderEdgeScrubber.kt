@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.haise.jiyu.ui.theme.Accent
 
 /**
  * Uzká vertikální linka u levého okraje čtečky - indikátor pozice v kapitole a
@@ -75,7 +76,7 @@ fun ReaderEdgeScrubber(
     // Behem scrubu linka ukazuje pozici PRSTE (ne aktualni stranku) - jinak by
     // pri zpozdenem scrollu linka "skakala" za prstem a poutala pozornost.
     val shownFraction = (if (scrubbing) dragFraction else progress).coerceIn(0f, 1f)
-    val accent = Color(0xFF8B5CF6)
+    val accent = Accent
 
     Box(
         modifier = modifier

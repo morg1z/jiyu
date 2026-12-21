@@ -131,52 +131,184 @@ internal fun mergeNearbyLines(
         }
     }
 
-    return lines.indices.groupBy { find(it) }.map { (_, idxs) ->
+    return lines.indices.groupBy { find(it) }.flatMap { (_, idxs) ->
         val members = idxs.map { lines[it] }
-        // Svislé sloupce se řadí ZPRAVA DOLEVA (japonské pořadí čtení), vodorovné řádky
-        // shora dolů jako dosud. Bez toho by se text bubliny složil pozpátku a model by
-        // dostal větu s prohozenými částmi.
         val vertical = members.all { it.isVertical }
-        val group = if (vertical) {
-            members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
+        // Roztrousene vykrky/captiony na dramaticke strance: tranzitivni union-find spoji
+        // maly caption s velkym vykrilkem do jedne skupiny, protoze kazdy par zvlast je
+        // geometricky blizko. Kdyz se vyskové clustery radku v Y PROPLATAJI (maly, velky,
+        // maly - na rozdil od zdurazneneho prvniho slova vety, kde je jeden velky radek
+        // navrchu a pak same male), nejde o jednu bublinu - rozdelit na clustery zvlast,
+        // at kazdy preklad vstupuje jako souvisly text (Chainsaw Man ch.5 finale gulas).
+        val subGroups = if (!vertical && members.size >= STRUCTURED_FIELD_MIN_LINES) {
+            splitInterleavedHeightClusters(members)
         } else {
-            members.sortedWith(compareBy({ it.topF }, { it.leftF }))
+            listOf(members)
         }
-        // Svisle sazenym sloupcum (japonstina) je "vyska" na jinou notu nez sirka - pomer
-        // vysek by tam nedaval smysl. Struktura poli se navic tyka jen vodorovneho letteringu
-        // (herni UI boxy), takze u sloupcu se poznamka o strukturovanych polich neresi vubec.
-        val heights = if (vertical) emptyList() else group.map { it.bottomF - it.topF }
-        val minHeight = heights.minOrNull() ?: 0f
-        val maxHeight = heights.maxOrNull() ?: 0f
-        val isStructuredFields = !vertical && group.size >= STRUCTURED_FIELD_MIN_LINES && minHeight > 0f &&
-            (maxHeight / minHeight) >= STRUCTURED_FIELD_HEIGHT_RATIO
-        if (isStructuredFields) onStructuredFieldMerge(maxHeight / minHeight)
-        val joiner = if (isStructuredFields) "\n" else " "
-        RawTextBlock(
-            text = group.joinToString(joiner) { it.text },
-            leftF = group.minOf { it.leftF },
-            topF = group.minOf { it.topF },
-            rightF = group.maxOf { it.rightF },
-            bottomF = group.maxOf { it.bottomF },
-            lineCount = group.size,
-            isVertical = vertical,
-            // Prumer vysky JEDNOTLIVYCH puvodnich radku (kazdy prvek "lines" je jeste jeden
-            // radek z ML Kit, pred timhle slouceni) - NE vyska cele sloucene bubliny. Zaklad
-            // pro "nativni" velikost pisma, kterou se render pokusi napodobit - viz
-            // [TranslatedBlock.nativeLineHeightF].
-            //
-            // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA: velikost písma určuje
-            // to, jak je sloupec široký, kdežto jeho výška říká jen, kolik znaků v něm je.
-            // Bez tohohle rozlišení by render u svislé bubliny odvodil velikost písma z délky
-            // celého sloupce a nasadil obří text.
-            nativeLineHeightF = if (vertical) {
-                group.map { it.rightF - it.leftF }.average().toFloat()
-            } else {
-                group.map { it.bottomF - it.topF }.average().toFloat()
-            },
-        )
+        subGroups.map { sub -> buildMergedBlock(sub, vertical, onStructuredFieldMerge) }
     }
 }
+
+/**
+ * Rozdeli radky skupiny podle vyskovych clusteru, POKUD se clustery v poradi osy Y
+ * proplataji. Nerusime "blocky" rozlozeni - zduraznene prvni slovo vety (velky radek
+ * navrchu, pod nim same male) nebo stat-box (pole pod sebou) zustanou jednim blokem.
+ *
+ * Clustering: razeni sestupne podle vysky, greedy - radek patri do clusteru, kdyz je
+ * jeho vyska aspon [HEIGHT_CLUSTER_RATIO] nasobkem nejvetsiho v clusteru. Proplatanost:
+ * seradit radky podle topF a spocitat prechody clusteru - "blocky" rozlozeni ma nejvys
+ * (pocetClusteru - 1) prechodu, proplatene ma vyrazne vic.
+ *
+ * @return seznam podskupin - bud puvodni jedna skupina (nesplit), nebo clustery zvlast.
+ */
+private fun splitInterleavedHeightClusters(members: List<RawTextBlock>): List<List<RawTextBlock>> {
+    val byHeight = members.sortedByDescending { it.bottomF - it.topF }
+    val clusterOf = HashMap<RawTextBlock, Int>()
+    val clusterMax = ArrayList<Float>()
+    for (line in byHeight) {
+        val h = line.bottomF - line.topF
+        var assigned = -1
+        for (c in clusterMax.indices) {
+            if (h >= clusterMax[c] * HEIGHT_CLUSTER_RATIO) { assigned = c; break }
+        }
+        if (assigned < 0) {
+            assigned = clusterMax.size
+            clusterMax += h
+        }
+        clusterOf[line] = assigned
+    }
+    if (clusterMax.size < 2) return listOf(members)
+
+    val clusters = members.groupBy { clusterOf.getValue(it) }.values
+    // Split jen kdyz aspon DVA clustery maji 2+ radky - stat-box ("popisek/JMENO/podtitul")
+    // ma vyskovy vzor maly-velky-maly, ale velky cluster je jednoradkovy a zduraznene prvni
+    // slovo vety je take jeden velky radek; obojí ma zustat jednim blokem. Roztrousene
+    // drama sazby (caption strip proti vice-radkovemu vykrku) maji vice radku v obou
+    // populacich - a ty se v Y stridaji, takze by se text prolhl.
+    if (clusters.count { it.size >= 2 } < 2) return listOf(members)
+
+    val byY = members.sortedBy { it.topF }
+    var transitions = 0
+    for (i in 1 until byY.size) {
+        if (clusterOf[byY[i]] != clusterOf[byY[i - 1]]) transitions++
+    }
+    // "Blocky" rozlozeni (vsechny radky jednoho clusteru pohromade v Y) je neškodne -
+    // kazda veta zustava souvisla. Split jen pri alternaci (2+ prechodu).
+    if (transitions < 2) return listOf(members)
+
+    return clusters.toList()
+}
+
+/** Radek patri do vyskového clusteru, kdyz ma aspon tolikrat vysku nejvetsiho radku v nem. */
+private const val HEIGHT_CLUSTER_RATIO = 0.62f
+
+/** Slozi finální RawTextBlock z radku jedne (pod)skupiny - text, box, metrika. */
+private fun buildMergedBlock(
+    members: List<RawTextBlock>,
+    vertical: Boolean,
+    onStructuredFieldMerge: (Float) -> Unit,
+): RawTextBlock {
+    // Svislé sloupce se řadí ZPRAVA DOLEVA (japonské pořadí čtení), vodorovné řádky
+    // shora dolů jako dosud. Bez toho by se text bubliny složil pozpátku a model by
+    // dostal větu s prohozenými částmi.
+    val group = if (vertical) {
+        members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
+    } else {
+        orderHorizontalByLobes(members)
+    }
+    // Svisle sazenym sloupcum (japonstina) je "vyska" na jinou notu nez sirka - pomer
+    // vysek by tam nedaval smysl. Struktura poli se navic tyka jen vodorovneho letteringu
+    // (herni UI boxy), takze u sloupcu se poznamka o strukturovanych polich neresi vubec.
+    val heights = if (vertical) emptyList() else group.map { it.bottomF - it.topF }
+    val minHeight = heights.minOrNull() ?: 0f
+    val maxHeight = heights.maxOrNull() ?: 0f
+    val isStructuredFields = !vertical && group.size >= STRUCTURED_FIELD_MIN_LINES && minHeight > 0f &&
+        (maxHeight / minHeight) >= STRUCTURED_FIELD_HEIGHT_RATIO
+    if (isStructuredFields) onStructuredFieldMerge(maxHeight / minHeight)
+    val joiner = if (isStructuredFields) "\n" else " "
+    return RawTextBlock(
+        text = group.joinToString(joiner) { it.text },
+        leftF = group.minOf { it.leftF },
+        topF = group.minOf { it.topF },
+        rightF = group.maxOf { it.rightF },
+        bottomF = group.maxOf { it.bottomF },
+        lineCount = group.size,
+        isVertical = vertical,
+        // Prumer vysky JEDNOTLIVYCH puvodnich radku (kazdy prvek "lines" je jeste jeden
+        // radek z ML Kit, pred timhle slouceni) - NE vyska cele sloucene bubliny. Zaklad
+        // pro "nativni" velikost pisma, kterou se render pokusi napodobit - viz
+        // [TranslatedBlock.nativeLineHeightF].
+        //
+        // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA: velikost písma určuje
+        // to, jak je sloupec široký, kdežto jeho výška říká jen, kolik znaků v něm je.
+        // Bez tohohle rozlišení by render u svislé bubliny odvodil velikost písma z délky
+        // celého sloupce a nasadil obří text.
+        nativeLineHeightF = if (vertical) {
+            group.map { it.rightF - it.leftF }.average().toFloat()
+        } else {
+            group.map { it.bottomF - it.topF }.average().toFloat()
+        },
+        // Provenance white-on-dark se dědí ze všech členů - i jediný invertovaný řádek
+        // ve sloučenině znamená, že část textu ML Kit četl v režimu, kde halucinuje
+        // i velké glyfy (viz RawTextBlock.fromInvertedPass).
+        fromInvertedPass = group.any { it.fromInvertedPass },
+    )
+}
+
+/**
+ * Poradi vodorovne radky uvnitr sloucene bubliny. Ciste vertikalni razeni (topF, leftF)
+ * prolne radky dvou VEDLEJSICH laloku dvoj-oblackove bubliny podle Y souradnice - model pak
+ * dostane propleteny nesmysl ("MY RIGHT 300 EYE WAS... GRAND." misto
+ * "MY RIGHT EYE WAS... 300 GRAND.", viz Chainsaw Man ch.1 str.3 a BubbleMergeTest).
+ *
+ * Laloky se v X temer neprekryvaji, kdezto radky jednoho sloupce lettering se prekryvaji
+ * vzdy aspon castecne (centrovany uzsi radek je cely uvnitr sirsi radky). Razeni proto:
+ *  1) shluknout radky union-findem podle x-prekryvu (pomer vuci UZSI radce >= [LOBE_X_OVERLAP_RATIO]),
+ *  2) jeden shluk = bezne vertikalni razeni jako driv - zadna zmena chovani,
+ *  3) vice shluku: seradit sloupce ZPRAVA DOLEVA (manga poradi ct, anglicke scanlace
+ *     double-bubble lettering drzi poradi originalu) a uvnitr kazdeho sloupce shora dolu.
+ *
+ * Siroka radka prekryvajici oba laloky je union-find spoji do jednoho shluku - konzervativni,
+ * degeneruje na puvodni chovani misto riskantniho rozdeleni.
+ */
+private fun orderHorizontalByLobes(members: List<RawTextBlock>): List<RawTextBlock> {
+    if (members.size < 2) return members
+    val parent = IntArray(members.size) { it }
+    fun find(x: Int): Int {
+        var r = x
+        while (parent[r] != r) r = parent[r]
+        var c = x
+        while (parent[c] != r) { val next = parent[c]; parent[c] = r; c = next }
+        return r
+    }
+    fun union(a: Int, b: Int) {
+        val ra = find(a); val rb = find(b)
+        if (ra != rb) parent[ra] = rb
+    }
+    fun xOverlapRatio(a: RawTextBlock, b: RawTextBlock): Float {
+        val overlap = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
+        if (overlap <= 0f) return 0f
+        val narrower = minOf(a.rightF - a.leftF, b.rightF - b.leftF)
+        return if (narrower > 0f) overlap / narrower else 0f
+    }
+    for (i in members.indices) {
+        for (j in i + 1 until members.size) {
+            if (xOverlapRatio(members[i], members[j]) >= LOBE_X_OVERLAP_RATIO) union(i, j)
+        }
+    }
+    val columns = members.indices.groupBy { find(it) }.values
+    if (columns.size == 1) {
+        return members.sortedWith(compareBy({ it.topF }, { it.leftF }))
+    }
+    // Razeni sloupcu podle prave hrany zprava doleva (manga poradi); uvnitr sloupce
+    // vertikalne jako driv.
+    return columns
+        .map { col -> col.map { members[it] }.sortedWith(compareBy({ it.topF }, { it.leftF })) }
+        .sortedByDescending { col -> col.maxOf { it.rightF } }
+        .flatten()
+}
+
+private const val LOBE_X_OVERLAP_RATIO = 0.3f
 
 private fun colorDistance(a: Int, b: Int): Double {
     val dr = ((a shr 16) and 0xFF) - ((b shr 16) and 0xFF)
@@ -325,6 +457,67 @@ internal fun linesInDifferentYoloBoxes(a: RawTextBlock, b: RawTextBlock, boxes: 
 }
 
 /**
+ * Sloučení výsledků INVERTOVANÉHO OCR průchodu (bílé písmo na tmavé kresbě) s normálním
+ * průchodem. Invertované řádky se přidávají jen tam, kde normální průchod nic použitelného
+ * nenašel - doposud to znamenalo potlačit kandidáta KDYKOLIV se překrýval (>= 50% menšího
+ * boxu) s jakoukoliv normální řádkou.
+ *
+ * Produkční díra (F3, audit yaoshenji ch.2): bílý text na tmavém panelu ML Kit v normální
+ * polaritě občas přečte jako tečkově-interpunkční šum (`(t.`, `|..`) - hrany tahů vidí,
+ * glyfy ne. Taková degenerovaná řádka pak invertovaného kandidáta potlačila, i když ten
+ * četl čistě. Nově degenerovaný protějšek nepotlačí a sám ustoupí (z výstupu zmizí).
+ * Částečně přečtená CJK řádka (písmena dominují) invertovaného kandidáta potlačit smí -
+ * swap by riskoval korupci dobrého čtení; tyhle případy řeší rescue/eskalace, ne dedup.
+ *
+ * Všechny přidané invertované řádky nesou [RawTextBlock.fromInvertedPass] - provenance
+ * se propaguje přes merge chainu a řídí rescue polaritu + vision eskalační trigger.
+ */
+internal fun mergeInvertedPassLines(
+    normal: List<RawTextBlock>,
+    inverted: List<RawTextBlock>,
+): List<RawTextBlock> {
+    if (inverted.isEmpty()) return normal
+    val droppedNormals = mutableSetOf<Int>()
+    val keptInverted = mutableListOf<RawTextBlock>()
+    for (cand in inverted) {
+        val tagged = cand.copy(fromInvertedPass = true)
+        var bestIdx = -1
+        var bestOverlap = 0f
+        for (i in normal.indices) {
+            if (i in droppedNormals) continue
+            val ov = invertedPassOverlap(cand, normal[i])
+            if (ov > bestOverlap) {
+                bestOverlap = ov
+                bestIdx = i
+            }
+        }
+        when {
+            bestOverlap < INVERTED_DEDUP_OVERLAP -> keptInverted += tagged
+            isDegenerateOcrOutput(normal[bestIdx].text) -> {
+                droppedNormals += bestIdx
+                keptInverted += tagged
+            }
+            // jinak: kvalitní normální čtení má přednost, kandidát se potlačí
+        }
+    }
+    return normal.filterIndexed { i, _ -> i !in droppedNormals } + keptInverted
+}
+
+/** Prah překryvu pro dedup invertovaných kandidátů - viz [mergeInvertedPassLines]. */
+private const val INVERTED_DEDUP_OVERLAP = 0.5f
+
+/** Containment-overlap dvou řádkových boxů (podíl MENŠÍHO boxu pokrytý druhým). */
+private fun invertedPassOverlap(a: RawTextBlock, b: RawTextBlock): Float {
+    val interW = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
+    val interH = minOf(a.bottomF, b.bottomF) - maxOf(a.topF, b.topF)
+    if (interW <= 0f || interH <= 0f) return 0f
+    val inter = interW * interH
+    val areaA = (a.rightF - a.leftF) * (a.bottomF - a.topF)
+    val areaB = (b.rightF - b.leftF) * (b.bottomF - b.topF)
+    return inter / minOf(areaA, areaB).coerceAtLeast(0.000001f)
+}
+
+/**
  * Sloučí bloky, jejichž střed padá do STEJNÉHO detekovaného YOLO boxu - tedy do jedné
  * fyzicky rozpoznané bubliny (viz [yoloBoxIndexContaining]). [mergeNearbyLines] jim
  * sloučení mohlo odmítnout už na geometrii (vertikální mezera nad tolerancí,
@@ -379,7 +572,11 @@ internal fun mergeBlocksInSameYoloBox(blocks: List<RawTextBlock>, boxes: List<De
  * náhodou pod sebou" je zde prakticky vyloučený - všechno v bublině je v YOLO boxu
  * a tohle pravidlo se na něj nevztahuje.
  */
-internal fun mergeArtCaptionBlocks(blocks: List<RawTextBlock>, boxes: List<DetectedBubbleBox>): List<RawTextBlock> {
+internal fun mergeArtCaptionBlocks(
+    blocks: List<RawTextBlock>,
+    boxes: List<DetectedBubbleBox>,
+    noWallBetween: (RawTextBlock, RawTextBlock) -> Boolean = { _, _ -> true },
+): List<RawTextBlock> {
     if (blocks.size < 2) return blocks
     val orphans = blocks.withIndex().filter { (_, b) ->
         !b.isVertical && yoloBoxIndexContaining(b, boxes) == null
@@ -418,6 +615,22 @@ internal fun mergeArtCaptionBlocks(blocks: List<RawTextBlock>, boxes: List<Detec
             val wider = maxOf(a.rightF - a.leftF, b.rightF - b.leftF)
             val overlap = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
             if (abs(centerA - centerB) > wider * 0.25f && overlap < wider * 0.3f) continue
+            // Cerna panelova cara mezi boxy = zed: tri samostatne naracni boxy ve
+            // vertikalnim sloupci panelu se bez teto kontroly sloucily do jednoho
+            // vysokeho pasu a preklad se vysazel jako sloupec jednoslovnych radku
+            // (Chainsaw Man ch.1, strip 273x652). Geometrie osy sama nerozlisi
+            // "radky tehoz captionu" od "sousednich boxu v panelovem sloupci".
+            if (!noWallBetween(a, b)) continue
+            // Vykricnik/otaznik na konci HORNIHO fragmentu = samostatna replika, ne
+            // radek captionu - typeset strip ma terminalni interpunkci az na poslednim
+            // radku. Roztrousene vykriky na double-spreadu sedi obcas ve volnem sloupci
+            // a bez veta se slouci do jednoho obriho bloku: preklad pak vychazi jako
+            // gulas napul cesky/napul anglicky v jedne zaplate (Chainsaw Man ch.5 finale:
+            // "FUCKIN' RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL! CHAINSAWMAN").
+            // Caption strip s bang uprostred radku je vzacny a i kdyby se rozdelil,
+            // obe casti se prelozi cele - skoda neumerne mensi nez gulas.
+            val upper = if (a.topF <= b.topF) a else b
+            if (upper.text.trimEnd().endsWithTerminalBang()) continue
             val ri = find(orphans[i].index)
             val rj = find(orphans[j].index)
             if (ri != rj) parent[ri] = rj
@@ -429,11 +642,25 @@ internal fun mergeArtCaptionBlocks(blocks: List<RawTextBlock>, boxes: List<Detec
     }
 }
 
+
+/** Terminalni vykricna interpunkce repliky - toleruje zaverecne uvozovky/zavorky. */
+private fun String.endsWithTerminalBang(): Boolean {
+    val t = trimEnd()
+    for (ch in t.reversed()) {
+        when (ch) {
+            '!', '?', '‼', '⁉' -> return true
+            '"', '\'', ')', ']', '”', '’', '…', '.' -> continue
+            else -> return false
+        }
+    }
+    return false
+}
+
 /** Viz [mergeArtCaptionBlocks] - caption řádky stejného fontu mají téměř stejnou výšku. */
 private const val CAPTION_HEIGHT_RATIO = 1.6f
 
 /** Viz [mergeArtCaptionBlocks] - řádky jednoho captionu jdou těsně za sebou. */
-private const val CAPTION_MAX_GAP_LINES = 1.2f
+private const val CAPTION_MAX_GAP_LINES = 0.7f
 
 /**
  * Sestaví jeden blok z členů téže bubliny - stejné zásady jako skupinový merge v
@@ -464,6 +691,7 @@ private fun mergeBubbleGroup(members: List<RawTextBlock>): RawTextBlock {
             val height = if (b.nativeLineHeightF > 0f) b.nativeLineHeightF else (b.bottomF - b.topF) / lines
             acc + height * lines
         } / totalLines,
+        fromInvertedPass = group.any { it.fromInvertedPass },
     )
 }
 

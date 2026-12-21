@@ -5,6 +5,7 @@ import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -81,10 +82,10 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
     // (vraci >0 polozek na /tax/genre/{slug}/).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = listOf(
             "action" to "Action",
             "adult" to "Adult",
@@ -106,7 +107,7 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
             "thriller" to "Thriller",
             "ntr" to "NTR",
         ).map { (slug, label) -> FilterTag(id = slug, label = label) }
-        cachedTags = tags
+        tagListCache.put(tags)
         tags
     }
 

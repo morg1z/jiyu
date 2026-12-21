@@ -3,6 +3,7 @@ package com.haise.jiyu.source.hentaihand
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -81,10 +82,10 @@ class HentaiHandSource @Inject constructor(private val client: OkHttpClient) : M
     // vypis (napr. id=3 "Non-H" vraci total=16 misto celkovych stovek tisic).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val json = fetchJson("$base/api/categories?page=1")
             val data = json.optJSONArray("data") ?: return@withContext emptyList()
@@ -94,9 +95,9 @@ class HentaiHandSource @Inject constructor(private val client: OkHttpClient) : M
                 if (obj.optInt("comics_count", 0) <= 0) return@mapNotNull null
                 FilterTag(id = obj.optInt("id", -1).takeIf { it > 0 }?.toString() ?: return@mapNotNull null, label = name)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

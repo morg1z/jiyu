@@ -160,4 +160,74 @@ class AutoLanguageDetectionTest {
 
         assertEquals("Chinese", language)
     }
+
+    @Test
+    fun `sparse hallucinated kana does not unlock han for japanese`() = runTest {
+        // ZMĚŘENO na zařízení (CjkRecognizerProbeTest, Twmanga yaoshenji str. 4):
+        // japonský model čte čínskou stránku jako 157 Han + JEDINOU halucinovanou
+        // katakanu - a ta jediná pod starým pravidlem "kana > 0 odemyká Han" odemkla
+        // všech 157, takže japonština skórovala skoro jako čínština a díky pořadí
+        // v seznamu vyhrála. Reálná japonština má kanu jako gramatické spojky -
+        // typicky 20-60% z (han+kana); halucinace je řádově pod tím.
+        val (language, _) = resolveAutoLanguage { candidate ->
+            when (candidate) {
+                // japonský model: 28 han + 1 halucinovaná kana
+                "Japanese" -> blocks("新者卵是神室世家今白銀妖神子世家光輝之城的三大前峰世家阿カ")
+                // čínský model: čte správně, o něco víc han
+                "Chinese" -> blocks("学院。是初亚。听说这新老师是神圣世家的还是个白银妖灵师呢神圣世家光辉之城的三大巅峰")
+                else -> emptyList()
+            }
+        }
+
+        assertEquals("Chinese", language)
+    }
+
+    @Test
+    fun `chinese is evaluated even though japanese runs first`() = runTest {
+        // ZMĚŘENO: čínská stránka dává japonskému modelu skóre hluboko pod prahem
+        // (brána kany), takže se čínština vždy dojde - předtím japonský early-break
+        // (158 >= 20) znemožnil čínský model vůbec spustit.
+        val tried = mutableListOf<String>()
+        resolveAutoLanguage { candidate ->
+            tried += candidate
+            when (candidate) {
+                "Japanese" -> blocks("新者卵是神室世家カ")
+                "Chinese" -> blocks("学院。是初亚。听说这新老师是神圣世家的还是个白银妖灵师呢")
+                else -> emptyList()
+            }
+        }
+
+        assertTrue("čínský model se musí spustit", "Chinese" in tried)
+    }
+
+    @Test
+    fun `real japanese with rich kana still wins fast`() = runTest {
+        // Regresní stráž: skutečná japonská stránka má kanu jako gramatiku - brána
+        // ji pustí celou a early-break šetří čínský i korejský průchod jako dřív.
+        val tried = mutableListOf<String>()
+        val (language, _) = resolveAutoLanguage { candidate ->
+            tried += candidate
+            when (candidate) {
+                "Japanese" -> blocks("私は学校に行きます。これはとても長い文章です")
+                else -> emptyList()
+            }
+        }
+
+        assertEquals("Japanese", language)
+        assertEquals("jistá japonština nesmí platit další průchody", listOf("English", "Japanese"), tried)
+    }
+
+    @Test
+    fun `korean manhwa still resolves to korean`() = runTest {
+        val (language, _) = resolveAutoLanguage { candidate ->
+            when (candidate) {
+                "Japanese" -> blocks("戦士勇者")
+                "Chinese" -> blocks("戦士勇者")
+                "Korean" -> blocks("이것은 한국어 텍스트입니다 정말 깁니다")
+                else -> emptyList()
+            }
+        }
+
+        assertEquals("Korean", language)
+    }
 }

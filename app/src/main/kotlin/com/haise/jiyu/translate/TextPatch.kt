@@ -63,6 +63,8 @@ internal fun buildTextPatch(
     textBottom: Int = -1,
     meanTextArgbOut: IntArray? = null,
     insidePolygon: BooleanArray? = null,
+    neuralFill: ((pixels: IntArray, mask: BooleanArray, w: Int, h: Int) -> IntArray?)? = null,
+    maskOut: BooleanArray? = null,
 ): IntArray {
     val x0 = left.coerceIn(0, imageWidth)
     val y0 = top.coerceIn(0, imageHeight)
@@ -99,11 +101,22 @@ internal fun buildTextPatch(
     // přesně tak vznikaly nahlášené "barcode" pruhy a šedé placky. Glyphy jsou na
     // rozdíl od textury MÁLO větších souvislých komponent, takže pole komponent
     // s mnoha drobnými kousky se filtruje.
+    // Uniformita pozadi (papir bubliny) - meri se near-median podilem PLUS prostorovou
+    // koherenci, aby ji neprosla binarni textura. Vysledek se pouzije dvakrat: pro skip
+    // komponentniho texture-filtru (uniformni interier = textura tam neni a filtr by
+    // zabil tenke disjunktni tahy CJK pisma - capture yaoshenji str.3: -15pp inkoustu)
+    // a pro branu rollbacku vybuchu masky nize.
+    val uniformBg = hasTextRegion && isUniformBackground(
+        luminance, w, h,
+        rl = textLeft - x0 - pad, rt = textTop - y0 - pad,
+        rr = textRight - x0 + pad, rb = textBottom - y0 + pad,
+    )
     suppressTextureNoise(
         isText, luminance, w, h,
         rl = textLeft - x0 - pad, rt = textTop - y0 - pad,
         rr = textRight - x0 + pad, rb = textBottom - y0 + pad,
         enabled = hasTextRegion,
+        uniformBackground = uniformBg,
     )
     dilate(isText, w, h, MASK_DILATION)
     // Po dilataci znovu ořezat - rozšíření mohlo vytéct přes hranici textové oblasti.
@@ -226,6 +239,23 @@ internal fun buildTextPatch(
         )
     }
 
+    // Polygonová brána (audit taxuedongman str.10 b1): když je známý obrys bubliny,
+    // inkoust mimo něj NENÍ glyph nikdy - text bubliny leží celý uvnitř. Bez brány tu
+    // ink-flood ze šumových seedů na hranici regionu zaplaví tmavé pozadí v úrovni
+    // řádků (medián regionu je u bimodálního rozložení světlý interiér, takže tmavé
+    // pozadí celé padne "na pól") a Voronoi ho pak z bílých donorů elipsy přemaluje
+    // na pruhy přes kresbu - reprodukováno v PolygonUniformityProbeTest (23 % pozadí
+    // mimo polygon přemalováno). Brána masku ořízne na polygon dilatovaný o malou
+    // rezervu - tahy/anti-aliased okraje glyphů u hranice obrysu tím nepřijdou,
+    // protože glyphy samotné jsou vždy uvnitř. Bez polygonu žádná změna.
+    if (insidePolygon != null && insidePolygon.size == w * h) {
+        val gate = insidePolygon.copyOf()
+        dilate(gate, w, h, POLYGON_GATE_MARGIN)
+        for (i in 0 until w * h) {
+            if (!gate[i]) isText[i] = false
+        }
+    }
+
     // Výbuch masky na husté kresbě: expanze (halo/obrys/ink-flood) označila jako
     // "text" prakticky celou textovou oblast. Taková maska není písmo - Voronoi z
     // hrstky donorů by vyrobil jednolitou placku přes kresbu (světlý obdélník na
@@ -244,8 +274,21 @@ internal fun buildTextPatch(
                 if (isText[y * w + x]) maskedPx++
             }
         }
+        if (System.getProperty("maskdebug") == "1") {
+            println("MASKDBG-expl maskedPx=$maskedPx/$regionPx frac=${if (regionPx > 0) maskedPx.toFloat() / regionPx else 0f} rollback=${regionPx > 0 && maskedPx.toFloat() / regionPx > MASK_EXPLOSION_FRACTION}")
+        }
         if (regionPx > 0 && maskedPx.toFloat() / regionPx > MASK_EXPLOSION_FRACTION) {
-            isText = conservativeMask
+            // Výbuch je destruktivní jen na pestrém podkladu (šrafa/textura/kresba) -
+            // tam by Voronoi z řídkých donorů udělal viditelnou placku. Na JEDNOLITÉM
+            // podkladu (papír bubliny, jednolitá tmavá plocha) je "výbuch" naopak
+            // správný výsledek: hustý text (CJK řady) prostě zabírá většinu regionu
+            // a domorozdílení inkoustu z bílých donorů je přesně to, co má být.
+            // Změřená separace na reálných capture cropech: jednolitá bublina 58-66%
+            // pixelů v ±25 mediánu, šrafovaná kresba 5-16%. Bez brány rollback zahodil
+            // expandovanou masku a husté kanji řady zůstaly čitelné pod překladem.
+            if (!uniformBg) {
+                isText = conservativeMask
+            }
         }
     }
 
@@ -255,6 +298,12 @@ internal fun buildTextPatch(
 
     if (meanTextArgbOut != null && meanTextArgbOut.isNotEmpty()) {
         meanTextArgbOut[0] = coreTextArgb(pixels, luminance, isText)
+    }
+
+    // Diagnostický výstup finální masky (před fill kaskádou, která ji postupně odebírá) -
+    // host-side harness i on-device capture ji používají k posouzení, co přesně se maskovalo.
+    if (maskOut != null && maskOut.size == w * h) {
+        isText.copyInto(maskOut)
     }
 
     // Flat-fill uvnitř PROKÁZANÉHO bublinového polygonu (port koharu
@@ -281,6 +330,28 @@ internal fun buildTextPatch(
     // autokorelace pozná silnou periodu, maskované pixely se doplní z mřížkově
     // zarovnaných pozic - vzorek pokračuje ve správné fázi. Bez periodu nic nemění.
     continuePeriodicTexture(pixels, luminance, isText, w, h)
+    // Neurální tier (MI-GAN, viz [NeuralInpaint]): co zůstalo maskované po flat-fillu a
+    // periodické textuře, je obecná kresba/textura - přesně tam klasický resample+Voronoi
+    // nutně vyrábí rozmazané skvrny (viz evaluace na reálných capturech). Model dostane
+    // aktuální pixely (už doplněné kusy vnímá jako kontext) a zbylou masku; nemaskované
+    // pixely vrací beze změny (blending je v grafu), takže se z výstupu přejmou jen
+    // doposud maskované. Při jakémkoli selhání/ne dostupnosti nic nemění a klasická
+    // kaskáda doběhne jako dosud.
+    if (neuralFill != null) {
+        var anyMasked = false
+        for (i in 0 until w * h) if (isText[i]) { anyMasked = true; break }
+        if (anyMasked) {
+            val neuralOut = runCatching { neuralFill.invoke(pixels, isText.copyOf(), w, h) }.getOrNull()
+            if (neuralOut != null && neuralOut.size == w * h) {
+                for (i in 0 until w * h) {
+                    if (isText[i]) {
+                        pixels[i] = neuralOut[i]
+                        isText[i] = false
+                    }
+                }
+            }
+        }
+    }
     // Texturované okolí bez spolehlivé mřížky (reálný halftone má jitterovanou
     // /frakcionální periodu - autokorelace ji nerozpozná natolik, aby šlo kopírovat
     // přesné fáze): maskovaný pixel zkopíruje NÁHODNÝ nemaskovaný z lokálního okna.
@@ -676,6 +747,7 @@ internal fun suppressTextureNoise(
     rr: Int,
     rb: Int,
     enabled: Boolean,
+    uniformBackground: Boolean = false,
 ) {
     if (!enabled) return
     val l = rl.coerceIn(0, w)
@@ -699,6 +771,9 @@ internal fun suppressTextureNoise(
     //    kandidatu se rozdeli na tmavy/svetly a vetsinovy se zahodi. Tim se i
     //    slite dvoufazove textury rozpadnou na jednotlive komponenty, ktere
     //    pak area/thin-long filtr dolabely (tecky a srafove cary).
+    if (System.getProperty("maskdebug") == "1") {
+        println("MASKDBG-pre dense=$dense masked=$masked/$regionArea pct=${100 * masked / regionArea.coerceAtLeast(1)}")
+    }
     if (dense) {
         // Median jasu regionu z histogramu.
         val hist = IntArray(256)
@@ -717,6 +792,9 @@ internal fun suppressTextureNoise(
                 if (luminance[i] < median - delta) dark++ else light++
             }
         }
+        if (System.getProperty("maskdebug") == "1") {
+            println("MASKDBG dense=$dense masked=$masked/$regionArea dark=$dark light=$light median=$median delta=$delta")
+        }
         if (dark > 0 && light > 0) {
             // Zahodit vetsinovy pol; pri shode radsi svetly (inkoust byva tmavy).
             val dropDark = dark >= light
@@ -731,64 +809,71 @@ internal fun suppressTextureNoise(
         }
     }
 
-    // 3) Olabelovat souvisle komponenty masky uvlnittr textove oblasti (4-conn BFS).
-    val compId = IntArray(w * h) { -1 }
-    val areas = ArrayList<Int>()
-    val thinLong = ArrayList<Boolean>() // komponenta je tenka a dlouha = srafova cara
-    val stack = IntArray(w * h)
-    var compCount = 0
-    for (y in t until b) {
-        for (x in l until r) {
-            val i = y * w + x
-            if (!mask[i] || compId[i] >= 0) continue
-            var sp = 0
-            stack[sp++] = i
-            compId[i] = compCount
-            var area = 0
-            var minX = x; var maxX = x; var minY = y; var maxY = y
-            while (sp > 0) {
-                val j = stack[--sp]
-                area++
-                val jx = j % w
-                val jy = j / w
-                if (jx < minX) minX = jx
-                if (jx > maxX) maxX = jx
-                if (jy < minY) minY = jy
-                if (jy > maxY) maxY = jy
-                fun push(nx: Int, ny: Int) {
-                    val n = ny * w + nx
-                    if (nx in l until r && ny in t until b && mask[n] && compId[n] < 0) {
-                        compId[n] = compCount
-                        stack[sp++] = n
-                    }
-                }
-                push(jx - 1, jy); push(jx + 1, jy); push(jx, jy - 1); push(jx, jy + 1)
-            }
-            areas.add(area)
-            val compW = maxX - minX + 1
-            val compH = maxY - minY + 1
-            thinLong.add(
-                minOf(compW, compH) <= THIN_LINE_PX &&
-                    maxOf(compW, compH) >= LONG_LINE_PX,
-            )
-            compCount++
-        }
-    }
-
-    // 4) Texturove pole = mnoho komponentu: zahodit drobne (rastrove tecky) a
-    //    tenko-dlouhe (srafove cary). Glyphy (par velkych komponentu) preziji.
-    if (compCount >= MIN_TEXTURE_COMPONENTS) {
-        // Ocekavana plocha tahu pisma z vysky oblasti - skaluje s velikosti pisma.
-        val glyphScale = (regionH / GLYPH_SCALE_DIVISOR).coerceIn(2, 8)
-        val minArea = (glyphScale * glyphScale).coerceIn(MIN_GLYPH_AREA, MAX_GLYPH_AREA)
-        val drop = BooleanArray(compCount) { c -> areas[c] < minArea || thinLong[c] }
-        // Jednopruchodove smazani podle compId - per-komponentni pruchody by u pole
-        // stovek tecek byly O(komponenty * region).
+    // Na PROKAZATELNE uniformnim podkladu (interier bubliny) se komponentni filtr
+    // preskoci: texturovy sum tam z principu neni, zatimco husta CJK sazba se z
+    // disjunktnich tenkych tahu strukturalne texturovemu poli presne podoba -
+    // filtr by zahodil skutecne tahy pisma (capture yaoshenji str.3: -15pp inkoustu)
+    // a pretizeni masky na uniformnim podkladu fill nic nestoji.
+    if (!uniformBackground) {
+        // 3) Olabelovat souvisle komponenty masky uvlnittr textove oblasti (4-conn BFS).
+        val compId = IntArray(w * h) { -1 }
+        val areas = ArrayList<Int>()
+        val thinLong = ArrayList<Boolean>() // komponenta je tenka a dlouha = srafova cara
+        val stack = IntArray(w * h)
+        var compCount = 0
         for (y in t until b) {
             for (x in l until r) {
                 val i = y * w + x
-                val c = compId[i]
-                if (c >= 0 && drop[c]) mask[i] = false
+                if (!mask[i] || compId[i] >= 0) continue
+                var sp = 0
+                stack[sp++] = i
+                compId[i] = compCount
+                var area = 0
+                var minX = x; var maxX = x; var minY = y; var maxY = y
+                while (sp > 0) {
+                    val j = stack[--sp]
+                    area++
+                    val jx = j % w
+                    val jy = j / w
+                    if (jx < minX) minX = jx
+                    if (jx > maxX) maxX = jx
+                    if (jy < minY) minY = jy
+                    if (jy > maxY) maxY = jy
+                    fun push(nx: Int, ny: Int) {
+                        val n = ny * w + nx
+                        if (nx in l until r && ny in t until b && mask[n] && compId[n] < 0) {
+                            compId[n] = compCount
+                            stack[sp++] = n
+                        }
+                    }
+                    push(jx - 1, jy); push(jx + 1, jy); push(jx, jy - 1); push(jx, jy + 1)
+                }
+                areas.add(area)
+                val compW = maxX - minX + 1
+                val compH = maxY - minY + 1
+                thinLong.add(
+                    minOf(compW, compH) <= THIN_LINE_PX &&
+                        maxOf(compW, compH) >= LONG_LINE_PX,
+                )
+                compCount++
+            }
+        }
+
+        // 4) Texturove pole = mnoho komponentu: zahodit drobne (rastrove tecky) a
+        //    tenko-dlouhe (srafove cary). Glyphy (par velkych komponentu) preziji.
+        if (compCount >= MIN_TEXTURE_COMPONENTS) {
+            // Ocekavana plocha tahu pisma z vysky oblasti - skaluje s velikosti pisma.
+            val glyphScale = (regionH / GLYPH_SCALE_DIVISOR).coerceIn(2, 8)
+            val minArea = (glyphScale * glyphScale).coerceIn(MIN_GLYPH_AREA, MAX_GLYPH_AREA)
+            val drop = BooleanArray(compCount) { c -> areas[c] < minArea || thinLong[c] }
+            // Jednopruchodove smazani podle compId - per-komponentni pruchody by u pole
+            // stovek tecek byly O(komponenty * region).
+            for (y in t until b) {
+                for (x in l until r) {
+                    val i = y * w + x
+                    val c = compId[i]
+                    if (c >= 0 && drop[c]) mask[i] = false
+                }
             }
         }
     }
@@ -988,6 +1073,74 @@ internal fun floodClippedGlyphs(
  *
  * Složitost O(w*h): každý pixel se do fronty dostane jednou.
  */
+/**
+ * Je podklad textové oblasti jednolitý (papír bubliny, plná tmavá plocha)? - viz
+ * rollback výbuchu masky v [buildTextPatch]. Měří se podíl pixelů v okolí mediánu
+ * jasu: jednolitý papír má většinu pixelů u mediánu i s inkoustem uvnitř (změřeno
+ * 58-66%), zatímco šrafa/textura/kresba rozprostře histogram (změřeno 5-16%).
+ */
+internal fun isUniformBackground(luminance: IntArray, w: Int, h: Int, rl: Int, rt: Int, rr: Int, rb: Int): Boolean {
+    val l = rl.coerceIn(0, w)
+    val t = rt.coerceIn(0, h)
+    val r = rr.coerceIn(l, w)
+    val b = rb.coerceIn(t, h)
+    if (r - l <= 1 || b - t <= 1) return false
+    val hist = IntArray(256)
+    var count = 0
+    for (y in t until b) {
+        for (x in l until r) {
+            hist[luminance[y * w + x]]++
+            count++
+        }
+    }
+    var acc = 0
+    var median = 0
+    val half = count / 2
+    while (median < 255 && acc + hist[median] <= half) { acc += hist[median]; median++ }
+    var near = 0
+    // Prostorova koherence: podil near-median pixelu, jejichz pravy i dolni soused
+    // je taky near-median. Papir s hustym textem ma souvisle plochy pozadi (koherence
+    // vysoka); binarni/periodicka textura (checkerboard, rastr) near-median testem
+    // projde (jeden pol je plochy), ale near pixely se stridaji po pixelu - koherence
+    // nulova. Bez ni by se krajni textura prohlasila za papir a komponentni filtr
+    // by se preskocil - fill by ji zplacal (regrese testu checkerboardu).
+    var coherent = 0
+    var coherentBase = 0
+    for (y in t until b) {
+        for (x in l until r) {
+            val isNear = abs(luminance[y * w + x] - median) <= UNIFORM_BG_LUM_TOLERANCE
+            if (isNear) near++
+            if (x + 1 < r && y + 1 < b && isNear) {
+                coherentBase++
+                if (abs(luminance[y * w + x + 1] - median) <= UNIFORM_BG_LUM_TOLERANCE &&
+                    abs(luminance[(y + 1) * w + x] - median) <= UNIFORM_BG_LUM_TOLERANCE
+                ) {
+                    coherent++
+                }
+            }
+        }
+    }
+    if (count == 0 || coherentBase == 0) return false
+    return near * 100 >= count * UNIFORM_BG_MIN_PERCENT &&
+        coherent * 100 >= coherentBase * UNIFORM_BG_COHERENCE_MIN_PERCENT
+}
+
+/** Tolerance jasu kolem mediánu pro [isUniformBackground] - papírové zrno/antialiasing. */
+private const val UNIFORM_BG_LUM_TOLERANCE = 25
+
+/**
+ * Minimální podíl pixelů u mediánu pro jednolitý podklad - změřená separace:
+ * bublina 58-66%, šrafovaná kresba 5-16%. Práh 40% leží uprostřed s velkou rezervou.
+ */
+private const val UNIFORM_BG_MIN_PERCENT = 40
+
+/**
+ * Minimalni prostorova koherence near-median pixelu pro [isUniformBackground] -
+ * zmerena separace na realnych capture cropech: papir s textem 76-88 %, checkerboard
+ * /periodicka textura ~0-3 %. Prah 50 % lezi mezi s velkou rezervou.
+ */
+private const val UNIFORM_BG_COHERENCE_MIN_PERCENT = 50
+
 internal fun fillNearestSource(pixels: IntArray, isText: BooleanArray, w: Int, h: Int) {
     val queue = IntArray(w * h)
     var qs = 0
@@ -1730,6 +1883,14 @@ private const val MAX_INK_FLOOD_REACH = 32
 
 /** Jednopixelové rozšíření po zaplavě - doleptá antialias lem oříznutého tahu. */
 private const val INK_FLOOD_DILATION = 1
+
+/**
+ * Rezerva dilatace polygonu pro polygonovou bránu masky v [buildTextPatch] - glyphy jsou
+ * uvnitř obrysu vždy, ale anti-aliased okraje tahů a halo dilatace u hranice obrysu mohou
+ * přečnívat o pixel-dva; menší rezerva by je usekla (zbylý lem inkoustu), větší by pustila
+ * pozadí. Naměřené přesahy jsou do 2 px, rezerva 4 má ještě prostor.
+ */
+private const val POLYGON_GATE_MARGIN = 4
 
 /**
  * Rozšíření masky o světlý halo-obrys glyphů (viz komentář v [buildTextPatch]).

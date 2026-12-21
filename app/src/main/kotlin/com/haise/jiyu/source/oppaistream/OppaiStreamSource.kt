@@ -3,6 +3,7 @@ package com.haise.jiyu.source.oppaistream
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -37,6 +38,12 @@ class OppaiStreamSource @Inject constructor(
     override val name = "Oppai Stream"
     override val contentType = "MANHWA"
     override val isAdult = true
+    // Fáze 2 (2026-12-15): subdoména read.oppai.stream byla nahrazena krátkovideovou SPA
+    // platformou HTOK (htok.oppai.stream, router FeedView/PlaylistView bez manga/manhwa sekce),
+    // původní /api-search.php vrací HTTP 404 a obrazové CDN myspacecat.pictures nemá DNS A záznamy.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Manhwa čtečka read.oppai.stream byla ukončena a nahrazena video platformou HTOK (/api-search.php 404, CDN myspacecat.pictures bez DNS A záznamů; audit 2026-12-15)"
     override val homepageUrl get() = base
 
     private val base = "https://read.oppai.stream"
@@ -74,10 +81,10 @@ class OppaiStreamSource @Inject constructor(
     override val supportsStatusFilter: Boolean get() = true
     override val availableStatuses: List<String> get() = listOf("ongoing", "completed")
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = fetchDocument("$base/search?a=recent")
             val tags = doc.select("h5.search-tag-box[genre]").mapNotNull { el ->
@@ -85,9 +92,9 @@ class OppaiStreamSource @Inject constructor(
                 val label = el.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // api-search.php?status= - hodnoty z HTML status-blocku webu: all,

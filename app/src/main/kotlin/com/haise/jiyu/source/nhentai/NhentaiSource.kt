@@ -3,6 +3,7 @@ package com.haise.jiyu.source.nhentai
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -54,7 +55,7 @@ class NhentaiSource @Inject constructor(
     // stejne jako "category:manga"/"language:english" (overeno zive).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private fun fetchTagType(tagType: String, pages: Int = 1): List<FilterTag> {
         val out = mutableListOf<FilterTag>()
@@ -75,13 +76,13 @@ class NhentaiSource @Inject constructor(
     }
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val tags = (fetchTagType("category") + fetchTagType("language") +
                 fetchTagType("tag", TAG_TOP_PAGES)).distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Obecny browse "/galleries?page=N" razeni neumi (vzdy chronologicky) -

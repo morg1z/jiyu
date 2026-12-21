@@ -16,9 +16,13 @@ import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.util.TallImageSlicer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -55,7 +59,7 @@ class DemonicScansSource @Inject constructor(
     override val supportsTagFilter = true
     private val base = "https://demonicscans.org"
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
@@ -98,8 +102,11 @@ class DemonicScansSource @Inject constructor(
         }.distinctBy { it.url }
     }
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val doc = Jsoup.parse(get("$base/advanced.php"))
             doc.select("li:has(input.genrespick)").mapNotNull { li ->
@@ -108,8 +115,8 @@ class DemonicScansSource @Inject constructor(
                 val label = li.text().replace(' ', ' ').trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = value, label = label)
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 
@@ -238,8 +245,18 @@ class DemonicScansSource @Inject constructor(
                 if (src.isBlank() || src.contains("free_ads") || src.contains("/ads/")) return@mapNotNull null
                 src
             }
-            rawUrls.flatMapIndexed { pageIndex, url -> sliceIfNeeded(chapter, pageIndex, url) }
-                .mapIndexed { i, p -> p.copy(index = i) }
+            // Paralelně v dávkách po 4 (vzor ComicHubFreeSource): sliceIfNeeded stahuje
+            // obrázek kvůli kontrole výšky; sekvenční průchod zdržoval otevření čtečky o sekundy.
+            val sliced = coroutineScope {
+                val acc = mutableListOf<Page>()
+                for (batch in rawUrls.withIndex().chunked(4)) {
+                    batch.map { (pageIndex, url) ->
+                        async { sliceIfNeeded(chapter, pageIndex, url) }
+                    }.awaitAll().forEach { acc += it }
+                }
+                acc
+            }
+            sliced.mapIndexed { i, p -> p.copy(index = i) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
