@@ -4,12 +4,6 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") ?? "";
 const GEMINI_API_KEY = Deno.env.get("GEMINI_API_KEY") ?? "";
 const OPENROUTER_API_KEY = Deno.env.get("OPENROUTER_API_KEY") ?? "";
-// Cerebras a Mistral - dva další nezávislé free-tier provideři přidaní kvůli kapacitě
-// (Groq po vyřazení llama-3.3-70b-versatile zbyl jen na gpt-oss-120b s malým denním
-// rozpočtem, viz PR #13). Cerebras servíruje TENTÝŽ gpt-oss-120b, ale s ~5x větším
-// free-tier stropem (1M tokenů/den vs. Groqových ~200K) - stejná kvalita, víc kapacity.
-const CEREBRAS_API_KEY = Deno.env.get("CEREBRAS_API_KEY") ?? "";
-const MISTRAL_API_KEY = Deno.env.get("MISTRAL_API_KEY") ?? "";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -59,7 +53,18 @@ async function upstreamFetch(input: string, init: RequestInit): Promise<Response
 const DAILY_CHAR_LIMIT = 3_000_000;
 const DAILY_REQUEST_LIMIT = 20_000;
 
-const OPENROUTER_MODEL = "google/gemma-4-26b-a4b-it:free";
+// OpenRouter free roster - rotace uvnitř jednoho lane volání. Denní strop free tieru
+// (50 req/den, resp. 1000 při historickém nabití $10) je SDÍLENÝ napříč všemi :free
+// modely, takže rotace objem nezvětší - ale řeší per-model dostupnost/minutové limity
+// a hlavně kvalitu: glm-5.3 je čínský-native model (nejlepší free fit pro CJK→češtinu),
+// gemma-4-26b byla v auditu 2026-12-20 nejslabší free volba a jede proto až jako
+// poslední záchrana před pádem lane. Ověřeno proti živému katalogu /api/v1/models.
+const OPENROUTER_MODELS = [
+  "z-ai/glm-5.3:free",
+  "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "google/gemma-4-31b-it:free",
+  "google/gemma-4-26b-a4b-it:free",
+];
 
 // Záložní modely STEJNÉHO poskytovatele (zdarma, bez karty). Každý má na free tieru vlastní kvótu oddělenou od hlavního
 // modelu, takže při vyčerpání limitu (429) nebo chybě upstreamu (5xx) se zkusí ještě jednou, než se řetězec v appce
@@ -529,66 +534,84 @@ async function handleOpenRouterApi(system: string, user: string): Promise<Respon
     return json({ text: "" }, 500);
   }
 
-  const orResp = await upstreamFetch("https://openrouter.ai/api/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
-      "Content-Type": "application/json",
-      "HTTP-Referer": "https://github.com/morg1z/jiyu",
-      "X-Title": "Jiyu",
-    },
-    body: JSON.stringify({
-      model: OPENROUTER_MODEL,
-      temperature: 0.1,
-      max_tokens: 4096,
-      messages: [
-        { role: "system", content: system },
-        { role: "user", content: user },
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: {
-          name: "bubble_translation",
-          strict: true,
-          schema: {
-            type: "object",
-            additionalProperties: false,
-            properties: {
-              bubbles: {
-                type: "array",
-                items: {
-                  type: "object",
-                  additionalProperties: false,
-                  properties: {
-                    id: { type: "integer" },
-                    original: { type: "string" },
-                    translated: { type: "string" },
-                    bubble_size_tag: { type: "string" },
-                    is_sfx: { type: "boolean" },
-                    syllable_breaks: { type: "string" },
-                    notes: { type: "string" },
+  // Rotace přes OPENROUTER_MODELS stejně jako v chat completion cestě - strict json_schema
+  // neumí každý free provider (typicky 400), takže jakékoli selhání zkusí další model.
+  const attempt = (model: string) =>
+    upstreamFetch("https://openrouter.ai/api/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": "https://github.com/morg1z/jiyu",
+        "X-Title": "Jiyu",
+      },
+      body: JSON.stringify({
+        model,
+        temperature: 0.1,
+        max_tokens: 4096,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "bubble_translation",
+            strict: true,
+            schema: {
+              type: "object",
+              additionalProperties: false,
+              properties: {
+                bubbles: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    additionalProperties: false,
+                    properties: {
+                      id: { type: "integer" },
+                      original: { type: "string" },
+                      translated: { type: "string" },
+                      bubble_size_tag: { type: "string" },
+                      is_sfx: { type: "boolean" },
+                      syllable_breaks: { type: "string" },
+                      notes: { type: "string" },
+                    },
+                    required: ["id", "translated"],
                   },
-                  required: ["id", "translated"],
                 },
               },
+              required: ["bubbles"],
             },
-            required: ["bubbles"],
           },
         },
-      },
-    }),
-  });
+      }),
+    });
 
-  if (!orResp.ok) {
-    console.error("openrouter call failed", orResp.status, await orResp.text());
-    const retryAfterSeconds = retryDelaySecondsFromHeader(orResp);
-    return json({ text: "", error: upstreamErrorCode(orResp.status), retryAfterSeconds }, 200);
+  let sawRateLimit = false;
+  let lastStatus = 0;
+  let lastRetryAfter: number | undefined;
+  for (const model of OPENROUTER_MODELS) {
+    const orResp = await attempt(model);
+    if (!orResp.ok) {
+      console.error(`openrouter ${model} call failed`, orResp.status, await orResp.text());
+      if (orResp.status === 429) sawRateLimit = true;
+      lastStatus = orResp.status;
+      lastRetryAfter = retryDelaySecondsFromHeader(orResp) ?? lastRetryAfter;
+      continue;
+    }
+    const data = await orResp.json();
+    const text: string = stripThinking(data?.choices?.[0]?.message?.content ?? "");
+    if (!text) {
+      console.error(`openrouter ${model} returned empty content`);
+      continue;
+    }
+    return json({ text, model }, 200);
   }
-
-  const data = await orResp.json();
-  const text: string = data?.choices?.[0]?.message?.content ?? "";
-  if (!text) return json({ text: "", error: "upstream_empty" }, 200);
-  return json({ text, model: OPENROUTER_MODEL }, 200);
+  return json({
+    text: "",
+    error: sawRateLimit ? "upstream_rate_limited" : upstreamErrorCode(lastStatus || 500),
+    retryAfterSeconds: lastRetryAfter,
+  }, 200);
 }
 
 const GEMINI_MODEL_PATTERN = /^gemini-[a-z0-9][a-z0-9.\-]{0,60}$/;
@@ -646,7 +669,7 @@ async function handleGemini(payload: Record<string, unknown>): Promise<Response>
  *   GROQ_FALLBACK_MODEL) - viz poznámku o poli "model" v handleGeminiApi.
  */
 async function callChatCompletion(
-  provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh",
+  provider: "groq" | "openrouter" | "ovh",
   system: string,
   userContent: string,
 ): Promise<{ content: string | null; error?: string; retryAfterSeconds?: number; model?: string }> {
@@ -682,7 +705,9 @@ async function callChatCompletion(
         continue;
       }
       const data = await resp.json();
-      const content: string = data?.choices?.[0]?.message?.content ?? "";
+      // stripThinking jako pojistka - DeepSeek/Qwen občas i v instruct režimu odpoví
+      // s <think> předmluvou; u čistého výstupu je to no-op.
+      const content: string = stripThinking(data?.choices?.[0]?.message?.content ?? "");
       if (!content.trim()) {
         console.error(`ovh ${model} returned empty content`);
         sawError = true;
@@ -697,113 +722,64 @@ async function callChatCompletion(
       error: sawRateLimit ? "upstream_rate_limited" : sawError ? "upstream_error" : "upstream_error",
     };
   }
-  if (provider === "cerebras") {
-    if (!CEREBRAS_API_KEY) {
-      console.error("CEREBRAS_API_KEY secret není nastavený na tomto projektu");
-      return { content: null, error: "upstream_error" };
-    }
-    // Stejný model jako Groq (gpt-oss-120b), jiný upstream - Cerebras má ~5x větší
-    // free-tier denní rozpočet (1M tokenů/den vs. Groqových ~200K), viz komentář u konstant.
-    const resp = await upstreamFetch("https://api.cerebras.ai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${CEREBRAS_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "gpt-oss-120b",
-        temperature: 0.1,
-        // Penalizace opakování tokenů - bez ní nízká teplota na open-weight modelu občas
-        // sklouzne do degenerativní smyčky (nahlášeno: "MANY OF THE USERS WERE HOSPITALIZED
-        // AND WERE HOSPITALIZED"). Doplňkové k app-side isRepetitionLoop retry, ne náhrada.
-        frequency_penalty: 0.3,
-        max_tokens: 4096,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: userContent },
-        ],
-      }),
-    });
-    if (!resp.ok) {
-      console.error("cerebras call failed", resp.status, await resp.text());
-      return {
-        content: null,
-        error: upstreamErrorCode(resp.status),
-        retryAfterSeconds: retryDelaySecondsFromHeader(resp),
-      };
-    }
-    const data = await resp.json();
-    return { content: data?.choices?.[0]?.message?.content ?? "", model: "gpt-oss-120b" };
-  }
-
-  if (provider === "mistral") {
-    if (!MISTRAL_API_KEY) {
-      console.error("MISTRAL_API_KEY secret není nastavený na tomto projektu");
-      return { content: null, error: "upstream_error" };
-    }
-    const resp = await upstreamFetch("https://api.mistral.ai/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${MISTRAL_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "mistral-small-latest",
-        temperature: 0.1,
-        frequency_penalty: 0.3,
-        max_tokens: 4096,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: userContent },
-        ],
-      }),
-    });
-    if (!resp.ok) {
-      console.error("mistral call failed", resp.status, await resp.text());
-      return {
-        content: null,
-        error: upstreamErrorCode(resp.status),
-        retryAfterSeconds: retryDelaySecondsFromHeader(resp),
-      };
-    }
-    const data = await resp.json();
-    return { content: data?.choices?.[0]?.message?.content ?? "", model: "mistral-small-latest" };
-  }
+  // Cerebras a Mistral lanes byly 2026-12-21 vyřazeny: Cerebras zrušil free tier bez
+  // karty (7/2026) a Mistral free API vrací 402 - oba upstreamy jsou trvale mrtvé.
+  // Mistral Small je navíc dostupný keyless přes OVH (Mistral-Small-3.2-24B v rotaci),
+  // takže se nic neztrácí.
 
   if (provider === "openrouter") {
     if (!OPENROUTER_API_KEY) {
       console.error("OPENROUTER_API_KEY secret není nastavený na tomto projektu");
       return { content: null, error: "upstream_error" };
     }
-    const resp = await upstreamFetch("https://openrouter.ai/api/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://github.com/morg1z/jiyu",
-        "X-Title": "Jiyu",
-      },
-      body: JSON.stringify({
-        model: OPENROUTER_MODEL,
-        temperature: 0.1,
-        frequency_penalty: 0.3,
-        max_tokens: 4096,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: userContent },
-        ],
-      }),
-    });
-    if (!resp.ok) {
-      console.error("openrouter call failed", resp.status, await resp.text());
-      return {
-        content: null,
-        error: upstreamErrorCode(resp.status),
-        retryAfterSeconds: retryDelaySecondsFromHeader(resp),
-      };
+    // Rotace přes OPENROUTER_MODELS - free modely občas mizí z katalogu (404) nebo
+    // mají vlastní minutové stropy, takže jakékoli selhání zkusí další model v řadě.
+    const openrouterText = (model: string) =>
+      upstreamFetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${OPENROUTER_API_KEY}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": "https://github.com/morg1z/jiyu",
+          "X-Title": "Jiyu",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          frequency_penalty: 0.3,
+          max_tokens: 4096,
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: userContent },
+          ],
+        }),
+      });
+    let sawRateLimit = false;
+    let lastStatus = 0;
+    let lastRetryAfter: number | undefined;
+    for (const model of OPENROUTER_MODELS) {
+      const resp = await openrouterText(model);
+      if (!resp.ok) {
+        console.error(`openrouter ${model} call failed`, resp.status, await resp.text());
+        if (resp.status === 429) sawRateLimit = true;
+        lastStatus = resp.status;
+        lastRetryAfter = retryDelaySecondsFromHeader(resp) ?? lastRetryAfter;
+        continue;
+      }
+      const data = await resp.json();
+      const raw: string = data?.choices?.[0]?.message?.content ?? "";
+      const content = stripThinking(raw);
+      if (!content.trim()) {
+        console.error(`openrouter ${model} returned empty content`);
+        continue;
+      }
+      return { content, model };
     }
-    const data = await resp.json();
-    return { content: data?.choices?.[0]?.message?.content ?? "", model: OPENROUTER_MODEL };
+    return {
+      content: null,
+      error: sawRateLimit ? "upstream_rate_limited" : upstreamErrorCode(lastStatus || 500),
+      retryAfterSeconds: lastRetryAfter,
+    };
   }
 
   if (!GROQ_API_KEY) {
@@ -850,10 +826,11 @@ async function callChatCompletion(
 }
 
 async function handleGroq(payload: Record<string, unknown>, mode: "manga" | "novel"): Promise<Response> {
-  const provider: "groq" | "openrouter" | "cerebras" | "mistral" | "ovh" =
+  // Starší verze appky mohou poslat ještě "cerebras"/"mistral" - oba lanes jsou mrtvé
+  // (zrušené free tiery), takže neznámé hodnoty spadnou do výchozího groq, což je pro
+  // starou appku přísně lepší než jisté selhání.
+  const provider: "groq" | "openrouter" | "ovh" =
     payload.provider === "openrouter" ? "openrouter"
-    : payload.provider === "cerebras" ? "cerebras"
-    : payload.provider === "mistral" ? "mistral"
     : payload.provider === "ovh" ? "ovh"
     : "groq";
 
@@ -981,11 +958,15 @@ const OVH_VISION_MODEL = "Qwen2.5-VL-72B-Instruct";
 /**
  * Rotace textových modelů pro provider "ovh" - pořadí podle ověřené české kvality
  * (gpt-oss-120b živě ověřen 2026-12-19 jako nejlepší), každý má vlastní 2 req/min košík.
+ * Mistral-Small přidán 2026-12-21 jako čtvrtý košík - multimodální instruct model,
+ * v katalogu /v1/models ověřen živě. Reasoning modely (Qwen3.5-397B, Qwen3.6-27B)
+ * se schválně nepřidávají, viz poznámka u callChatCompletion.
  */
 const OVH_TEXT_MODELS = [
   "gpt-oss-120b",
   "DeepSeek-V4.1-Flash-1017",
   "Meta-Llama-3_3-70B-Instruct",
+  "Mistral-Small-3.2-24B-Instruct-2506",
 ];
 const GROQ_VISION_MODEL = "qwen/qwen3.8-27b";
 const GEMINI_VISION_DEFAULT_MODEL = "gemini-3.5-flash-lite";

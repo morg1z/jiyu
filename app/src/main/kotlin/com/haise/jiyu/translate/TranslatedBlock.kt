@@ -115,7 +115,7 @@ data class TranslatedBlock(
      */
     val degraded: Boolean = false,
     /**
-     * Který lane vyrobil finální překlad - "gemini"/"openrouter"/"groq"/"mistral"/"ovh"/
+     * Který lane vyrobil finální překlad - "gemini"/"openrouter"/"groq"/"ovh_direct"/"ovh"/
      * "byok"/"google_web"/"mlkit" (viz jednotlivé translateWith* v [TranslateRepository]).
      * Forenzní stopa pro diagnostiku (kind="page" záznam) - bez ní se z výsledku nepozná,
      * jestli bublinu přeložil LLM tier, keyless GT, nebo on-device fallback, a tedy PROČ

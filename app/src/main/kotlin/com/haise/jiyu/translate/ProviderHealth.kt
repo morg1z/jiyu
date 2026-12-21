@@ -120,6 +120,10 @@ class ProviderHealth internal constructor(
         /** Ochrana proti přetečení při posunu (2^8 * 60s je dávno nad stropem). */
         private const val MAX_BACKOFF_SHIFT = 8
 
-        internal val ALL_PROVIDERS = listOf("gemini", "groq", "openrouter", "mistral")
+        // Jen proxy-dependent lanes - když proxy sama umře (429 z proxy / DNS), padají
+        // všechny najednou. mistral vyřazen 2026-12-21 (mrtvý upstream), ovh doplněn
+        // (chyběl od zavedení lane - přes proxy běží taky). ovh_direct tu SCHVÁLNĚ není:
+        // volá OVH endpoint přímo ze zařízení a proxy vůbec nepotřebuje.
+        internal val ALL_PROVIDERS = listOf("gemini", "groq", "openrouter", "ovh")
     }
 }

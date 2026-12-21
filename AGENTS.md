@@ -78,15 +78,25 @@ v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).
 ## Překladová pipeline — stav po opravách (2026-12-19)
 
-- **Supabase proxy žije** (v67 nasazená a ověřená 2026-12-20, všech 5 LLM klíčů
-  nastavených). LLM chain: gemini→openrouter→groq→mistral
-  →**ovh** (keyless anonymní OVHcloud, rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B —
-  poslední LLM před GT, funguje bez jakéhokoli klíče)→keyless GT→ML Kit.
+- **Supabase proxy žije** (v68+ nasazená, klíče: gemini/groq/openrouter — cerebras a
+  mistral lanes vyřazeny 2026-12-21, oba upstreamy trvale mrtvé: cerebras free tier
+  zrušen 7/2026, mistral free API 402). LLM chain: gemini→openrouter_ultra→groq→openrouter
+  →byok→gemini_nocheck→**ovh_direct**→ovh(proxy)→keyless GT→ML Kit.
+  **ovh_direct** (2026-12-21): keyless OVHcloud volaný PŘÍMO ze zařízení (rotace
+  gpt-oss-120b/DeepSeek-V4.1-Flash/Meta-Llama-3.3-70B/Mistral-Small-3.2-24B, sticky
+  pořadí od naposledy úspěšného), prompt je věrný port proxy promptu v OvhDirectPrompt.kt
+  (držet zrcadlený s proxy!). Rate limit 2 req/min/IP/model je per-IP — direct má každé
+  zařízení košík vlastní a funguje BEZ LOGINU i bez jakéhokoli klíče; přes proxy se košík
+  sdílel všemi uživateli a lane byl nepoužitelný. Proxy ovh lane zůstává jako záloha přes
+  jinou egress IP. OpenRouter roster v proxy: glm-5.3:free (čínský-native, nejlepší free
+  fit pro CJK→češtinu) →nemotron-3-ultra-550b→gemma-4-31b→gemma-4-26b — rotace uvnitř
+  jednoho lane volání; denní strop 50 req/den je sdílený napříč :free modely, takže rotace
+  objem nezvětší, ale řeší kvalitu a per-model dostupnost. Pozor: groq qwen3.8-27b je
+  multimodální (ověřeno v Groq docs 2026-12-21) — groq vision lane je legitimní.
   Vision OCR eskalace (v62): keyless OVH Qwen2.5-VL-72B + rotace 4 vision modelů
   →proxy gemini-flash-lite/groq/openrouter — čte bloky, kde ML Kit halucinuje
-  (malé CJK glyfy <19px, drama sazba). Audit chainy 2026-12-20: Cerebras free tier
-  zrušen 7/2026 (vyžaduje kartu — klíč pravděpodobně mrtvý), Mistral free API
-  podle docs 402 — počítat s výpadky, chaina je na ně robustní.
+  (malé CJK glyfy <19px, drama sazba). ProviderHealth.ALL_PROVIDERS = jen proxy-dependent
+  lanes (gemini/groq/openrouter/ovh) — ovh_direct tam schválně není (proxy nepotřebuje).
 - **RapidOCR on-device rescue (PP-OCRv6 rec small, 21MB ONNX)**: druhý názor nad
   ML Kit recognizerem pro malé CJK řádky (<24px, horizontální, jen Chinese cesty —
   unified slovník nemá hangul a japanese čte manga-ocr). Měřicí základ: 15px JPEG

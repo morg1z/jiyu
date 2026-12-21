@@ -2,6 +2,7 @@ package com.haise.jiyu.translate
 
 import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.BuildConfig
+import com.haise.jiyu.di.LlmHttpClient
 import com.haise.jiyu.di.TranslateProxyHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -68,11 +69,20 @@ internal fun buildProxyRequestBody(
 @Singleton
 class GroqTranslateClient @Inject constructor(
     @TranslateProxyHttpClient private val httpClient: OkHttpClient,
+    @LlmHttpClient private val directHttpClient: OkHttpClient,
     private val providerHealth: ProviderHealth,
 ) {
     /** false = SUPABASE_URL není nakonfigurované v local.properties, překlad nemá šanci fungovat. */
     val isConfigured: Boolean get() = BuildConfig.SUPABASE_URL.isNotBlank() &&
         !BuildConfig.SUPABASE_URL.contains("placeholder")
+
+    /**
+     * Index modelu, který naposledy v direct OVH rotaci vrátil použitelnou odpověď -
+     * příští dávka začíná od něj. Rate limit košíky OVH jsou per-model minutové, takže
+     * "sticky" pořadí šetří mrtvé pokusy oproti fixnímu startu od prvního modelu
+     * (jinak by se na saturovaném primárním modelu pálil jeden request z každé dávky).
+     */
+    @Volatile private var lastOvhSuccessfulIndex = 0
 
     /**
      * Přeloží seznam textů v jednom volání proxy.
@@ -159,7 +169,22 @@ class GroqTranslateClient @Inject constructor(
         previousLines: List<String> = emptyList(),
         onModel: (String?) -> Unit = {},
     ): List<String> = withContext(Dispatchers.IO) {
-        if (!isConfigured || texts.isEmpty()) return@withContext emptyList()
+        if (texts.isEmpty()) return@withContext emptyList()
+        // Direct OVH lane nepotřebuje proxy ani přihlášení - keyless endpoint se volá
+        // přímo ze zařízení, takže isConfigured (SUPABASE_URL) se na něj nevztahuje.
+        if (provider == OVH_DIRECT_PROVIDER) {
+            return@withContext translateViaOvhDirect(
+                texts = texts,
+                targetLanguage = targetLanguage,
+                sourceLanguage = sourceLanguage,
+                glossary = glossary,
+                mode = mode,
+                mangaContext = mangaContext,
+                previousLines = previousLines,
+                onModel = onModel,
+            )
+        }
+        if (!isConfigured) return@withContext emptyList()
         // Provider odstavený z předchozí dávky se přeskočí bez requestu - viz [ProviderHealth].
         if (!providerHealth.isAvailable(provider)) return@withContext emptyList()
 
@@ -254,6 +279,82 @@ class GroqTranslateClient @Inject constructor(
         emptyList()
     }
 
+    /**
+     * OVH direct lane - keyless OVHcloud AI endpoint volaný PŘÍMO ze zařízení, bez proxy.
+     *
+     * Proč direct a ne přes proxy: rate limit endpointu (2 req/min/IP/model, žádný klíč
+     * ani účet) je per-IP. Přes proxy se jeden košík (egress IP edge funkce) sdílel všemi
+     * uživateli najednou, takže lane byl v praxi skoro nepoužitelný; direct má každé
+     * zařízení košík vlastní a lane nevyžaduje ani Supabase session (funguje i bez loginu).
+     *
+     * Rotace přes [OVH_TEXT_MODELS] zrcadlí proxy OVH lane - každý model má vlastní
+     * minutový košík. Start od naposledy úspěšného modelu (sticky) šetří mrtvé pokusy
+     * na saturovaných modelech. Prompt se staví lokálně v [OvhDirectPrompt] jako věrný
+     * port proxy promptu, protože proxy ho jinak staví server-side.
+     */
+    private suspend fun translateViaOvhDirect(
+        texts: List<String>,
+        targetLanguage: String,
+        sourceLanguage: String,
+        glossary: Map<String, String>,
+        mode: String,
+        mangaContext: String,
+        previousLines: List<String>,
+        onModel: (String?) -> Unit,
+    ): List<String> {
+        if (!providerHealth.isAvailable(OVH_DIRECT_PROVIDER)) return emptyList()
+        val system = OvhDirectPrompt.buildSystemPrompt(
+            mode = mode,
+            targetLanguage = targetLanguage,
+            sourceLanguage = sourceLanguage,
+            glossary = glossary,
+            mangaContext = mangaContext,
+            previousLines = GeminiUltraPrompt.recentContextLines(previousLines),
+        )
+        val userContent = JSONArray(texts).toString()
+        var sawRateLimit = false
+        var retryAfterSeconds: Double? = null
+        for (offset in OVH_TEXT_MODELS.indices) {
+            val idx = (lastOvhSuccessfulIndex + offset) % OVH_TEXT_MODELS.size
+            val model = OVH_TEXT_MODELS[idx]
+            val request = Request.Builder()
+                .url(OVH_DIRECT_URL)
+                .header("Content-Type", "application/json")
+                .post(buildOvhDirectRequestBody(model, system, userContent).toRequestBody("application/json".toMediaType()))
+                .build()
+            try {
+                val result = directHttpClient.newCall(request).executeCancellable { resp ->
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 429) {
+                            sawRateLimit = true
+                            retryAfterSeconds = resp.header("Retry-After")?.toDoubleOrNull() ?: retryAfterSeconds
+                        }
+                        return@executeCancellable null
+                    }
+                    val responseText = resp.body?.string() ?: return@executeCancellable null
+                    parseOvhDirectResponse(responseText)
+                }
+                if (!result.isNullOrEmpty()) {
+                    lastOvhSuccessfulIndex = idx
+                    providerHealth.markHealthy(OVH_DIRECT_PROVIDER)
+                    onModel(model)
+                    return result
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                // síť/timeout konkrétního pokusu - další model v rotaci zkusit pořád můžeme
+            } catch (_: Exception) {
+                // neparsovatelné/neočekávané tělo - další model
+            }
+        }
+        // Lane odstavujeme jen při důkazu rate limitu (minutový košík) - přechodné síťové
+        // chyby nebo zmetkové odpovědi nejsou důvod backoffu, proxy OVH lane za námi zkusí
+        // totéž přes jinou egress IP a příští dávka dostane novou šanci.
+        if (sawRateLimit) providerHealth.markUnavailable(OVH_DIRECT_PROVIDER, retryAfterSeconds)
+        return emptyList()
+    }
+
     private companion object {
         /**
          * Nižší než dřívější 3, protože OkHttp klient má navíc vlastní RetryInterceptor
@@ -264,5 +365,89 @@ class GroqTranslateClient @Inject constructor(
 
         /** Viz UpstreamErrorCode v translate-proxy/index.ts - vlastnost dávky, ne providera. */
         const val UPSTREAM_EMPTY = "upstream_empty"
+
+        const val OVH_DIRECT_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1/chat/completions"
+
+        /**
+         * Rotace textových modelů - zrcadlí OVH_TEXT_MODELS v translate-proxy (držet stejné,
+         * zdroj pravdy je živý katalog /v1/models endpointu). Reasoning modely (Qwen3.5-397B)
+         * se SCHVÁLNĚ vynechávají - reasoning žere output tokeny a pro krátkou dávku bublin
+         * občas nevrátí finální content vůbec (zkušenost z proxy lane).
+         */
+        val OVH_TEXT_MODELS = listOf(
+            "gpt-oss-120b",
+            "DeepSeek-V4.1-Flash-1017",
+            "Meta-Llama-3_3-70B-Instruct",
+            "Mistral-Small-3.2-24B-Instruct-2506",
+        )
+    }
+}
+
+/**
+ * Provider string pro direct OVH lane - vlastní klíč v [ProviderHealth], neposílá se na
+ * proxy (v [GroqTranslateClient] se větví dřív, než by se stavělo proxy tělo). Sdílený
+ * s [TranslateRepository] chain definicemi.
+ */
+internal const val OVH_DIRECT_PROVIDER = "ovh_direct"
+
+/**
+ * Tělo požadavku na keyless OVH endpoint (OpenAI-compatible chat completions) - čistá
+ * funkce pro testovatelnost, stejný princip jako [buildProxyRequestBody].
+ */
+internal fun buildOvhDirectRequestBody(model: String, system: String, userContent: String): String =
+    JSONObject().apply {
+        put("model", model)
+        put("temperature", 0.1)
+        put("frequency_penalty", 0.3)
+        put("max_tokens", 4096)
+        put("messages", JSONArray()
+            .put(JSONObject().apply {
+                put("role", "system")
+                put("content", system)
+            })
+            .put(JSONObject().apply {
+                put("role", "user")
+                put("content", userContent)
+            }))
+    }.toString()
+
+/**
+ * Parsuje odpověď OVH/OpenAI-compatible endpointu na seznam překladů. Čistá funkce.
+ * Vrátí null když odpověď není použitelná (chybějící content, neparselné JSON pole) -
+ * volající zkusí další model v rotaci.
+ *
+ * Post-processing zrcadlí proxy handleGroq: `<think>` předmluva reasoning modelů se
+ * odstraní (instruct modely ji občas stejně vyplodí), markdown fence ```json se shodí
+ * a teprve zbytek se parsuje jako JSON pole stringů. Neparselné odpovědi jsou u LLM
+ * běžná vlastnost konkrétního výstupu, ne důvod zahodit celou rotaci.
+ */
+internal fun parseOvhDirectResponse(responseText: String): List<String>? {
+    val content = try {
+        JSONObject(responseText)
+            .optJSONArray("choices")
+            ?.optJSONObject(0)
+            ?.optJSONObject("message")
+            ?.optString("content")
+    } catch (_: Exception) {
+        null
+    } ?: return null
+    val cleaned = content
+        .replace(Regex("<think>[\\s\\S]*?</think>"), "")
+        .trim()
+        .removePrefix("```json")
+        .removePrefix("```")
+        .removeSuffix("```")
+        .trim()
+    if (cleaned.isEmpty()) return null
+    val arr = try {
+        JSONArray(cleaned)
+    } catch (_: Exception) {
+        return null
+    }
+    return try {
+        List(arr.length()) { arr.getString(it) }
+    } catch (_: Exception) {
+        // Položka, co není string (model vrátil číslo/objekt) - nedůvěryhodná dávka.
+        null
     }
 }

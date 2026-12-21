@@ -372,7 +372,7 @@ class TranslateRepository @Inject constructor(
 
     /** true = aspon jeden primarni provider je obsluzny - podminka pro retry degraded cache. */
     private fun anyPrimaryAvailable(): Boolean =
-        providerHealth.isAvailable("groq") || providerHealth.isAvailable("openrouter") || providerHealth.isAvailable("mistral")
+        providerHealth.isAvailable("groq") || providerHealth.isAvailable("openrouter") || providerHealth.isAvailable(OVH_DIRECT_PROVIDER)
 
     internal fun hasRetryableUntrans(blocks: List<TranslatedBlock>): Boolean =
         blocks.any {
@@ -843,18 +843,27 @@ class TranslateRepository @Inject constructor(
                 // Stejná politika jako v dávkové cestě níž (viz komentář tam): degradaci
                 // z prvního Gemini kroku odmítnout, když je zdravá alternativa.
                 { timedLane("gemini") { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
-                    acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
+                    acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter"),
                     translateSfx = translateSfx,
                     onModel = onModel) } },
                 { timedLane("openrouter_ultra") { translateWithGemini(classified, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("groq") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("openrouter") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
-                { timedLane("mistral") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                // Mistral lane je z retezce vyrazeny (2026-12-21): Mistral free API vraci
+                // 402 (free tier zrusen), upstream je trvale mrtvy. Mistral Small je navic
+                // dostupny keyless pres OVH v direct lane nize, takze se nic neztraci.
                 { timedLane("byok") { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
                 { timedLane("gemini_nocheck") { translateWithGemini(classified, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) } },
-                // OVH keyless LLM lane (provider="ovh" v proxy - anonymni OVHcloud endpoint,
-                // rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B, zadny klic ani ucet). Posledni LLM
-                // kvalita pred padem na Google Translate - funguje i kdyz jsou VSECHNY klice mrtve.
+                // OVH DIRECT keyless lane - vola OVHcloud endpoint primo ze zarizeni, bez
+                // proxy a bez loginu. Rate limit 2 req/min/IP/model je per-IP, takze direct
+                // ma kazde zarizeni vlastni košík (pres proxy by se jeden košík edge funkce
+                // sdílel všemi uživateli - lane byl v praxi nepoužitelný). Poslední LLM
+                // kvalita před pádem na Google Translate - funguje i když jsou VŠECHNY
+                // klíče mrtvé a uživatel není přihlášený.
+                { timedLane("ovh_direct") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, OVH_DIRECT_PROVIDER, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+                // Proxy OVH lane jako záloha directu - edge funkce má jinou egress IP než
+                // zařízení, takže když je device IP saturované (CGNAT), proxy košík může
+                // být ještě volný. Vyžaduje ale funkční session (proxy verify_jwt).
                 { timedLane("ovh") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("google_web") { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                 { timedLane("mlkit") { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
@@ -868,9 +877,10 @@ class TranslateRepository @Inject constructor(
             translateChain(
                 { timedLane("groq") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("openrouter") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
-                { timedLane("mistral") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("byok") { translateWithByok(classified, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
-                // OVH keyless LLM lane - viz komentar v ceske vetvi. Pro neceske cile jediny LLM bez klice.
+                // OVH direct+proxy keyless lanes - viz komentar v ceske vetvi. Pro neceske
+                // cile jedine LLM bez klice (mistral lane vyrazen - mrtvy upstream).
+                { timedLane("ovh_direct") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, OVH_DIRECT_PROVIDER, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("ovh") { translateWithGroq(classified, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                 { timedLane("google_web") { translateWithGoogleWeb(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                 { timedLane("mlkit") { translateOnDevice(classified, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
@@ -1489,19 +1499,20 @@ class TranslateRepository @Inject constructor(
                     // a stránka se označila degraded, přestože groq/gpt-oss-120b byl
                     // zdravý (hlášené "po jedné kapitole omezená kvalita").
                     { timedLane("gemini") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines,
-                        acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter") && !providerHealth.isAvailable("mistral"),
+                        acceptDegradedModel = !providerHealth.isAvailable("groq") && !providerHealth.isAvailable("openrouter"),
                         translateSfx = translateSfx,
                         onModel = onModel) } },
                     { timedLane("openrouter_ultra") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "openrouter", mangaId, targetLanguage, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("groq") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("openrouter") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
-                    { timedLane("mistral") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("byok") { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
                     // Poslední pojistka před on-device: degradovaný překlad je pořád
                     // lepší než žádný - skipHealthCheck, protože první krok providera
                     // za degradaci mohl odstavit.
                     { timedLane("gemini_nocheck") { translateWithGemini(flatBubbles, glossary, mangaContext, provider = "gemini", mangaId, targetLanguage, recentLines, skipHealthCheck = true, translateSfx = translateSfx, onModel = onModel) } },
-                    // OVH keyless LLM lane - viz komentar u strankove cesty.
+                    // OVH direct+proxy keyless lanes - viz komentar u strankove cesty
+                    // (mistral lane vyrazen - mrtvy upstream).
+                    { timedLane("ovh_direct") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, OVH_DIRECT_PROVIDER, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("ovh") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("google_web") { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                     { timedLane("mlkit") { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
@@ -1510,9 +1521,9 @@ class TranslateRepository @Inject constructor(
                 translateChain(
                     { timedLane("groq") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("openrouter") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
-                    { timedLane("mistral") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("byok") { translateWithByok(flatBubbles, glossary, targetLanguage, sourceLanguage, translateSfx = translateSfx) } },
-                    // OVH keyless LLM lane - viz komentar u strankove cesty.
+                    // OVH direct+proxy keyless lanes - viz komentar u strankove cesty.
+                    { timedLane("ovh_direct") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, OVH_DIRECT_PROVIDER, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("ovh") { translateWithGroq(flatBubbles, glossary, targetLanguage, sourceLanguage, mangaId, "ovh", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
                     { timedLane("google_web") { translateWithGoogleWeb(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
                     { timedLane("mlkit") { translateOnDevice(flatBubbles, targetLanguage, sourceLanguage, mangaId, translateSfx = translateSfx) } },
@@ -2213,7 +2224,7 @@ class TranslateRepository @Inject constructor(
     ): List<suspend (List<ClassifiedBubble>) -> List<TranslatedBlock>?> = listOf(
         { bubbles -> timedLane("repair_groq") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "groq", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
         { bubbles -> timedLane("repair_openrouter") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "openrouter", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
-        { bubbles -> timedLane("repair_mistral") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, "mistral", mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
+        { bubbles -> timedLane("repair_ovh_direct") { translateWithGroq(bubbles, glossary, targetLanguage, sourceLanguage, mangaId, OVH_DIRECT_PROVIDER, mangaContext, recentLines, translateSfx = translateSfx, onModel = onModel) } },
     )
 
     /**
@@ -3158,12 +3169,14 @@ class TranslateRepository @Inject constructor(
             if (isBadBatch(translated)) {
                 translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "openrouter", mangaContext = mangaContext, previousLines = previousLines)
             }
+            // Mistral lane vyrazen (2026-12-21, mrtvy upstream) - misto nej OVH direct,
+            // ktery Mistral Small keyless hosti. Pro novelu o to cennejsi: dlouhe souvisle
+            // vety jsou presne obsah, kde LLM predci Google Translate nejvic, a direct lane
+            // nepotrebuje ani login.
             if (isBadBatch(translated)) {
-                translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "mistral", mangaContext = mangaContext, previousLines = previousLines)
+                translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = OVH_DIRECT_PROVIDER, mangaContext = mangaContext, previousLines = previousLines)
             }
-            // OVH keyless LLM lane - posledni LLM uroven pred GoogleWeb, funguje bez
-            // jakehokoli klice (viz komentar u manga cesty). Pro novelu o to cennejsi:
-            // dlhe souvisle vety jsou presne obsah, kde LLM predci Google Translate nejvic.
+            // OVH keyless lane pres proxy - zaloha directu pres jinou egress IP (viz manga cesta).
             if (isBadBatch(translated)) {
                 translated = groqClient.translateNovelBatch(texts, targetLanguage, sourceLanguage, glossary, provider = "ovh", mangaContext = mangaContext, previousLines = previousLines)
             }
