@@ -2961,8 +2961,16 @@ class TranslateRepository @Inject constructor(
          *   v [MtGlossaryPlaceholders]; restore je tolerantní na case/space mutace
          *   tokenu, které MT engine produkčně dělá. Změna překladových výstupů
          *   → invalidace.
+         * v70: ochrana cenzurovaných tokenů v MT lanes - hvězdičkový token rozložil
+         *   GT překlad celé věty (validace v68, manhwa str.16: "THAT SLIMY SON OF A
+         *   B****" -> "TEN ŠTÍHLÝ SYN", zbytek věty zahozen). [CensorTokens] je
+         *   extrahuje a slévá do glosářové mapy jako identity záznamy, takže projdou
+         *   placeholder infrastrukturou bez vlastního restore kódu - věta přežije
+         *   intaktní a hvězdičková forma se po překladu vrátí věrně (cenzura je
+         *   tištěná v originále, appka ji zachovává). Změna překladových výstupů
+         *   → invalidace.
          */
-        internal const val PIPELINE_VERSION = 69
+        internal const val PIPELINE_VERSION = 70
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz

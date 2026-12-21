@@ -86,7 +86,18 @@ class GoogleWebTranslateClient @Inject constructor(
         }
 
         val normalized = texts.map { normalizeCasing(it.replace(NEWLINE, " ").replace(CR, "").trim()) }
-        val glossaryEntries = prepareGlossary(glossary)
+        // Cenzurované tokeny ("B****") rozloží GT překlad celé věty (validace v68:
+        // "THAT SLIMY SON OF A B****" -> "TEN ŠTÍHLÝ SYN" - zbytek věty zahozen).
+        // Sloučí se do glosářové mapy jako identity záznamy a projdou infrastrukturou
+        // placeholderů - věta přežije intaktní a hvězdičková forma se po překladu vrátí.
+        // Identity target znamená nulový vlastní restore kód (viz [CensorTokens]).
+        val censorTokens = CensorTokens.extractAll(normalized)
+        val effectiveGlossary = if (censorTokens.isEmpty()) {
+            glossary
+        } else {
+            censorTokens.associateWith { it } + glossary
+        }
+        val glossaryEntries = prepareGlossary(effectiveGlossary)
         val prepared = normalized.map { applyGlossaryPlaceholders(it, glossaryEntries) }
 
         val result = mutableListOf<String?>()
