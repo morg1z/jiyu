@@ -187,6 +187,14 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **CJK myriad numerik expansion v MT vstupu (v76, A2.2 validace v68 U3)**: digit+万/億/千/百
+  se před MT voláním deterministicky přepíše na arabské číslo („3804万円"→„38040000円") -
+  přepis téhož čísla, ne překlad; GT myriad jednotky systematicky halucinuje/špatně
+  přepočítává, holé číslo přenese věrně. Řetězce se sčítají („3万5千"=35000, NE slepení);
+  shorthand „12万5" (holá koncová číslice) se neexpanduje - naivita by slepila „1200005".
+  Kanji číslice (三百万) mimo scope. Kotva na arabskou číslici chrání slovní použití
+  (万能/千葉). Jen MT vstup - LLM lanes myriad rozumí nativně, cache/display netknuté
+  (pipeline bump invaliduje staré zahalucinované výstupy).
 - **Digit-dominance exemption dlaždicové watermark detekce (v75, A2.2 validace v68 U3/C2)**:
   produkční FP na Chainsaw Man EN ch.1 str.5 (stránka počítání dluhu) - částky s OCR
   záměnou 0→O se po digit→letter normalizaci zkolabovaly do podposloupností s dírami
