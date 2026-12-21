@@ -69,3 +69,254 @@ Hotovo (2026-07-12):
 
 Vysvětluj kroky stručně česky, než něco uděláš. Kód piš čistě v Kotlinu podle
 architektury projektu.
+
+Náročné úkoly (překlady, OCR/LaMa evaluace a podobné heavy lifting) deleguj
+v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
+s `thought_level: "xhigh"` (extra effort).
+## Překladová pipeline — stav po opravách (2026-12-19)
+
+- **Supabase proxy žije** (v67 nasazená a ověřená 2026-12-20, všech 5 LLM klíčů
+  nastavených). LLM chain: gemini→openrouter→groq→mistral
+  →**ovh** (keyless anonymní OVHcloud, rotace gpt-oss-120b/DeepSeek/Llama-3.3-70B —
+  poslední LLM před GT, funguje bez jakéhokoli klíče)→keyless GT→ML Kit.
+  Vision OCR eskalace (v62): keyless OVH Qwen2.5-VL-72B + rotace 4 vision modelů
+  →proxy gemini-flash-lite/groq/openrouter — čte bloky, kde ML Kit halucinuje
+  (malé CJK glyfy <19px, drama sazba). Audit chainy 2026-12-20: Cerebras free tier
+  zrušen 7/2026 (vyžaduje kartu — klíč pravděpodobně mrtvý), Mistral free API
+  podle docs 402 — počítat s výpadky, chaina je na ně robustní.
+- **RapidOCR on-device rescue (PP-OCRv6 rec small, 21MB ONNX)**: druhý názor nad
+  ML Kit recognizerem pro malé CJK řádky (<24px, horizontální, jen Chinese cesty —
+  unified slovník nemá hangul a japanese čte manga-ocr). Měřicí základ: 15px JPEG
+  q75 čte 23/23 přesně, zatímco ML Kit halucinuje. Model se stahuje on-demand
+  z ModelScope (pinovaný sha256) při startu překladu z čínštiny/Auto — čtenáři
+  jiných jazyků nic neplatí daty. Běží PŘED merge chainou, takže opravený text
+  proteče celou pipelinou a vision eskalace se pro něj už neaktivuje (úspora kvót).
+  Test seam: `rapidOcrDownloadEnabled` (vypnuto v kapitolových JVM testech).
+  **v68/F3 scope rozšíření**: výškový cap je uniformity-aware — 27px uniformní
+  pozadí / 60px nonuniform art pozadí a inverted-provenance řádky (white-on-dark
+  halucinuje ML Kit i při 35-50px glyfech, produkce yaoshenji ch.2); inverted
+  řádky se cropují v opravené polaritě (PP-OCR je trénovaný dark-on-light).
+  Provenance `fromInvertedPass` se propaguje přes merge chainu a řídí i vision
+  eskalaci (inverted CJK do 55px pitch + kana v nejaponském textu = přímý důkaz
+  halucinace). Dedup inverze: degenerate normální čtení (`(t.`) už čistého
+  invertovaného kandidáta nepotlačí. On-device probe: ArtTextRescueOnDeviceTest.
+  DEVICE-OVĚŘENO 2026-12-20 (Galaxy S, yaoshenji ch.1+2 real flow): rescue
+  střílela napříč 14 stranami (2/9 až 12/25 řádků, celkem ~40% malých CJK řádků
+  ML Kit četl špatně), výstup koherentní čínština se správnými jmény (聂离),
+  překlad do češtiny plynný včetně idiomu 坐井观天; zero crashes přes 2 kapitoly.
+  Regression testy: RapidOcrOnDeviceTest (concurrency hammer, před fixem zabíjel
+  proces), RapidOcrRescueOnDeviceTest (real p11 fixture end-to-end). Známá mez:
+  první kapitola po instalaci rescue NEMÁ - OCR (14s) doběhne dřív než download
+  modelu (17s), teprve další kapitoly jedou s rescue od začátku.
+  POZOR nativní crash (opraveno 2026-12-20): inference MUSÍ být serializovaná
+  (`inferenceLock`) a session BEZ XNNPACK — dynamická šířka vstupu (každý řádek
+  jiná) + souběžné běhy z paralelních OCR workerů + xnnpack způsobovaly SIGSEGV
+  buffer overflow v libonnxruntime, který shodil celou appku (reprodukováno na
+  telefonu, MTE zařízení). NeuralInpaint xnnpack používá bez problémů, ale má
+  fixní shape. Šířka vstupu je capovaná na 1600px kvůli paměti výstupu
+  (seq × 18710 floats roste lineárně se šířkou).
+- **Render-validace (JIYU-96, v1 = observabilita)**: automatická kontrola výstupu
+  renderu ve třech signálech. (1) zbytkový inkoust: high-frequency analýza after-záplaty
+  proti lokálnímu rozmaži (robustní i na pergamenovém gradientu — odchylka od jediné
+  dominantní barvy by tam falsovala), počítáno v capture writeru na pozadí, výsledky
+  v meta.json (inkHfBefore/After, residualInkRatio) + logcat RenderValidation pro
+  podezřelé (rr≥0,35). Interpetovatelné jen u bgUniform — saturující textura sama
+  generuje vysoké frekvence. (2) překryvy boxů: geometrická detekce v capture
+  (overlapPairs v meta.json). (3) přetečení: TRUNCATED/DROPPED-ALL logcat při zkrácení
+  textu fitterem v TranslationLayer. Vision LLM judge zatím ZÁMĚRNĚ není napojený —
+  CV metrika potřebuje kalibraci z reálných capture dat (telefon), jinak hrozí, že
+  judge validuje špatně kalibrované suspekty; navazující krok po ověření na zařízení.
+- **Adaptivní obrys + proporcionální padding sazby (2E2/2E3, audit yaoshenji ch.2)**:
+  na rušivém art podkladu záplaty nese čitelnost výhradně obrys (bílá výplň splývá s
+  jasným kouřem/plameny, černá ve stínu) — šířka obrysu se škáluje s luminančním
+  spreadem (p90-p10) středu záplaty: 0,12 uniformní → 0,20 busy art (prahy 0,15/0,5,
+  viz strokeWidthFactorForSpread v BubbleRenderStyle). Faktor musí být stejný pro
+  měření i render (rezerva se odečítá od šířky) — je proto v remember klíčích sazby.
+  Horizontální padding boxu je proporcionální k šířce (5 %, floor 2dp, cap 6dp) —
+  fixní 6dp v úzkém vertikálním CJK sloupci (~36dp) sežralo třetinu šířky a sazba
+  se natřískala; úzké boxy teď mají až o třetinu víc použitelné šířky. Line-height
+  redukce zvážena a zamítnuta: české versálky s diakritikou sahají 0,93em + descender
+  -0,20em = ink-ink rozestup 1,13em, tighter leading by riskoval kolize za zisk jen 4-8 %.
+- **Polygonová brána masky (audit taxuedongman str.10 b1)**: když je známý obrys
+  bubliny, maska se ořezává na polygon dilatovaný o 4px před fill kaskádou — inkoust
+  mimo bublinu není glyph nikdy. Bez brány ink-flood ze šumových seedů zaplavoval
+  tmavé pozadí v úrovni řádků (bimodální region: medián bílý interiér → tmavé pozadí
+  celé "na pólu") a Voronoi ho přemaloval bílými donory na pruhy přes kresbu (23%
+  pozadí mimo polygon). Zároveň se do patch loopu zapojil OCR-time shape jako
+  insidePolygon fallback (dřív jen recovery shape → polygon chyběl skoro všude).
+  Reproduktor + regrese: PolygonUniformityProbeTest (capture crop /tmp/mh/newest_b01.rgb).
+  Render-time memory-only cache — PIPELINE_VERSION bump netřeba.
+- **Čitelnostní floor autofitu (audit yaoshenji ch.2)**: podlaha velikosti písma
+  je kotvená polovinou odhadnuté velikosti originálního písma (readabilityMinFontSp
+  v BubbleTextFit), ne jen absolutními 2sp — dlouhé CJK expozice se místo
+  mikroskopického nečitelného zmenšení zkrátí čitelně s výpustkou (flip na originál
+  zůstává). Bez odhadu nativní velikosti zůstává absolutní podlaha. Render-time
+  změna — PIPELINE_VERSION bump nepotřebuje.
+- Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
+- PIPELINE_VERSION=68 — bumpnutí invaliduje cache překladů, nutné při změně
+  mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
+  POZOR: layout/render geometrie (TranslationLayout, fitter) se počítá render-time,
+  změny tam bump nepotřebují.
+- **normalizeMtInput**: GT potřebuje slovníkové tvary — protáhlá písmena kolabují
+  ("PAAATHETIC"→"PATHETIC"), pomlčkové dělení se spojuje s důkazem z
+  `assets/en_wordlist_full.txt` (76k tvarů; 20k frekvenční slovník nestačí).
+  Stripuje i okrajové pipe/lomítko artefakty z OCR tahů obrysu ('|烈焰妖狐') —
+  používá se v GT i ML Kit tieru (v58).
+- Versálkový vstup se lowercasuje před GT (slang/idiomy), český lint zahazuje
+  podezřelé výstupy (1/3+ tokenů mimo slovník) — u krátkých textů citlivé.
+- mergeNearbyLines: split proplatených výškových clusterů (drama stránky),
+  stat-box/emphasis zůstávají; mergeArtCaptionBlocks má bang-veto a gap 0,7 řádku.
+- CJK matice (v51–v56): GT fallback pro novely, zh-TW kód, verbatim echo detekce,
+  bgUniform SFX pravidlo jen pro latinku (CJK krátké repliky jinak nepreložené),
+  auto-detekce recognizeru s kana-gate (čínská manhua dřív padla do japonštiny).
+- Maska husté CJK sazby: uniformity-gate rollbacku vybuchu masky (TextPatch) —
+  bez ní tahy kanji prostupovaly záplatou.
+- Známé meze: roztroušená drama sazba má neopravitelný OCR šum (ONENMELMING,
+  AINTOHH2) — vyžadovalo by vision LLM; text-na-kresbě se občas maskuje neúplně.
+- **Strip-katastrofa z absorpcí sourozenců OPRAVENA (2026-12-21, render-time, bez
+  PIPELINE_VERSION bumpu — zkasírované kapitoly se opraví samy při překreslení)**:
+  audit yaoshenji ch.2 str.6 — záplata vymazala celý levý pruh stránky včetně kresby
+  a překlad se sázel doprostřed něj. Root cause NEbyl uniklý flood-fill ani leak-guard:
+  nepřeložený watermark fragment `|浸画` na spodním okraji stránky se absorboval do
+  devítiřádkové bubliny vlevo nahoře přes zkratkovitou cestu `centerInsideShapeRow`,
+  která hledala NEJBLIŽŠÍ řádek tvaru bez ohledu na svislou vzdálenost (0,7 stránky!)
+  a obešla tak gap kontrolu overlap cesty. Union nafoukl text rect i tvar KONZISTENTNĚ,
+  čímž oslepl leak-guard (shape/text poměry po nafouknutí ~1). Fix dvojvrstvý:
+  (a) střed fragmentu musí ležet uvnitř výškového rozsahu tvaru — "samá bublina"
+  znamená uvnitř obrysu, ne někde pod/nad ním; (b) sanity clamp — fragment mimo tvar
+  nesmí cíl přesáhnout o víc než vlastní výšku + 1,5 řádku cíle (aritmetický důsledek
+  gap kontroly; překročení = chyba výběrové cesty → absorpci zahodit, bezpečný failure
+  mode). Reprodukce přesných produkčních geometrií: SiblingAbsorptionLeakProbeTest
+  (výška render boxu 0,988 přesně jako v produkci). Poučení: guard porovnávající tvar
+  s textem je slepý vůči mechanismům, které nafukují obojí konzistentně — invarianty
+  absorpcí musí platit u zdroje.
+- **Sfx misklasifikace dlouhého CJK obsahu OPRAVENA (v64)**: pravidlo "CJK interpunkce
+  uvnitř latinského bloku" střelilo na jediný latin znak z OCR šumu (几→"F") — celá
+  7řádková expozice příběhu byla SFX a nikdy se nepřeložila. Fix: dominance latinky
+  + strukturální brána 25+ písmen nikdy není sfx (count-based — vertikální watermarky
+  čtené po znacích mají málo písmen na mnoho řádků a šumem zůstávají).
+- **Rohové watermarky agregátorů OPRAVENY cross-page detekcí (v65)**: watermark typu
+  最新免费漫画/www.baozimh.com je vypálený do rohu každé stránky a OCR ho čte pokaždé
+  jinak zkomolený (長画台/|浸画/漫画) — single-block heuristika ho nechytila (velké
+  glyfy, ne mikrotext; doména přežije jen občas) a dlaždicová detekce taky ne (jeden
+  výskyt za stránku). Str.4 se přeložil jako "DLOUHÝ KRESLÍCÍ STŮL", str.10 "KOMIKSY".
+  `detectCrossPageCornerWatermarks` (nový soubor CrossPageWatermarkDetector.kt) běží
+  v chapter pipeline před výpočtem translatable: kandidáti = bez obrysu + dolní pásmo
+  (centerY>0,84) + přilepené na vodorovný okraj (x0<0,05 nebo x1>0,95); union-find hrana
+  mezi stránkami při podílu sdílených znaků ≥0,5 kratšího; shluk na 3+ stranách →
+  DECORATIVE_NOISE (nepatchuje se, prosvítá). Poučení z analýzy: pozice sama nestačí
+  (obsah se u kraje ocitne), text sám nestačí (OCR zkomoleniny) — teprve kombinace
+  napříč stránkami je bezpečná. Známá mez: interaktivní single-page cesta cross-page
+  kontext nemá — tam watermark přežije (chapter path/prefetch je pokrytý).
+- **Lint češtiny vs. CJK vlastní jména OPRAVENO (v66)**: jmenový escape edit-distance
+  ≤2 je pro CJK originály strukturálně mrtvý (zdrojové tokeny jsou CJK znaky) — lint
+  zabíjel korektní překlady s transliterovanými jmény. Audit yaoshenji ch.2 str.9:
+  "Jaké hory Tianze, sněhové pole Tianbei?" skončilo untranslated (2/6 = práh přesně).
+  Únik: u CJK originálu (cjkRatio≥0,5) se title-case token neflaguje — čeština vlastní
+  jména ortograficky pozná. Pořadí filtrů je load-bearing: EN filtr běží PŘED únikem,
+  takže b1 varianta "Blood Moon Swamp" (model se přepnul do angličtiny) umírá dál;
+  all-caps zkomoleniny (ZATÍŽETE) a lowercase (nemysl) únik nesplní. Známá mez: křičící
+  bubliny sázené ALL-CAPS únik nepokryje (jména v nich nejsou title-case) — tam nese
+  zátěž třtinový práh.
+- **RapidOCR rescue kruhová závislost OPRAVENA (v67)**: gate na cjkRatio VÝSTUPU znamenal,
+  že totální halucinace (ML Kit přečetl 杜泽…… jako `(t.`) rescue nikdy nezkusil - čím
+  hůř ML Kit selhal, tím méně pravděpodobné rescue. Audit yaoshenji ch.2 str.7 - bublina
+  pak jako DECORATIVE_NOISE zůstala nepřeložená. Fix: letter-density diskriminace -
+  slovní latin (BOOM/OK) bez rescue zůstává, interpunkční garbage se rescuuje; PP-OCRv6
+  unified slovník čte latin a confidence 0.85 chrání před korupcí. Práh výšky 24→27px
+  (produkční řádek 24,9px unikal). End-to-end ověřeno: rescued 杜泽…… klasifikátor
+  bere jako obsah (sfxKind=NONE), `(t.` je DECORATIVE_NOISE. Device regrese:
+  RapidOcrRescueGarbageOnDeviceTest s fixture manhua_recall_p6duze.jpg.
+
+## Zdokumentované mechanismy zbývajících defektů (analýza 2026-12-19)
+
+- **Stíny znaků v husté CJK sazbě — uniformní bubliny OPRAVENO (v61)**:
+  root cause nebyl fill/donory, ale komponentní filtr suppressTextureNoise.
+  Per-stage probe na produkčním native cropu (yaoshenji str.3 b01): markTextPixels
+  chytí 96% inkoustu, ale komponentní filtr (minArea až 64px + thin-long 2x8)
+  zahodí disjunktní tenké tahy CJK — syntetika 0/336 přežije — a poškozená maska
+  je zapečetěná v konzervativní větvi rollbacku. Fix: na prokazatelně uniformním
+  podkladu se komponentní filtr přeskáče (textura tam z principu není). Uniformita
+  se měří near-median podílem PLUS prostorovou koherencí (papír 76-88% vs
+  checkerboard/rastr ~0-3% — bez koherence by near-median testem prošla i binární
+  textura a filtr by se přeskočil i u ní). Device-verifikováno: pokrytí inkoustu
+  maskou 74%→99%, after čisté bez duchů.
+- **Stíny znaků v husté CJK sazbě NA TEXTUŘE (art stripy) — stále otevřené**:
+  pergamen/narration stripy (yaoshenji str.8 capture: pokrytí jen 41-48%). Jiný
+  mechanizmus než bubliny: markTextPixels na textuře slije tahy+texturu do JEDINÉ
+  obří komponenty (area 11540 z 142 komponent celkem, p50 area=1 speck) — po
+  polarity split zůstanou fragmenty, které komponentní filtr zase zahodí.
+  Strip měří skutečně nonuniform (near 10-21%, koherence 20-34%), takže skip
+  nepomůže — potřebný je scale-aware diskriminator uvnitř filtru (thin-long
+  relativní k glyph scale, ne fixní 8px; glyph scale z regionH/8 je pro
+  víceřádkové regiony špatně). Měřicí infrastruktura: DenseCjkMaskProbeTest
+  (probeArtStripComponents), native crops /tmp/mh/p8b5.rgb p8b7.rgb.
+  Příbuzný případ **pergamenové bubliny** (yaoshenji str.8 b3, krémový gradient):
+  near-median jen 32% (práh 40) ale koherence 62% — interiér je hladký, jen ne
+  těsný u mediánu (histogram: inkoust 24%, zbytek široký krémový gradient).
+  Masakr filtru tu bije nejvíc horní řádky (26-53% pokrytí vs 84-95% ve
+  středu). **Vyvrácená hypotéza**: coherence jako primární diskriminator
+  NEFUNGUJE — změřeno napříč croapy: pergamen b3 coherence 61% vs scanlation
+  credits (tmavé art pozadí) 62% — téměř identické, žádná separace; b02 52%.
+  Credits pod uniformitu spadnout nesmí (katastrofický overmasking artu).
+  Stejně tak near-median nerozliší pergamen (31%) od credits (16%) dostatečně.
+  Jednoduché statistické diskriminátory jsou vyčerpány — další iterace potřebuje
+  buď shape-aware logiku (b3 je detekovaná bublina s polygonem — overmasking
+  uvnitř polygonu je bezpečný, interiér se stejně filluje), nebo analýzu
+  prostorové pravidelnosti inkoustu (text = řady/sloupce, art = nepravidelný).
+  Změřená tabulka v /tmp — reprodukovat z crops /tmp/mh/*.rgb.
+  Alternativa: minArea filtru je strukturálně slepá vůči fragmentům po polarity
+  split (tahy existují jako kousky menší než glyphScale² — změřeno: plochy
+  tahů 12-30px vs minArea 25-64).
+  **Druhý mechanismus pergamenového případu (b3) — clipping, ne filtr**: pásmová
+  analýza masky ukazuje horní ~10% výšky maskované 0.5% (téměř NULOVĚ, ne
+  řídce) — první řádek textu leží mimo restrictToTextRegion obdélník. Zónové
+  pokrytí inkoustu: horní řada 26-53%, střed 79-92%, spodek 53-95%. Padding je
+  height/4 capovaný na 12px, takže klip znamená, že OCR box top je hluboko
+  uvnitř záplaty (expanze/layout?) nebo OCR box poddimenzuje první řádek
+  (velké kaligrafické glyfy vs OCR box dopočtený z menších řádků). Overlay
+  důkaz: /tmp/b3_coverage_overlay.png (červená = inkoust mimo masku — celé
+  glyfy horních řádků). Příští iterace musí nejdřív zjistit, proč je textový
+  region menší než skutečný otisk textu — filtr tu situaci nezhoršuje, maska
+  tam vůbec nevznikne. Meta záznam b3: shapeRecovered=false,
+  rejectReason=no_dominant_color, OCR text zkorumpovaný (chybějící znaky).
+  Harness MaskHarnessTest nemá pro iteraci dostatečnou věrnost (donory z okrajů
+  cropu dominují) — iterovat je třeba přes produkční capture crops.
+- **OCR šum v CJK překladech**: ML Kit plete podobné znaky (烈焰→烈炮='KANONE',
+  捕捉→'VON TOM GEFANGENEN'). Žádná levná oprava — slovníkový lint jednoslovné
+  chyby nechytí. Reálnou opravou je jen lepší recognizer/vision LLM.
+  Změřeno OcrRecallProbeTest 2026-12-19 na yaoshenji str. 10: 2x upscale
+  před OCR **nepomáhá** — malé glyfy (~15px) jsou zkorumpované už ve zdrojovém
+  JPEG, recognizer vrací halucinované znaky v každém měřítku; velké glyfy
+  (20px+) čte skoro bezchybně. Detection recall samotný je dobrý — ztráty
+  vznikaly až ve filtrech, ne v ML Kit detekci.
+- **texture_field filtr (v60)**: původní práh coverage 60% zabíjel hustou CJK
+  sazbu — produkční logy OcrBlockFilter: reálné texty 54-85% coverage, ze
+  4 zamítnutí vůbec žádné true-positive. Sondou změřeno, že saturující textura
+  (crosshatch) jde na 95-100% jedinou komponentou, zatímco text má vždy
+  prosvity — práh 92 leží mezi režimy. Při ladění filtru pozor: rescue cesta
+  přes YOLO existuje jen pro bubliny, art captiony a useknuté bubliny na okraji
+  slice YOLO nepotvrdí, takže na ně měl filtr slepou skvrnu.
+- **Art-text inflace (OPRAVENO v commitu layout fix)**: layoutHeuristic vertikální
+  expanze k sousedovi zahazovala bgUniform diskriminaci — text-na-kresbě se
+  roztáhl přes celý panel a záplata ho zničila. Teď nonuniform=malá rezerva vždy.
+
+## Testovací workflow na telefonu
+
+- Debug balíček `com.haise.jiyu.debug` — release `com.haise.jiyu` je bez logů!
+- Překlad: reader → tap střed → ikona 文A v docku → switch vpravo na řádku
+  "Přeložit kapitolu" (x≈1280, y≈2340). Dock auto-hide — tapovat v jednom řetězci.
+- Diagnostika: `/storage/emulated/0/Android/data/com.haise.jiyu.debug/files/translation-diagnostics/translation.jsonl`
+  — page/render rows s páry original→translated per bublina. Per-bublina forenzika
+  (runtime-only, do cache se záměrně neserializuje): `src` (lane překladu: gemini/openrouter/groq/mistral/
+  ovh/byok/google_web/mlkit), `untransReason` (unusable/lint/review_bad/safety_gate),
+  `lintTokens` (tokeny co rozhodly český lint — false positive poznáš bez reprodukce),
+  `repair` (počet repair retry), `shapeBox`+`shapeRows` (geometrie tvaru — page row =
+  OCR-time pre-drop, render row = post-drop; jejich porovnání prozradí verdict
+  dropDegenerateShape bez reprodukce na device).
+- Logy: `adb logcat -s TranslateRepository:D GoogleWebTranslate:D` — heartbeat
+  batchů, GT tier entered/result, per-lane timing `lane <name>: hit|miss|rate-limited|
+  error <ms>ms` (postižení obou chainů i repair lanes; bez toho se 2min "ticho"
+  bez session nedalo rozklíčovat).
+- adb pull kazí mtime — capture soubory řadit podle timestampu v názvu.
+- Test kapitola: Chainsaw Man ch.5 "The Way to Feel Breasts" (20 str., různorodé).

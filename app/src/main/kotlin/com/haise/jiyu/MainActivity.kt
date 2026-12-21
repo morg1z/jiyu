@@ -27,7 +27,9 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.haise.jiyu.settings.StylePages
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.source.interceptor.CloudflareChallengeHost
@@ -72,6 +74,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        com.haise.jiyu.util.StartupTrace.mark("act:onCreate-entry")
         // Edge-to-edge: obsah se kreslí pod status barem i navigační lištou
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -108,13 +111,25 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        com.haise.jiyu.util.StartupTrace.mark("act:pre-compose")
         setContent {
             val theme by settings.theme.collectAsStateWithLifecycle(initialValue = ThemeOption.SYSTEM)
+            val glassStyle by settings.glassStyle.collectAsStateWithLifecycle(initialValue = true)
             // effectiveThemeAccent: během tahu hue sliderem ve Vzhledu nese živý náhled
             // (in-memory), jinak persistovanou hodnotu - celá app se přebarvuje za tahu.
             val accent by settings.effectiveThemeAccent.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.settings.AccentOption.VIOLET)
+            val uiFont by settings.uiFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
+            val uiFontScale by settings.uiFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
+            val headingFont by settings.headingFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
             // null = ještě načítáme; false = onboarding nutný; true = přeskočit
             val onboardingCompleted by settings.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
+            // Time-to-first-useful-content (JIYU-106): systemova metrika fully-drawn
+            // se odrazi od okamziku, kdy je rozhodnuto o skutecne obsahove vetvi
+            // (onboarding status znamy), ne od prazdne splash plochy.
+            if (onboardingCompleted != null) {
+                com.haise.jiyu.util.StartupTrace.mark("act:content-decided")
+                LaunchedEffect(Unit) { reportFullyDrawn() }
+            }
             val isDark = when (theme) {
                 ThemeOption.DARK, ThemeOption.TRUE_BLACK -> true
                 ThemeOption.LIGHT                        -> false
@@ -128,7 +143,16 @@ class MainActivity : AppCompatActivity() {
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            JiyuTheme(mode = theme, accentKey = accent) {
+            // Per-page styly: navController je vyss nez theme, aby slo effective styl
+            // (override aktualni stranky ?: globalni vychozi) aplikovat jednotne pres
+            // applyPaletteMode v theme. Stranka bez prepisu / podstranky = globalni.
+            val navController = rememberNavController()
+            val backStackEntry by navController.currentBackStackEntryAsState()
+            val styleOverrides by settings.glassPageOverrides.collectAsStateWithLifecycle(initialValue = emptyMap())
+            val currentPageKey = StylePages.pageKeyForRoute(backStackEntry?.destination?.route)
+            val effectiveGlassStyle = currentPageKey?.let { styleOverrides[it] } ?: glassStyle
+
+            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont, glassStyle = effectiveGlassStyle) {
                 // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
                 if (onboardingCompleted != null) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,
@@ -138,7 +162,6 @@ class MainActivity : AppCompatActivity() {
                     // uplne celou fyzickou plochu (pod status barem, u cutoutu), prosvital by
                     // spatny root color jako viditelny pruh jine barvy (nahlaseno uzivatelem).
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        val navController = rememberNavController()
                         val pendingDeepLink by _pendingDeepLink.collectAsStateWithLifecycle()
                         LaunchedEffect(pendingDeepLink) {
                             val i = pendingDeepLink ?: return@LaunchedEffect

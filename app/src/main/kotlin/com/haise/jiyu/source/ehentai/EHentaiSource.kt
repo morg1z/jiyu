@@ -3,6 +3,7 @@ package com.haise.jiyu.source.ehentai
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -78,12 +79,15 @@ class EHentaiSource @Inject constructor(
         const val ALL_MASK = 1023
     }
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/"))
             val tags = doc.select("div.cs[id^=cat_]").mapNotNull { div ->
@@ -91,9 +95,9 @@ class EHentaiSource @Inject constructor(
                 val label = div.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = value.toString(), label = label)
             }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     /** Vraci "f_cats=N" pro vybrany filter, nebo null kdyz zadny tag neni vybran. */

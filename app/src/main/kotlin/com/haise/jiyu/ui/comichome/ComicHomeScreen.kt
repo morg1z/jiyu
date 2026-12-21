@@ -87,6 +87,9 @@ import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.aggregateSectionTitleStyle
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.CatalogSegments
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.util.AggregateSection
 import com.haise.jiyu.util.deriveAggregateSections
@@ -101,6 +104,7 @@ import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Refresh
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.X
+import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
 // Gradientni nadpisy sekci jsou sdilene pres ui/theme/SectionHeading.kt
 // (vizualni vzor ComicK webu) - stejna paleta pro Novel/Komiks/ComicK Domu.
@@ -283,7 +287,10 @@ private fun ComicHomeHeader(
                 Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
             }
         }
-        Row(
+        if (useGlassStyle) GlassSegments(
+            stringResource(R.string.comick_home_tab_home), stringResource(R.string.comic_home_tab_catalog),
+            catalogMode, onModeChange, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        ) else Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -440,7 +447,7 @@ private fun ComicHomeFeed(
                 Icon(TablerIcons.Bolt, contentDescription = null, tint = UpdatesTitleStyle.iconTint, modifier = Modifier.size(16.dp))
                 Text(
                     stringResource(R.string.comick_home_tab_updates),
-                    style = TextStyle(brush = UpdatesTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                    style = sectionTitleTextStyle(UpdatesTitleStyle.brush),
                 )
             }
         }
@@ -505,7 +512,7 @@ private fun ComicToggleSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
+            if (useGlassStyle) CatalogSegments(rightSelected, onToggle) else Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f),
@@ -519,7 +526,7 @@ private fun ComicToggleSection(
                 if (!rightSelected) {
                     Text(
                         leftLabel,
-                        style = TextStyle(brush = PopularTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(PopularTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
                     )
                 } else {
@@ -533,7 +540,7 @@ private fun ComicToggleSection(
                 if (rightSelected) {
                     Text(
                         rightLabel,
-                        style = TextStyle(brush = LatestTitleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
                         modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
                     )
                 } else {
@@ -591,7 +598,7 @@ private fun ComicDerivedSection(
             }
             Text(
                 title,
-                style = TextStyle(brush = titleStyle.brush, fontWeight = FontWeight.Bold, fontSize = 16.sp),
+                style = sectionTitleTextStyle(titleStyle.brush),
                 modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
             if (onShowAll != null) {
@@ -676,7 +683,7 @@ private fun ComicCatalog(
                 headerContent()
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (useGlassStyle) CatalogSegments(showLatest, onShowLatest) else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                         stringResource(R.string.source_browse_popular),
                         color = if (!showLatest) Violet else TextSecondary,

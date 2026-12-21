@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.haise.jiyu.data.db.entity.MangaEntity
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,6 +42,27 @@ class MangaDaoTest {
     @After
     fun tearDown() {
         db.close()
+    }
+
+    @Test
+    fun `type applies before shelf limit and full sections include older books`() = runTest {
+        // The newest twenty titles are all manga. Filtering just that page would hide every novel.
+        dao.upsertAll((1L..42L).map { time ->
+            manga("title-$time").copy(
+                contentType = if (time <= 22) "NOVEL" else "MANGA",
+                lastReadAt = time, addedAt = time, lastUpdated = time, readingStatus = "COMPLETED",
+            )
+        })
+        dao.upsert(manga("outside").copy(inLibrary = false, contentType = "NOVEL", lastReadAt = 50))
+        val page = (22 downTo 3).map { "title-$it" }
+        val all = (22 downTo 1).map { "title-$it" }
+        assertEquals("title-42", dao.observeContinueReading("ALL", 20).first().first().manga.id)
+        assertEquals(page, dao.observeContinueReading("NOVEL", 20).first().map { it.manga.id })
+        assertEquals(page, dao.observeRecentlyAdded("NOVEL", 20).first().map { it.id })
+        assertEquals(page, dao.observeCompleted("NOVEL", 20).first().map { it.id })
+        assertEquals(all, dao.observeContinueReading("NOVEL", -1).first().map { it.manga.id })
+        assertEquals(all, dao.observeRecentlyAdded("NOVEL", -1).first().map { it.id })
+        assertEquals(all, dao.observeCompleted("NOVEL", -1).first().map { it.id })
     }
 
     @Test

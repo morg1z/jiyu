@@ -101,6 +101,29 @@ class ComicBookPlusSourceTest {
     }
 
     @Test
+    fun `search scans latest upload pages in parallel batches and stops on empty page`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when (path) {
+                    "/?cbplus=latestuploads_l_s_0" -> MockResponse().setBody(
+                        """<div class="cbpLline"><a class="ya" href="/?dlid=1">Alpha Hero</a></div>"""
+                    )
+                    "/?cbplus=latestuploads_l_s_1" -> MockResponse().setBody(
+                        """<div class="cbpLline"><a class="ya" href="/?dlid=2">Other Comic</a></div>"""
+                    )
+                    "/?cbplus=latestuploads_l_s_2" -> MockResponse().setBody(
+                        """<div class="cbpLline"><a class="ya" href="/?dlid=3">Beta Hero</a></div>"""
+                    )
+                    else -> MockResponse().setBody("<html><body></body></html>")
+                }
+            }
+        }
+        val found = source.search("Hero", 1)
+        assertEquals(listOf("Alpha Hero", "Beta Hero"), found.map { it.title })
+    }
+
+    @Test
     fun `malformed empty body returns empty list, not an exception`() = runTest {
         server.shutdown()
         server = MockWebServer()

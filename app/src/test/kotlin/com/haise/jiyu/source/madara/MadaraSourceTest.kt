@@ -292,4 +292,388 @@ class MadaraSourceTest {
         assertEquals("novel://text", pages[0].imageUrl)
         assertEquals("First paragraph.\n\nSecond paragraph.", pages[0].url)
     }
+
+    @Test
+    fun `cocomic custom asura-card MadaraSelectors parse listing, details, chapters and pages`() = runTest {
+        val cocomicListHtml = """
+            <html><body><div class="asura-comics-grid">
+            <article class="asura-card">
+              <div class="asura-card-poster">
+                <a href="${server.url("/manga/cheat-batter/")}" aria-label="The Cheat Batter">
+                  <img src="https://cocomic.co/wp-content/uploads/cover.webp" alt="The Cheat Batter">
+                </a>
+              </div>
+              <div class="asura-card-body">
+                <a href="${server.url("/manga/cheat-batter/")}" class="asura-card-title">The Cheat Batter</a>
+              </div>
+            </article>
+            </div></body></html>
+        """.trimIndent()
+        val cocomicDetailHtml = """
+            <html><body>
+            <div class="asura-synopsis-content"><p>A baseball manhwa synopsis.</p></div>
+            <div class="asura-chap-card" data-index="104">
+              <a href="${server.url("/manga/cheat-batter/chapter-104/")}" class="chap-card-left">
+                <span class="chap-bolt">⚡</span><span class="chap-name">Ch. 104</span>
+              </a>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val cocomicPagesHtml = """
+            <html><body>
+            <div class="asura-stream-images">
+              <img src="https://img.cocomic.co/cheat-batter/chapter-104/001.webp" data-src="https://img.cocomic.co/cheat-batter/chapter-104/001.webp">
+              <img src="https://img.cocomic.co/cheat-batter/chapter-104/002.webp" data-src="https://img.cocomic.co/cheat-batter/chapter-104/002.webp">
+            </div>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/manga/page/") -> MockResponse().setBody(cocomicListHtml)
+                    path == "/manga/cheat-batter/" -> MockResponse().setBody(cocomicDetailHtml)
+                    path == "/manga/cheat-batter/chapter-104/" -> MockResponse().setBody(cocomicPagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val cocomicSource = MadaraSource(
+            id = "cocomic",
+            name = "Cocomic",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            selectors = MadaraSelectors(
+                listItem = "article.asura-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "a.asura-card-title, .post-title a, a[href]",
+                description = "div.asura-synopsis-content, div.summary__content, div.description-summary",
+                chapterList = ".asura-chap-card, li.wp-manga-chapter",
+                pageImage = "div.asura-stream-images img, div.reading-content img, div.page-break img",
+            ),
+            contentTypeOverride = "MANHWA",
+            isAdultOverride = true,
+            supportsTags = false,
+        )
+
+        val list = cocomicSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("The Cheat Batter", list[0].title)
+        assertEquals("https://cocomic.co/wp-content/uploads/cover.webp", list[0].coverUrl)
+
+        val details = cocomicSource.getMangaDetails(list[0])
+        assertEquals("A baseball manhwa synopsis.", details.description)
+
+        val chapters = cocomicSource.getChapterList(list[0])
+        assertEquals(1, chapters.size)
+        assertEquals(104f, chapters[0].chapterNumber)
+
+        val pages = cocomicSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/001.webp", pages[0].url)
+        assertEquals("https://img.cocomic.co/cheat-batter/chapter-104/002.webp", pages[1].url)
+    }
+
+    @Test
+    fun `gedecomix custom mc-card MadaraSelectors parse listing, details, ajax chapters and pages`() = runTest {
+        val gedeListHtml = """
+            <html><body><div class="mc-grid">
+            <article class="mc-card">
+              <a class="mc-card__cover" href="${server.url("/porncomic/ai-collab-redoxa/")}">
+                <img src="https://gedecomix.com/static/2023/05/AI-Collab-Redoxa-386x556.webp" class="mc-card__img" alt="AI Collab [Redoxa]" />
+              </a>
+              <div class="mc-card__body">
+                <h2 class="mc-card__title"><a href="${server.url("/porncomic/ai-collab-redoxa/")}">AI Collab [Redoxa]</a></h2>
+              </div>
+            </article>
+            </div></body></html>
+        """.trimIndent()
+        val gedeDetailHtml = """
+            <html><body>
+            <span class="mc-tag mc-tag--status mc-tag--completed">Completed</span>
+            <div class="mc-summary__text"><p>Adult comic summary.</p></div>
+            </body></html>
+        """.trimIndent()
+        val gedeAjaxChaptersHtml = """
+            <ul class="main version-chap no-volumn">
+              <li class="wp-manga-chapter"><a href="${server.url("/porncomic/ai-collab-redoxa/ai-collab-2/")}">AI Collab 2</a></li>
+              <li class="wp-manga-chapter"><a href="${server.url("/porncomic/ai-collab-redoxa/ai-collab-1/")}">AI Collab 1</a></li>
+            </ul>
+        """.trimIndent()
+        val gedePagesHtml = """
+            <html><body>
+            <img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/1.jpg" />
+            <img class="mc-rpage__img" src="https://gedecomix.com/static/WP-manga/data/x/2.jpg" />
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/porncomic/page/") -> MockResponse().setBody(gedeListHtml)
+                    path == "/porncomic/ai-collab-redoxa/" -> MockResponse().setBody(gedeDetailHtml)
+                    path == "/porncomic/ai-collab-redoxa/ajax/chapters/" -> MockResponse().setBody(gedeAjaxChaptersHtml)
+                    path == "/porncomic/ai-collab-redoxa/ai-collab-2/" -> MockResponse().setBody(gedePagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val gedeSource = MadaraSource(
+            id = "ext:gedecomix",
+            name = "GedeComix",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            selectors = MadaraSelectors(
+                listItem = "article.mc-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "h2.mc-card__title a, .post-title a, a[href]",
+                description = ".mc-summary__text, div.summary__content, div.description-summary",
+                status = ".mc-tag--status, div.post-status .summary-content, .post-content_item .summary-content",
+                chapterList = "li.wp-manga-chapter, .mc-chapter",
+                pageImage = "img.mc-rpage__img, div.reading-content img, div.page-break img",
+            ),
+            isAdultOverride = true,
+            listPath = "porncomic",
+            tagPrefix = "comics-tag",
+            supportsTags = false,
+        )
+
+        val list = gedeSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("AI Collab [Redoxa]", list[0].title)
+        assertEquals("https://gedecomix.com/static/2023/05/AI-Collab-Redoxa-386x556.webp", list[0].coverUrl)
+
+        val details = gedeSource.getMangaDetails(list[0])
+        assertEquals("Adult comic summary.", details.description)
+        assertEquals("Completed", details.status)
+
+        val chapters = gedeSource.getChapterList(list[0])
+        assertEquals(2, chapters.size)
+        assertEquals(2f, chapters[0].chapterNumber)
+
+        val pages = gedeSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://gedecomix.com/static/WP-manga/data/x/1.jpg", pages[0].url)
+        assertEquals("https://gedecomix.com/static/WP-manga/data/x/2.jpg", pages[1].url)
+    }
+
+    @Test
+    fun `manhwaz custom searchUrl, genres tagPrefix, status selector and whitespace-padded images work`() = runTest {
+        val manhwazListHtml = """
+            <html><body>
+            <a href="${server.url("/genres/action/")}">Action</a>
+            <a href="${server.url("/genres/manhwa/")}">Manhwa</a>
+            <div class="page-item-detail">
+              <div class="item-thumb"><a href="${server.url("/manga/eleceed/")}" title="Eleceed"><img data-src="https://manhwaz.com/wp-content/uploads/eleceed.jpg" /></a></div>
+              <div class="post-title"><h3><a href="${server.url("/manga/eleceed/")}">Eleceed</a></h3></div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val manhwazDetailHtml = """
+            <html><body>
+            <div class="summary__content show-more"><p>Kaiden hides inside a street cat.</p></div>
+            <div class="post-status">
+              <div class="post-content_item"><div class="summary-heading"><h5>Release</h5></div><div class="summary-content"><a href="/release/2020/">2020</a></div></div>
+              <div class="post-content_item"><div class="summary-heading"><h5>Status</h5></div><div class="summary-content">OnGoing</div></div>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val manhwazChaptersHtml = """
+            <ul class="main version-chap">
+              <li class="wp-manga-chapter"><a href="${server.url("/manga/eleceed/chapter-431/")}">Chapter 431</a></li>
+            </ul>
+        """.trimIndent()
+        val manhwazPagesHtml = """
+            <html><body>
+            <div class="reading-content">
+              <img id="image-0" src="&#9;&#10;https://manhwaz.com/wp-content/uploads/WP-manga/data/eleceed/0.jpg" class="wp-manga-chapter-img" />
+              <img id="image-1" src="  https://manhwaz.com/wp-content/uploads/WP-manga/data/eleceed/1.jpg  " class="wp-manga-chapter-img" />
+            </div>
+            </body></html>
+        """.trimIndent()
+        val seenPaths = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                seenPaths += path
+                return when {
+                    path == "/manga/?m_orderby=views" || path == "/manga/" -> MockResponse().setBody(manhwazListHtml)
+                    path == "/?s=eleceed&post_type=wp-manga" -> MockResponse().setBody(manhwazListHtml)
+                    path == "/?s=eleceed&post_type=wp-manga&paged=2" -> MockResponse().setBody(manhwazListHtml)
+                    path == "/genres/action/" -> MockResponse().setBody(manhwazListHtml)
+                    path == "/manga/eleceed/" -> MockResponse().setBody(manhwazDetailHtml)
+                    request.method == "POST" && path == "/manga/eleceed/ajax/chapters/" -> MockResponse().setBody(manhwazChaptersHtml)
+                    path == "/manga/eleceed/chapter-431/" -> MockResponse().setBody(manhwazPagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val manhwazSource = MadaraSource(
+            id = "ext:manhwaz",
+            name = "Manhwaz",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            selectors = MadaraSelectors.DEFAULT.copy(
+                status = "div.post-content_item:has(h5:contains(Status)) .summary-content, div.post-status .summary-content",
+            ),
+            contentTypeOverride = "MANHWA",
+            listPath = "manga",
+            tagPrefix = "genres",
+            popularUrl = { root, page, orderby ->
+                if (page <= 1) "$root/manga/?m_orderby=$orderby" else "$root/manga/page/$page/?m_orderby=$orderby"
+            },
+            searchUrl = { root, query, page ->
+                val q = java.net.URLEncoder.encode(query, "UTF-8")
+                if (page <= 1) "$root/?s=$q&post_type=wp-manga" else "$root/?s=$q&post_type=wp-manga&paged=$page"
+            },
+            genreUrl = { root, slug, page ->
+                if (page <= 1) "$root/genres/$slug/" else "$root/genres/$slug/page/$page/"
+            },
+            inGlobalSearch = false,
+        )
+
+        val list = manhwazSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("Eleceed", list[0].title)
+        assertEquals("MANHWA", list[0].contentType)
+
+        assertEquals(1, manhwazSource.search("eleceed", 1).size)
+        assertEquals(1, manhwazSource.search("eleceed", 2).size)
+        assertTrue(seenPaths.contains("/?s=eleceed&post_type=wp-manga"))
+        assertTrue(seenPaths.contains("/?s=eleceed&post_type=wp-manga&paged=2"))
+
+        val tags = manhwazSource.getAvailableTags()
+        assertEquals(listOf("action", "manhwa"), tags.map { it.id })
+        assertEquals(1, manhwazSource.getPopular(1, com.haise.jiyu.source.MangaFilter(genres = listOf("action"))).size)
+
+        val details = manhwazSource.getMangaDetails(list[0])
+        assertEquals("OnGoing", details.status)
+        assertEquals("Kaiden hides inside a street cat.", details.description)
+
+        val chapters = manhwazSource.getChapterList(list[0])
+        assertEquals(1, chapters.size)
+        assertEquals(431f, chapters[0].chapterNumber)
+
+        val pages = manhwazSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://manhwaz.com/wp-content/uploads/WP-manga/data/eleceed/0.jpg", pages[0].url)
+        assertEquals("https://manhwaz.com/wp-content/uploads/WP-manga/data/eleceed/1.jpg", pages[1].url)
+    }
+
+    @Test
+    fun `manhuaplus manga-genre taxonomy, ajax chapters and reading-content images parse cleanly`() = runTest {
+        val mpArchiveHtml = """
+            <html><body>
+            <a href="${server.url("/manga-genre/action/")}">Action</a>
+            <a href="${server.url("/manga-genre/martial-arts/")}">Martial Arts</a>
+            <div class="page-item-detail">
+              <a href="${server.url("/manga/martial-peak/")}" title="Martial Peak"><img data-src="https://cdn.manhuaplus.com/covers/mp.jpg" /></a>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val mpChaptersHtml = """
+            <ul><li class="wp-manga-chapter"><a href="${server.url("/manga/martial-peak/chapter-3862/")}">Chapter 3862</a></li></ul>
+        """.trimIndent()
+        val mpPagesHtml = """
+            <html><body>
+            <div class="reading-content">
+              <img decoding="async" src="https://cdn.manhuaplus.com/2025/12/22/RFBlEg.jpg" alt="1" />
+              <img decoding="async" src="https://cdn.manhuaplus.com/2025/12/22/RFBKuT.jpg" alt="2" />
+            </div>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/manga/page/") || path == "/manga/" -> MockResponse().setBody(mpArchiveHtml)
+                    path.startsWith("/manga-genre/action/") -> MockResponse().setBody(mpArchiveHtml)
+                    request.method == "POST" && path == "/manga/martial-peak/ajax/chapters/" -> MockResponse().setBody(mpChaptersHtml)
+                    path == "/manga/martial-peak/chapter-3862/" -> MockResponse().setBody(mpPagesHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val mpSource = MadaraSource(
+            id = "manhuaplus",
+            name = "Manhuaplus",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            contentTypeOverride = "MANHUA",
+            isAdultOverride = true,
+            tagPrefix = "manga-genre",
+        )
+
+        val tags = mpSource.getAvailableTags()
+        assertEquals(listOf("action", "martial-arts"), tags.map { it.id })
+        val list = mpSource.getPopular(1, com.haise.jiyu.source.MangaFilter(genres = listOf("action")))
+        assertEquals(1, list.size)
+        assertEquals("MANHUA", list[0].contentType)
+
+        val chapters = mpSource.getChapterList(list[0])
+        assertEquals(3862f, chapters[0].chapterNumber)
+        val pages = mpSource.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertEquals("https://cdn.manhuaplus.com/2025/12/22/RFBlEg.jpg", pages[0].url)
+    }
+
+    @Test
+    fun `lightnovelheaven novel-list archive, series detail and REAL_TEXT extraction work`() = runTest {
+        val lnhArchiveHtml = """
+            <html><body>
+            <a href="${server.url("/genre/fantasy/")}">Fantasy</a>
+            <div class="page-item-detail">
+              <a href="${server.url("/series/predatory-marriage-novel/")}" title="Predatory Marriage"><img src="https://lightnovelheaven.com/wp-content/uploads/pm.jpg" /></a>
+            </div>
+            </body></html>
+        """.trimIndent()
+        val lnhChaptersHtml = """
+            <ul><li class="wp-manga-chapter"><a href="${server.url("/series/predatory-marriage-novel/chapter-398/")}">Chapter 398 - Snow in the Desert</a></li></ul>
+        """.trimIndent()
+        val lnhChapterHtml = """
+            <html><body>
+            <div class="reading-content">
+              <p>Under Genin’s gentle guidance, Leah stepped inside the house.</p>
+              <p>The warmth within was just as comforting as the garden outside.</p>
+            </div>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/novel-list/") -> MockResponse().setBody(lnhArchiveHtml)
+                    path.startsWith("/genre/fantasy/") -> MockResponse().setBody(lnhArchiveHtml)
+                    request.method == "POST" && path == "/series/predatory-marriage-novel/ajax/chapters/" -> MockResponse().setBody(lnhChaptersHtml)
+                    path == "/series/predatory-marriage-novel/chapter-398/" -> MockResponse().setBody(lnhChapterHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val lnhSource = MadaraSource(
+            id = "ext:lightnovelheaven",
+            name = "LightNovelHeaven",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            contentTypeOverride = "NOVEL",
+            listPath = "novel-list",
+            tagPrefix = "genre",
+            inGlobalSearch = false,
+        )
+
+        val tags = lnhSource.getAvailableTags()
+        assertEquals(listOf("fantasy"), tags.map { it.id })
+        val list = lnhSource.getPopular(1)
+        assertEquals(1, list.size)
+        assertEquals("NOVEL", list[0].contentType)
+
+        val chapters = lnhSource.getChapterList(list[0])
+        assertEquals(398f, chapters[0].chapterNumber)
+        val pages = lnhSource.getPageList(chapters[0])
+        assertEquals(1, pages.size)
+        assertEquals("novel://text", pages[0].imageUrl)
+        assertEquals(
+            "Under Genin’s gentle guidance, Leah stepped inside the house.\n\n" +
+                "The warmth within was just as comforting as the garden outside.",
+            pages[0].url,
+        )
+    }
 }

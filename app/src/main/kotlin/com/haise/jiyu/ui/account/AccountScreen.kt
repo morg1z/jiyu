@@ -83,8 +83,11 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun AccountScreen(
@@ -173,12 +176,7 @@ fun AccountScreen(
                 }
                 Text(
                     text = stringResource(R.string.account_title),
-                    style = TextStyle(
-                        brush = titleGradient,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 1.sp,
-                    ),
+                    style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                 )
             }
 
@@ -319,7 +317,7 @@ private fun SignedOutContent(
         )
         Text(
             stringResource(R.string.account_cloud_title),
-            style = TextStyle(brush = titleGradient, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold),
+            style = screenTitleStyle(fontSize = 26.sp),
         )
         Text(
             stringResource(R.string.account_sync_subtitle),
@@ -327,7 +325,10 @@ private fun SignedOutContent(
         )
         Spacer(Modifier.height(8.dp))
 
-        SecondaryTabRow(
+        if (useGlassStyle) GlassSegments(
+            "Google", stringResource(R.string.account_email), selectedTab == 1,
+            { selectedTab = if (it) 1 else 0 }, Modifier.fillMaxWidth(.85f),
+        ) else SecondaryTabRow(
             selectedTabIndex = selectedTab,
             containerColor = Color.Transparent,
             contentColor = Violet,

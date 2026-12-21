@@ -3,10 +3,10 @@ package com.haise.jiyu.ui.duplicates
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.haise.jiyu.data.repository.CanonicalDetection
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.util.normalizeMangaTitle
 import com.haise.jiyu.util.report
@@ -17,34 +17,17 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
+/**
+ * Kandidátská grupa z [CanonicalDetection] obohacená o priznak uz-sgrupovano
+ * (zdrojove zaznamy uz sdili canonicalId - nabidne ungroup misto group).
+ */
 data class DuplicateGroup(
     val normalizedTitle: String,
     val items: List<MangaEntity>,
+    val confidence: CanonicalDetection.Confidence = CanonicalDetection.Confidence.LIKELY,
+    val evidence: List<String> = emptyList(),
+    val alreadyGrouped: Boolean = false,
 )
-
-/**
- * Dva různé zdroje / katalogové záznamy se stejným názvem nejsou automaticky
- * duplikát - ComicK má např. dvě odlišné série "Demon Devourer" od různých
- * autorů. Skupinu podle názvu proto ještě rozdělíme podle tvůrce (autor,
- * případně artist). Položky bez autora se přihodí k největší podskupině -
- * typicky záznam z druhého zdroje, kde se metadata nenaplnila.
- * Výsledek: jen podskupiny s >= 2 položkami.
- */
-internal fun findDuplicateGroups(library: List<MangaEntity>): List<DuplicateGroup> =
-    library
-        .groupBy { normalizeMangaTitle(it.title) }
-        .filter { (_, items) -> items.size > 1 }
-        .flatMap { (key, items) ->
-            val byCreator = items.groupBy { m -> normalizeMangaTitle(m.author ?: m.artist ?: "") }
-            val known = byCreator.filterKeys { it.isNotBlank() }
-            if (known.size <= 1) listOf(items)
-            else {
-                val largest = known.values.maxBy { it.size }
-                known.map { (_, v) -> if (v === largest) v + byCreator[""].orEmpty() else v }
-                    .filter { it.size > 1 }
-            }.map { DuplicateGroup(key, it.sortedBy { m -> m.sourceId }) }
-        }
-        .sortedBy { it.normalizedTitle }
 
 @HiltViewModel
 class DuplicateDetectorViewModel @Inject constructor(
@@ -64,7 +47,19 @@ class DuplicateDetectorViewModel @Inject constructor(
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                _groups.value = findDuplicateGroups(repository.getAllLibraryManga())
+                val library = repository.getAllLibraryManga()
+                // JIYU-33: vice-signaly detekce (hard ID linky, alt-titly, autor/rok guardy)
+                val candidates = CanonicalDetection.detectGroups(library)
+                _groups.value = candidates.map { c ->
+                    val sharedCanonical = c.members.map { it.canonicalId }.distinct().size == 1
+                    DuplicateGroup(
+                        normalizedTitle = normalizeMangaTitle(c.members.first().title),
+                        items = c.members,
+                        confidence = c.confidence,
+                        evidence = c.evidence,
+                        alreadyGrouped = sharedCanonical,
+                    )
+                }
             } catch (e: Exception) {
                 // Bez catch by chyba z getAllLibraryManga() (napr. poskozeny radek v DB) byla
                 // nezachycena vyjimka ve viewModelScope (SupervisorJob nema vlastni handler) -
@@ -73,6 +68,26 @@ class DuplicateDetectorViewModel @Inject constructor(
             } finally {
                 _isLoading.value = false
             }
+        }
+    }
+
+    /**
+     * JIYU-34: grupovani jen po explicitnim potvrzeni uzivatele (dry-run dialog v
+     * UI ukaze evidenci predtim). Nedestruktivni, plne vratne pres ungroup.
+     */
+    fun groupItems(mangaIds: List<String>, displayTitle: String) {
+        viewModelScope.launch {
+            runCatching { repository.groupIntoCanonical(mangaIds, displayTitle) }
+                .onFailure { it.report("duplicates:group") }
+            scan()
+        }
+    }
+
+    fun ungroupItem(mangaId: String) {
+        viewModelScope.launch {
+            runCatching { repository.ungroupFromCanonical(mangaId) }
+                .onFailure { it.report("duplicates:ungroup") }
+            scan()
         }
     }
 

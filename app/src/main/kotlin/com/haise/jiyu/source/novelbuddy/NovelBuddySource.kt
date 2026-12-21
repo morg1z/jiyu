@@ -5,6 +5,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -82,10 +83,13 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
     // /genres je lehky dedikovany endpoint (~45 polozek, overeno zive) s id/name/slug -
     // filtrovani vypisu pak bere "slug" (parametr "genres" na /titles/search, overeno
     // zive: genres=action a genres=romance vraci uplne odlisne, neprekryvajici se sady).
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
+
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val items = JSONObject(get("$api/genres")).optJSONObject("data")?.optJSONArray("items") ?: JSONArray()
             val tags = (0 until items.length()).mapNotNull { i ->
@@ -94,9 +98,9 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
                 val name = o.optString("name").ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = name)
             }.sortedBy { it.label }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun StringBuilder.appendGenreFilter(filter: MangaFilter) {

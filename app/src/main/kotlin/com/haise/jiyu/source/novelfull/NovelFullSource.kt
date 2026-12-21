@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -22,6 +23,7 @@ import org.jsoup.nodes.Document
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 @Singleton
 class NovelFullSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
@@ -46,12 +48,12 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
     // (napr. "Gender+Bender", "Slice+of+Life"), ktery jde primo pouzit v ceste
     // "/genre/{slug}" - overeno zivě, ze /genre/Action a /genre/Comedy vraci
     // odlisne (a od /most-popular odlisne) seznamy.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/"))
             val tags = doc.select("a[href^=/genre/]").mapNotNull { a ->
@@ -59,9 +61,9 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun parseGenreList(doc: Document): List<SManga> =
@@ -166,7 +168,8 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
             doc.select("#chapter-content script, #chapter-content .ads-holder").remove()
-            val text = doc.selectFirst("#chapter-content")?.text()?.trim() ?: ""
+            val content = doc.selectFirst("#chapter-content")
+            val text = content?.novelText()?.ifBlank { content.text().trim() } ?: ""
             if (text.isBlank()) emptyList()
             else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }

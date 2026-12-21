@@ -106,6 +106,23 @@
     <!-- Settings: Appearance -->
     <string name="settings_appearance_theme_title">Theme</string>
     <string name="settings_appearance_accent_title">App color</string>
+    <string name="settings_appearance_font_title">App font</string>
+    <string name="settings_appearance_font_desc">Each preview renders in its own font – the change applies instantly to the whole UI</string>
+    <string name="settings_appearance_font_scale_title">Font size</string>
+    <string name="settings_appearance_font_scale_small">Small</string>
+    <string name="settings_appearance_font_scale_default">Default</string>
+    <string name="settings_appearance_font_scale_large">Large</string>
+    <string name="settings_appearance_font_scale_xl">Largest</string>
+    <string name="settings_novel_font_title">Novel reading font</string>
+    <string name="settings_novel_font_desc">Independent of app font – changing UI font does not affect reading font</string>
+    <string name="settings_novel_font_inherit">Inherit from app</string>
+    <string name="settings_heading_font_title">Heading font</string>
+    <string name="settings_heading_font_desc">Independent of app font – e.g. display font for titles, readable for text</string>
+    <string name="settings_heading_font_shared">Share with app</string>
+    <string name="settings_font_import_button">Import custom font (TTF/OTF)</string>
+    <string name="settings_font_import_delete">Remove</string>
+    <string name="settings_font_import_success">Font “%1$s” imported</string>
+    <string name="settings_font_import_error">Import failed: %1$s</string>
     <string name="accent_violet">Violet</string>
     <string name="accent_blue">Blue</string>
     <string name="accent_teal">Teal</string>
@@ -120,6 +137,19 @@
     <string name="settings_appearance_theme_dark">Dark</string>
     <string name="settings_appearance_theme_true_black">True black (OLED)</string>
     <string name="settings_appearance_library_title">Library</string>
+    <string name="app_style_title">App style</string>
+    <string name="app_style_original">Original</string>
+    <string name="app_style_glass">Glass</string>
+    <string name="app_style_per_page_hint">Global default style. The pencil in a page header restyles just that page – changing this unifies everything again.</string>
+    <string name="app_style_toggle">Switch app style</string>
+    <string name="settings_environment">Interface</string>
+    <string name="settings_library_data">Library and data</string>
+    <string name="settings_more_group">More</string>
+    <string name="activity_heading">Activity</string>
+    <string name="browse_sources_heading">All sources</string>
+    <string name="settings_appearance_library_mode_title">Library layout</string>
+    <string name="settings_appearance_library_mode_modern">New (hero &amp; shelves)</string>
+    <string name="settings_appearance_library_mode_classic">Classic</string>
     <string name="settings_appearance_grid_columns_title">Grid columns</string>
     <string name="settings_appearance_columns_2">2 columns</string>
     <string name="settings_appearance_columns_3_default">3 columns (default)</string>
@@ -200,6 +230,16 @@
     <string name="settings_reader_theme_sepia">Sepia</string>
     <string name="settings_reader_theme_paper">Paper</string>
     <string name="settings_reader_translate_section_title">Translation</string>
+    <string name="settings_reader_sfx_mode_title">Sound effects (SFX)</string>
+    <string name="settings_reader_sfx_mode_desc">Onomatopoeia and sound lettering (watermarks and noise always stay untouched)</string>
+    <string name="settings_reader_sfx_mode_keep">Keep original (default)</string>
+    <string name="settings_reader_sfx_mode_annotate">Note beside original</string>
+    <string name="settings_reader_sfx_mode_translate">Translate in place</string>
+    <string name="settings_reader_art_text_mode_title">Text in artwork &amp; signs</string>
+    <string name="settings_reader_art_text_mode_desc">Signs and captions painted directly on artwork outside bubbles (logos stay untouched)</string>
+    <string name="settings_reader_art_text_mode_keep">Keep original</string>
+    <string name="settings_reader_art_text_mode_annotate">Note beside artwork</string>
+    <string name="settings_reader_art_text_mode_translate">Translate in place (patch)</string>
     <string name="settings_reader_custom_font_title">Custom font</string>
     <string name="settings_reader_custom_font_desc">Upload your own .ttf/.otf via a direct link (https) - replaces the built-in comic font in every bubble.</string>
     <string name="settings_reader_custom_font_placeholder">https://…/font.ttf</string>
@@ -688,9 +728,11 @@
     <string name="library_empty_title">Your library awaits</string>
     <string name="library_empty_subtitle">Add your first manga and start reading</string>
     <string name="library_browse_manga_button">Browse manga</string>
-    <string name="library_continue_reading">CONTINUE READING</string>
-    <string name="library_recently_added">RECENTLY ADDED</string>
-    <string name="library_completed">COMPLETED</string>
+    <string name="library_continue_reading">Continue reading</string>
+    <string name="library_recently_read">Recently read</string>
+    <string name="library_recently_added">Recently added</string>
+    <string name="library_completed">Completed</string>
+    <string name="library_type_empty">No titles of this type in your library yet</string>
     <string name="library_section_empty">Nothing here yet</string>
     <string name="library_section_chapter_number">Chapter %1$s</string>
     <string name="library_show_all">Show all</string>
@@ -1057,6 +1099,7 @@
     <string name="tip_comick_title">COMICK FILTERS</string>
     <string name="tip_comick_body">Long-press the ComicK title in the top bar to open content filters — choose what you do and don\'t want to see.</string>
     <string name="main_screen_tab_history">History</string>
+    <string name="main_screen_tab_settings">Settings</string>
 
     <!-- Widget -->
     <string name="widget_library_label">Library</string>
@@ -1097,6 +1140,7 @@
     <string name="detail_remove_favorite">Remove from favorites</string>
 
     <string name="library_stats_books">Books in library</string>
+    <string name="library_stats_books_short">Titles</string>
     <string name="library_stats_favorites">Favorites</string>
     <string name="library_stats_read_today">Read today</string>
     <string name="library_minutes_short">min</string>
@@ -1107,6 +1151,7 @@
     <string name="mylist_filter_on_hold">On hold</string>
     <string name="mylist_filter_plan_to_read">Plan to read</string>
     <string name="mylist_filter_and_sort">Filter and sort</string>
+    <string name="mylist_filter_short">Filter</string>
     <string name="mylist_status_unset">In library</string>
     <string name="mylist_search">Search</string>
     <string name="mylist_sort_by">Sort by</string>
@@ -1338,4 +1383,64 @@
     <string name="browse_filter_language_all">All languages</string>
     <string name="browse_filters_clear_all">Clear all</string>
     <string name="browse_filter_remove">Remove filter</string>
+    <string name="duplicates_group_action">Group as one work</string>
+    <string name="duplicates_ungroup_action">Remove from group</string>
+    <string name="duplicates_grouped_badge">Grouped</string>
+    <string name="duplicates_confirm_title">Group duplicates?</string>
+    <string name="duplicates_confirm_body">Records stay intact with chapters and files – they will just share a canonical title and count as one work. Fully reversible by ungrouping.</string>
+    <string name="duplicates_evidence_label">Match evidence:</string>
+    <string name="duplicates_confidence_certain">certain match</string>
+    <string name="duplicates_confidence_likely">likely match</string>
+    <string name="duplicates_confidence_uncertain">uncertain – verify</string>
+    <!-- JIYU-30/36: logical gaps, editions, duplicates in detail -->
+    <string name="detail_other_editions">Other editions</string>
+    <string name="detail_gap_missing">Chapter %1$d is missing</string>
+    <string name="detail_gap_unavailable">Not publicly available yet</string>
+    <string name="detail_gap_fillable">Available in another edition</string>
+    <string name="detail_gap_dialog_title">Chapter %1$d – choose edition</string>
+    <string name="detail_dup_marker">Possible duplicate</string>
+    <string name="detail_dup_dialog_title">Possible chapter duplicate</string>
+    <string name="detail_dup_uncertain_note">Uncertain match – reading progress is never moved automatically.</string>
+    <string name="detail_dup_other_edition">The same content may appear as chapter %1$s in edition %2$s</string>
+    <string name="dup_evidence_same_name">Same name “%1$s”</string>
+    <string name="dup_evidence_same_scanlator">Same scanlator</string>
+    <string name="dup_evidence_close_pages">Similar page count (%1$d vs %2$d)</string>
+    <string name="dup_evidence_same_window">Uploaded in the same window</string>
+    <string name="detail_dup_marker_verified">Verified duplicate</string>
+    <string name="detail_dup_marker_refuted">Duplicate refuted</string>
+    <string name="detail_dup_dialog_title_verified">Verified chapter duplicate</string>
+    <string name="detail_dup_dialog_title_refuted">Chapter duplicate refuted</string>
+    <string name="detail_dup_status_verified">Verified duplicate</string>
+    <string name="detail_dup_status_refuted">Refuted</string>
+    <string name="detail_dup_status_inconclusive">Inconclusive</string>
+    <string name="detail_dup_status_unavailable">Unavailable</string>
+    <string name="dup_evidence_content_verified">Verified content: matched %1$d of %2$d interior pages (%3$d%%)</string>
+    <string name="dup_evidence_content_refuted">Refuted by content: only %1$d of %2$d interior pages matched</string>
+    <string name="dup_evidence_content_inconclusive">Content inconclusive (%1$d of %2$d compared pages)</string>
+    <string name="detail_dup_verify_recommended">On-demand multi-page content verification is recommended.</string>
+    <string name="detail_dup_progress_note">Reading progress is never moved automatically.</string>
+    <string name="detail_dup_verifying">Comparing multiple pages…</string>
+    <string name="detail_dup_verify_action">Verify page content</string>
+    <string name="detail_dup_verify_retry">Try verification again</string>
+    <string name="detail_dup_unavailable_offline">Verification unavailable – offline and chapters are not both downloaded.</string>
+    <string name="detail_dup_unavailable_source">Verification unavailable – source has no direct pages to compare.</string>
+    <string name="detail_dup_unavailable_not_image">Verification unavailable – chapter is not image-based.</string>
+    <string name="detail_dup_unavailable_scrambled">Verification unavailable – source uses scrambled image tiles.</string>
+    <string name="detail_dup_unavailable_fetch">Verification currently unavailable – could not load pages.</string>
+    <!-- JIYU-30: cross-edition navigation and unavailable logical gaps in reader -->
+    <string name="reader_cross_edition_continue">Continuing in another edition: %1$s</string>
+    <string name="reader_gap_missing_single">Chapter %1$d is missing</string>
+    <string name="reader_gap_missing_range">Chapters %1$d–%2$d are missing</string>
+    <string name="reader_gap_unavailable_desc">Not publicly available in any edition yet.</string>
+    <string name="reader_gap_unavailable_range_desc">Not publicly available in any edition yet.</string>
+    <string name="reader_gap_offline_edition">Available in edition %1$s, but not downloaded for offline reading.</string>
+    <string name="reader_gap_skip_to">Skip to %1$s</string>
+    <string name="reader_gap_skip_other_edition_hint">Skipping will open edition: %1$s</string>
+    <string name="reader_gap_stay">Stay</string>
+
+    <!-- Widget redesign (JIYU widgety na ploše) -->
+    <string name="widget_continue_reading">Continue reading</string>
+    <string name="widget_no_reading_yet">Nothing in progress — tap to open library</string>
+    <string name="widget_load_error">Widget failed to load — tap to open the app</string>
+    <string name="widget_chapter_progress">Ch. %1$s%2$s</string>
 </resources>

@@ -7,6 +7,7 @@
     android:updatePeriodMillis="1800000"
     android:description="@string/widget_cover_description"
     android:previewImage="@mipmap/ic_launcher"
+    android:previewLayout="@layout/widget_preview_cover_single"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"
     android:configure="com.haise.jiyu.widget.CoverWidgetConfigActivity" />

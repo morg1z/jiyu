@@ -122,6 +122,7 @@ import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.violetGlow
+import com.haise.jiyu.ui.theme.Accent
 
 /**
  * Dialogy knihovny vytazene z MyListScreen.kt - prirazeni kategorii (hromadne i pro
@@ -141,8 +142,9 @@ internal fun BulkCategoryDialog(
         text = {
             Column {
                 categories.forEach { cat ->
-                    val color = remember(cat.colorHex) {
-                        try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) }
+                    val accent = Accent
+                    val color = remember(cat.colorHex, accent) {
+                        try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { accent }
                     }
                     Row(
                         modifier = Modifier
@@ -175,8 +177,9 @@ internal fun CategoryAssignDialog(manga: MangaEntity, allCategories: List<Catego
             Column {
                 allCategories.forEach { cat ->
                     val selected = cat.id in catIds
-                    val color = remember(cat.colorHex) {
-                        try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) }
+                    val accent = Accent
+                    val color = remember(cat.colorHex, accent) {
+                        try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { accent }
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth()
@@ -217,7 +220,8 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
             Column {
                 categories.forEach { cat ->
                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val color = remember(cat.colorHex) { try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) } }
+                        val accent = Accent
+                        val color = remember(cat.colorHex, accent) { try { Color(android.graphics.Color.parseColor(cat.colorHex)) } catch (_: Exception) { accent } }
                         Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
                         Text(text = cat.name, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
                         IconButton(onClick = { viewModel.deleteCategory(cat) }) {

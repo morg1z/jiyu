@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -69,12 +70,12 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
     // zanru ("/list/{genre}/all-{sort}-{page}.html"), sidebar "Genre / Category"
     // na kazde listovaci strance obsahuje kompletni seznam (~52 zanru, overeno
     // zive). Vice zanru najednou EmpireCMS nekombinuje - pouzije se jen prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/list/all/all-onclick-0.html"))
             val tags = doc.select("#categorylist a[href^=\"/list/\"]").mapNotNull { a ->
@@ -83,9 +84,9 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -138,6 +139,8 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         try {
             val slug = manga.url.substringAfterLast("/").removeSuffix(".html")
             // Stránky jsou 0-indexované; prázdné řádky = konec.
+            // Záměrně strop batchSize=4 (výchozí): wuxiabox.com má pomalý origin (~28s u 3800+ kapitol),
+            // vyšší souběžnost by vedla k timeoutům/rate-limitu.
             val chapters = fetchPagesBatched(firstPage = 0, maxPages = 300) { page ->
                 val html = get("$base/e/extend/fy.php?page=$page&wjm=$slug")
                 val doc = Jsoup.parse(html, base)

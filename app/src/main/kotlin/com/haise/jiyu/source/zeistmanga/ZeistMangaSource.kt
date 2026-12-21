@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.zeistmanga
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -52,6 +53,8 @@ class ZeistMangaSource(
     private val userAgent: String = SourceHttp.USER_AGENT_DESKTOP,
     /** Blog vubec nepouziva Blogger labely - filtr by v UI ukazal prazdny seznam. */
     private val supportsTags: Boolean = true,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     override val contentType: String get() = contentTypeOverride
@@ -130,18 +133,18 @@ class ZeistMangaSource(
 
     // ─── Žánry ───────────────────────────────────────────────────────────────
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     /** Žánry jsou v boxu `div.filter` na hlavní stránce (checkboxy); web bez něj žádný filtr nenabídne. */
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val doc = Jsoup.parse(get(root), root)
         val tags = doc.select("div.filter ul li").mapNotNull { li ->
             val value = li.selectFirst("input")?.attr("value")?.trim().orEmpty().ifBlank { return@mapNotNull null }
             val label = li.selectFirst("label")?.text()?.trim().orEmpty().ifBlank { value }
             FilterTag(id = value, label = label)
         }.distinctBy { it.id }
-        cachedTags = tags
+        tagListCache.put(tags)
         tags
     }
 

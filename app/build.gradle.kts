@@ -55,6 +55,14 @@ android {
 
     }
 
+    // Rust native core (experimental/rust-native-core) - .so se sklada z cargo buildu
+    // (viz task buildRustCore) do build/rust/jniLibs, nic se nekomituje do gitu.
+    sourceSets {
+        named("main") {
+            jniLibs.srcDir("$buildDir/rust/jniLibs")
+        }
+    }
+
     // Vlastni release klic (od v1.2.29) - do tohoto data se release podepisoval defaultnim
     // DEBUG klicem (stejny na kazde instalaci Android Studia na svete), protoze prechod na
     // vlastni klic si vynuti jednorazovou rucni odinstalaci/instalaci appky. Ta cena uz byla
@@ -90,6 +98,14 @@ android {
             // pak neni ten, ktery appka skutecne distribuuje (viz GitHub Actions, ktery
             // assembleRelease vubec nespousti).
             signingConfig = if (releaseKeystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            ndk {
+                // JIYU-43: release balik sideloaduje osobne uzivatel na vlastni telefon -
+                // vsechny moderni telefony (vcetne ciloveho Samsungu) jsou arm64-v8a.
+                // x86/x86_64 je ciste emulatorove ABI (~100 MB nativnich libek v baliku,
+                // viz mereni v trackeru) a armeabi-v7a legacy 32bit (~31 MB) - oboji v
+                // release zbytecne. Debug zachovava vsechna ABI kvuli x86_64 emulatoru.
+                abiFilters += listOf("arm64-v8a")
+            }
         }
         debug {
             isMinifyEnabled = false
@@ -181,6 +197,9 @@ dependencies {
     implementation("org.jsoup:jsoup:1.17.2")
     // Na zařízení org.json dodává Android sám; do JVM unit testů (android.jar tam jsou jen stuby) ho přidáváme zvlášť.
     testImplementation("org.json:json:20240303")
+    // JVM varianta onnxruntime pro testy RapidOCR pipeline s realnym modelem (produkce
+    // pouziva onnxruntime-android; Java API je sdilene, takze recLinePixels bezi stejne).
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.22.0")
 
     // Vlastní ikonová sada (Tabler Icons) - náhrada za generické Material ikony
     implementation("br.com.devsrsouza.compose.icons:tabler-icons:1.1.1")
@@ -262,6 +281,8 @@ dependencies {
     testImplementation("androidx.room:room-testing:2.8.4")
     testImplementation("androidx.test:core:1.6.1")
     testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.test.espresso:espresso-core:3.7.0")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
@@ -273,7 +294,7 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.12.01"))
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.navigation:navigation-testing:2.9.8")
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.57.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
@@ -298,4 +319,98 @@ tasks.withType<Test>().configureEach {
     // Gradle nikdy nezapnul.
     systemProperty("jiyu.live", System.getProperty("jiyu.live") ?: "false")
     systemProperty("jiyu.live.filter", System.getProperty("jiyu.live.filter") ?: "")
+    // MaskHarnessTest iterace: seznam jobu "rgb,tag;rgb,tag" - bez predani by ho
+    // testovaci JVM nevidela a harness bezel jen nad defaultnim credits cropem.
+    System.getProperty("maskharness.jobs")?.let { systemProperty("maskharness.jobs", it) }
+    System.getProperty("maskdebug")?.let { systemProperty("maskdebug", it) }
 }
+
+
+// ─── Rust native core (EXPERIMENTAL - docs/native-core/) ─────────────────────
+// Kdyz cargo nebo rustup targety chybi, task se preskoci a appka se zkompiluje
+// bez native knihovny - BubbleGeometryNative.available=false a vsechno bezi pres
+// Kotlin fallback (takze vyvojari/CI bez Rust toolchainu nejsou blokovani).
+val rustCoreDir = rootProject.file("native/jiyu-core")
+val rustJniLibsDir = file("$buildDir/rust/jniLibs")
+
+// abi -> (rust target triple, NDK clang linker) - minSdk 33 = api33 clang wrapper
+val rustAbiMap = mapOf(
+    "arm64-v8a" to ("aarch64-linux-android" to "aarch64-linux-android33-clang"),
+    "armeabi-v7a" to ("armv7-linux-androideabi" to "armv7a-linux-androideabi33-clang"),
+    "x86_64" to ("x86_64-linux-android" to "x86_64-linux-android33-clang"),
+)
+
+tasks.register("buildRustCore") {
+    group = "build"
+    description = "Sestavi Rust native core pro Android ABI pres cargo + NDK clang"
+    onlyIf {
+        val cargoAvailable = try {
+            ProcessBuilder("cargo", "--version").start().waitFor() == 0
+        } catch (_: Exception) { false }
+        if (!cargoAvailable) {
+            logger.warn("buildRustCore: cargo neni na PATH - native core se preskakuje (Kotlin fallback)")
+        }
+        cargoAvailable && rustCoreDir.exists()
+    }
+    doLast {
+        // AGP ndkDirectory selhava, kdyz NDK neni nainstalovany pres sdkmanager v jeho
+        // ocekavane verzi - resolvujeme sami: ANDROID_HOME/ndk/<nejvyssi verze>.
+        val sdkDir = System.getenv("ANDROID_HOME")?.let(::File)
+            ?: rootProject.file("local.properties").takeIf { it.exists() }?.let { f ->
+                Properties().apply { f.inputStream().use(::load) }
+                    .getProperty("sdk.dir")?.let(::File)
+            }
+        val ndkRoot = sdkDir?.let { File(it, "ndk") }
+        val ndkHome = ndkRoot?.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+        if (ndkHome == null) {
+            logger.warn("buildRustCore: NDK nenalezen pod ${ndkRoot} - native core se preskakuje")
+            return@doLast
+        }
+        val ndkBin = File(ndkHome, "toolchains/llvm/prebuilt/linux-x86_64/bin")
+        if (!ndkBin.isDirectory) {
+            logger.warn("buildRustCore: NDK llvm bin nenalezen: $ndkBin - preskakuji")
+            return@doLast
+        }
+        // Android targety se instaluji pres `rustup target add` - CI runnery ani vyvojarske
+        // stroje je nemusi mit (cargo build pak spadne s E0463 "can't find crate for core").
+        // Stejne jako chybejici cargo/NDK/linker je to opportunisticky skip, ne hard fail.
+        // Kdyz rustup vubec neni (systemove balickovany rust), build se zkusmo pokusi -
+        // target mohl byt nainstalovan jinak.
+        val installedTargets = try {
+            val p = ProcessBuilder("rustup", "target", "list", "--installed").start()
+            if (p.waitFor() == 0) p.inputStream.bufferedReader().readText() else null
+        } catch (_: Exception) { null }
+        rustAbiMap.forEach { (abi, pair) ->
+            val (triple, linker) = pair
+            if (installedTargets != null && !installedTargets.lines().any { it.trim() == triple }) {
+                logger.warn("buildRustCore: rust target $triple neni nainstalovany (rustup target add $triple) - ABI $abi preskakuji")
+                return@forEach
+            }
+            val linkerPath = File(ndkBin, linker)
+            if (!linkerPath.exists()) {
+                logger.warn("buildRustCore: linker $linker nenalezen - ABI $abi preskakuji")
+                return@forEach
+            }
+            val linkerEnv = "CARGO_TARGET_" + triple.uppercase().replace('-', '_') + "_LINKER"
+            project.exec {
+                workingDir = rustCoreDir
+                environment(linkerEnv, linkerPath.absolutePath)
+                // ar pro cross-targety musi byt llvm-ar z NDK, ne systemovy
+                environment("AR", File(ndkBin, "llvm-ar").absolutePath)
+                commandLine("cargo", "build", "--release", "--target", triple)
+            }
+            val so = file("$rustCoreDir/target/$triple/release/libjiyu_core.so")
+            check(so.exists()) { "cargo build neprodukoval $so" }
+            val outDir = file("$rustJniLibsDir/$abi")
+            outDir.mkdirs()
+            so.copyTo(file("$outDir/libjiyu_core.so"), overwrite = true)
+            println("buildRustCore: $abi -> $outDir/libjiyu_core.so")
+        }
+    }
+}
+
+// .so musi existovat pred zabalenim - jniLibs se mergeuji v process*Resources/merge*JniLibs
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibs") }.configureEach {
+    dependsOn("buildRustCore")
+}
+tasks.named("preBuild") { dependsOn("buildRustCore") }

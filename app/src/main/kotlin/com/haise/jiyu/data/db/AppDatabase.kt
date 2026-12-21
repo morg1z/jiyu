@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.ChapterFeedStateEntity
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.db.entity.GlossaryEntity
@@ -33,12 +34,15 @@ class Converters {
 @Database(
     entities = [
         MangaEntity::class,
+        com.haise.jiyu.data.db.entity.CanonicalTitleEntity::class,
         ChapterEntity::class,
+        ChapterFeedStateEntity::class,
         TranslatedPageEntity::class,
         CategoryEntity::class,
         MangaCategoryEntity::class,
         CustomSourceEntity::class,
         ReadHistoryEntity::class,
+        com.haise.jiyu.data.db.entity.NotificationEventEntity::class,
         MangaNoteEntity::class,
         MangaTagEntity::class,
         TranslatedNovelEntity::class,
@@ -46,12 +50,13 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 51,
+    version = 57,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun mangaDao(): MangaDao
+    abstract fun canonicalTitleDao(): CanonicalTitleDao
     abstract fun chapterDao(): ChapterDao
     abstract fun translatedPageDao(): TranslatedPageDao
     abstract fun translatedNovelDao(): TranslatedNovelDao
@@ -500,6 +505,133 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_51_52 = object : Migration(51, 52) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-22: eventova historie - PK chapterId (upsert prepisoval re-reads)
+                // meni se na autoincrement id, chapterId zustava indexovany sloupec.
+                // SQLite neda zmenit PK jinak nez recreate+copy; data se zachovavaji.
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `read_history_new` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chapterId` TEXT NOT NULL,
+                        `mangaId` TEXT NOT NULL,
+                        `mangaTitle` TEXT NOT NULL,
+                        `coverUrl` TEXT,
+                        `chapterName` TEXT NOT NULL,
+                        `readAt` INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL(
+                    """INSERT INTO `read_history_new` (chapterId, mangaId, mangaTitle, coverUrl, chapterName, readAt)
+                       SELECT chapterId, mangaId, mangaTitle, coverUrl, chapterName, readAt FROM `read_history`"""
+                )
+                db.execSQL("DROP TABLE `read_history`")
+                db.execSQL("ALTER TABLE `read_history_new` RENAME TO `read_history`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_mangaId` ON `read_history` (`mangaId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_readAt` ON `read_history` (`readAt`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_read_history_chapterId` ON `read_history` (`chapterId`)")
+            }
+        }
+
+        val MIGRATION_52_53 = object : Migration(52, 53) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-12: identita obsahu v cache prekladu novel - bez ni se po editaci
+                // kapitoly u zdroje serviroval preklad stare verze (klic je pozicni).
+                // Prázdna hodnota = legacy radek, politika duvery viz getCachedNovel.
+                db.execSQL("ALTER TABLE `translated_novel` ADD COLUMN `sourceHash` TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /** JIYU-109/116: watermark tabulka pro bezpečný inkrementální fetch kapitol
+         * (ComicK). Nedestruktivní - jen pomocná tabulka mimo uživatelská data.
+         * Pre-seed pro existující ComicK tituly, které už prošly úspěšným plným
+         * refreshem (lastChapterRefreshAt > 0 a mají hostitelské kapitoly v DB):
+         * zabrání nárazové vlně full scanů hned po upgradu, zatímco periodický
+         * 7denní safety-net i `total` rekonciliace je dál chrání. */
+        val MIGRATION_56_57 = object : Migration(56, 57) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `chapter_feed_state` (" +
+                        "`mangaId` TEXT NOT NULL, " +
+                        "`lastFullScanAt` INTEGER NOT NULL, " +
+                        "`lastRemoteTotal` INTEGER, " +
+                        "`lastRemoteTopChapter` REAL, " +
+                        "`lastRemotePage1Fingerprint` TEXT, " +
+                        "PRIMARY KEY(`mangaId`))"
+                )
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `chapter_feed_state` (mangaId, lastFullScanAt) " +
+                        "SELECT m.id, m.lastChapterRefreshAt FROM manga m " +
+                        "WHERE m.sourceId = 'comick' AND m.lastChapterRefreshAt > 0 " +
+                        "AND EXISTS (SELECT 1 FROM chapter c WHERE c.mangaId = m.id AND c.isFallbackSource = 0)"
+                )
+            }
+        }
+
+        /** JIYU-32: kanonicke tituly - identita dila oddelena od zdrojovych zaznamu.
+         * Backfill 1:1: kazdy existujici zaznam dostane vlastni kanonicky titul
+         * (id ct-<mangaId>), grupovani az uzivatelskym potvrzenim v detektoru duplicit. */
+        val MIGRATION_55_56 = object : Migration(55, 56) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `canonical_title` (" +
+                        "`id` TEXT NOT NULL PRIMARY KEY, " +
+                        "`displayTitle` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL("ALTER TABLE `manga` ADD COLUMN `canonicalId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `canonical_title` (id, displayTitle, createdAt) " +
+                        "SELECT 'ct-' || id, title, COALESCE(addedAt, 0) FROM manga"
+                )
+                db.execSQL("UPDATE `manga` SET `canonicalId` = 'ct-' || id")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_manga_canonicalId` ON `manga` (`canonicalId`)")
+            }
+        }
+
+        /** JIYU-41: covering index pro feed novinek - baseline scan (MIN discoveredAt
+         * per manga) jede index-only misto full scanu tabulky. Zmereno na SM-S948B
+         * pri 290k kapitolach: feed dotaz 570 ms -> 114 ms (V4 rewrite + tento index). */
+        val MIGRATION_54_55 = object : Migration(54, 55) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_mangaId_discoveredAt` ON `chapter` (`mangaId`, `discoveredAt`)")
+            }
+        }
+
+        val MIGRATION_53_54 = object : Migration(53, 54) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // JIYU-114: idempotentni evidence dorucenych notifikaci. Pre-seed z
+                // existujicich kapitol - bez nej by prvni beh po upgradu znovu
+                // notifikoval novinky objevene v poslednich 48h pred updatetem.
+                // Language se u legacy radku uklada surove (COALESCE) - rodinna
+                // normalizace probehne az u nove vkladanych zaznamu; rozpor se
+                // projevi jen u pomlckovych variant ('en-us'), coz je akceptovatelna
+                // hrana zdokumentovana v trackeru.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `notification_event` (" +
+                        "`mangaId` TEXT NOT NULL, " +
+                        "`chapterNumber` REAL NOT NULL, " +
+                        "`language` TEXT NOT NULL, " +
+                        "`chapterUrl` TEXT NOT NULL, " +
+                        "`deliveredAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`mangaId`, `chapterNumber`, `language`, `chapterUrl`))"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_notification_event_mangaId` ON `notification_event` (`mangaId`)")
+                db.execSQL(
+                    "INSERT OR IGNORE INTO `notification_event` (mangaId, chapterNumber, language, chapterUrl, deliveredAt) " +
+                        "SELECT mangaId, chapterNumber, COALESCE(language, ''), url, COALESCE(discoveredAt, 0) " +
+                        "FROM chapter WHERE discoveredAt > 0"
+                )
+                // Oddeleni stavu seen od read (JIYU-114): NULL = nevideno v feedu.
+                // Legacy radky se povazuji za videne (seenAt=discoveredAt) - jinak by se
+                // po upgradu badge zaplavil historickymi novinkami, ktere uzivatel v feedu
+                // davno videl (dosavadni pocitadlo se davno vynulovalo). Nove objeveni
+                // po upgradu vstupuji jako nevidene spravne.
+                db.execSQL("ALTER TABLE `chapter` ADD COLUMN `seenAt` INTEGER")
+                db.execSQL("UPDATE `chapter` SET `seenAt` = `discoveredAt` WHERE `discoveredAt` > 0")
+            }
+        }
+
         val MIGRATION_50_51 = object : Migration(50, 51) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 // JIYU-06: geometricka/ordinalni identita rucnich oprav pro rozliseni
@@ -565,7 +697,13 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_47_48,
             MIGRATION_48_49,
             MIGRATION_49_50,
+            MIGRATION_51_52,
             MIGRATION_50_51,
+            MIGRATION_52_53,
+            MIGRATION_53_54,
+            MIGRATION_54_55,
+            MIGRATION_55_56,
+            MIGRATION_56_57,
         )
     }
 }

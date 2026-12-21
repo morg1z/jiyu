@@ -7,6 +7,7 @@ import compose.icons.tablericons.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
@@ -36,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -57,7 +60,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.UpdateItem
+import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassCard
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -68,6 +76,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -75,12 +84,16 @@ fun UpdatesScreen(
     onOpenChapter: (chapterId: String) -> Unit,
     onOpenManga: (mangaId: String) -> Unit,
     viewModel: UpdatesViewModel = hiltViewModel(),
+    // embedded = true: vykresluje se uvnitr UpdatesHistoryScreen, ktery uz sam poskytuje
+    // statusBarsPadding a pozadi - bez flagu by se oboje zdvojilo.
+    embedded: Boolean = false,
 ) {
     val updates      by viewModel.updates.collectAsStateWithLifecycle()
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val refreshError by viewModel.refreshError.collectAsStateWithLifecycle()
-    var showOnlyUnread by remember { mutableStateOf(false) }
-    val displayedUpdates = if (showOnlyUnread) updates.filter { !it.read } else updates
+    var showOnlyUnread by rememberSaveable { mutableStateOf(false) }
+    val loadedUpdates = updates ?: emptyList()
+    val displayedUpdates = if (showOnlyUnread) loadedUpdates.filter { !it.read } else loadedUpdates
 
     val pullState      = rememberPullToRefreshState()
     val snackbarState  = remember { SnackbarHostState() }
@@ -105,7 +118,7 @@ fun UpdatesScreen(
             PullToRefreshDefaults.Indicator(
                 state = pullState,
                 isRefreshing = isRefreshing,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+                modifier = Modifier.align(Alignment.TopCenter).then(if (embedded) Modifier else Modifier.statusBarsPadding()),
                 containerColor = NightBlue,
                 color = Violet,
             )
@@ -114,8 +127,7 @@ fun UpdatesScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
-                .statusBarsPadding(),
+                .then(if (embedded) Modifier else Modifier.background(screenGradient).statusBarsPadding()),
         ) {
             // Hlavicka je lambda, protoze se vklada DOVNITR scrollovaneho obsahu - jinak
             // zustava viset nahore a obsah jezdi pod ni. statusBarsPadding je proto na obalu
@@ -124,22 +136,17 @@ fun UpdatesScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(NightBlue, Color.Transparent)))
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .then(if (useGlassStyle) Modifier else Modifier.background(Brush.verticalGradient(listOf(NightBlue, Color.Transparent))))
+                    .padding(horizontal = 16.dp, vertical = if (useGlassStyle) 4.dp else 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                if (!useGlassStyle || !embedded) Text(
                     text = stringResource(R.string.updates_title),
-                    style = TextStyle(
-                        brush = titleGradient,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 2.sp,
-                    ),
+                    style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 )
-                val unreadCount = updates.count { !it.read }
+                val unreadCount = loadedUpdates.count { !it.read }
                 if (unreadCount > 0) {
-                    Spacer(Modifier.width(12.dp))
+                    if (!useGlassStyle) Spacer(Modifier.width(12.dp))
                     Box(
                         modifier = Modifier
                             .background(Violet.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
@@ -147,13 +154,20 @@ fun UpdatesScreen(
                     ) {
                         Text(
                             text = pluralStringResource(R.plurals.updates_new_count, unreadCount, unreadCount),
-                            color = Violet,
+                            color = if (useGlassStyle) LibraryGlass.tint else Violet,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                         )
                     }
                 }
                 Spacer(Modifier.weight(1f))
+                if (useGlassStyle) {
+                    Text(
+                        stringResource(if (showOnlyUnread) R.string.updates_show_all else R.string.updates_unread_only),
+                        color = TextSecondary, fontSize = 12.sp,
+                        modifier = Modifier.clickable { showOnlyUnread = !showOnlyUnread },
+                    )
+                }
                 IconButton(onClick = { showOnlyUnread = !showOnlyUnread }) {
                     Icon(
                         TablerIcons.Filter,
@@ -174,7 +188,14 @@ fun UpdatesScreen(
 
             }
 
-            if (displayedUpdates.isEmpty()) {
+            if (updates == null) {
+                // JIYU-105: Room jeste neemitoval - zobrazit loading, ne falesne prazdne
+                // "zadne novinky" (stejny nullable pattern jako JIYU-101 v knihovne).
+                header()
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = Violet)
+                }
+            } else if (displayedUpdates.isEmpty()) {
                 header()
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
@@ -199,7 +220,9 @@ fun UpdatesScreen(
                 item { header() }
                 grouped.forEach { (date, items) ->
                     item(key = "header_$date") {
-                        Text(
+                        if (useGlassStyle) GlassHeading(
+                            date, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) else Text(
                             text = date,
                             color = Violet,
                             fontSize = 11.sp,
@@ -211,12 +234,14 @@ fun UpdatesScreen(
                     items(items, key = { it.chapterId }) { item ->
                         UpdateRow(
                             item = item,
+                            sourceName = if (useGlassStyle) viewModel.sourceName(item.sourceId) else "",
+                            onDownload = { viewModel.download(item) },
                             onOpenChapter = { onOpenChapter(item.chapterId) },
                             onOpenManga = { onOpenManga(item.mangaId) },
                         )
                     }
                 }
-                item { Spacer(Modifier.navigationBarsPadding()) }
+                item { Spacer(Modifier.height(96.dp).navigationBarsPadding()) }
             }
         }
 
@@ -230,14 +255,17 @@ fun UpdatesScreen(
 @Composable
 private fun UpdateRow(
     item: UpdateItem,
+    sourceName: String,
+    onDownload: () -> Unit,
     onOpenChapter: () -> Unit,
     onOpenManga: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .glassCard()
             .clickable(onClick = onOpenChapter)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = if (useGlassStyle) 12.dp else 16.dp, vertical = if (useGlassStyle) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -245,7 +273,7 @@ private fun UpdateRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(48.dp)
+                .size(48.dp, if (useGlassStyle) 66.dp else 48.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(onClick = onOpenManga),
         )
@@ -261,11 +289,12 @@ private fun UpdateRow(
             )
             Text(
                 text = item.chapterName,
-                color = TextSecondary,
+                color = if (useGlassStyle && !item.read) LibraryGlass.tint else TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            if (useGlassStyle) Text(sourceName, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (!item.read) {
             Box(
@@ -273,6 +302,26 @@ private fun UpdateRow(
                     .size(8.dp)
                     .background(GlowViolet, RoundedCornerShape(4.dp)),
             )
+        }
+        if (useGlassStyle && item.sourceId != "comick") {
+            when (item.downloadStatus) {
+                DownloadStatus.DOWNLOADED -> Icon(
+                    TablerIcons.CircleCheck, stringResource(R.string.detail_chapter_downloaded),
+                    Modifier.padding(12.dp), tint = LibraryGlass.tint,
+                )
+                DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> Icon(
+                    TablerIcons.Clock, stringResource(if (item.downloadStatus == DownloadStatus.QUEUED) R.string.downloads_manager_queued_status else R.string.downloads_manager_downloading_status),
+                    Modifier.padding(12.dp), tint = TextSecondary,
+                )
+                else -> IconButton(onClick = onDownload) {
+                    val retry = item.downloadStatus == DownloadStatus.ERROR
+                    Icon(
+                        if (retry) TablerIcons.Refresh else TablerIcons.Download,
+                        stringResource(if (retry) R.string.common_retry else R.string.common_download),
+                        tint = TextSecondary,
+                    )
+                }
+            }
         }
     }
 }

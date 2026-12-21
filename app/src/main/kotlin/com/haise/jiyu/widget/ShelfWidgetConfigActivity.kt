@@ -55,6 +55,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.haise.jiyu.ui.theme.Accent
 
 /**
  * Konfigurace přidání [ShelfWidget] na plochu - výběr kategorie (nebo "Celá knihovna"), stejný
@@ -147,14 +148,14 @@ private fun ShelfConfigScreen(categoryDao: CategoryDao, onBack: () -> Unit, onPi
             item(key = "__all_library__") {
                 CategoryRow(
                     name = stringResource(R.string.widget_shelf_all_library),
-                    color = Color(0xFF8B5CF6),
+                    color = Accent,
                     onClick = { onPick(null) },
                 )
             }
             items(items, key = { it.id }) { category ->
                 CategoryRow(
                     name = category.name,
-                    color = runCatching { Color(android.graphics.Color.parseColor(category.colorHex)) }.getOrDefault(Color(0xFF8B5CF6)),
+                    color = runCatching { Color(android.graphics.Color.parseColor(category.colorHex)) }.getOrDefault(Accent),
                     onClick = { onPick(category.id) },
                 )
             }

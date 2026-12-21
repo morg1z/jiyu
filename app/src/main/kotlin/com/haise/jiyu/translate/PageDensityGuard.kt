@@ -77,4 +77,36 @@ private const val DENSE_MIN_AXIS_SPAN = 0.45f
  * Sdíleno pro [isDenseTextPage]==true i pro per-block stylizovaný art text.
  */
 internal fun ClassifiedBubble.asPreservedBlock(): ClassifiedBubble =
-    copy(isSfx = true, sizeTag = SizeTag.SFX, bubbleType = BubbleType.SFX)
+    copy(isSfx = true, sizeTag = SizeTag.SFX, bubbleType = BubbleType.SFX, sfxKind = SfxKind.DECORATIVE_NOISE)
+
+/**
+ * Pozná jediný MERGED blok, který je ve skutečnosti dump drobného textu - credits
+ * titulní stránky comicsu, letters/fan-mail sloupce, kolofon. Merge řádků totiž
+ * hustou mřížku credits zlepi do JEDNoho obřího bloku, takže stránková pojistka
+ * [isDenseTextPage] (která čeká hodně MALÝCH bloků) nic nepozná.
+ *
+ * ## Evidence (comichubfree Invincible #144, diagnostika na zařízení)
+ *  - credits sloučenina: 27 řádků / 35 % plochy stránky - maska překryla půl stránky
+ *    a překlad byl guláš jmen ("RAROBERT KIRK MAN ... SPISOVATEL TUŽKA"),
+ *  - letters sloupce s049-s054: 13-54 řádků / 9-36 % plochy,
+ *  - legitimní dialog v celém záznamu: max 2,4 % plochy i při 15 řádcích
+ *    (chain-merge sousedních balonků), splash výkřiky mají plochu, ale málo řádků.
+ *
+ * Prah je proto dvojitý a konzervativní: aspoň [DUMP_MIN_AREA_FRACTION] plochy stránky
+ * A ZÁROVEŇ aspoň [DUMP_MIN_LINES] sloučených řádků. Velká křiková bublina (velké písmo,
+ * málo řádků) ani rekapitulace na titulce mangy (pár řádků velkého textu) pod něj
+ * nespadnou. Takový blok se nechá v originále (preserve) - maska velikosti třetiny
+ * stránky art zničí vždy a překlad drobné prózy je kvalitou beznadějný.
+ */
+internal fun isOversizedTextDump(bubble: ClassifiedBubble): Boolean {
+    if (bubble.isSfx) return false
+    val width = bubble.raw.rightF - bubble.raw.leftF
+    val height = bubble.raw.bottomF - bubble.raw.topF
+    return width * height >= DUMP_MIN_AREA_FRACTION && bubble.lineCount >= DUMP_MIN_LINES
+}
+
+/** Plošný práh text dumpu (zlomek stránky) - legitimní dialog v evidenci max 0,024. */
+private const val DUMP_MIN_AREA_FRACTION = 0.06f
+
+/** Počet sloučených řádků text dumpu - destruktivní bloby v evidenci 13+, dialog max 15 ale malé ploše. */
+private const val DUMP_MIN_LINES = 12

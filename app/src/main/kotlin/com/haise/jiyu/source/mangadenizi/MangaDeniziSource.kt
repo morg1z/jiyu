@@ -161,7 +161,7 @@ class MangaDeniziSource @Inject constructor(private val client: OkHttpClient) : 
             cachedTags?.let { return@withContext it }
             fetchFullCatalog()
             cachedTags ?: emptyList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

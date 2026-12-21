@@ -246,4 +246,29 @@ class MangaThemesiaSourceTest {
             runBlocking { s.getPageList(SChapter("test", "/manga/x/", "/nope/", "1", 1f, 0L)) }
         }
     }
+
+    @Test
+    fun `legacyHosts rewrites saved library URLs onto migrated domain`() = runTest {
+        val s = MangaThemesiaSource(
+            id = "lagoonscans",
+            name = "Lagoon Scans",
+            baseUrl = "https://lagoonscans.net",
+            client = redirectingClient(server),
+            legacyHosts = setOf("lagoonscans.com", "www.lagoonscans.com"),
+        )
+        assertEquals(
+            "https://lagoonscans.net/manga/test-series/",
+            s.normalizeUrl("https://lagoonscans.com/manga/test-series/"),
+        )
+        assertEquals(
+            "https://lagoonscans.net/test-series-chapter-12/",
+            s.normalizeUrl("https://www.lagoonscans.com/test-series-chapter-12/"),
+        )
+        val details = s.getMangaDetails(SManga("lagoonscans", "https://lagoonscans.com/manga/test-series/", "Old", null))
+        assertEquals("Test Series", details.title)
+        val chapters = s.getChapterList(SManga("lagoonscans", "https://www.lagoonscans.com/manga/test-series/", "Old", null))
+        assertEquals(3, chapters.size)
+        val pages = s.getPageList(SChapter("lagoonscans", "https://lagoonscans.com/manga/test-series/", "https://lagoonscans.com/test-series-chapter-12/", "Ch 12", 12f, 0L))
+        assertEquals(2, pages.size)
+    }
 }

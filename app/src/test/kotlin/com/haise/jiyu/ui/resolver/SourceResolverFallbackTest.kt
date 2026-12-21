@@ -62,4 +62,34 @@ class SourceResolverFallbackTest {
     fun `alternative with the same page count as original is rejected`() {
         assertNull(pickBetterAlternative(originalPageCount = 13, alternatives = listOf("alt" to 13)))
     }
+    // ── JIYU-37: volume-aware fallback/redirect validace ─────────────────────
+
+    @Test
+    fun `same chapter number in a different volume is rejected`() {
+        // Serie s per-volume numeraci: vol.2/kap.5 neni nahrada za vol.1/kap.5,
+        // i kdyz cislo sedi presne - redirect by otevrel jiny obsah.
+        assertFalse(volumesCompatible("1", "2"))
+    }
+
+    @Test
+    fun `same volume passes, normalization applied`() {
+        assertTrue(volumesCompatible("1", "1"))
+        assertTrue(volumesCompatible(" 2 ", "2"))
+        assertTrue(volumesCompatible("TWO", "two")) // case-insensitive normalizace
+    }
+
+    @Test
+    fun `null or blank volume is absence of evidence, not incompatibility`() {
+        // Scanlatory volume casto neuvadeji - zamitnuti kvuli chybejicim metadatum
+        // by zabilo vetsinu legitimnich fallbacku.
+        assertTrue(volumesCompatible(null, "2"))
+        assertTrue(volumesCompatible("1", null))
+        assertTrue(volumesCompatible(null, null))
+        assertTrue(volumesCompatible(" ", "2"))
+    }
+
+    @Test
+    fun `conflicting volumes reject regardless of order`() {
+        assertFalse(volumesCompatible("3", "1"))
+    }
 }

@@ -6,11 +6,14 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.fetchPagesBatched
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -79,18 +82,18 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
     // atributu). Archiv "/genres/{slug}?page=N" vraci stejny layout jako
     // /all-manga/. Vice zanru najednou web nepodporuje - pri vice vybranych se
     // pouzije prvni.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
             Jsoup.parse(get("$base/")).select("a[href*=/genres/]").mapNotNull { a ->
                 val slug = a.attr("href").substringAfter("/genres/").trim('/').ifBlank { return@mapNotNull null }
                 val label = a.attr("title").trim().ifBlank { a.text().trim() }.ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 
@@ -103,14 +106,16 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
             if (query.isBlank()) return@withContext getPopular(page, filter)
             val needle = query.trim().lowercase()
             if (page > 1) return@withContext emptyList()
-            val out = mutableListOf<SManga>()
-            try {
-                for (p in 1..15) {
+            val out = try {
+                // Paralelně v dávkách po 4 (místo 15 sekvenčních RTT)
+                fetchPagesBatched(firstPage = 1, maxPages = 15, batchSize = 4) { p ->
                     val items = getPopular(p, MangaFilter(sortBy = "latest"))
-                    if (items.isEmpty()) break
-                    out += items.filter { it.title.lowercase().contains(needle) }
+                    PageBatch(
+                        items = items.filter { it.title.lowercase().contains(needle) },
+                        isLast = items.isEmpty(),
+                    )
                 }
-            } catch (e: Exception) { e.rethrowIfControl() }
+            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
             out.distinctBy { it.url }
         }
 

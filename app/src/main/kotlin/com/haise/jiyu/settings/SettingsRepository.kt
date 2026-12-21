@@ -19,8 +19,15 @@ import javax.inject.Singleton
 object SettingsKeys {
     val TARGET_LANGUAGE        = stringPreferencesKey("target_language")
     val SOURCE_LANGUAGE        = stringPreferencesKey("source_language")
+    val SFX_TRANSLATION_MODE      = stringPreferencesKey("sfx_translation_mode")
+    val ART_TEXT_TRANSLATION_MODE = stringPreferencesKey("art_text_translation_mode")
     val THEME                  = stringPreferencesKey("theme")
     val THEME_ACCENT           = stringPreferencesKey("theme_accent")
+    val UI_FONT                = stringPreferencesKey("ui_font")
+    val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
+    val NOVEL_FONT               = stringPreferencesKey("novel_font")
+    val HEADING_FONT             = stringPreferencesKey("heading_font")
+    val IMPORTED_FONTS           = stringPreferencesKey("imported_fonts_json")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
     val READING_MODE           = stringPreferencesKey("reading_mode")
     val TOTAL_READING_TIME     = longPreferencesKey("total_reading_time_ms")
@@ -51,6 +58,7 @@ object SettingsKeys {
     val INFINITE_SCROLL_ENABLED = booleanPreferencesKey("infinite_scroll_enabled")
     val PRELOAD_NEXT_NOVEL_CHAPTER = booleanPreferencesKey("preload_next_novel_chapter")
     val PRELOAD_NEXT_CHAPTER_MANGA = booleanPreferencesKey("preload_next_chapter_manga")
+    val HAS_USED_TRANSLATION       = booleanPreferencesKey("has_used_translation")
     val PRELOAD_NEXT_CHAPTER_WIFI_ONLY = booleanPreferencesKey("preload_next_chapter_wifi_only")
     val PAGE_CURL_ENABLED      = booleanPreferencesKey("page_curl_enabled")
     val CURL_STYLE             = stringPreferencesKey("curl_style")
@@ -96,6 +104,11 @@ object SettingsKeys {
     val COMICK_SEARCH_HISTORY  = stringPreferencesKey("comick_search_history")
     val CROP_BORDERS           = booleanPreferencesKey("crop_borders")
     val LIBRARY_GRID_MODE      = booleanPreferencesKey("library_grid_mode")
+    /** Režim rozložení hlavní obrazovky Knihovny — viz [LibraryLayoutMode] (výchozí nový). */
+    val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
+    val GLASS_STYLE            = booleanPreferencesKey("glass_style")
+    /** Per-page prepis stylu stranky (tužka v hlavičce) - klic "glass_page_<page>", viz StylePages. */
+    fun glassPageKey(page: String) = booleanPreferencesKey("glass_page_$page")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
@@ -188,6 +201,15 @@ object ThemeOption {
 }
 
 /**
+ * Režim zobrazení hlavní obrazovky Knihovny — nový redesign (hero karta, police,
+ * typové filtry) vs. klasický pre-redesign layout (karusely bez typových filtrů).
+ */
+object LibraryLayoutMode {
+    const val MODERN  = "modern"   // výchozí
+    const val CLASSIC = "classic"
+}
+
+/**
  * Akcentová barva appky (přepisuje Accent/AccentLight/AccentDark - viz
  * `ui/theme/Color.kt` a `ACCENT_OPTIONS`). Klíče se nesmí přejmenovat - jsou
  * uložené v preferencích uživatele.
@@ -263,6 +285,30 @@ class SettingsRepository @Inject constructor(
      */
     val sourceLanguage: Flow<String> =
         dataStore.data.map { it[SettingsKeys.SOURCE_LANGUAGE] ?: "Auto" }
+
+    /**
+     * Uživatelský režim překladu zvukových efektů (SFX) — viz
+     * [com.haise.jiyu.translate.SfxTranslationMode] (JIYU-94).
+     * Výchozí `KEEP_ORIGINAL` zachovává dosavadní chování (SFX zůstává v originále a
+     * nezapočítává se jako neúspěch).
+     */
+    val sfxTranslationMode: Flow<com.haise.jiyu.translate.SfxTranslationMode> =
+        dataStore.data.map { com.haise.jiyu.translate.SfxTranslationMode.fromKey(it[SettingsKeys.SFX_TRANSLATION_MODE]) }
+
+    suspend fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) =
+        dataStore.edit { it[SettingsKeys.SFX_TRANSLATION_MODE] = mode.key }
+
+    /**
+     * Uživatelský režim překladu významového textu přímo v kresbě / ručně kreslených
+     * nápisů — viz [com.haise.jiyu.translate.ArtTextTranslationMode] (JIYU-94).
+     * Výchozí `TRANSLATE` zachovává dosavadní bezpečné překreslení přes inpaint záplatu
+     * (dekorativní logo echo `isArtText` zůstává vždy nedotčené).
+     */
+    val artTextTranslationMode: Flow<com.haise.jiyu.translate.ArtTextTranslationMode> =
+        dataStore.data.map { com.haise.jiyu.translate.ArtTextTranslationMode.fromKey(it[SettingsKeys.ART_TEXT_TRANSLATION_MODE]) }
+
+    suspend fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) =
+        dataStore.edit { it[SettingsKeys.ART_TEXT_TRANSLATION_MODE] = mode.key }
 
     /**
      * Jazyk přeložených kapitol na MangaDexu - jazyk z LanguageMap.displayNames.
@@ -347,6 +393,77 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setThemeAccent(accent: String) =
         dataStore.edit { it[SettingsKeys.THEME_ACCENT] = accent }
+
+    /** UI font cele appky (JIYU-117) - klic z [com.haise.jiyu.ui.theme.UiFont],
+     * neznama/stara hodnota pada na vychozi pri cteni v UI vrstve. */
+    val uiFont: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.UI_FONT] ?: com.haise.jiyu.ui.theme.UiFont.DEFAULT.key }
+
+    suspend fun setUiFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.UI_FONT] = fontKey }
+
+    /** Skalovani velikosti pisma celeho UI (JIYU-121) - nasobi systemovy fontScale,
+     * 1.0 = vychozí. Rozsah presetu 0.85-1.3 - pristupnostni volba, ne libovolny slider. */
+    val uiFontScale: Flow<Float> =
+        dataStore.data.map { it[SettingsKeys.UI_FONT_SCALE] ?: 1.0f }
+
+    suspend fun setUiFontScale(scale: Float) =
+        dataStore.edit { it[SettingsKeys.UI_FONT_SCALE] = scale }
+
+    /** Font noveloveho cteni (JIYU-123) - NEZAVISLY na UI fontu. Vyber Dota pro UI
+     * nesmi prepsat citelnost dlouheho textu; "system" = dedicnost theme (vychozi). */
+    val novelFont: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.NOVEL_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
+
+    suspend fun setNovelFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
+
+    val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
+
+    /**
+     * Globální výchozí styl aplikace. Zápis je zároveň "sjednotit vše" - ruší per-page
+     * přepisy z tužky v hlavičkách, jinak by globální přepínač na přepsaných stránkách
+     * zdánlivě nefungoval a uživatel by nechápal proč.
+     */
+    suspend fun setGlassStyle(enabled: Boolean) =
+        dataStore.edit { prefs ->
+            prefs[SettingsKeys.GLASS_STYLE] = enabled
+            StylePages.ALL.forEach { prefs.remove(SettingsKeys.glassPageKey(it)) }
+        }
+
+    /** Per-page přepis stylu; null = stránka nemá přepis a následuje globální výchozí. */
+    fun glassPageOverride(page: String): Flow<Boolean?> =
+        dataStore.data.map { it[SettingsKeys.glassPageKey(page)] }
+
+    /** Přepisy všech stránek najednou jako mapa page -> glass (jen stránky s přepisem). */
+    val glassPageOverrides: Flow<Map<String, Boolean>> = dataStore.data.map { prefs ->
+        StylePages.ALL.mapNotNull { page ->
+            prefs[SettingsKeys.glassPageKey(page)]?.let { page to it }
+        }.toMap()
+    }
+
+    suspend fun setGlassPageOverride(page: String, glass: Boolean) =
+        dataStore.edit { it[SettingsKeys.glassPageKey(page)] = glass }
+
+    /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
+    val headingFont: Flow<String> =
+        dataStore.data.map { prefs ->
+            // A selected font (including explicit inheritance) always wins over the style default.
+            prefs[SettingsKeys.HEADING_FONT] ?: if (prefs[SettingsKeys.GLASS_STYLE] != false) {
+                com.haise.jiyu.ui.theme.UiFont.DOTO.key
+            } else com.haise.jiyu.ui.theme.UiFont.SYSTEM.key
+        }
+
+    suspend fun setHeadingFont(fontKey: String) =
+        dataStore.edit { it[SettingsKeys.HEADING_FONT] = fontKey }
+
+    /** Metadata importovanych UI fontu jako JSON pole (JIYU-122) - vlastni je
+     *  ImportedFontStore, zde jen perzistence. */
+    val importedFontsJson: Flow<String> =
+        dataStore.data.map { it[SettingsKeys.IMPORTED_FONTS] ?: "" }
+
+    suspend fun setImportedFontsJson(json: String) =
+        dataStore.edit { it[SettingsKeys.IMPORTED_FONTS] = json }
 
     suspend fun setReadingDirection(dir: String) =
         dataStore.edit { it[SettingsKeys.READING_DIRECTION] = dir }
@@ -509,6 +626,18 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setPreloadNextChapterWifiOnly(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_WIFI_ONLY] = enabled }
+
+    /**
+     * true od okamžiku, kdy uživatel poprvé spustil AI překlad - gate pro reader-open
+     * prefetch RapidOCR rescue modelu (21MB): bez příznaku by se model stahoval i
+     * čtenářům, kteří překlad nikdy nezapnou a data přišla nazmar. Nastavuje se v
+     * ReaderViewModel při startu překladu, nikdy se neresetuje (jednorázový signál).
+     */
+    val hasUsedTranslation: Flow<Boolean> =
+        dataStore.data.map { it[SettingsKeys.HAS_USED_TRANSLATION] ?: false }
+
+    suspend fun setHasUsedTranslation() =
+        dataStore.edit { it[SettingsKeys.HAS_USED_TRANSLATION] = true }
 
     // ── Oblíbené zdroje (Procházet) ───────────────────────────────────────────
     // MangaSource je rozhraní za natvrdo zapsanými singletony (ne Room entita), takže
@@ -879,6 +1008,21 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setLibraryGridMode(gridMode: Boolean) =
         dataStore.edit { it[SettingsKeys.LIBRARY_GRID_MODE] = gridMode }
+
+    /** Režim hlavní obrazovky Knihovny ([LibraryLayoutMode.MODERN] výchozí, neznámá hodnota padá na výchozí). */
+    val libraryLayoutMode: Flow<String> =
+        dataStore.data.map { prefs ->
+            when (prefs[SettingsKeys.LIBRARY_LAYOUT_MODE]) {
+                LibraryLayoutMode.CLASSIC -> LibraryLayoutMode.CLASSIC
+                else -> LibraryLayoutMode.MODERN
+            }
+        }
+
+    suspend fun setLibraryLayoutMode(mode: String) =
+        dataStore.edit {
+            it[SettingsKeys.LIBRARY_LAYOUT_MODE] =
+                if (mode == LibraryLayoutMode.CLASSIC) LibraryLayoutMode.CLASSIC else LibraryLayoutMode.MODERN
+        }
 
     val downloadOnlyWifi: Flow<Boolean> =
         dataStore.data.map { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] ?: false }

@@ -28,6 +28,22 @@ internal object YoloPreprocessing {
             val pixels = IntArray(size * size)
             canvasBitmap.getPixels(pixels, 0, size, 0, 0, size, size)
 
+            // Native cesta (experimental, defaultne vypnuta): planarni konverze primo do
+            // DIRECT bufferu bez mezicopií - docs/native-core/. Selhani = Kotlin fallback.
+            if (com.haise.jiyu.nativecore.BubbleGeometryNative.active()) {
+                try {
+                    val direct = java.nio.ByteBuffer.allocateDirect(3 * size * size * 4)
+                        .order(java.nio.ByteOrder.nativeOrder())
+                        .asFloatBuffer()
+                    if (com.haise.jiyu.nativecore.BubbleGeometryNative.pixelsToPlanarFloat(pixels, direct, 3 * size * size)) {
+                        direct.rewind()
+                        return direct
+                    }
+                } catch (_: Throwable) {
+                    // fallback na Kotlin smycky nize
+                }
+            }
+
             val buffer = FloatBuffer.allocate(3 * size * size)
             for (i in pixels.indices) buffer.put(((pixels[i] shr 16) and 0xFF) / 255f)
             for (i in pixels.indices) buffer.put(((pixels[i] shr 8) and 0xFF) / 255f)

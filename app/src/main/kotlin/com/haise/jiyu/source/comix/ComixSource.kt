@@ -25,7 +25,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * comix.to - SPA (Nuxt/Vue) s podepsanĂ˝m API `/api/v1`. NepodepsanĂ˝ dotaz vracĂ­
+ * comix.to (nove comix.li - web se stehuje z .to, oficialni mirrory
+ * comix.li/.st/.ws sdili ucet i data, viz /user/domain-move; hub: mycomix.info) - SPA (Nuxt/Vue) s podepsanĂ˝m API `/api/v1`. NepodepsanĂ˝ dotaz vracĂ­
  * `{"message":"Missing token."}`. Zdroj mĂˇ tĹ™i cesty k datĹŻm, od nejlevnÄ›jĹˇĂ­:
  *
  * 1. **SSR `script#initial-data`** - detail titulu (a vyjĂ­meÄŤnÄ› listing) je v HTML
@@ -61,7 +62,6 @@ class ComixSource @Inject constructor(
 
     /** env-*.js bundle se mÄ›nĂ­ jen pĹ™i redeployi webu - reuk pouĹľitĂ­ ĹˇetĹ™Ă­ staĹľenĂ­
      * celĂ©ho main bundlu pĹ™i kaĹľdĂ©m naÄŤtenĂ­ kapitol. */
-    @Volatile private var cachedEnvUrl: String? = null
 
     // ---------- HTTP ----------
 
@@ -122,7 +122,7 @@ class ComixSource @Inject constructor(
     // ---------- listing ----------
 
     internal fun browseUrl(page: Int, filter: MangaFilter, query: String?): String =
-        "https://comix.to".toHttpUrlOrNull()!!.newBuilder()
+        BASE.toHttpUrlOrNull()!!.newBuilder()
             .addPathSegment("browse")
             .apply {
                 if (query.isNullOrBlank()) {
@@ -194,6 +194,9 @@ class ComixSource @Inject constructor(
             return emptyList()
         }
     }
+
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) { loadList(browseUrl(page, filter, null)) }
@@ -360,21 +363,34 @@ class ComixSource @Inject constructor(
             }
             val titleUrl = "$BASE/title/$hid"
             val html = runCatching { get(titleUrl) }.getOrNull() ?: return@withContext emptyList()
-            val capture = runCatching {
-                runner.capture(
-                    titleUrl, html,
-                    ComixScripts.chapterFetch(hid, cachedEnvUrl),
-                    timeoutMs = CHAPTER_TIMEOUT_MS,
-                )
-            }.getOrElse { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                return@withContext emptyList()
-            }
-            adoptMaterial(capture.material)
-            val payload = JSONObject(capture.payload)
-            payload.optString("env").takeIf { it.isNotBlank() }?.let { cachedEnvUrl = it }
-            parseChaptersCompact(payload, hid, manga.url)
+            // Pasivni capture (docs puvodni chapterFetch importoval env bundle, ktery
+            // web zrusil): SPA si kapitoly dotahne samo, my je jen zachytime z hooku.
+            runnerCaptureChapters(titleUrl, html, hid, manga.url)
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    }
+
+    /**
+     * Capture kapitol pres `ComixScripts.chapterCapture` - payload `{items:[...]}` s
+     * plnymi chapter objekty, ktere parsuje primo [chapterToSChapter].
+     */
+    private suspend fun runnerCaptureChapters(titleUrl: String, html: String, hid: String, mangaUrl: String): List<SChapter> {
+        val capture = runCatching {
+            runner.capture(
+                titleUrl, html,
+                ComixScripts.chapterCapture(hid),
+                timeoutMs = CHAPTER_TIMEOUT_MS,
+            )
+        }.getOrElse { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            return emptyList()
+        }
+        adoptMaterial(capture.material)
+        val items = runCatching { JSONObject(capture.payload).optJSONArray("items") }.getOrNull()
+            ?: return emptyList()
+        return (0 until items.length()).mapNotNull { items.optJSONObject(it) }
+            .mapNotNull { chapterToSChapter(it, hid, mangaUrl) }
+            .distinctBy { it.url }
+            .sortedByDescending { it.chapterNumber }
     }
 
     private fun chapterParams(page: Int) = mapOf(
@@ -449,7 +465,6 @@ class ComixSource @Inject constructor(
         )
     }
 
-    /** Kompaktni format z [ComixScripts.chapterFetch]: {prefix, groups, items:[{i,n,u,g,v,t,c,d}]}. */
     internal fun parseChaptersCompact(payload: JSONObject, hid: String, mangaUrl: String): List<SChapter> {
         val items = payload.optJSONArray("items") ?: return emptyList()
         val prefix = payload.optString("prefix")
@@ -502,7 +517,15 @@ class ComixSource @Inject constructor(
                 ?.let { return@withContext it }
             // 3. WebView capture.
             val capture = runCatching {
-                runner.capture(chapter.url, html, ComixScripts.PAGES_CAPTURE)
+                runner.capture(
+                    chapter.url,
+                    html,
+                    ComixScripts.PAGES_CAPTURE,
+                    // reader mountuje stranky az po onload obrazku - blokovane by
+                    // pipeline zasekly; skutecne bajty nahradi 1x1 pixel interceptor
+                    blockNetworkImages = false,
+                    tallViewport = true,
+                )
             }.getOrElse { e ->
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 return@withContext emptyList()
@@ -556,7 +579,7 @@ class ComixSource @Inject constructor(
         if (n == n.toInt().toFloat()) n.toInt().toString() else n.toString()
 
     companion object {
-        private const val BASE = "https://comix.to"
+        private const val BASE = "https://comix.li"
 
         /** Bezpecne + sugestivni (appka zadny per-source rating filtr neresiduuje). */
         private const val CONTENT_RATINGS = "safe,suggestive"

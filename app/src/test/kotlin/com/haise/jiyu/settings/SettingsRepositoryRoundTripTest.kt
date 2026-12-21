@@ -33,6 +33,71 @@ class SettingsRepositoryRoundTripTest {
         assertEquals("Japanese", s.sourceLanguage.first())
     }
 
+    @Test
+    fun `sfx and art-text translation modes are independent and round-trip with safe fallback`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.KEEP_ORIGINAL, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.TRANSLATE, s.artTextTranslationMode.first())
+
+        // Změna SFX nesmí ovlivnit art-text a naopak
+        s.setSfxTranslationMode(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.TRANSLATE, s.artTextTranslationMode.first())
+
+        s.setArtTextTranslationMode(com.haise.jiyu.translate.ArtTextTranslationMode.KEEP_ORIGINAL)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.ANNOTATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.KEEP_ORIGINAL, s.artTextTranslationMode.first())
+
+        s.setSfxTranslationMode(com.haise.jiyu.translate.SfxTranslationMode.TRANSLATE)
+        s.setArtTextTranslationMode(com.haise.jiyu.translate.ArtTextTranslationMode.ANNOTATE)
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.TRANSLATE, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.ANNOTATE, s.artTextTranslationMode.first())
+
+        // Neznámá/poškozená hodnota v DataStore bezpečně spadne na výchozí
+        store.edit {
+            it[SettingsKeys.SFX_TRANSLATION_MODE] = "corrupt"
+            it[SettingsKeys.ART_TEXT_TRANSLATION_MODE] = "corrupt"
+        }
+        assertEquals(com.haise.jiyu.translate.SfxTranslationMode.DEFAULT, s.sfxTranslationMode.first())
+        assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT, s.artTextTranslationMode.first())
+    }
+
+    // ── Fontové oblasti (JIYU-123) ───────────────────────────────────────────
+
+    @Test
+    fun `font areas are independent - ui font change never overwrites novel or heading`() = runTest {
+        val s = repository()
+        s.setGlassStyle(false)
+        // Original style: novel and heading inherit the UI font.
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.novelFont.first())
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.headingFont.first())
+
+        // zmena UI fontu nesmi prepsat ctecí ani nadpisovy font - klicovy invariant specu
+        s.setUiFont("doto")
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.novelFont.first())
+        assertEquals(com.haise.jiyu.ui.theme.UiFont.SYSTEM.key, s.headingFont.first())
+
+        // nezavisle round-tripy
+        s.setNovelFont("inter"); s.setHeadingFont("exo2")
+        assertEquals("inter", s.novelFont.first())
+        assertEquals("exo2", s.headingFont.first())
+        assertEquals("doto", s.uiFont.first())
+
+        // zmena novel fontu nesmi ovlivnit heading ani ui
+        s.setNovelFont("manrope")
+        assertEquals("exo2", s.headingFont.first())
+        assertEquals("doto", s.uiFont.first())
+    }
+    @Test
+    fun `imported fonts json round-trip`() = runTest {
+        val s = repository()
+        assertEquals("", s.importedFontsJson.first())
+        val json = """[{"id":"ab12","name":"Test","file":"imported_ab12.ttf","size":100}]"""
+        s.setImportedFontsJson(json)
+        assertEquals(json, s.importedFontsJson.first())
+    }
+
     // ── Vzhled ───────────────────────────────────────────────────────────────
 
     @Test
@@ -53,6 +118,45 @@ class SettingsRepositoryRoundTripTest {
 
         s.setDefaultCategoryId(null)
         assertNull("null musí klíč odebrat", s.defaultCategoryId.first())
+    }
+
+    @Test
+    fun `style survives recreation independently of layout, accent and explicit font choices`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertTrue(s.glassStyle.first())
+        assertEquals("doto", s.headingFont.first())
+        s.setLibraryLayoutMode(LibraryLayoutMode.CLASSIC)
+        s.setThemeAccent("h:180")
+        s.setGlassStyle(false)
+        val restored = SettingsRepository(store)
+        assertFalse(restored.glassStyle.first())
+        assertEquals("system", restored.headingFont.first())
+        assertEquals(LibraryLayoutMode.CLASSIC, restored.libraryLayoutMode.first())
+        restored.setHeadingFont("system")
+        restored.setGlassStyle(true)
+        assertEquals("system", restored.headingFont.first())
+        assertEquals("h:180", restored.themeAccent.first())
+        assertEquals(LibraryLayoutMode.CLASSIC, restored.libraryLayoutMode.first())
+        restored.setLibraryLayoutMode(LibraryLayoutMode.MODERN)
+        assertTrue(restored.glassStyle.first())
+    }
+
+    @Test
+    fun `library layout mode defaults to modern, round-trips and falls back safely`() = runTest {
+        val store = FakeDataStore()
+        val s = SettingsRepository(store)
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
+
+        s.setLibraryLayoutMode(LibraryLayoutMode.CLASSIC)
+        assertEquals(LibraryLayoutMode.CLASSIC, s.libraryLayoutMode.first())
+
+        s.setLibraryLayoutMode(LibraryLayoutMode.MODERN)
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
+
+        // Neznámá nebo poškozená hodnota v DataStore bezpečně padne na výchozí modern.
+        store.edit { it[SettingsKeys.LIBRARY_LAYOUT_MODE] = "unknown_legacy" }
+        assertEquals(LibraryLayoutMode.MODERN, s.libraryLayoutMode.first())
     }
 
     // ── Čtečka ───────────────────────────────────────────────────────────────

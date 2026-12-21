@@ -6,6 +6,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -94,12 +95,12 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
     // i s aktivnim zanrovym filtrem).
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     private val classifyTypeRegex = Regex("""type=([a-zA-Z0-9_-]+)""")
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/classify"))
             // Region/stav/abecedni nav-listy vsechny drzi `type=all` (meni jen
@@ -113,9 +114,9 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreUrl(slug: String, page: Int): String =

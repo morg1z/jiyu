@@ -80,6 +80,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 private val CONTENT_TYPES = listOf("MANGA", "MANHWA", "MANHUA", "NOVEL", "COMIC")
 
@@ -132,7 +133,7 @@ fun SourceCatalogScreen(
                 }
                 Text(
                     text = stringResource(R.string.settings_source_catalog_title),
-                    style = TextStyle(brush = titleGradient, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                    style = screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
                     modifier = Modifier.padding(start = 4.dp),
                 )
             }

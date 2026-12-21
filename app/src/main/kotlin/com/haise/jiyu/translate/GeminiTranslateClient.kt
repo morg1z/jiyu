@@ -38,12 +38,24 @@ import javax.inject.Singleton
  * dekompilací APK triviálně ukrást a zneužít na cizí free-tier kvótu.
  */
 @Singleton
-class GeminiTranslateClient @Inject constructor(
-    @TranslateProxyHttpClient private val httpClient: OkHttpClient,
+class GeminiTranslateClient internal constructor(
+    private val httpClient: OkHttpClient,
     private val providerHealth: ProviderHealth,
+    private val supabaseUrl: String,
+    private val supabaseAnonKey: String,
 ) {
-    val isConfigured: Boolean get() = BuildConfig.SUPABASE_URL.isNotBlank() &&
-        !BuildConfig.SUPABASE_URL.contains("placeholder")
+    @Inject constructor(
+        @TranslateProxyHttpClient httpClient: OkHttpClient,
+        providerHealth: ProviderHealth,
+    ) : this(
+        httpClient = httpClient,
+        providerHealth = providerHealth,
+        supabaseUrl = BuildConfig.SUPABASE_URL,
+        supabaseAnonKey = BuildConfig.SUPABASE_ANON_KEY,
+    )
+
+    val isConfigured: Boolean get() = supabaseUrl.isNotBlank() &&
+        !supabaseUrl.contains("placeholder")
 
     /**
      * Přeloží dávku bublin jedné stránky. SFX bubliny (viz [ClassifiedBubble.isSfx]) se
@@ -73,6 +85,8 @@ class GeminiTranslateClient @Inject constructor(
         // vyčerpaném primáru sama sestoupí na slabší model) je pořád lepší než žádný,
         // takže se volá i když první krok providera za degradaci odstavil.
         skipHealthCheck: Boolean = false,
+        /** Zda do dávky zahrnout i skutečné SFX bloky ([SfxKind.SOUND_EFFECT], JIYU-94). */
+        translateSfx: Boolean = false,
     ): GeminiTranslationResponse? = withContext(Dispatchers.IO) {
         // TR-8: do promptu jdou jen skutečně překládané bubliny. Dřív se posílal celý
         // `bubbles` včetně SFX - model je "překládal", odpověď se pak zahazovala přes
@@ -80,15 +94,15 @@ class GeminiTranslateClient @Inject constructor(
         // Ids v promptu/odpovědi jsou teď pozice ve FILTROVANÉM seznamu - po parse se
         // přemapují zpátky na indexy v původním `bubbles`, jak volající přes byId[i]
         // očekává, ať repository cesta zůstane beze změny.
-        val toTranslate = bubbles.filter { !it.isSfx }
+        val toTranslate = bubbles.filter { shouldTranslateBubble(it, translateSfx) }
         if (!isConfigured || toTranslate.isEmpty()) return@withContext null
         // Provider, o kterém z předchozí dávky víme, že odmítá obsluhu, se přeskočí bez
         // jediného requestu - tohle je hlavní úspora u dlouhé kapitoly, viz ProviderHealth.
         if (!skipHealthCheck && !providerHealth.isAvailable(provider)) return@withContext null
-        val origIndex = bubbles.mapIndexedNotNull { i, b -> if (!b.isSfx) i else null }
+        val origIndex = bubbles.mapIndexedNotNull { i, b -> if (shouldTranslateBubble(b, translateSfx)) i else null }
 
         val raw = sendPrompt(
-            system = GeminiUltraPrompt.buildSystemPrompt(glossary, mangaContext),
+            system = GeminiUltraPrompt.buildSystemPrompt(glossary, mangaContext, translateSfx = translateSfx),
             user = GeminiUltraPrompt.buildUserPrompt(toTranslate, previousLines),
             provider = provider,
         ) ?: return@withContext null
@@ -162,9 +176,9 @@ class GeminiTranslateClient @Inject constructor(
         }
 
         val request = Request.Builder()
-            .url("${BuildConfig.SUPABASE_URL}/functions/v1/translate-proxy")
-            .header("Authorization", "Bearer ${BuildConfig.SUPABASE_ANON_KEY}")
-            .header("apikey", BuildConfig.SUPABASE_ANON_KEY)
+            .url("$supabaseUrl/functions/v1/translate-proxy")
+            .header("Authorization", "Bearer $supabaseAnonKey")
+            .header("apikey", supabaseAnonKey)
             .header("Content-Type", "application/json")
             .post(requestBody.toString().toRequestBody("application/json".toMediaType()))
             .build()
@@ -232,6 +246,15 @@ class GeminiTranslateClient @Inject constructor(
         throw e
     } catch (e: kotlinx.coroutines.CancellationException) {
         throw e
+    } catch (e: java.net.UnknownHostException) {
+        // DNS hosta nezna - proxy projekt je smazany/pozastaveny (zmereeno 2026-12:
+        // NXDOMAIN na unanujppbymtbnyhbmsa.supabase.co). Zkouset znovu tentyz host
+        // pres vsechny providery v retezci stoji ~7s na kazde davce kapitoly a nikdy
+        // to nemuze vyjit - odstavi se VSICHNI proxy provideri najednou (sdili jednoho
+        // hosta), retezec pak rychle padne na keyless/offline zalohy. Offline zarizeni
+        // dopadne stejne - GT/ML Kit obslouzi a prodleva se sama uvolni.
+        providerHealth.markAllUnavailable()
+        ProxyOutcome.ProviderDown
     } catch (_: IOException) {
         ProxyOutcome.Retryable // síť/timeout - druhý pokus o chvíli později běžně projde
     } catch (e: Exception) {

@@ -55,8 +55,17 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
     private fun parseCard(a: Element): SManga? {
         val href = a.attr("href").ifBlank { return null }
         val img = a.selectFirst("img.browse") ?: return null
-        val title = a.attr("aria-label").trim().ifBlank { img.attr("alt").trim() }.ifBlank { return null }
-        val cover = img.attr("src").trim().takeIf { it.isNotBlank() }
+        // Na /browse je nazev v aria-label / img[alt], ale na /search?q= oba atributy
+        // chybi a nazev je az v sourozeneckem div.details (h4/h5 a) + cover je relativni.
+        val title = a.attr("aria-label").trim()
+            .ifBlank { img.attr("alt").trim() }
+            .ifBlank {
+                a.closest("div.browse")
+                    ?.selectFirst("div.details h4 a, div.details h5 a, h4 a, h5 a")
+                    ?.text()?.trim().orEmpty()
+            }
+            .ifBlank { return null }
+        val cover = img.attr("src").trim().takeIf { it.isNotBlank() }?.let { absoluteMediaUrl(base, it) }
         return SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "MANGA")
     }
 
@@ -92,7 +101,7 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
             }
             val doc = Jsoup.parse(get("$base/browse/$page"))
             doc.select("a:has(img.browse)").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

@@ -68,7 +68,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -87,6 +86,12 @@ import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.StyleTogglePencil
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
@@ -100,6 +105,8 @@ import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.settings.StylePages
 
 /** Hlavní obrazovka Procházet - mřížka zdrojů. Obsah konkrétního zdroje viz [SourceBrowseScreen]. */
 @Composable
@@ -153,8 +160,8 @@ fun BrowseScreen(
             .statusBarsPadding()
     ) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 16.dp + navBottom),
+            columns = if (useGlassStyle) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
@@ -163,34 +170,30 @@ fun BrowseScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
-                        // bleedHorizontal (ne jen fillMaxWidth) - LazyGridItemScope nema
-                        // fillParentMaxWidth() jako LazyItemScope, takze by se fillMaxWidth
-                        // zmerilo jen proti jiz o contentPadding (12.dp z kazde strany)
-                        // zmensene dostupne sirce mrizky. Bez tohohle byl gradient pozadi
-                        // hlavicky uzsi nez cela obrazovka a na krajich pod stavovou listou
-                        // prosvital odlisny screenGradient jako viditelny pruh (nahlaseno
-                        // uzivatelem).
-                        .bleedHorizontal(12.dp)
+                        // Gradient pozadi hlavicky sahá pres sirku obsahoveho sloupce
+                        // (tedy minus 12.dp container padding z kazde strany). Plnohodnotny
+                        // edge-to-edge bleed pres lazy grid constraints neni mozny -
+                        // kontejner meri polozky tesne a negativni padding Compose zakazuje.
                         .background(Brush.verticalGradient(colors = listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
                         // Stejne odsazeni jako HistoryScreen/HistoryEntryRow hlavicka (20/16.dp) -
                         // drivejsich 4/12.dp delalo nadpis viditelne jinak vysoko nez na
                         // ostatnich obrazovkach (nahlaseno uzivatelem).
-                        // Hlavička sahá díky bleedHorizontal přes celou šířku; stejných 12 dp vlevo i vpravo jako
-                        // filtry a karty pod ní, takže vyhledávací pole je vystředěné (nadpis má 8 dp navíc, ať
-                        // sedí s nadpisy ostatních záložek).
                         .padding(horizontal = 12.dp, vertical = 16.dp),
                 ) {
                     // 48dp řádek se středěným titulkem - stejná výška nadpisu jako Historie/Aktualizace/Seznam.
                     Box(modifier = Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
-                        Text(
+                        if (useGlassStyle) GlassHeading(
+                            stringResource(R.string.browse_title), Modifier.padding(start = 6.dp), page = true,
+                        ) else Text(
                             text = stringResource(R.string.browse_title),
-                            style = TextStyle(brush = titleGradient, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp),
+                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             modifier = Modifier.padding(start = 8.dp),
                         )
+                        StyleTogglePencil(StylePages.BROWSE, Modifier.align(Alignment.CenterEnd), tint = TextSecondary)
                     }
 
                     // Přepínač režimu hledání - viz komentář u [searchBySourceName].
-                    Row(
+                    if (!useGlassStyle) Row(
                         modifier = Modifier.padding(top = 10.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -244,6 +247,22 @@ fun BrowseScreen(
                             }
                         }
                     }
+                    if (useGlassStyle) {
+                        GlassSegments(
+                            stringResource(R.string.browse_search_mode_title),
+                            stringResource(R.string.browse_search_mode_source),
+                            searchBySourceName,
+                            onSelect = { bySource ->
+                                searchBySourceName = bySource
+                                if (!bySource) viewModel.setSourceNameFilter("")
+                            },
+                            modifier = Modifier.padding(top = 6.dp),
+                            firstIcon = TablerIcons.Book,
+                            secondIcon = TablerIcons.Stack,
+                            compact = true,
+                            stretchCompact = true,
+                        )
+                    }
                 }
             }
 
@@ -265,7 +284,9 @@ fun BrowseScreen(
             if (favoriteSources.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                        Row(
+                        if (useGlassStyle) GlassHeading(
+                            stringResource(R.string.browse_favorites_section), Modifier.padding(bottom = 10.dp),
+                        ) else Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -291,6 +312,11 @@ fun BrowseScreen(
             }
 
             // ── Mřížka zdrojů ─────────────────────────────────────────────────────
+            if (useGlassStyle && sources.isNotEmpty()) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    GlassHeading(stringResource(R.string.browse_sources_heading), Modifier.padding(vertical = 6.dp))
+                }
+            }
             if (sources.isEmpty()) {
                 // Hláška je POLOŽKA mřížky, ne náhrada za celou mřížku. Dřív nahrazovala i to,
                 // co je nad ní - což bylo neškodné, dokud hlavička stála mimo. Teď by s ní
@@ -318,26 +344,6 @@ fun BrowseScreen(
     }
 }
 
-/**
- * "Vykrvácí" přes horizontální contentPadding rodičovské LazyVerticalGrid/LazyColumn -
- * na rozdíl od LazyItemScope (fillParentMaxWidth) LazyGridItemScope žádný ekvivalent
- * nemá. Rozšíří dostupnou šířku o 2×[inset] a posune vykreslení o [inset] doleva, takže
- * položka vizuálně sahá až na skutečný okraj obrazovky i uvnitř odsazené mřížky/seznamu.
- */
-private fun Modifier.bleedHorizontal(inset: Dp): Modifier = layout { measurable, constraints ->
-    val insetPx = inset.roundToPx()
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = constraints.minWidth + insetPx * 2,
-            maxWidth = constraints.maxWidth + insetPx * 2,
-        )
-    )
-    // Rozměr položky zůstává ŠÍŘKA BUŇKY (ne rozšířená šířka potomka): širší výsledek mřížka vystředila, takže se
-    // hlavička posunula o další [inset] doleva a vpravo zůstal odkrytý pruh jiné barvy.
-    layout(constraints.maxWidth, placeable.height) {
-        placeable.place(-insetPx, 0)
-    }
-}
 
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -544,10 +550,15 @@ private fun AdultBadgeCube(size: Dp = 18.dp, fontSize: androidx.compose.ui.unit.
 private fun FeaturedSourceCard(source: MangaSource, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .width(120.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(NightBlue)
-            .border(1.dp, Pink.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .width(if (useGlassStyle) 158.dp else 120.dp)
+            .then(
+                if (useGlassStyle) Modifier.glassPanel(
+                    RoundedCornerShape(16.dp),
+                    Brush.linearGradient(listOf(accentFor(source.id).copy(alpha = .34f), LibraryGlass.surface)),
+                ) else Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(NightBlue)
+                    .border(1.dp, Pink.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -608,9 +619,12 @@ private fun SourceCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(NightBlue)
-            .border(1.dp, if (isFavorite) Pink.copy(alpha = 0.35f) else CardBorder, RoundedCornerShape(16.dp))
+            .then(
+                if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp))
+                else Modifier.clip(RoundedCornerShape(16.dp))
+                    .background(NightBlue)
+                    .border(1.dp, if (isFavorite) Pink.copy(alpha = 0.35f) else CardBorder, RoundedCornerShape(16.dp))
+            )
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -625,13 +639,22 @@ private fun SourceCard(
         // dřívějších dvou zvlášť + samostatného chip-boxu - čistší bez ztráty místa.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             SourceIcon(source = source, size = 36.dp, cornerRadius = 10.dp, fontSize = 14.sp)
+            if (useGlassStyle) {
+                Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                    Text(source.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${contentTypeLabel(source.contentType)} · ${languageFlag(source.language)} ${source.language.uppercase()}",
+                        color = TextSecondary, fontSize = 12.sp,
+                    )
+                }
+            }
             // Odznak jako samostatna "kostka" mezi ikonou a tri teckami - drive prekryval
             // roh loga, coz nekdy schovavalo cast obrazku.
             if (source.isAdult) {
                 Spacer(Modifier.width(6.dp))
                 AdultBadgeCube()
             }
-            Spacer(Modifier.weight(1f))
+            if (!useGlassStyle) Spacer(Modifier.weight(1f))
             if (isFavorite) {
                 Icon(
                     TablerIcons.Heart,
@@ -675,6 +698,7 @@ private fun SourceCard(
                 }
             }
         }
+        if (useGlassStyle) return@Column
         Spacer(Modifier.height(8.dp))
         Text(
             text = source.name,

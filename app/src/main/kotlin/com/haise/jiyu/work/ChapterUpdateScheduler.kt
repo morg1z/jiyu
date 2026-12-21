@@ -29,4 +29,34 @@ object ChapterUpdateScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(WORK_NAME, policy, request)
     }
+
+    /**
+     * JIYU-108: casty priority beh pro AKTIVNE ctene tituly (do 3 dnu od cteni) - 30min
+     * periodika je minimum, pri kterem WorkManager inexactness jeste dava smysl (realne
+     * 30-60min). Skip logika ve workeru (viz UpdatePriorityPolicy) z nej dela levny pruvodce:
+     * neaktivni a cerstve zkontrolovane tituly se preskoci bez sitoveho requestu, takze
+     * jedine skutecne zatizeni jsou aktivni tituly za 30min freshness floorem.
+     *
+     * batteryNotLow constraint = "pri vhodnych podminkach" z polozky - pri nizke baterii
+     * system praci zdrzi a cerstvost degraduje na uzivatelsky zaklad z hlavniho workera,
+     * zadna dodatecna logika neni treba.
+     */
+    fun schedulePriority(context: Context) {
+        val request = PeriodicWorkRequestBuilder<ChapterUpdateWorker>(30, TimeUnit.MINUTES)
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresBatteryNotLow(true)
+                    .build()
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
+            .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            PRIORITY_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            request,
+        )
+    }
+
+    private const val PRIORITY_WORK_NAME = "chapter_update_priority"
 }

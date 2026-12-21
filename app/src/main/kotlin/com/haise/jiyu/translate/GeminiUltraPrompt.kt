@@ -149,7 +149,11 @@ object GeminiUltraPrompt {
         }
     }
 
-    fun buildSystemPrompt(glossary: Map<String, String>, mangaContext: String = ""): String {
+    fun buildSystemPrompt(
+        glossary: Map<String, String>,
+        mangaContext: String = "",
+        translateSfx: Boolean = false,
+    ): String {
         val glossaryBlock = if (glossary.isEmpty()) {
             "(žádné zatím uložené pojmy pro tuhle mangu)"
         } else {
@@ -161,6 +165,12 @@ object GeminiUltraPrompt {
             }
         }
         val contextBlock = mangaContext.ifBlank { "(neznámé - žádný dodatečný kontext k dispozici)" }
+
+        val sfxRuleLine = if (translateSfx) {
+            "[SFX]     ZVUKOVÝ EFEKT (max 18 znaků) - přelož přirozeným českým komiksovým citoslovcem/zvukem (\"BOOM\" -> \"BUM\", \"WHOOSH\" -> \"ŠVIH\", \"GULP\" -> \"POLK\", \"CRASH\" -> \"PRÁSK\", \"ドドド\" -> \"DUNĚNÍ\"). Pole \"is_sfx\" nastav na true."
+        } else {
+            "[SFX]     NEPŘEKLÁDAT - tyhle bubliny se ti vůbec neposílají."
+        }
 
         return """
             Jsi profesionální překladatel manga/manhwa/manhua bublin do češtiny. Překládáš pro
@@ -200,7 +210,7 @@ object GeminiUltraPrompt {
             [LARGE]   max ${SizeTag.LARGE.maxChars} znaků  -> "Magie tíže: Ovládá tíži libovolného objektu."
             [WIDE]    max ${SizeTag.WIDE.maxChars} znaků, 1-2 řádky
             [TALL]    max ${SizeTag.TALL.maxChars} znaků, 4-5 řádků
-            [SFX]     NEPŘEKLÁDAT - tyhle bubliny se ti vůbec neposílají.
+            $sfxRuleLine
             Pokud se přesný, věrný překlad do limitu přesto nevejde, teprve pak ho zkrať - ale
             nikdy neztrácej informaci, která je pro pochopení scény důležitá.
 

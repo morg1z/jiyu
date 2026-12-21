@@ -22,6 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CancellationException
@@ -53,6 +56,15 @@ data class RawTextBlock(
      * [isVerticalAngle] - a rozhoduje o tom, jakým pravidlem se blok slučuje ([shouldMerge]).
      */
     val isVertical: Boolean = false,
+    /**
+     * Řádka/blok pochází z INVERTOVANÉHO OCR průchodu - tj. je to bílý/světlý text na tmavém
+     * podkladu (viz [mergeInvertedPassLines]). Provenance je nulově-nákladný důkaz rizikového
+     * režimu: ML Kit v normální polaritě tyhle řádky halucinuje i při velkých glyfech
+     * (produkce yaoshenji ch.2 str.7), takže rescue pro ně cropuje v opravené polaritě a vision
+     * eskalace je spouštěčnější. Propaguje se přes merge chainu - stačí jediný invertovaný
+     * člen a sloučený blok nese příznak.
+     */
+    val fromInvertedPass: Boolean = false,
 )
 
 /**
@@ -73,6 +85,86 @@ internal fun isVerticalAngle(angle: Float): Boolean {
 
 /** Výsledek [OcrEngine.sampleBackgroundColor] - dvě barvy (gradient) + signál rovnoměrnosti pro [TranslatedBlock.bgUniform]. */
 private data class BgSample(val topArgb: Int, val bottomArgb: Int, val uniform: Boolean)
+
+/**
+ * Rozhodnutí, jestli má rescue druhý názor přečíst tahle řádku. Extrahované jako čistá
+ * funkce pro JVM testovatelnost - produkční díra, kterou kryje (audit yaoshenji ch.2
+ * str.7): ML Kit malou bublinu 杜泽…… přečetl jako `(t.` a gate na cjkRatio výstupu
+ * znamenal, že rescue NIKDY nezkusil - kruhová závislost na rozbitém výstupu: čím hůř
+ * ML Kit selhal, tím méně pravděpodobné, že rescue vůbec zkusí.
+ *
+ * Diskriminace bez pohledu na pixely: skutečný latinkový text je hustý na písmena ze
+ * definice (slova), zatímco totálně zhalucinovaný výstup je tečkově-interpunkční (`(t.`,
+ * `|..`). PP-OCRv6 unified slovník čte i latin a accept-confidence 0.85 chrání před
+ * korupcí správných čtení, takže pustit rescue na interpunkční výstupy je bezpečné.
+ *
+ * Hranice vysky 27px (driv 24): produkční radek 杜泽…… mel ML Kit box 24,9px -
+ * glyfy ~20px, tj. tesne nad zdokumentovanou halucinacni zónou <19px, presto totalne
+ * zhalucinovaný (obsah dominovany ellipsis). Cena rozsireni: radky v pasu 24-27px
+ * se prectou znovu - male mnozstvi, a accept gate zmeny nepusti.
+ */
+internal fun shouldAttemptRapidOcrRescue(
+    lineWidthPx: Float,
+    lineHeightPx: Float,
+    text: String,
+    bgUniform: Boolean = true,
+    fromInvertedPass: Boolean = false,
+): Boolean {
+    if (lineHeightPx <= 0f) return false
+    if (lineWidthPx <= lineHeightPx) return false // vertikální sazba - rec model rotaci neumí
+    // F3: cap platí v plné výši jen na uniformním pozadí bez inverted provenance - tam
+    // zdůvodnění "velké glyfy ML Kit čte dobře" drží. Na art pozadí (nonuniform) ani u
+    // white-on-dark řádků (inverted provenance) ne - produkce yaoshenji ch.2 halucinuje
+    // i při glyfech 35-50px. Accept-confidence 0.85 chrání správná čtení, cena je jen CPU.
+    val uniformTrusted = bgUniform && !fromInvertedPass
+    val cap = if (uniformTrusted) RAPIDOCR_RESCUE_MAX_LINE_PX else RAPIDOCR_RESCUE_ART_MAX_LINE_PX
+    if (lineHeightPx >= cap) return false
+    if (VisionOcrEscalation.cjkRatio(text) >= 0.5f) return true
+    return isDegenerateOcrOutput(text)
+}
+
+private const val RAPIDOCR_RESCUE_MAX_LINE_PX = 27f
+
+/**
+ * Zvýšený cap rescue pro art-strip/white-on-dark řádky - viz [shouldAttemptRapidOcrRescue].
+ * Produkční art-strip řádky yaoshenji ch.2: 36-45px (glyfy 25-35px, pitch 43-59px),
+ * horní rezerva nad nimi.
+ */
+private const val RAPIDOCR_RESCUE_ART_MAX_LINE_PX = 60f
+
+/**
+ * Degenerovaný OCR výstup: písmena netvoří ani polovinu neprázdných znaků (`(t.`, `|..`,
+ * holé `…`). Skutečný text - latinka i CJK - je z definice hustý na písmena. Sdílené
+ * mezi rescue gate ([shouldAttemptRapidOcrRescue]) a dedupem invertovaného průchodu
+ * ([mergeInvertedPassLines]) - v obou jde o totéž rozhodnutí "tomuhle výstupu nevěříme".
+ */
+internal fun isDegenerateOcrOutput(text: String): Boolean {
+    val nonSpace = text.count { !it.isWhitespace() }
+    if (nonSpace == 0) return true // prázdný výstup nad inkoustem je degenerate
+    val letters = text.count { it.isLetter() }
+    return letters * 2 < nonSpace
+}
+
+/**
+ * Ořízne bitmapu podle finálního bboxu [RawTextBlock] - pro vision eskalační post-pass
+ * (viz [OcrEngine.recognize]), kde už žádný DetectedBubbleBox nemusí existovat (bloky po
+ * merge řádků ve všech ne-japonských větvích). Okraj je o něco větší než u
+ * [cropBubbleBoxWithMargin] - vision model čte líp s kontextem kolem bubliny a na rozdíl
+ * od per-pixel maskování tu větší výřez ničemu nevadí.
+ */
+internal fun cropBlockWithMargin(bitmap: Bitmap, block: RawTextBlock, marginFraction: Float = 0.12f): Bitmap {
+    val w = bitmap.width
+    val h = bitmap.height
+    val boxW = (block.rightF - block.leftF) * w
+    val boxH = (block.bottomF - block.topF) * h
+    val marginX = boxW * marginFraction
+    val marginY = boxH * marginFraction
+    val left = ((block.leftF * w) - marginX).toInt().coerceIn(0, w - 1)
+    val top = ((block.topF * h) - marginY).toInt().coerceIn(0, h - 1)
+    val right = ((block.rightF * w) + marginX).toInt().coerceIn(left + 1, w)
+    val bottom = ((block.bottomF * h) + marginY).toInt().coerceIn(top + 1, h)
+    return Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+}
 
 /**
  * Čistá funkce (bez Bitmap) - body na obvodu OCR boxu s okrajem [margin], odkud je
@@ -184,7 +276,7 @@ internal const val AUTO_LANGUAGE = "Auto"
  * velká část zdrojů v appce jsou anglické skenlace, takže se to obvykle rozhodne hned prvním
  * průchodem. CJK modely mají každý vlastní ML Kit model, latinkový je nechytí.
  */
-internal val AUTO_CANDIDATE_LANGUAGES = listOf("English", "Japanese", "Korean", "Chinese")
+internal val AUTO_CANDIDATE_LANGUAGES = listOf("English", "Japanese", "Chinese", "Korean")
 
 /**
  * Kolik nebílých znaků stačí, aby se průchod považoval za jistý a další se už nepouštěly.
@@ -246,6 +338,14 @@ internal const val MANGA_OCR_PER_BUBBLE_TIMEOUT_MILLIS = 8000L
 internal const val VISION_OCR_FALLBACK_TIMEOUT_MILLIS = 15_000L
 
 /**
+ * Strop jednoho vision eskalačního volání (viz post-pass v [OcrEngine.recognize]) - delší než
+ * blank-rescue, protože cloudové vision modely (72B) na hustém cropu běží řádově vteřin až
+ * desítek vteřin a zkrácený timeout by chainu umrtvil dřív, než stačí odpovědět.
+ */
+internal const val VISION_OCR_ESCALATION_TIMEOUT_MILLIS = 30_000L
+    private const val VISION_ESCALATION_PARALLELISM = 3
+
+/**
  * Vybere rozpoznávač pro [AUTO_LANGUAGE]: zkouší kandidáty popořadě a bere ten, který našel
  * nejvíc textu. Jakmile některý překročí [AUTO_CONFIDENT_CHARS], zbytek se už nespouští.
  *
@@ -277,15 +377,34 @@ internal suspend fun resolveAutoLanguage(
     var bestChars = -1
     for (candidate in candidates) {
         val blocks = recognizeWith(candidate)
-        val chars = blocks.sumOf { scriptCharCount(it.text, candidate) }
+        val chars = scriptPageScore(blocks, candidate)
         if (chars > bestChars) {
             best = candidate to blocks
             bestChars = chars
         }
-        if (chars >= AUTO_CONFIDENT_CHARS) break
+        // Early-break smí jen latinka a japonština s branou kany (ta je díky bráně
+        // důkazem skutečné japonštiny). Čínština/korejština se vždy dokončí jako
+        // závod - změřeno (CjkRecognizerProbeTest): korejský model na čínské stránce
+        // halucinuje 25 hangul slabik a čínský zase čte hangul jako Han (~10), takže
+        // early-break na kterémkoliv z nich by ukradl výhru halucinaci. Japonština
+        // před branou halucinovala stejně (1 kana odemykala 157 Han), proto musí
+        // běžet vždy před čínštinou a nesmí breaknout bez kany.
+        val latinish = candidate !in setOf("Japanese", "Chinese", "Chinese (Traditional)", "Korean")
+        val confidentJapanese = candidate == "Japanese"
+        if (chars >= AUTO_CONFIDENT_CHARS && (latinish || confidentJapanese)) break
+        if (chars >= AUTO_CHINESE_DOMINANT_CHARS && candidate in setOf("Chinese", "Chinese (Traditional)")) break
     }
     return best
 }
+
+/**
+ * Dominantně-jistá čínština - viz [resolveAutoLanguage]. Změřená korejská halucinace
+ * na čínských stránkách dosáhla max ~15% skutečného čínského skóre (25 hangul při
+ * čínských 169), takže nad 2x prahem je korejský průchod zbytečný. Pod ním (řídké
+ * stránky) se korejština vždy dohodnotí - tam by 25 halucinovaných slabik výhru
+ * ukrást mohlo.
+ */
+internal const val AUTO_CHINESE_DOMINANT_CHARS = 40
 
 /**
  * Počet znaků ve "vlastním" písmu modelu - viz [resolveAutoLanguage]. Čínština
@@ -313,12 +432,49 @@ internal fun scriptCharCount(text: String, language: String): Int {
             else -> if (script == Character.UnicodeScript.LATIN) count++
         }
     }
-    return if (language == "Japanese") {
-        if (kana > 0) kana + han else 0
-    } else {
-        count
-    }
+    return if (language == "Japanese") kana + han else count
 }
+
+/**
+ * Skóre kandidáta na úrovni CELÉ stránky - viz [resolveAutoLanguage]. Brána poměru
+ * kany pro japonštinu se hodnotí až na součtu přes všechny bloky, ne per-blok:
+ * krátká kanji bublina ("魔王") kanu nemá a per-blok brána by jí Han znaky sebrala
+ * i na skutečné japonské stránce, zatímco halucinace na čínské stránce je řídká
+ * PO CELE stránce. Teprve celostránkový poměr kany spolehlivě oddělí "kanji-hustá
+ * japonština" (kana 15%+) od "čínština čtená japonským modelem" (změřeno 0.6-6%).
+ *
+ * Pro nejaponské jazyky je to prostý součet [scriptCharCount] přes bloky.
+ */
+internal fun scriptPageScore(blocks: List<RawTextBlock>, language: String): Int {
+    if (language != "Japanese") return blocks.sumOf { scriptCharCount(it.text, language) }
+    var kana = 0
+    var han = 0
+    for (b in blocks) {
+        for (c in b.text) {
+            when (Character.UnicodeScript.of(c.code)) {
+                Character.UnicodeScript.HIRAGANA, Character.UnicodeScript.KATAKANA -> kana++
+                Character.UnicodeScript.HAN -> han++
+                else -> {}
+            }
+        }
+    }
+    // Brána poměru kany: Han se japonštině počítá jen tehdy, když kana tvoří
+    // smysluplný díl textu. Reálná japonština má kanu jako gramatické spojky -
+    // typicky 20-60% z (han+kana). Změřená halucinace japonského modelu na čínské
+    // stránce (CjkRecognizerProbeTest, Twmanga yaoshenji): 1 kana na 157 han
+    // (~0.6%) - bez brány ta jediná kana "odemkla" všech 157 Han a japonština
+    // na čínské stránce vyhrála, takže OCR produkovalo guláš ('妖見附体' místo
+    // '妖灵附体') a překlad byl nesmysl.
+    val cjk = kana + han
+    return if (cjk > 0 && kana >= cjk * AUTO_JAPANESE_KANA_RATIO) kana + han else kana
+}
+
+/**
+ * Minimální podíl kany v (han+kana), od kterého japonskému modelu uznáváme i Han znaky
+ * - viz [scriptCharCount]. 0.15 = bezpečně nad změřenou halucinací (~1-6%), bezpečně
+ * pod reálnou japonskou prózou (20%+ i u kanji-hustého seininu).
+ */
+internal const val AUTO_JAPANESE_KANA_RATIO = 0.15
 
 /**
  * Čte se tenhle jazyk zprava doleva (japonská řada panelů/bublin)?
@@ -358,6 +514,21 @@ class OcrEngine @Inject constructor(
     private val chineseRecognizer by lazy { TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()) }
     private val koreanRecognizer by lazy { TextRecognition.getClient(KoreanTextRecognizerOptions.Builder().build()) }
     private val latinRecognizer by lazy { TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS) }
+
+    /**
+     * Anglický slovník (76k tvarů, sdílený asset s MT normalizací) pro slovníkový trigger
+     * vision eskalace - roztroušená drama sazba dává versálkové tokeny, které ve slovníku
+     * nejsou (ONENMELMING), zatímco legitimní caps-lock lettering mangy jsou normální slova.
+     * Načítá se lazy až při první stránce s aktivní eskalací; selhání čtení = trigger ztichne
+     * (bezpečná degradace - eskalace pak běží jen na geometrické signály).
+     */
+    private val enOcrWordlist: Set<String>? by lazy {
+        runCatching {
+            context.assets.open("en_wordlist_full.txt").bufferedReader().use { reader ->
+                reader.readLines().mapTo(HashSet()) { it.trim() }
+            }
+        }.getOrNull()
+    }
 
     private fun recognizerFor(language: String) = when (language) {
         "Japanese" -> japaneseRecognizer
@@ -419,7 +590,10 @@ class OcrEngine @Inject constructor(
                 InputImage.fromBitmap(invertColors(bitmap), 0),
                 w, h,
             )
-            lines + inverted.filter { cand -> lines.none { normalizedOverlap(it, cand) >= 0.5f } }
+            // F3: invertované řádky nesou provenance příznak (white-on-dark - režim, kde ML
+            // Kit halucinuje i velké glyfy) a degenerované normální čtení (`(t.`) už čistého
+            // invertovaného kandidáta nepotlačí - viz [mergeInvertedPassLines].
+            mergeInvertedPassLines(lines, inverted)
         } else {
             lines
         }
@@ -500,7 +674,7 @@ class OcrEngine @Inject constructor(
                 mergeArtCaptionBlocks(
                     mergeBlocksInSameYoloBox(
                         mergeNearbyLines(
-                            mergedLines,
+                            rapidOcrRescueLines(context, bitmap, mergedLines, resolvedLanguage),
                             noWallBetween = { a, b ->
                                 !hasWallBetween(
                                     pixelSource,
@@ -516,6 +690,9 @@ class OcrEngine @Inject constructor(
                         yoloBoxes,
                     ),
                     yoloBoxes,
+                    noWallBetween = { a, b ->
+                        !hasWallBetween(pixelSource, bitmap.width, bitmap.height, a, b)
+                    },
                 ),
                 // Rozhoduje ROZPOZNANÝ jazyk, ne ten nastavený - pod "Auto" byl nastavený jazyk
                 // doslova "Auto", takže japonská stránka dostala pořadí zleva doprava a model
@@ -563,16 +740,83 @@ class OcrEngine @Inject constructor(
         } else {
             mergedBase
         }
+        // Vision eskalační post-pass: bloky, jejichž rozpoznaný text je podezřelý
+        // (malé CJK glyfy - změřená halucinační zóna ML Kit, zkomolená drama sazba -
+        // viz [VisionOcrEscalation.shouldEscalate]), se přečtou znovu vision LLM chainou
+        // a jejich text se nahradí. Na rozdíl od blank-rescue (který chytá jen "nic
+        // nerozpoznáno") tahle cesta řeší horší režim selhání: recognizer sebevědomě
+        // vrátil ŠPATNÝ text. Eskalace běží až po kompletním merge - geometrically
+        // finální bloky, jediný crop na blok, žádná duplicitní práce za sloučené řádky.
+        // Null lambda (výchozí) = vypnuto, stránka se chová přesně jako dřív.
+        val escalated = if (visionOcrFallback == null) {
+            merged
+        } else {
+            val wordlist = enOcrWordlist
+            val isKnownWord: (String) -> Boolean = { w -> wordlist == null || wordlist.contains(w) }
+            // Eskalace běží paralelně s omezenou mírou - sériově by hustá manhua stránka
+            // (10+ podezřelých bloků) přes 2 req/min anonymní OVH lanes trvala minuty.
+            // Rate limity jednotlivých lanes hlídá ProviderHealth, takže souběžnost jen
+            // zrychluje čekání, ne porušuje kvóty (429 lane odstaví, chaina jede dál).
+            val indexed = merged.mapIndexedNotNull { index, block ->
+                val heightPx = (block.bottomF - block.topF) * h
+                if (VisionOcrEscalation.shouldEscalate(
+                        block.text,
+                        heightPx,
+                        block.lineCount,
+                        block.isVertical,
+                        isKnownWord,
+                        fromInvertedPass = block.fromInvertedPass,
+                        kanaExpected = resolvedLanguage == "Japanese",
+                    )
+                ) {
+                    index to block
+                } else {
+                    null
+                }
+            }
+            if (indexed.isEmpty()) {
+                merged
+            } else {
+                val semaphore = kotlinx.coroutines.sync.Semaphore(VISION_ESCALATION_PARALLELISM)
+                val replacements = coroutineScope {
+                    indexed.map { (index, block) ->
+                        async {
+                            semaphore.withPermit {
+                                val crop = cropBlockWithMargin(bitmap, block)
+                                val visionText = try {
+                                    withTimeoutOrNull(VISION_OCR_ESCALATION_TIMEOUT_MILLIS) { visionOcrFallback(crop) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    if (BuildConfig.DEBUG) Log.d("OcrEngine", "vision escalation failed: ${e.message}")
+                                    null
+                                }
+                                if (!visionText.isNullOrBlank() && visionText != block.text) {
+                                    if (BuildConfig.DEBUG) {
+                                        Log.d("OcrEngine", "vision escalation replaced \"${block.text.take(30)}\" -> \"${visionText.take(30)}\"")
+                                    }
+                                    index to visionText
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    }.map { it.await() }
+                }
+                val replacementMap = replacements.filterNotNull().toMap()
+                merged.mapIndexed { index, block -> replacementMap[index]?.let { block.copy(text = it) } ?: block }
+            }
+        }
         // Kompletni slouceny seznam (pred anotaci barev/tvaru) - posledni a nejlepsi
         // castecny vysledek, ktery pri timeoutu jeste muze poslouzit (OCR-3).
-        onPartial?.invoke(merged)
-        logIfSuspiciousReadingOrder(merged)
+        onPartial?.invoke(escalated)
+        logIfSuspiciousReadingOrder(escalated)
         // Prvni pruchod: klasicke (flood-fill / edge-aware) pokusy o tvar pro kazdy blok. Bloky,
         // kde OBA selzaly, se sesbiraji do `needsMaskSegmenter` - GPL model (viz nize) se pak
         // spusti nejvyse JEDNOU za celou stranku, ne opakovane za kazdou takovou bublinu (ktera
         // by jinak sdileny OCR timeout mohla vycerpat, viz TranslateRepository.PAGE_OCR_TIMEOUT_MILLIS).
         data class Pending(val block: RawTextBlock, val bgSample: BgSample, val others: List<RawTextBlock>, val shapeFromClassic: List<BubbleShapePoint>?)
-        val pending = merged.mapIndexed { index, block ->
+        val pending = escalated.mapIndexed { index, block ->
             val bgSample = sampleBackgroundColor(bitmap, block)
             val detected = BubbleShapeDetector.detectShape(
                 source = pixelSource,
@@ -594,7 +838,7 @@ class OcrEngine @Inject constructor(
             // jeste jednodussi paprskovy fallback, ktery najde hranici bubliny pres barevnou
             // zmenu okolo OCR boxu - viz [BubbleShapeDetector.edgeAwareShape].
             val bgColor = averageArgb(bgSample.topArgb, bgSample.bottomArgb)
-            val others = merged.filterIndexed { i, _ -> i != index }
+            val others = escalated.filterIndexed { i, _ -> i != index }
             val shapeFromClassic = when {
                 detected != null -> clampShapeToOwnLobe(shape = detected, own = block, others = others)
                 bgSample.uniform -> BubbleShapeDetector.edgeAwareShape(
@@ -710,6 +954,89 @@ class OcrEngine @Inject constructor(
         return dark.toFloat() / pixels.size
     }
 
+    /**
+     * Je podklad řádkové oblasti jednolitý? - interior měření pro uniformity-aware cap
+     * rescue (viz [rapidOcrRescueLines]). Delegát na kalibrovanou [isUniformBackground]
+     * z TextPatch logiky: near-median podíl + prostorová koherence luminance, což je
+     * záměrně robustní vůči inkoustu uvnitř (medián dominuje, tahy jsou menšina).
+     */
+    private fun measureInteriorUniform(bitmap: Bitmap, line: RawTextBlock): Boolean {
+        val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0f)
+        val cw = crop.width
+        val ch = crop.height
+        if (cw < 8 || ch < 4) return true // titěrný crop - nechat konzervativní uniform větev
+        val lum = IntArray(cw * ch)
+        for (y in 0 until ch) {
+            for (x in 0 until cw) {
+                val p = crop.getPixel(x, y)
+                lum[y * cw + x] = (((p shr 16) and 0xFF) * 299 + ((p shr 8) and 0xFF) * 587 + (p and 0xFF) * 114) / 1000
+            }
+        }
+        return isUniformBackground(lum, cw, ch, 0, 0, cw, ch)
+    }
+
+    /**
+     * Druhy nazor nad ML Kit recognizerem pro male CJK radky - PP-OCRv6 rec-only pipeline
+     * (viz [RapidOcrRecognizer]). ML Kit u ~15px glyphu halucinuje znaky (zmereno 2026-12-19),
+     * PP-OCRv6 je na stejnem materialu presny (zmereno 2026-12-20: 23/23 na 15px JPEG q75).
+     *
+     * Scope je SCHVALNE uzky:
+     * - jen horizontalni radky (w>h) - vertikalni sazba vyzaduje rotaci glyphu, kterou rec
+     *   model neumi; vertikalni japonstinu obstara manga-ocr
+     * - jen cinsky-jazykove cesty ("Chinese"/"Chinese (Traditional)") - PP-OCRv6 small slovnik
+     *   nema hangul vubec (overeno 2026-12-20: 0/11172 slabik), korean by dostal spatne znaky
+     * - vyskovy cap je uniformity-aware (v68/F3): 27px na uniformnim pozadi (velke glyfy
+     *   tam ML Kit cte dobre, nema smysel palit CPU na prejmenovani spravneho textu),
+     *   60px na nonuniform art pozadi a u white-on-dark radku z inverted pruchodu -
+     *   produkce yaoshenji ch.2 tam halucinuje i pri glyfech 35-50px. Inverted radky
+     *   se cropuji v opravene polarite (PP-OCR je trenovany dark-on-light). Accept-confidence
+     *   0.85 chrani spravna cteni pred korupci, cena rozsireni je jen CPU.
+     *
+     * Bezi az po inverzi/quadrant sberatelskych cestach, takze opravi texty pred merge -
+     * spravny text pak protece celou pipeline (merge, validace, preklad) a vision eskalace
+     * se pro nej uz neaktivuje = uspora kvot. Nedostupny model (nestazeny) = no-op.
+     */
+    private fun rapidOcrRescueLines(context: android.content.Context, bitmap: Bitmap, lines: List<RawTextBlock>, resolvedLanguage: String): List<RawTextBlock> {
+        if (resolvedLanguage != "Chinese" && resolvedLanguage != "Chinese (Traditional)") return lines
+        if (!RapidOcrRecognizer.isReady(context)) return lines
+        val h = bitmap.height
+        var replaced = 0
+        val out = lines.map { line ->
+            val lineHeightPx = (line.bottomF - line.topF) * h
+            val lineWidthPx = (line.rightF - line.leftF) * bitmap.width
+            // Uniformita pozadí se měří jen pro řádky v pásmu, kde na ní záleží
+            // (27-60px - pod 27 rescue běží tak jako tak, nad 60 nikdy) a jen pro
+            // ne-invertované řádky (inverted provenance cap zvedá sama). Měří se
+            // INTERIÉR řádky near-median+koherence metrikou [isUniformBackground],
+            // NE prstenec [sampleBackgroundColor]: ring kolem tenké řádkové boxu
+            // kontaminují tahy písma (OCR box glyfy poddimenzuje), takže by i čistá
+            // bublina změřila nonuniform a cap 60 by se fakticky vzdalil na všechno
+            // - ztráta kontroly CPU nákladů. Interiér s inkoustem uvnitř měří papír
+            // korektně (změřená separace 58-66% vs art 5-16%, viz TextPatch).
+            val needsUniformity = lineHeightPx >= RAPIDOCR_RESCUE_MAX_LINE_PX &&
+                lineHeightPx < RAPIDOCR_RESCUE_ART_MAX_LINE_PX &&
+                !line.fromInvertedPass
+            val bgUniform = if (needsUniformity) measureInteriorUniform(bitmap, line) else true
+            if (!shouldAttemptRapidOcrRescue(lineWidthPx, lineHeightPx, line.text, bgUniform, line.fromInvertedPass)) {
+                return@map line
+            }
+            val crop = cropBlockWithMargin(bitmap, line, marginFraction = 0.06f)
+            // F3 polarity fix: řádka z invertovaného průchodu je white-on-dark, ale crop je
+            // z NORMÁLNÍ bitmapy - PP-OCRv6 je trénovaný na tmavý text na světlém podkladu,
+            // takže bez inverze cropu četl špatně nebo nic a rescue plnil CPU zbytečně.
+            val recInput = if (line.fromInvertedPass) invertColors(crop) else crop
+            val rec = RapidOcrRecognizer.recLine(context, recInput)
+            if (rec != null && rec.first.isNotBlank() && rec.second >= RapidOcrRecognizer.ACCEPT_CONFIDENCE && rec.first != line.text) {
+                replaced++
+                line.copy(text = rec.first)
+            } else {
+                line
+            }
+        }
+        if (replaced > 0 && BuildConfig.DEBUG) Log.d("OcrEngine", "rapidocr rescue: replaced $replaced/${lines.size} lines")
+        return out
+    }
+
     /** Invertovaná kopie bitmapy - bílý text na černé kresbě se stane černým na bílém. */
     private fun invertColors(bitmap: Bitmap): Bitmap {
         val out = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -809,6 +1136,7 @@ class OcrEngine @Inject constructor(
             // Bílý lettering na tmavém/polrastrům pozadí recognizer v normální
             // polaritě nepřečte - zkusit inverzi, stejný princip jako celostránkový
             // invertovaný průchod v [recognize].
+            var foundInInvertedCrop = false
             var cropLines = if (lines.isEmpty()) {
                 try {
                     recognizeLines(
@@ -816,7 +1144,7 @@ class OcrEngine @Inject constructor(
                         InputImage.fromBitmap(invertColors(crop), 0),
                         cropW.toFloat(),
                         cropH.toFloat(),
-                    )
+                    ).also { foundInInvertedCrop = it.isNotEmpty() }
                 } catch (e: Exception) {
                     emptyList()
                 }
@@ -884,6 +1212,11 @@ class OcrEngine @Inject constructor(
                 bottomF = mapped.maxOf { it.bottomF },
                 lineCount = mapped.size,
                 isVertical = mapped.all { it.isVertical },
+                // Řádky přečtené až na invertovaném cropu = white-on-dark lettering -
+                // provenance řídí eskalační trigger stejně jako u celostránkové inverze.
+                // Upscale/binarize větev flag nenastavuje: běží jen když inverze nic
+                // nenašla, takže foundInInvertedCrop zůstává false.
+                fromInvertedPass = foundInInvertedCrop,
             )
             if (existing.any { normalizedOverlap(it, block) >= RECOVERY_COVERED_OVERLAP }) continue
             if (out.any { normalizedOverlap(it, block) >= RECOVERY_COVERED_OVERLAP }) continue
@@ -1108,7 +1441,7 @@ class OcrEngine @Inject constructor(
         // nejvyse JEDNOU pro celou stranku - ne opakovane za kazdou bublinu.
         data class Pending(val tb: TranslatedBlock, val own: RawTextBlock?, val others: List<RawTextBlock>?, val shapeFromClassic: List<BubbleShapePoint>?)
         fun asRawTextBlock(b: TranslatedBlock) = RawTextBlock(text = b.originalText, leftF = b.leftF, topF = b.topF, rightF = b.rightF, bottomF = b.bottomF)
-        val toResolve = blocks.filter { it.shape == null && !it.isSfx }
+        val toResolve = blocks.filter { it.shape == null && !it.isPreservedSfx() }
         val pending = toResolve.map { tb ->
             val detected = BubbleShapeDetector.detectShape(
                 source = pixelSource,
@@ -1166,7 +1499,7 @@ class OcrEngine @Inject constructor(
         }
         var nextResolved = 0
         blocks.map { tb ->
-            if (tb.shape == null && !tb.isSfx) tb.copy(shape = resolvedShapes[nextResolved++]) else tb
+            if (tb.shape == null && !tb.isPreservedSfx()) tb.copy(shape = resolvedShapes[nextResolved++]) else tb
         }
     }
 

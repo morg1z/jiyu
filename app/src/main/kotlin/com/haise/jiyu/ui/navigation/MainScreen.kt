@@ -1,89 +1,62 @@
 package com.haise.jiyu.ui.navigation
 
-import compose.icons.TablerIcons
-import compose.icons.tablericons.*
-
-
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.FeatureTipSheet
-import com.haise.jiyu.ui.theme.Cyan
-import com.haise.jiyu.ui.theme.NightBlue
+import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.DeepSpace
+import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import compose.icons.TablerIcons
+import compose.icons.tablericons.Book
+import compose.icons.tablericons.Bookmark
+import compose.icons.tablericons.Check
+import compose.icons.tablericons.Search
+import compose.icons.tablericons.Stack
+import compose.icons.tablericons.World
 
 /** Kolik ms po opusteni zalozky jeste appka pri navratu obnovi rozkliknuty stav. */
 private const val GRACE_PERIOD_MS = 4_000L
 
-/** Jak dlouho musi prst drzet zalozku Prochazet, nez se ukaze vyber agregovaneho rezimu. */
-private const val LONG_PRESS_MS = 450L
-
 /** Radky ve sheetu pro prepinani rezimu Prochazet (dlouhy stisk na zalozce). */
 private data class BrowseModeRow(val mode: String, val labelRes: Int, val icon: ImageVector)
-
-private data class NavTab(
-    val route: String,
-    val label: String,
-    val iconSelected: ImageVector,
-    val iconUnselected: ImageVector,
-)
-
-@Composable
-private fun rememberNavTabs(appMode: String): List<NavTab> = listOf(
-    NavTab(Routes.LIBRARY,  stringResource(R.string.main_screen_tab_library),  TablerIcons.Book,        TablerIcons.Book),
-    NavTab(Routes.MY_LIST,  stringResource(R.string.main_screen_tab_list),     TablerIcons.ListCheck,   TablerIcons.ListCheck),
-    NavTab(Routes.UPDATES,  stringResource(R.string.main_screen_tab_updates), TablerIcons.Compass,     TablerIcons.Compass),
-    NavTab(Routes.browseRoute(appMode), stringResource(R.string.main_screen_tab_browse),  TablerIcons.Search,      TablerIcons.Search),
-    NavTab(Routes.HISTORY,  stringResource(R.string.main_screen_tab_history), TablerIcons.History,     TablerIcons.History),
-    NavTab(Routes.SETTINGS, stringResource(R.string.settings_title),          TablerIcons.User,        TablerIcons.User),
-)
 
 @Composable
 fun MainScreen(
@@ -93,43 +66,21 @@ fun MainScreen(
 ) {
     val newChaptersCount by viewModel.newChaptersCount.collectAsStateWithLifecycle()
     val appMode by viewModel.appMode.collectAsStateWithLifecycle()
-    val tabs = rememberNavTabs(appMode)
+    val tabs = mainTabs(appMode)
     val navBackStack by navController.currentBackStackEntryAsState()
-    val currentDest = navBackStack?.destination
-    val currentRoute = currentDest?.route
+    val currentRoute = navBackStack?.destination?.route
+    val currentTab = tabs.firstOrNull { it.route == currentRoute }?.route
 
-    // Ktera zalozka je "aktivni" - na rozdil od currentRoute prezije rozkliknuti
-    // dal (napr. na detail titulu z Prochazet), protoze graf je plochy a detail
-    // neni soucasti hierarchie zadne zalozky. Meni se jen klepnutim na zalozku.
-    var activeTabRoute by rememberSaveable { mutableStateOf(startDestination) }
+    // The graph is flat: a detail screen keeps the tab it came from. Also
+    // follow system Back and links to tab roots, not just taps on the dock.
+    var activeTabRoute by rememberSaveable { mutableStateOf(Routes.LIBRARY) }
+    LaunchedEffect(currentTab) { if (currentTab != null) activeTabRoute = currentTab }
     // Kdy jsme naposledy z ktere zalozky odesli - viz GRACE_PERIOD_MS nize.
     val tabLeftAt = remember { mutableMapOf<String, Long>() }
 
-    // ── Dlouhy stisk na "Prochazet" -> vyber agregovaneho rezimu ──────────
-    // Detekce z interakci (PressInteraction), ne overlay clickable - zustava
-    // nativni ripple i selected stav NavigationBarItem. Pri dlouhem stisku se
-    // item docasne ZAKAZE, aby na release neodpalil normalni klik na zalozku.
     val browseRoute = Routes.browseRoute(appMode)
     var showModeSheet by remember { mutableStateOf(false) }
     var showBrowseTip by remember { mutableStateOf(false) }
-    var browseItemEnabled by remember { mutableStateOf(true) }
-    val browseInteractionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(browseInteractionSource) {
-        browseInteractionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Press) {
-                val ended = withTimeoutOrNull(LONG_PRESS_MS) {
-                    browseInteractionSource.interactions.first {
-                        it is PressInteraction.Release || it is PressInteraction.Cancel
-                    }
-                }
-                if (ended == null) {
-                    browseItemEnabled = false
-                    showModeSheet = true
-                }
-            }
-        }
-    }
-    LaunchedEffect(showModeSheet) { if (!showModeSheet) browseItemEnabled = true }
 
     // Jednorazovy tip pri prvnim vstupu na zalozku Prochazet - flag je per
     // funkce (ne z ONBOARDING_COMPLETED), takze se ukaze i uzivatelum, kteri
@@ -163,92 +114,66 @@ fun MainScreen(
         currentRoute != Routes.CATALOG
 
     Scaffold(
-        containerColor = Color.Transparent,
+        // DeepSpace je tematicky adaptivni a screenGradient kazde obrazovky v nem konci -
+        // plocha pod dokem tak navazuje bez viditelneho cerneho pruhu (driv Transparent =
+        // cerné pozadi okna, ktere pod plovoucim dokem vypadalo jako nevyuzity pas).
+        containerColor = DeepSpace,
         // Kazda obrazovka uz sama resi status bar padding (statusBarsPadding()
         // v hlavicce) a bottom nav bar uz sam pocita navigationBars inset -
         // vychozi Scaffold.contentWindowInsets (systemBars) by to zdvojilo
         // a vytvorilo velkou prazdnou mezeru nahore na kazde obrazovce.
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        bottomBar = {
-            if (showNavBar) {
-                NavigationBar(
-                    containerColor = NightBlue.copy(alpha = 0.95f),
-                    tonalElevation = 0.dp,
-                ) {
-                    tabs.forEach { tab ->
-                        val selected = if (tab.route.startsWith(Routes.SOURCE_BROWSE.substringBefore("{"))) {
-                            val expectedSourceId = tab.route.substringAfterLast("/")
-                            currentDest?.hierarchy?.any { it.route == Routes.SOURCE_BROWSE } == true &&
-                                navBackStack?.arguments?.getString("sourceId") == expectedSourceId
-                        } else {
-                            currentDest?.hierarchy?.any { it.route == tab.route } == true
-                        }
-                        val isBrowseTab = tab.route == browseRoute
-                        NavigationBarItem(
-                            selected = selected,
-                            enabled = !isBrowseTab || browseItemEnabled,
-                            interactionSource = if (isBrowseTab) browseInteractionSource else remember { MutableInteractionSource() },
-                            onClick = {
-                                // Nahodne prehozeni zalozky (napr. omylem klepnu na Nastaveni,
-                                // kdyz jsem rozkliknuty na detailu titulu z Prochazet) nema
-                                // rozkliknuty stav hned zahodit - ma par sekund na to se vratit.
-                                // Po uplynuti GRACE_PERIOD_MS uz se zalozka chova jako driv a
-                                // resetuje se zpatky na koren.
-                                if (activeTabRoute != tab.route) {
-                                    tabLeftAt[activeTabRoute] = System.currentTimeMillis()
-                                }
-                                val leftAt = tabLeftAt[tab.route]
-                                val withinGracePeriod = leftAt != null && System.currentTimeMillis() - leftAt < GRACE_PERIOD_MS
-                                activeTabRoute = tab.route
-                                navController.navigate(tab.route) {
-                                    popUpTo(Routes.LIBRARY) {
-                                        inclusive = false
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = withinGracePeriod
-                                }
-                            },
-                            icon = {
-                                val showBadge = tab.route == Routes.UPDATES && newChaptersCount > 0
-                                if (showBadge) {
-                                    BadgedBox(badge = {
-                                        Badge {
-                                            Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount")
-                                        }
-                                    }) {
-                                        Icon(
-                                            imageVector = if (selected) tab.iconSelected else tab.iconUnselected,
-                                            contentDescription = tab.label,
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = if (selected) tab.iconSelected else tab.iconUnselected,
-                                        contentDescription = tab.label,
-                                    )
-                                }
-                            },
-                            label = { Text(tab.label, fontSize = 10.sp) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = Violet,
-                                selectedTextColor = Violet,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary,
-                                indicatorColor = Violet.copy(alpha = 0.15f),
-                            ),
-                        )
-                    }
-                }
-            }
-        },
     ) { innerPadding ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .consumeWindowInsets(innerPadding),
         ) {
             JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+            // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
+            // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
+            // Scrollovaci seznamy si proto same drzi spodni contentPadding (96dp + navBottom).
+            if (showNavBar) {
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                    // Styl docku sleduje styl stranky: glass = redesignovou plovouci pilulku,
+                    // puvodni styl = material NavigationBar jako pred redesignem.
+                    if (!useGlassStyle) ClassicDock(
+                        tabs = tabs,
+                        selectedRoute = currentTab ?: activeTabRoute,
+                        newChaptersCount = newChaptersCount,
+                        onBrowseLongClick = { showModeSheet = true },
+                        onSelect = { route ->
+                            val now = System.currentTimeMillis()
+                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                            val leftAt = tabLeftAt[route]
+                            activeTabRoute = route
+                            navController.navigate(route) {
+                                popUpTo(Routes.LIBRARY) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                            }
+                        },
+                    ) else MainDock(
+                        tabs = tabs,
+                        selectedRoute = currentTab ?: activeTabRoute,
+                        newChaptersCount = newChaptersCount,
+                        onBrowseLongClick = { showModeSheet = true },
+                        onSelect = { route ->
+                            // A short detour to another tab should not discard an open detail.
+                            val now = System.currentTimeMillis()
+                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                            val leftAt = tabLeftAt[route]
+                            activeTabRoute = route
+                            navController.navigate(route) {
+                                popUpTo(Routes.LIBRARY) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                            }
+                        },
+                    )
+                }
+            }
         }
     }
 

@@ -127,7 +127,7 @@ class MangaRepositoryRelinkTest {
                 oldChapter(2f),
             ),
         )
-        db.readHistoryDao().record(ReadHistoryEntity("src::/ch1", "src::/dead", "Solo Leveling", null, "Ch 1", 5L))
+        db.readHistoryDao().record(ReadHistoryEntity(chapterId = "src::/ch1", mangaId = "src::/dead", mangaTitle = "Solo Leveling", coverUrl = null, chapterName = "Ch 1", readAt = 5L))
         db.manualTranslationDao().upsert(
             ManualTranslationEntity("src::/ch1::0::Czech::orig", "src::/ch1", 0, "Czech", "orig", "fix", 7L)
         )

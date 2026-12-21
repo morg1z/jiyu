@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -59,6 +60,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.source.LanguageMap
 import compose.icons.TablerIcons
@@ -78,6 +82,7 @@ import compose.icons.tablericons.SwitchHorizontal
 import compose.icons.tablericons.Sun
 import compose.icons.tablericons.WifiOff
 import compose.icons.tablericons.X
+import com.haise.jiyu.ui.theme.Accent
 
 // ── Horní lišta čtečky (kapitola, postup, akce) ──────────────────────────────
 
@@ -104,7 +109,7 @@ fun ReaderTopBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(if (useGlassStyle) Color(0xEE10131E) else Color.Black.copy(alpha = 0.6f))
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
         Row(
@@ -232,7 +237,7 @@ fun ReaderTopBar(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(if (isCurrent) Modifier.background(Color(0xFF8B5CF6).copy(alpha = 0.18f)) else Modifier)
+                                        .then(if (isCurrent) Modifier.background(Accent.copy(alpha = 0.18f)) else Modifier)
                                         .clickable { onJumpToChapter(chapter.id); showChapterSheet = false }
                                         .padding(horizontal = 24.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +260,7 @@ fun ReaderTopBar(
                                         Icon(
                                             TablerIcons.Check,
                                             contentDescription = null,
-                                            tint = Color(0xFF8B5CF6).copy(alpha = 0.6f),
+                                            tint = Accent.copy(alpha = 0.6f),
                                             modifier = Modifier.size(16.dp),
                                         )
                                     }
@@ -310,7 +315,7 @@ fun ReaderTopBar(
             LinearProgressIndicator(
                 progress = { chapterProgress },
                 modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = Color(0xFF8B5CF6).copy(alpha = 0.6f),
+                color = Accent.copy(alpha = 0.6f),
                 trackColor = Color.Transparent,
             )
         }
@@ -378,6 +383,13 @@ fun ReaderBottomPanel(
     // cistem cernem), ktery na stranky pusobil jako slaby povlak, ne jako pevna karta.
     val cardColor = Color(0xFF111B35).copy(alpha = 0.94f)
     val cardShape = RoundedCornerShape(26.dp)
+    // Reader controls always have white icons, independent of the app's light/dark mode.
+    val panel = if (useGlassStyle) {
+        Modifier.glassPanel(
+            RoundedCornerShape(18.dp),
+            Brush.linearGradient(listOf(Color(0xFA292C3E), Color(0xFA191C2B))),
+        )
+    } else Modifier.clip(cardShape).background(cardColor)
 
     // Zamerne BEZ pozadi na cele plose - lišta ma "plovat" nad strankou s mezerou od
     // okraju obrazovky (zaoblena karta), ne byt nalepena na spodni hranu na celou sirku.
@@ -391,8 +403,7 @@ fun ReaderBottomPanel(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(cardShape)
-                    .background(cardColor)
+                    .then(panel)
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -407,7 +418,7 @@ fun ReaderBottomPanel(
                         .semantics { contentDescription = "Jas obrazovky" },
                     colors = SliderDefaults.colors(
                         thumbColor = Color.White,
-                        activeTrackColor = Color(0xFF4FC3F7),
+                        activeTrackColor = if (useGlassStyle) LibraryGlass.highlight else Color(0xFF4FC3F7),
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -419,8 +430,7 @@ fun ReaderBottomPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(cardShape)
-                .background(cardColor)
+                .then(panel)
                 .padding(horizontal = 4.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
@@ -697,7 +707,7 @@ private fun ReaderAdvancedSheetContent(
             Spacer(Modifier.width(6.dp))
             Text(
                 stringResource(R.string.reader_glossary_button),
-                color = Color(0xFF8B5CF6),
+                color = Accent,
                 fontSize = 12.sp,
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
@@ -709,7 +719,7 @@ private fun ReaderAdvancedSheetContent(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     stringResource(R.string.reader_comments_button),
-                    color = Color(0xFF8B5CF6),
+                    color = Accent,
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -742,8 +752,8 @@ private fun ReaderAdvancedSheetContent(
                     steps = 0,
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     colors = SliderDefaults.colors(
-                        thumbColor = Color(0xFF8B5CF6),
-                        activeTrackColor = Color(0xFF8B5CF6),
+                        thumbColor = Accent,
+                        activeTrackColor = Accent,
                         inactiveTrackColor = Color.White.copy(alpha = 0.2f),
                     ),
                 )
@@ -775,7 +785,7 @@ private fun ReaderAdvancedSheetContent(
                     modifier = Modifier.height(28.dp),
                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                     colors = ButtonDefaults.textButtonColors(
-                        contentColor = if (readerOrientation == value) Color(0xFF8B5CF6) else Color.White.copy(alpha = 0.45f),
+                        contentColor = if (readerOrientation == value) Accent else Color.White.copy(alpha = 0.45f),
                     ),
                 ) { Text(label, fontSize = 11.sp) }
             }
@@ -904,7 +914,7 @@ private fun SourceSwitchSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .then(if (row.isCurrent) Modifier.background(Color(0xFF8B5CF6).copy(alpha = 0.18f)) else Modifier)
+                        .then(if (row.isCurrent) Modifier.background(Accent.copy(alpha = 0.18f)) else Modifier)
                         .clickable(enabled = !row.isCurrent && !state.switching) {
                             state.onSelect(row)
                         }
@@ -943,7 +953,7 @@ private fun SourceSwitchSheet(
                         Icon(
                             TablerIcons.Check,
                             contentDescription = null,
-                            tint = Color(0xFF8B5CF6),
+                            tint = Accent,
                             modifier = Modifier.size(18.dp),
                         )
                     }

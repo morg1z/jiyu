@@ -9,9 +9,15 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.DownloadStatus
+import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.settings.SettingsRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -22,6 +28,22 @@ class DownloadQueue @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val settings: SettingsRepository,
 ) {
+    suspend fun enqueueManual(repository: MangaRepository, chapter: ChapterEntity, mangaUrl: String) {
+        if (chapter.sourceId == "comick") return
+        if (chapter.downloadStatus != DownloadStatus.NOT_DOWNLOADED && chapter.downloadStatus != DownloadStatus.ERROR) return
+        currentCoroutineContext().ensureActive()
+        // Finish only this chapter's handoff if navigation cancels the requesting screen.
+        withContext(NonCancellable) {
+            repository.setDownloadStatus(chapter.id, DownloadStatus.QUEUED)
+            try {
+                enqueue(chapter, mangaUrl)
+            } catch (e: Exception) {
+                repository.setDownloadStatus(chapter.id, chapter.downloadStatus)
+                throw e
+            }
+        }
+    }
+
     suspend fun enqueue(chapter: ChapterEntity, mangaUrl: String) {
         val wifiOnly = settings.downloadOnlyWifi.first()
         val networkType = if (wifiOnly) NetworkType.UNMETERED else NetworkType.CONNECTED

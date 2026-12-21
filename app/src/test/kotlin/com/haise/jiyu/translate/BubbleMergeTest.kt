@@ -39,6 +39,82 @@ class BubbleMergeTest {
     }
 
     @Test
+    fun `orders double-lobe cloud bubble by lobes instead of interleaving lines vertically`() {
+        // Reprodukuje Chainsaw Man ch.1 str. 3: dvoj-oblackova bublina, levy lalok
+        // "300" / "GRAND.", pravy lalok "MY RIGHT" / "EYE WAS...". Razeni ciste podle
+        // (topF, leftF) radky prolne podle Y souradnice - model dostava
+        // "MY RIGHT 300 EYE WAS... GRAND." a prelozi nesmysl ("Moje prave 300 oko").
+        // Laloky se v X temer neprekryvaji, takze se maji sloucit az po sobe - manga
+        // poradi zprava doleva: "MY RIGHT EYE WAS... 300 GRAND."
+        val myRight = block("MY RIGHT", 0.51f, 0.330f, 0.62f, 0.355f)
+        val threeHundred = block("300", 0.42f, 0.340f, 0.47f, 0.360f)
+        val eyeWas = block("EYE WAS...", 0.52f, 0.370f, 0.62f, 0.395f)
+        val grand = block("GRAND.", 0.42f, 0.375f, 0.50f, 0.400f)
+
+        val merged = mergeNearbyLines(listOf(myRight, threeHundred, eyeWas, grand))
+
+        assertEquals(1, merged.size)
+        assertEquals("MY RIGHT EYE WAS... 300 GRAND.", merged[0].text)
+    }
+
+    @Test
+    fun `keeps single-column centered lettering ordered purely vertically`() {
+        // Centrované radky bezne bubliny - uzsi radek je cely uvnitr x-rozsahu sirsi radky,
+        // prekryv je vysoky, zadne sloupce se nedetekuji a poradi zustava topF.
+        val a = block("THIS IS A LONGER LINE", 0.30f, 0.10f, 0.70f, 0.14f)
+        val b = block("SHORT", 0.42f, 0.15f, 0.58f, 0.19f)
+        val c = block("AND ANOTHER LONG ONE", 0.32f, 0.20f, 0.68f, 0.24f)
+
+        val merged = mergeNearbyLines(listOf(a, b, c))
+
+        assertEquals(1, merged.size)
+        assertEquals("THIS IS A LONGER LINE SHORT AND ANOTHER LONG ONE", merged[0].text)
+    }
+
+    @Test
+    fun `does not merge caption boxes separated by a black panel border`() {
+        // Reprodukuje Chainsaw Man ch.1: tri vodorovne naracni boxy ("STILL, IS IT REALLY
+        // OKAY...", "THING IS, A REAL DEVIL HUNTER...", "WON'T JUST LET YAKUZA...") ve
+        // vertikalnim sloupci panelu, oddelene cernymi panelovymi carami. mergeArtCaptionBlocks
+        // je sloucil do jednoho vysokeho pasu 273x652 a cestina se vysazela jako sloupec
+        // jednoslovnych radku - neciteltne. Cerna cara mezi nimi je zed - nesmi se sloucit.
+        // YOLO boxy zadne (naracni boxy nejsou speech bubliny) - bloky jsou orphans.
+        val canvas = FakeCanvas(1000, 1600, 0xFFFFFFFF.toInt())
+        // cerna panelova cara mezi boxy na y = 0.295*1600 az 0.315*1600
+        canvas.fillRect(0, 472, 999, 504, 0xFF000000.toInt())
+        val a = block("STILL, IS IT REALLY OKAY TO HIRE", 0.45f, 0.20f, 0.69f, 0.27f)
+        val b = block("THING IS, A REAL DEVIL HUNTER,", 0.45f, 0.33f, 0.69f, 0.40f)
+
+        val merged = mergeArtCaptionBlocks(
+            listOf(a, b),
+            emptyList(),
+            noWallBetween = { x, y ->
+                !hasWallBetween(canvas, 1000, 1600, x, y)
+            },
+        )
+
+        assertEquals(2, merged.size)
+    }
+
+    @Test
+    fun `still merges caption rows of one continuous caption strip`() {
+        // Radky tehoz captionu - zadna zed mezi nimi - sloucit jako driv.
+        val canvas = FakeCanvas(1000, 1600, 0xFFFFFFFF.toInt())
+        val a = block("THE WORLD HE", 0.45f, 0.20f, 0.69f, 0.24f)
+        val b = block("WAS BORN INTO", 0.46f, 0.25f, 0.68f, 0.29f)
+
+        val merged = mergeArtCaptionBlocks(
+            listOf(a, b),
+            emptyList(),
+            noWallBetween = { x, y ->
+                !hasWallBetween(canvas, 1000, 1600, x, y)
+            },
+        )
+
+        assertEquals(1, merged.size)
+    }
+
+    @Test
     fun `merges a bold emphasis word with the normal-size rest of the same bubble`() {
         // Reprodukuje uzivatelskou zpetnou vazbu (Vagabond kap. 2, str. 10): bublina
         // "WHY DON'T YOU ASK ME ANYTHING?" ma prvni slovo VYSAZENE VETSIM/TUCNYM pismem
@@ -440,4 +516,88 @@ class BubbleMergeTest {
         val merged = mergeArtCaptionBlocks(blocks, emptyList())
         assertEquals(2, merged.size)
     }
+
+    @Test
+    fun `scattered shout fragments with large gaps do not caption-merge`() {
+        // Reprodukuje Chainsaw Man ch.5 finale: fragmenty roztroušených výkřiků na
+        // double-spreadu ("FUCKIN' RESOLUTION", "MURDER THAT IMPURE YET GENUINE!",
+        // "DEVIL!") lezí mimo YOLO boxy (spiky bubliny detektor minul) a sedí náhodou
+        // ve volném sloupci - caption merge je spojil v jeden nesmysl
+        // "...RESOLUTION, MURDER THAT IMPURE YET GENUINE! DEVIL!" a preklad vysel
+        // jako gulas napul cesky napul anglicky v jedne obri zaplate.
+        // Mezery mezi fragmenty jsou radove vetsi nez sazba captionu (fragmenty v
+        // ruznych panelech), navrhovane zostreni CAPTION_MAX_GAP_LINES je musi vetovat.
+        // Mezery 1.0-1.1x vyska radku: fragmenty v sousednich panelech - pod starym
+        // prahem 1.2 se sloucily, pod zostrenym 0.7 se nesmi.
+        val a = block("FUCKIN' RESOLUTION", 0.30f, 0.100f, 0.70f, 0.140f)
+        val b = block("MURDER THAT IMPURE YET GENUINE!", 0.28f, 0.183f, 0.72f, 0.225f)
+        val c = block("DEVIL!", 0.42f, 0.265f, 0.58f, 0.303f)
+
+        val merged = mergeArtCaptionBlocks(listOf(a, b, c), emptyList())
+
+        assertEquals(3, merged.size)
+    }
+
+    @Test
+    fun `caption rows with normal typeset leading still merge`() {
+        // Kontrolni polozka zostreneho prahu: skutecny caption strip ma fadky tesne
+        // za sebou (leading 0.1-0.4 vysky radku) - zostreny prah 0.7 je musi porad
+        // spojit. Viz `caption fragments outside every box merge into one sentence`.
+        val blocks = listOf(
+            block("FOR THE FIRST TIME IN", 0.20f, 0.10f, 0.80f, 0.14f),
+            block("MY LIFE...", 0.30f, 0.155f, 0.70f, 0.19f),
+            block("I KILLED SOMEONE", 0.22f, 0.205f, 0.78f, 0.24f),
+        )
+        val merged = mergeArtCaptionBlocks(blocks, emptyList())
+        assertEquals(1, merged.size)
+    }
+
+    @Test
+    fun `shout ending with bang does not absorb the next fragment below`() {
+        // Horni fragment konci vykricnikem - v caption stripu konci vykricnikem az
+        // posledni radek, takze bang uprostred "sloupce" je dukaz samostatne repliky.
+        val a = block("DEVIL!", 0.40f, 0.100f, 0.60f, 0.135f)
+        val b = block("CHAINSAW MAN", 0.38f, 0.150f, 0.62f, 0.185f)
+
+        val merged = mergeArtCaptionBlocks(listOf(a, b), emptyList())
+
+        assertEquals(2, merged.size)
+    }
+
+    @Test
+    fun `interleaved height clusters split into separate blocks`() {
+        // Chainsaw Man ch.5 finale: maly caption (vyska ~0.015) se v Y proplata s velkym
+        // vykrilkem (~0.035). Tranzitivni merge je spoji do jednoho bloku a radky se
+        // prolhnou podle Y - preklad je nemozny gulas. Clustery se maji rozdelit.
+        val cap1 = block("OVERWHELMING", 0.05f, 0.700f, 0.45f, 0.715f)
+        val shout1 = block("I'LL FUCKIN'", 0.30f, 0.710f, 0.70f, 0.745f)
+        val cap2 = block("RESOLUTION,", 0.06f, 0.720f, 0.44f, 0.735f)
+        val shout2 = block("MURDER THAT", 0.32f, 0.750f, 0.68f, 0.785f)
+        val cap3 = block("IMPURE YET GENUINE!", 0.05f, 0.740f, 0.45f, 0.755f)
+        val shout3 = block("DEVIL!", 0.40f, 0.790f, 0.60f, 0.825f)
+
+        val merged = mergeNearbyLines(listOf(cap1, shout1, cap2, shout2, cap3, shout3))
+
+        // caption a shout musi byt oddelene bloky - zadny nesmi obsahovat oboje
+        assertTrue("expected split, got: " + merged.map { it.text }, merged.size >= 2)
+        for (m in merged) {
+            val hasCap = m.text.contains("OVERWHELMING") || m.text.contains("RESOLUTION")
+            val hasShout = m.text.contains("FUCKIN") || m.text.contains("MURDER") || m.text.contains("DEVIL!")
+            assertFalse("goulash block: " + m.text, hasCap && hasShout)
+        }
+    }
+
+    @Test
+    fun `emphasized first word stays merged with the rest of the sentence`() {
+        // Regresni straz: "WHY DON'T" velkym pismem + zbytek vety normalne pod nim -
+        // vyskové clustery 2, ale NEPROPLATE (velke slovo je navrchu, pak same male).
+        val emph = block("WHY DON'T", 0.30f, 0.100f, 0.55f, 0.135f)
+        val rest1 = block("you ask me", 0.31f, 0.160f, 0.50f, 0.172f)
+        val rest2 = block("anything?", 0.32f, 0.176f, 0.48f, 0.188f)
+
+        val merged = mergeNearbyLines(listOf(emph, rest1, rest2))
+
+        assertEquals(1, merged.size)
+    }
 }
+

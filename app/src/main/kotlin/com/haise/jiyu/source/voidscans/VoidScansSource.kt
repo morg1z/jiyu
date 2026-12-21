@@ -30,6 +30,8 @@ class VoidScansSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override val id = "voidscans"
     override val name = "Void Scans"
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String? get() = "Domena voidscans.net je mrtva (NXDOMAIN); skupina presla na hivetoons.org, ktery uz v appce je jako samostatny zdroj (audit 2026-12)"
     override val supportsSortOrder: Boolean get() = false
     override val contentType: String get() = "MANHWA"
     override val homepageUrl get() = base

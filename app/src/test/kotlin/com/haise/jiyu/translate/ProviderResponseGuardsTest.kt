@@ -84,7 +84,8 @@ class ProviderResponseGuardsTest {
             novelDao = mockk(relaxed = true),
             manualDao = mockk(relaxed = true),
             byokClient = byokClient,
-        )
+        googleWebClient = mockk(relaxed = true),
+        ).apply { rapidOcrDownloadEnabled = false }
     }
 
     @Test
@@ -146,7 +147,12 @@ class ProviderResponseGuardsTest {
         val providerHealth = mockk<ProviderHealth>(relaxed = true).also {
             every { it.isAvailable(any()) } returns true
         }
-        val client = GeminiTranslateClient(fakeHttp, providerHealth)
+        val client = GeminiTranslateClient(
+            fakeHttp,
+            providerHealth,
+            supabaseUrl = "https://test.supabase.co",
+            supabaseAnonKey = "test-anon-key",
+        )
 
         val bubbles = listOf(
             ClassifiedBubble(

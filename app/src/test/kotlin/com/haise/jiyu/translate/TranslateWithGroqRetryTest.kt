@@ -39,7 +39,8 @@ class TranslateWithGroqRetryTest {
         novelDao = mockk(relaxed = true),
         manualDao = mockk(relaxed = true),
         byokClient = mockk(relaxed = true),
-    )
+        googleWebClient = mockk(relaxed = true),
+    ).apply { rapidOcrDownloadEnabled = false }
 
     @Test
     fun `a bubble stuck in a repetition loop is retried once and the retry result wins`() = runTest {
@@ -98,7 +99,7 @@ class TranslateWithGroqRetryTest {
     }
 
     @Test
-    fun `a failed retry is discarded and the original garbled text is kept rather than crashing`() = runTest {
+    fun `an irreparable loop degrades to the readable original rather than rendering garbage`() = runTest {
         val classified = listOf(classified("Take him to the hospital."))
         val groqClient = mockk<GroqTranslateClient>()
         coEvery {
@@ -120,9 +121,10 @@ class TranslateWithGroqRetryTest {
             mangaId = "m1",
         )
 
-        assertEquals(
-            "hospitalized hospitalized hospitalized hospitalized hospitalized",
-            result?.get(0)?.translatedText,
-        )
+        // JIYU-95: neopravitelná smyčka už se nevykreslí jako "překlad" - usable gate ji
+        // označí isUntranslated, čtenář vidí čitelný originál a cache-read retry dostane
+        // při příštím otevření novou šanci (uniformita s isUsableTranslation v Gemini větvi).
+        assertEquals("Take him to the hospital.", result?.get(0)?.translatedText)
+        assertEquals(true, result?.get(0)?.isUntranslated)
     }
 }

@@ -34,6 +34,7 @@ import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
@@ -76,11 +77,16 @@ class ShelfWidget : GlanceAppWidget() {
                 val db = EntryPointAccessors
                     .fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
                     .appDatabase()
-                val mangaList = if (categoryId.isNullOrBlank()) {
+                val mangaList = (if (categoryId.isNullOrBlank()) {
                     db.mangaDao().getAllLibrary()
                 } else {
                     db.categoryDao().observeMangaInCategory(categoryId).first()
-                }
+                }).sortedWith(
+                    // DB poradi je nedefinovane - bez razeni widget ukazoval nahodnych 12
+                    // titulu. Relevantni polozka: co ctu, pak co jsem nedavno pridal.
+                    compareByDescending<com.haise.jiyu.data.db.entity.MangaEntity> { it.lastReadAt }
+                        .thenByDescending { it.addedAt },
+                )
                 // Paralelne + zmensene - sekvencni .map() v plnem rozliseni riskoval
                 // TransactionTooLargeException na 12 obalkach naraz (nahlaseno v auditu).
                 coroutineScope {
@@ -114,10 +120,10 @@ private fun ShelfWidgetContent(
     configureLabel: String,
     emptyLabel: String,
 ) {
-    val bgColor = ColorProvider(Color(0xFF0D0D1A))
-    val secondaryColor = ColorProvider(Color(0xFF94A3B8))
+    val bgColor = WidgetColors.background
+    val secondaryColor = WidgetColors.textSecondary
 
-    Box(modifier = GlanceModifier.fillMaxSize().background(bgColor).cornerRadius(16.dp)) {
+    Box(modifier = GlanceModifier.fillMaxSize().background(bgColor).cornerRadius(20.dp)) {
         when {
             !configured -> CenteredMessage(configureLabel, secondaryColor)
             items.isEmpty() -> CenteredMessage(emptyLabel, secondaryColor)
@@ -147,14 +153,16 @@ private fun CenteredMessage(text: String, color: ColorProvider) {
 
 @androidx.compose.runtime.Composable
 private fun ShelfCoverItem(item: ShelfItem) {
-    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse("jiyu://manga?mangaId=${Uri.encode(item.id)}"))
+    val context = androidx.glance.LocalContext.current
+    val openIntent = mangaDeepLinkIntent(context, item.id)
     Box(
+        contentAlignment = Alignment.BottomStart,
         modifier = GlanceModifier
             .fillMaxWidth()
             .height(110.dp)
             .padding(4.dp)
             .cornerRadius(8.dp)
-            .background(ColorProvider(Color(0xFF111B35)))
+            .background(WidgetColors.coverPlaceholder)
             .clickable(actionStartActivityIntent(openIntent)),
     ) {
         if (item.coverBitmap != null) {
@@ -162,7 +170,27 @@ private fun ShelfCoverItem(item: ShelfItem) {
                 provider = ImageProvider(item.coverBitmap),
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
-                modifier = GlanceModifier.fillMaxWidth().height(110.dp),
+                modifier = GlanceModifier.fillMaxWidth().height(110.dp).cornerRadius(8.dp),
+            )
+        }
+        // Nazev vzdy - bud jako fallback misto obalky (drive neviditelny prazdny box),
+        // nebo jako scrim titulk pres obalku, aby polozka sla cist i s nactenou bitmapou.
+        val hasCover = item.coverBitmap != null
+        Box(
+            contentAlignment = Alignment.CenterStart,
+            modifier = GlanceModifier
+                .fillMaxWidth()
+                .then(if (hasCover) GlanceModifier.background(WidgetColors.scrim) else GlanceModifier)
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = item.title,
+                style = TextStyle(
+                    color = WidgetColors.text,
+                    fontSize = if (hasCover) 9.sp else 11.sp,
+                    fontWeight = if (hasCover) FontWeight.Normal else FontWeight.Medium,
+                ),
+                maxLines = 2,
             )
         }
     }

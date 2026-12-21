@@ -86,6 +86,8 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
 import kotlin.math.roundToInt
+import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.ui.theme.Accent
 
 /** Hlavička podstránky Detailů - zpět + gradientní titulek, stejný styl jako zbytek appky. */
 @Composable
@@ -102,7 +104,7 @@ private fun DetailSubScreenHeader(title: String, onBack: () -> Unit) {
         }
         Text(
             text = title,
-            style = TextStyle(brush = titleGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+            style = screenTitleStyle(fontSize = 20.sp, letterSpacing = 1.sp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(start = 4.dp),
@@ -1080,7 +1082,7 @@ fun MangaDetailInfoScreen(
 @Composable
 private fun CategoryToggleChip(category: CategoryEntity, selected: Boolean, onClick: () -> Unit) {
     val color = remember(category.colorHex) {
-        try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (_: Exception) { Color(0xFF8B5CF6) }
+        try { Color(android.graphics.Color.parseColor(category.colorHex)) } catch (_: Exception) { Accent }
     }
     Box(
         modifier = Modifier

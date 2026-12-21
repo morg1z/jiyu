@@ -6,6 +6,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -31,11 +32,11 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     override val id = "todaymanga"
     override val name = "Todaymanga"
     override val homepageUrl get() = base
-    // Audit 2026-11: domena resolvuje (Cloudflare), ale origin nedpovida -
-    // kazdy request vytimeoutuje (TCP connect do CF edge, odpoved nikdy).
+    // Audit 2026-11 + re-check 2026-12-14/15: domena resolvuje (Cloudflare),
+    // ale origin trvale selhava s HTTP 520 (driv TCP timeout).
     override val isBroken get() = true
     override val brokenReason get() =
-        "todaymanga.com - DNS resolvuje, ale server nikdy neodpovi (spojeni visi do timeoutu)"
+        "todaymanga.com - trvale selhava Cloudflare HTTP 520 origin error (audit 2026-11, re-check 2026-12-15)"
     private val base = "https://todaymanga.com"
 
     private fun get(url: String): String {
@@ -59,10 +60,10 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     // nez "/category/editor-pick"/"/category/recent".
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/genre"))
             val tags = doc.select("a[href^=/genre/]").mapNotNull { a ->
@@ -70,9 +71,9 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
                 val label = a.selectFirst("span")?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

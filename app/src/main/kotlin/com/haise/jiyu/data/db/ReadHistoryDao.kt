@@ -10,8 +10,28 @@ data class DayCount(val day: String, val count: Int)
 
 @Dao
 interface ReadHistoryDao {
-    @Upsert
+    /** JIYU-22: eventova historie - KAZDA session je novy radek (insert, ne upsert).
+     *  Zapisuje se jednou za session ctecky - viz ReaderViewModel. */
+    @androidx.room.Insert
     suspend fun record(entry: ReadHistoryEntity)
+
+    /** Pocet RUZNYCH kapitol, ktere kdy mely cteci session - statistika "skutecne
+     *  precteno v Jiyu" (na rozdil od read-flagu, ktery umi i import/manual mark). */
+    // JIYU-35: kanonicky+logicky dedup - tatoz kapitola prectena ve dvou edicich
+    // (jine chapterId per edice) se pocita jednou. LEFT JOIN fallbacky: smazana
+    // kapitola/manga (refresh, uklid) se pocita podle historickych id jako driv,
+    // at statistika zahodne mazanim radku neubiva.
+    @Query("""
+        SELECT COUNT(*) FROM (
+            SELECT DISTINCT
+                COALESCE(NULLIF(m.canonicalId, ''), h.mangaId) AS canonKey,
+                (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE h.chapterId END) AS chapterKey
+            FROM read_history h
+            LEFT JOIN chapter c ON c.id = h.chapterId
+            LEFT JOIN manga m ON m.id = h.mangaId
+        )
+    """)
+    suspend fun countDistinctReadChapters(): Int
 
     // Obalka se necte primo ze snapshotu, ale zije pres join na manga tabulku:
     // historie si coverUrl zmrazuje v okamziku cteni a resolved ComicK kapitola
@@ -20,7 +40,7 @@ interface ReadHistoryDao {
     // rodic (resolvedMangaId ukazuje rodic -> tato entita), kde obalka katalogu
     // je skoro vzdy. Teprve kdyz oboji chybi, padne se na ulozeny snapshot.
     @Query("""
-        SELECT h.chapterId, h.mangaId, h.mangaTitle,
+        SELECT h.id, h.chapterId, h.mangaId, h.mangaTitle,
                COALESCE(
                    NULLIF(m.coverUrl, ''),
                    (SELECT p.coverUrl FROM manga p
@@ -69,6 +89,17 @@ interface ReadHistoryDao {
     @Query("SELECT * FROM read_history ORDER BY readAt DESC")
     suspend fun getAll(): List<ReadHistoryEntity>
 
-    @Upsert
-    suspend fun upsertAll(entries: List<ReadHistoryEntity>)
+    @androidx.room.Insert
+    suspend fun insertAll(entries: List<ReadHistoryEntity>)
+
+    /** Backup restore: autoincrement PK by pri reimportu teze zalohy zduplikoval eventy,
+     *  proto preskoci radky, ktere uz v tabulce jsou (chapterId+readAt je prakticky
+     *  unikatni podpis jedne session). */
+    @Query("SELECT COUNT(*) FROM read_history WHERE chapterId = :chapterId AND readAt = :readAt")
+    suspend fun countEvent(chapterId: String, readAt: Long): Int
+
+    suspend fun upsertAll(entries: List<ReadHistoryEntity>) {
+        val fresh = entries.filter { countEvent(it.chapterId, it.readAt) == 0 }
+        if (fresh.isNotEmpty()) insertAll(fresh)
+    }
 }

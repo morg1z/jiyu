@@ -53,7 +53,10 @@ data class PositionedTranslationBlock(
  * nebo starý cache záznam ještě nedoběhl migrací) projdou beze změny starou heuristikou
  * ([layoutHeuristic]) - viz spec docs/superpowers/specs/2026-07-24-bubble-shape-and-font-design.md.
  */
-fun layoutTranslationBlocks(blocks: List<TranslatedBlock>): List<PositionedTranslationBlock> {
+fun layoutTranslationBlocks(
+    blocks: List<TranslatedBlock>,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
+): List<PositionedTranslationBlock> {
     // isUntranslated sourozenec ve STEJNÉ bublině jako přeložený blok - rozšířit sourozence
     // přes jeho glyfy (audit Vagabondu: "MATA-HACHI'S BEEN" zůstalo EN vedle přeloženého
     // "PTÁM SE TĚ." v jedné bublině). Vrací seznam STEJNÉ délky - indexy v positioned
@@ -86,7 +89,7 @@ fun layoutTranslationBlocks(blocks: List<TranslatedBlock>): List<PositionedTrans
     // pres midpoint mezer zustava, protoze ta nikdy kolizi nevyrobi.
     val denseList = isDenseListPage(heuristicBased.map { it.value }.filter { !it.isSfx })
 
-    return shapePositioned + layoutHeuristic(heuristicBased, shapePositioned, denseList)
+    return shapePositioned + layoutHeuristic(heuristicBased, shapePositioned, denseList, sfxMode)
 }
 
 /** Kolik procent užšího z obou rectů se musí vodorovně překrývat, aby šlo o jednu bublinu. */
@@ -196,9 +199,9 @@ internal fun isDegenerateShapeForText(shape: List<BubbleShapePoint>, b: Translat
         if (kotlin.math.abs(textMid - shapeMid) > shapeH * SHAPE_LEAK_OFFCENTER_F) return true
     }
     // Řádkové obsažení i edge-band kontrola jen pro bloky, které se opravdu vykreslují - u
-    // seamCover/SFX/nepřeložených/art se tvar na čtenáře neprojeví a jeho zahození by
+    // seamCover/ponechaných SFX/nepřeložených/art se tvar na čtenáře neprojeví a jeho zahození by
     // zbytečně měnilo layout/clip krytí fragmentů na řezu.
-    if (!b.seamCover && !b.isSfx && !b.isUntranslated && !b.isArtText) {
+    if (!b.seamCover && !b.isPreservedSfx() && !b.isUntranslated && !b.isArtText) {
         if (!shapeRowsContainText(shape, b)) return true
         if (shapeIsEdgeSpanningBand(shape)) return true
     }
@@ -237,7 +240,7 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
         // seamCover fragment se NIKDY neabsorbuje - jeho území kryje vlastní záplata
         // (coverOnly režim) a absorpcí by se maska souseda natáhla přes šev navíc,
         // takže by se tentýž řez překryl dvakrát (audit F13).
-        !seamCover && (isUntranslated || (isSfx && shape == null && originalText.count { it.isLetter() } in 1..2))
+        !seamCover && (isUntranslated || (isPreservedSfx() && shape == null && originalText.count { it.isLetter() } in 1..2))
     if (blocks.none { it.isAbsorbableFragment() }) return blocks
 
     val absorbedInto = mutableMapOf<Int, Int>()
@@ -267,7 +270,25 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
             if (gap > tLine * SIBLING_MAX_GAP_LINES) continue
             if (ratio > bestRatio) { bestTi = ti; bestRatio = ratio }
         }
-        if (bestTi >= 0) absorbedInto[ui] = bestTi
+        if (bestTi >= 0) {
+            // Sanity clamp proti celé třídě katastrof "nafouknutá absorpcí" (audit yaoshenji
+            // ch.2 str.6 - plnovysoký strip z fragmentu u protějšího okraje stránky).
+            // Fragment uvnitř výškového rozsahu tvaru cíle je ohraničený samotným tvarem,
+            // takže nemá jak vyrobit strip. Fragment MIMO tvar smí cíl přesáhnout v jednom
+            // směru nanejvýš o vlastní výšku + 1,5 řádku cíle - aritmetický důsledek gap
+            // kontroly overlap cesty. Překročení znamená chybu ve výběrové cestě → absorpci
+            // raději zahodit (fragment zůstane prosvítat - bezpečný failure mode oproti
+            // vymazání pruhu stránky).
+            val t = blocks[bestTi]
+            if (!centerInsideShapeRow(u, t)) {
+                val tLine = (t.bottomF - t.topF) / t.lineCount.coerceAtLeast(1)
+                val maxExtension = (u.bottomF - u.topF) + tLine * SIBLING_MAX_GAP_LINES
+                val extensionUp = t.topF - u.topF
+                val extensionDown = u.bottomF - t.bottomF
+                if (extensionUp > maxExtension || extensionDown > maxExtension) continue
+            }
+            absorbedInto[ui] = bestTi
+        }
     }
     if (absorbedInto.isEmpty()) return blocks
 
@@ -286,13 +307,24 @@ internal fun mergeUntranslatedSiblingBlocks(blocks: List<TranslatedBlock>): List
     return out
 }
 
-/** Leží střed [u] uvnitř řádkového profilu tvaru [t]? Přesnější "ta samá bublina" než bbox. */
+/**
+ * Leží střed [u] uvnitř řádkového profilu tvaru [t]? Přesnější "ta samá bublina" než bbox.
+ *
+ * Střed musí ležet uvnitř VÝŠKOVÉHO rozsahu tvaru - bez téhle podmínky stačilo vodorovné
+ * zarovnání k NEJBLIŽŠÍMU řádku v libovolné svislé vzdálenosti a cesta obešla gap kontrolu,
+ * kterou má overlap varianta. Audit yaoshenji ch.2 str.6: watermark fragment `|浸画` na
+ * spodním okraji stránky (0,7 výšky pod bublinou) se absorboval do devítiřádkové bubliny
+ * vlevo nahoře, union nafoukl text rect i tvar ke dnu stránky KONZISTENTNĚ - čímž oslepl
+ * i leak-guard (shape/text poměry zůstaly ~1) - a záplata vymazala celý levý pruh stránky
+ * včetně kresby. Samá bublina znamená uvnitř obrysu, ne "někde pod/nad ním".
+ */
 private fun centerInsideShapeRow(u: TranslatedBlock, t: TranslatedBlock): Boolean {
     val shape = t.shape ?: return false
     val cx = (u.leftF + u.rightF) / 2f
     val cy = (u.topF + u.bottomF) / 2f
-    val row = shape.minByOrNull { kotlin.math.abs(it.yF - cy) } ?: return false
-    return cx >= row.leftF && cx <= row.rightF
+    if (cy < shape.first().yF || cy > shape.last().yF) return false
+    val (l, r) = shapeBoundsAtYF(shape, cy)
+    return cx >= l && cx <= r
 }
 
 /**
@@ -432,6 +464,7 @@ private fun layoutHeuristic(
     blocks: List<IndexedValue<TranslatedBlock>>,
     shapeObstacles: List<PositionedTranslationBlock> = emptyList(),
     denseList: Boolean = false,
+    sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
 ): List<PositionedTranslationBlock> {
     fun verticallyOverlaps(a: NeighborRect, b: NeighborRect) =
         a.topF < b.bottomF + NEARBY_PROXIMITY_F && a.bottomF > b.topF - NEARBY_PROXIMITY_F
@@ -444,10 +477,11 @@ private fun layoutHeuristic(
         // (identity bloků), ne přes `!==` na IndexedValue obálky.
         val peerRects = blocks.filter { it.index != sourceIndex }.map { it.value.toRect() } + obstacleRects
 
-        // SFX blok se sam nevykresluje - nema smysl mu expandovat (nevyditelny box by jen
-        // zbytecne tiskl sousedni dialogove boxy na stranu). Drzi vlastni OCR rect a slouzi
-        // ciste jako prekazka v peerRects ostatnich.
-        if (b.isSfx) {
+        // Ponechaný nebo anotovaný SFX blok se sám v obraze nepřepisuje - nemá smysl mu
+        // expandovat (neviditelný box by jen zbytečně tiskl sousední dialogové boxy na stranu;
+        // anotace se kotví přesně na originální OCR rect). Expanduje jen přeložený SFX
+        // kreslený přímo v obraze ([SfxTranslationMode.TRANSLATE]).
+        if (b.isSfx && (sfxMode != SfxTranslationMode.TRANSLATE || !b.sfxTranslated)) {
             return@map PositionedTranslationBlock(
                 block = b,
                 leftF = b.leftF,
@@ -522,7 +556,17 @@ private fun layoutHeuristic(
         // jeden z minOf(...) kandidatu pri vypoctu halfWidth vyse).
         val ownHeightForCap = (b.bottomF - b.topF).coerceAtLeast(0.001f)
         val neighborDistanceCap = b.bottomF + ownHeightForCap * NEIGHBOR_DISTANCE_CAP_MULTIPLIER
-        val maxBottom = (belowNeighbor?.let { minOf(it.topF - 0.005f, neighborDistanceCap) } ?: (b.bottomF + avgLineHeightForCap * verticalExpandFactor))
+        // Lettering na kresbe (bgUniform=false) smí expandovat jen o malou rezervu i kdyz
+        // SSED existuje - kazdy ukradnuty pixel je znicena malba a zaplata pres velkou
+        // plochu se srazi do jednoliteho blabuteho ctverce (audit yaoshenji str. 7:
+        // dvoufadkovy text v hornim panelu se roztahl k dalsimu bloku z 6% na 36% vysky
+        // stranky a cely panel se premaloval sedou). Bezneighborska vetev to davno deli
+        // (verticalExpandFactor 0.5 vs 1.25) - stejna diskriminace ted plati i tady.
+        val nonUniformReserveCap = b.bottomF + avgLineHeightForCap * verticalExpandFactor
+        val maxBottom = (belowNeighbor?.let {
+            if (b.bgUniform) minOf(it.topF - 0.005f, neighborDistanceCap)
+            else minOf(it.topF - 0.005f, neighborDistanceCap, nonUniformReserveCap)
+        } ?: (b.bottomF + avgLineHeightForCap * verticalExpandFactor))
             .coerceAtLeast(b.bottomF).coerceIn(0f, 1f)
 
         // Jen víceřádkové bloky (viz doc komentář [PositionedTranslationBlock.minTopF]) -

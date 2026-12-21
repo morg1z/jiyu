@@ -100,3 +100,70 @@ class PageDensityGuardTest {
         assertFalse(isDenseTextPage(items))
     }
 }
+
+/**
+ * Viz [isOversizedTextDump] - per-block pojistka proti obřím sloučeninám drobného textu
+ * (credits/letters stránky comicsu). Evidence: comichubfree Invincible #144 - sloučenina
+ * 27 řádků pokrývající 35 % stránky dostala masku přes půl stránky a překlad byl guláš
+ * jmen ("RAROBERT KIRK MAN... SPISOVATEL TUŽKA"). Legitimní dialog v celém záznamu
+ * nepřesáhl 2,4 % plochy, zatímco všechny destruktivní bloby měly 9 %+ a 13+ řádků.
+ */
+class OversizedTextDumpTest {
+
+    private fun block(
+        text: String,
+        leftF: Float,
+        topF: Float,
+        rightF: Float,
+        bottomF: Float,
+        lineCount: Int,
+    ) = ClassifiedBubble(
+        raw = RawTextBlock(text = text, leftF = leftF, topF = topF, rightF = rightF, bottomF = bottomF, lineCount = lineCount),
+        sizeTag = SizeTag.MEDIUM,
+        bubbleType = BubbleType.NARRATION,
+        isSfx = false,
+        lineCount = lineCount,
+    )
+
+    @Test
+    fun `credits merger covering third of page with 27 lines is a text dump`() {
+        // Invincible #144 s001 - skutečná geometrie z diagnostiky.
+        val credits = block("ROBERT KIRKMAN RYAN OTTLEY ... PENCILER INKER", .2f, .2f, .77f, .81f, lineCount = 27)
+        assertTrue(isOversizedTextDump(credits))
+    }
+
+    @Test
+    fun `letters column blob is a text dump`() {
+        // Invincible #144 s049 - fan mail sloupec, 54 řádků, 36 % stránky.
+        val letters = block("And there you have it, the end of INVINCIBLE...", .3f, .1f, .75f, .91f, lineCount = 54)
+        assertTrue(isOversizedTextDump(letters))
+        // nejmenší destruktivní v evidenci: 13 řádků, 9,2 % plochy
+        val small = block("people on to your awesome book.", .3f, .1f, .74f, .31f, lineCount = 13)
+        assertTrue(isOversizedTextDump(small))
+    }
+
+    @Test
+    fun `normal dialogue bubble is never a text dump`() {
+        // největší legitimní v evidenci: 15 řádků ale jen 2,4 % plochy (chain-merge ballonů)
+        val chained = block("I'M SO EXCITED! ONCE I'VE COMPLETED", .1f, .1f, .28f, .23f, lineCount = 15)
+        assertFalse(isOversizedTextDump(chained))
+        // běžná bublina
+        val normal = block("WE'RE STILL ALIVE.", .1f, .1f, .5f, .2f, lineCount = 3)
+        assertFalse(isOversizedTextDump(normal))
+    }
+
+    @Test
+    fun `big splash shout with few lines is not a text dump`() {
+        // velká křiková bublina přes splash stránku - plocha velká, ale řádky málo
+        // (velké písmo) - tohle se překládat má.
+        val shout = block("I'LL NEVER FORGIVE YOU!", .1f, .3f, .9f, .5f, lineCount = 4)
+        assertFalse(isOversizedTextDump(shout))
+    }
+
+    @Test
+    fun `manga recap block stays translatable`() {
+        // rekapitulace na titulní stránce kapitoly - půlstránkový box, ale ~8 řádků
+        val recap = block("Příběh dosud: hrdina se vydal na cestu...", .25f, .1f, .75f, .45f, lineCount = 8)
+        assertFalse(isOversizedTextDump(recap))
+    }
+}

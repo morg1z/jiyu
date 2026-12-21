@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Picker náhled single-cover widgetu: velká obálka + scrim titulk dole. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_preview_cover">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:background="#99000000"
+        android:padding="10dp">
+        <View android:layout_width="110dp" android:layout_height="9dp" android:background="#E2E8F0" android:alpha="0.9" />
+        <View android:layout_width="55dp" android:layout_height="6dp" android:background="#94A3B8" android:alpha="0.8" android:layout_marginTop="5dp" />
+    </LinearLayout>
+</FrameLayout>

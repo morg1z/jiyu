@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.mangathemesia
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -109,6 +110,10 @@ class MangaThemesiaSource(
     /** Filtr typu dila /{listPath}/?type= - standardni themesia nabidka je
      * comic/manga/manhua/manhwa/novel (FilterTag id = query hodnota). */
     private val comicTypes: List<FilterTag> = THEMESIA_TYPES,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
+    /** Staré domény po migraci, jejichž uložené URL v knihovně přepíšeme na aktuální [baseUrl]. */
+    private val legacyHosts: Set<String> = emptySet(),
 ) : MangaSource {
 
     override val includeInGlobalSearch: Boolean get() = inGlobalSearch
@@ -124,6 +129,19 @@ class MangaThemesiaSource(
     override val supportsChapterComments: Boolean get() = hasChapterComments
 
     private val root get() = baseUrl.trimEnd('/')
+
+    internal fun normalizeUrl(raw: String): String {
+        val resolved = resolveSourceUrl(root, raw)
+        if (legacyHosts.isEmpty()) return resolved
+        val parsed = runCatching { java.net.URI(resolved) }.getOrNull() ?: return resolved
+        val host = parsed.host?.lowercase() ?: return resolved
+        if (host !in legacyHosts) return resolved
+        val pathAndQuery = buildString {
+            append(parsed.rawPath.orEmpty().ifEmpty { "/" })
+            parsed.rawQuery?.let { append('?').append(it) }
+        }
+        return "$root$pathAndQuery"
+    }
 
     private fun rawGet(url: String): String {
         val req = Request.Builder().url(url)
@@ -212,6 +230,9 @@ class MangaThemesiaSource(
         return if (params.isEmpty()) path else "$path?${params.joinToString("&")}"
     }
 
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = !genreArchive
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1 && !hasPagination) return@withContext emptyList()
         val url = filteredUrl(page, orderFor(filter), filter)
@@ -237,10 +258,10 @@ class MangaThemesiaSource(
 
     // ─── Žánry ───────────────────────────────────────────────────────────────
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val url = "$root/$listPath/"
         val doc = Jsoup.parse(get(url), root)
         val tags = if (genreArchive) {
@@ -263,7 +284,7 @@ class MangaThemesiaSource(
             }.distinctBy { it.id }
         }
         if (tags.isEmpty()) throw SourceParseException("Seznam žánrů nenalezen", url)
-        cachedTags = tags
+        tagListCache.put(tags)
         tags
     }
 
@@ -282,7 +303,7 @@ class MangaThemesiaSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        val url = resolveSourceUrl(root, manga.url)
+        val url = normalizeUrl(manga.url)
         val doc = Jsoup.parse(get(url), url)
         val genres = doc.select(selectors.genres).map { it.text().trim() }.filter { it.isNotBlank() }
             .ifEmpty { doc.select("a[href*=/genres/]").map { it.text().trim() }.filter { it.isNotBlank() } }
@@ -318,7 +339,7 @@ class MangaThemesiaSource(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        val url = resolveSourceUrl(root, manga.url)
+        val url = normalizeUrl(manga.url)
         val doc = Jsoup.parse(get(url), url)
         val container = doc.selectFirst(selectors.chapterContainer)
             ?: throw SourceParseException("Seznam kapitol nenalezen (změněné HTML?)", url)
@@ -361,7 +382,7 @@ class MangaThemesiaSource(
     private val imagesRegex = Regex(""""images":\[(.*?)\]""", RegexOption.DOT_MATCHES_ALL)
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        val url = resolveSourceUrl(root, chapter.url)
+        val url = normalizeUrl(chapter.url)
         val html = get(url)
 
         tsReaderRegex.find(html)?.groupValues?.get(1)?.let { json ->
@@ -414,7 +435,7 @@ class MangaThemesiaSource(
     override suspend fun getChapterComments(chapter: SChapter): List<ChapterComment> {
         if (!hasChapterComments) return emptyList()
         return withContext(Dispatchers.IO) {
-            parseWpDiscuzComments(Jsoup.parse(get(resolveSourceUrl(root, chapter.url))))
+            parseWpDiscuzComments(Jsoup.parse(get(normalizeUrl(chapter.url))))
         }
     }
 }

@@ -57,6 +57,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
@@ -94,7 +95,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -103,7 +103,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -114,6 +113,8 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.CyanLight
+import com.haise.jiyu.ui.theme.GlassIconSegments
+import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.Pink
@@ -125,27 +126,12 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.titleGradient
-
-/**
- * "Vykrvácí" přes horizontální contentPadding rodičovské LazyVerticalGrid/LazyColumn -
- * na rozdíl od LazyItemScope (fillParentMaxWidth) LazyGridItemScope žádný ekvivalent
- * nemá. Rozšíří dostupnou šířku o 2×[inset] a posune vykreslení o [inset] doleva, takže
- * položka vizuálně sahá až na skutečný okraj obrazovky i uvnitř odsazené mřížky/seznamu.
- * S `inset = 0.dp` (list režim, žádné horizontální contentPadding) je no-op.
- */
-private fun Modifier.bleedHorizontal(inset: Dp): Modifier = layout { measurable, constraints ->
-    val insetPx = inset.roundToPx()
-    val placeable = measurable.measure(
-        constraints.copy(
-            minWidth = constraints.minWidth + insetPx * 2,
-            maxWidth = constraints.maxWidth + insetPx * 2,
-        )
-    )
-    layout(placeable.width, placeable.height) {
-        placeable.place(-insetPx, 0)
-    }
-}
+import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.settings.StylePages
 
 /** Celá filtrovaná knihovna (dřív hlavní Knihovna) - vlastní tab, dashboard Knihovna teď žije v LibraryScreen.kt. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,6 +145,10 @@ fun MyListScreen(
     settingsViewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val library            by viewModel.library.collectAsStateWithLifecycle()
+    // JIYU-105: nullable count flow jako loading gate (stejny pattern jako dashboard
+    // v LibraryScreen) - dokud Room neemitoval, library je technicky prazdne a bez
+    // gate by se ukazal falesny prazdny stav misto spinneru.
+    val libraryCount       by viewModel.libraryCount.collectAsStateWithLifecycle()
     val categories         by viewModel.categories.collectAsStateWithLifecycle()
     val selectedCategoryId by viewModel.selectedCategoryId.collectAsStateWithLifecycle()
     val contentTypeFilter      by viewModel.contentTypeFilter.collectAsStateWithLifecycle()
@@ -235,20 +225,17 @@ fun MyListScreen(
         // (kazdy koren se polozi na stejnou pozici) - overeno zive na emulatoru (nadpis,
         // filtry cteni i "Filtrovat a radit" se vykreslovaly pres sebe). Vnejsi Column tenhle
         // rozdil vyrusi - dovnitr jde jen jediny uzel bez ohledu na typ kontejneru.
-        // bleed: LazyGridItemScope (grid rezim, 6.dp contentPadding z kazde strany) na rozdil
-        // od LazyItemScope (list rezim, bez horizontalniho contentPadding) nema
-        // fillParentMaxWidth() - bez kompenzace bleedHorizontal by gradientni pozadi
-        // hlavicky bylo v grid rezimu uzsi nez cela obrazovka a na krajich pod stavovou
-        // listou by prosvital odlisny screenGradient jako viditelny pruh (nahlaseno
-        // uzivatelem).
-        val header: @Composable (bleed: Dp) -> Unit = { bleed ->
+        // Horizontalni geometrie: ani grid ani list kontejner NEMA horizontalni
+        // contentPadding - hlavicka je tak v obou rezimech prirozene pres celou sirku
+        // (gradientni pozadi sahá od kraje ke kraji, zadne pruhy) a jeji obsah si drzi
+        // vlastnich 12.dp. Okraje karet resi padding uvnitr policek (6.dp), cimz jsou
+        // oba rezimy geometricky shodne. Drivejsi bleedHorizontal hack layout-em nikdy
+        // nefungoval (lazy kontejnery meri polozky tesnymi constraints a vysledek se
+        // orizne zpet) a negativni padding Compose zakazuje vyjimkou.
+        val header: @Composable () -> Unit = {
         Column {
         Column(
             modifier = Modifier
-                // bleedHorizontal musi byt PRVNI (nejvic vne) v retezci - dostane tak
-                // puvodni (jiz o contentPadding zmensene) constraints od mrizky/seznamu
-                // jeste PRED fillMaxWidth, a muze je rozsirit pro vse pod sebou.
-                .bleedHorizontal(bleed)
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
                 .padding(horizontal = 12.dp)
@@ -283,19 +270,24 @@ fun MyListScreen(
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     // offset 8 dp: střed nadpisu ve stejné výšce jako u Historie/Aktualizace/Procházet (ty mají
                     // nadpis vystředěný v 48dp řádku, tady je nad podnadpisem).
-                    Column(modifier = Modifier.weight(1f).padding(start = 8.dp).offset(y = 8.dp)) {
+                    if (useGlassStyle) GlassHeading(
+                        stringResource(R.string.mylist_title), Modifier.weight(1f).padding(start = 6.dp), page = true,
+                    ) else Column(modifier = Modifier.weight(1f).padding(start = 8.dp).offset(y = 8.dp)) {
                         // Stejny styl jako HistoryScreen/UpdatesScreen/BrowseScreen titulek
                         // (titleGradient, 24.sp, letterSpacing 2.sp) - drivejsi 26.sp/plna
                         // barva bez gradientu delalo nadpis viditelne jinak velky/jinak
                         // vypadajici nez na ostatnich obrazovkach (nahlaseno uzivatelem).
                         Text(
                             text = stringResource(R.string.mylist_title),
-                            style = TextStyle(brush = titleGradient, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp),
+                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                             maxLines = 1,
                         )
                         Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
                     }
-                    IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                    StyleTogglePencil(StylePages.MY_LIST, tint = TextSecondary)
+                    if (useGlassStyle) IconButton(onClick = onOpenStats) {
+                        Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
+                    } else IconButton(onClick = { searchExpanded = !searchExpanded }) {
                         Icon(TablerIcons.Search, contentDescription = stringResource(R.string.mylist_search), tint = if (searchExpanded) GlowViolet else TextSecondary)
                     }
                     Box {
@@ -340,15 +332,18 @@ fun MyListScreen(
                 }
 
                 // Search bar - jen když je rozbalený (ikonka lupy v title row)
-                if (searchExpanded) {
+                if (useGlassStyle || searchExpanded) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp, start = 4.dp, end = 4.dp)
                             .height(42.dp)
-                            .clip(RoundedCornerShape(50.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (searchQuery.isNotEmpty()) GlowViolet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                            .then(
+                                if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp))
+                                else Modifier.clip(RoundedCornerShape(50.dp))
+                                    .background(Color.White.copy(alpha = 0.06f))
+                                    .border(1.dp, if (searchQuery.isNotEmpty()) GlowViolet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
+                            )
                             .padding(horizontal = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -362,7 +357,10 @@ fun MyListScreen(
                             keyboardActions = KeyboardActions(onSearch = {}),
                             decorationBox = { inner ->
                                 Box(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                    if (searchQuery.isEmpty()) Text(stringResource(R.string.library_search_placeholder), color = TextSecondary.copy(alpha = 0.5f), fontSize = 14.sp)
+                                    if (searchQuery.isEmpty()) Text(
+                                        stringResource(if (useGlassStyle) R.string.mylist_search else R.string.library_search_placeholder),
+                                        color = if (useGlassStyle) TextSecondary else TextSecondary.copy(alpha = 0.5f), fontSize = 14.sp,
+                                    )
                                     inner()
                                 }
                             },
@@ -424,11 +422,26 @@ fun MyListScreen(
             ) {
                 Icon(TablerIcons.Filter, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.mylist_filter_and_sort), color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.mylist_filter_short), color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (useGlassStyle) Text(
+                    pluralStringResource(R.plurals.mylist_title_count, library.size, library.size),
+                    color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp),
+                )
                 Spacer(Modifier.width(10.dp))
                 // Kompaktní sekundární přepínač Seznam/Mřížka: dvě samostatná zaoblená políčka 38 dp s mezerou 6 dp
                 // (celkem 82 dp), uvnitř 48dp pruhu filtru s odstupem od okrajů. Pořadí Mřížka, Seznam jako v referenčním návrhu. Aktivní je fialové, neaktivní jemně tmavé.
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (useGlassStyle) {
+                    // Glass varianta: klouzava liquid kapka ve spolecnem tracku (stejny
+                    // feel jako dock a ostatni prepinace), zabira stejnych 82.dp.
+                    GlassIconSegments(
+                        firstIcon = TablerIcons.LayoutGrid,
+                        firstDescription = stringResource(R.string.mylist_switch_to_grid),
+                        secondIcon = TablerIcons.List,
+                        secondDescription = stringResource(R.string.mylist_switch_to_list),
+                        secondSelected = !gridMode,
+                        onSelect = { list -> if (list == gridMode) viewModel.toggleGridMode() },
+                    )
+                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -466,25 +479,31 @@ fun MyListScreen(
         ) {
             if (library.isEmpty()) {
                 Column {
-                    header(0.dp)
-                    LibraryEmptyState(
-                        hasSearch = searchQuery.isNotEmpty(),
-                        onOpenBrowse = onOpenBrowse,
-                    )
+                    header()
+                    if (libraryCount == null && searchQuery.isEmpty()) {
+                        // Room jeste neemitoval - loading, ne falesne prazdny stav.
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = GlowViolet)
+                        }
+                    } else {
+                        LibraryEmptyState(
+                            hasSearch = searchQuery.isNotEmpty(),
+                            onOpenBrowse = onOpenBrowse,
+                        )
+                    }
                 }
             } else if (gridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 8.dp, bottom = 96.dp + navBottom),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { header(6.dp) }
+                    item(span = { GridItemSpan(maxLineSpan) }) { header() }
                     items(library, key = { it.id }) { manga ->
                         val isSelected = manga.id in selectedIds
                         var dropdownExpanded by remember { mutableStateOf(false) }
-                        Box {
+                        Box(Modifier.padding(horizontal = 6.dp)) {
                             AnimeMangaCard(
                                 manga = manga,
                                 isSelected = isSelected,
@@ -532,7 +551,7 @@ fun MyListScreen(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item { header(0.dp) }
+                    item { header() }
                     items(library, key = { it.id }) { manga ->
                         var dropdownExpanded by remember { mutableStateOf(false) }
                         Box {

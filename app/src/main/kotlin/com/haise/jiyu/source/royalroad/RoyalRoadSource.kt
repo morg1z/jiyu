@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -22,6 +23,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
 import javax.inject.Singleton
+import com.haise.jiyu.util.novelText
 
 @Singleton
 class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
@@ -65,10 +67,10 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     // nefiltrovanemu "/fictions/best-rated" vypisu.
     override val supportsTagFilter: Boolean get() = true
 
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/fictions/search"), base)
             val tags = doc.select("button.search-tag[data-tag]").mapNotNull { btn ->
@@ -76,9 +78,9 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val label = btn.attr("data-label").trim().ifBlank { slug }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Filter formular na /fictions/search prijima status= (ONGOING|COMPLETED|
@@ -198,10 +200,19 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base)
-            val content = doc.selectFirst(".chapter-inner .chapter-content, .chapter-content .inner-chapter, .chapter-page")
+            // POZOR na tečky bez mezery: skutečný RR markup je JEDEN div s oběma třídami
+            // najednou (".chapter-inner.chapter-content") - původní descendant varianta
+            // ".chapter-inner .chapter-content" na něj nikdy nematchla, takže se použil
+            // fallback ".chapter-page", což je široký wrapper včetně navigačního junku
+            // ("Chapter Advertisement Remove Chapter" v extrahovaném textu). Autorské
+            // poznámky a reklama jsou mimo content div (viz RR struktura), takže uvnitř
+            // je čistý příběh v <p> odstavcích.
+            val content = doc.selectFirst(".chapter-inner.chapter-content, .chapter-content, .chapter-page")
                 ?: return@withContext emptyList()
             content.select("script, style, .ads-holder, .portlet-body .hidden").remove()
-            val text = content.text().trim()
+            // novelText zachovává odstavce (text() je slepil do jednoho blobu - nečitelné
+            // a překladová pipeline pak dělila věty místo přirozených odstavců).
+            val text = content.novelText().ifBlank { content.text().trim() }
             if (text.isBlank()) emptyList()
             else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }

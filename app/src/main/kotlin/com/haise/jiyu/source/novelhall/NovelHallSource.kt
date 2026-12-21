@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -49,6 +50,8 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+            .header("Accept-Language", "en-US,en;q=0.9")
             .build()
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
@@ -60,23 +63,56 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     // odlisne tituly uz na pozici #2). Tahle sekce ale nema strankovani (page-nav je
     // prazdny <div>), takze zanrovy filtr podporuje jen page 1, stejne jako
     // /search-keyword-*.html vysledky.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
+    @Volatile private var cachedHomepageCovers: Map<String, String>? = null
 
     override val supportsTagFilter: Boolean get() = true
 
+    /**
+     * Tabulkové stránky `/ranking.html` a `/lastupdate.html` na NovelHall žádné `<img>`
+     * obálky neobsahují, ale homepage (`div.section1`) vystavuje obálky pro top 8
+     * populárních titulů žebříčku se shodnými URL. Extrahujeme jen reálné `<img>`
+     * ze stránky (žádné odvozování URL).
+     */
+    private fun parseHomepageCovers(doc: org.jsoup.nodes.Document): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        for (div in doc.select("div.section1 div.book-img")) {
+            val href = div.selectFirst("a[href]")?.attr("href")?.trim()?.ifBlank { null } ?: continue
+            val src = div.selectFirst("img[src]")?.attr("src")?.trim()
+                ?.let { absoluteMediaUrl(base, it) } ?: continue
+            map[href] = src
+        }
+        return map
+    }
+
+    private fun getHomepageCovers(): Map<String, String> {
+        cachedHomepageCovers?.let { return it }
+        return try {
+            val covers = parseHomepageCovers(Jsoup.parse(get("$base/")))
+            cachedHomepageCovers = covers
+            covers
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            emptyMap()
+        }
+    }
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/"))
+            if (cachedHomepageCovers == null) {
+                cachedHomepageCovers = parseHomepageCovers(doc)
+            }
             val tags = doc.select("ul.dropdown-menu a[href^=/genre/]").mapNotNull { a ->
                 val href = a.attr("href")
                 val slug = href.removePrefix("/genre/").removeSuffix("/").ifBlank { null } ?: return@mapNotNull null
                 val label = a.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun genreUrl(slug: String) = "$base/genre/$slug/"
@@ -103,14 +139,16 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
             // overeno zive: puvodne se pro "popularni" pouzival jen lastupdate.html
             // (= "nejnovejsi"), pritom /ranking.html ma jine (skutecne popularitni)
             // razeni a stejny strankovaci vzor "-{page}.html".
-            val slug = if (filter.sortBy == "latest") "lastupdate" else "ranking"
+            val isLatest = filter.sortBy == "latest"
+            val slug = if (isLatest) "lastupdate" else "ranking"
             val url = if (page <= 1) "$base/$slug.html" else "$base/$slug-$page.html"
             val doc = Jsoup.parse(get(url))
+            val covers = if (!isLatest && page <= 1) getHomepageCovers() else emptyMap()
             doc.select("table tr").mapNotNull { row ->
                 val link = row.selectFirst("td.w70 a") ?: return@mapNotNull null
                 val href = link.attr("href").ifBlank { return@mapNotNull null }
                 val title = link.text().trim().ifBlank { return@mapNotNull null }
-                SManga(sourceId = id, url = href, title = title, coverUrl = null, contentType = "NOVEL")
+                SManga(sourceId = id, url = href, title = title, coverUrl = covers[href], contentType = "NOVEL")
             }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

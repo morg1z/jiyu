@@ -29,6 +29,28 @@ class NovelFireSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val listPage2Html = """
+        <html><body>
+        <li class="novel-item">
+          <a href="/novel/mother-of-learning">
+            <div class="cover-wrap"><figure class="novel-cover"><img src="/server-1/mol.jpg" /></figure></div>
+            <div class="item-body"><h4 class="novel-title text1row">Mother of Learning</h4></div>
+          </a>
+        </li>
+        </body></html>
+    """.trimIndent()
+
+    private val genresHtml = """
+        <html><body>
+        <nav>
+          <a href="/genre-all/sort-popular/status-all/all-novel">All</a>
+          <a href="/genre-action/sort-popular/status-all/all-novel">Action</a>
+          <a href="/genre-fantasy/sort-popular/status-all/all-novel">Fantasy</a>
+          <a href="/genre-martial-arts/sort-popular/status-all/all-novel">Martial Arts</a>
+        </nav>
+        </body></html>
+    """.trimIndent()
+
     private val detailHtml = """
         <html><body>
         <div class="main-head"><h1 class="novel-title">Test Series</h1><div class="author"><span>Author:</span> <a href="/author/jane"><span itemprop="author">Jane Doe</span></a></div></div>
@@ -59,6 +81,8 @@ class NovelFireSourceTest {
                 return when {
                     path.startsWith("/latest-release-novels") -> MockResponse().setBody(listHtml)
                     path.startsWith("/ranking") -> MockResponse().setBody(listHtml)
+                    path.startsWith("/genre-all/") -> MockResponse().setBody(genresHtml)
+                    path.startsWith("/search") && path.contains("page=2") -> MockResponse().setBody(listPage2Html)
                     path.startsWith("/search") -> MockResponse().setBody(listHtml)
                     path == "/book/test-series" -> MockResponse().setBody(detailHtml)
                     path.startsWith("/book/test-series/chapters") -> MockResponse().setBody(chaptersHtml)
@@ -113,6 +137,18 @@ class NovelFireSourceTest {
         assertEquals(1, pages.size)
         assertEquals("novel://text", pages[0].imageUrl)
         assertTrue(pages[0].url.contains("Once upon a time."))
+    }
+
+    @Test
+    fun `getPopular paginates popular rankings via search rank-top and getAvailableTags parses genre links`() = runTest {
+        val p1 = source.getPopular(1)
+        val p2 = source.getPopular(2)
+        assertEquals("Test Series", p1.single().title)
+        assertEquals("Mother of Learning", p2.single().title)
+
+        val tags = source.getAvailableTags()
+        assertEquals(listOf("action", "fantasy", "martial-arts"), tags.map { it.id })
+        assertEquals(listOf("Action", "Fantasy", "Martial Arts"), tags.map { it.label })
     }
 
     @Test

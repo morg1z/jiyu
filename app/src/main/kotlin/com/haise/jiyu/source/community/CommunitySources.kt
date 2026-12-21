@@ -1,6 +1,9 @@
 package com.haise.jiyu.source.community
 
 import com.haise.jiyu.source.MangaSource
+import com.haise.jiyu.source.arabtoons.ArabToonsSource
+import com.haise.jiyu.source.komaverse.KomaVerseSource
+import com.haise.jiyu.source.manhuatop.ManhuaTopSource
 import com.haise.jiyu.source.madara.MadaraSource
 import com.haise.jiyu.source.mangathemesia.MangaThemesiaSource
 import com.haise.jiyu.source.zeistmanga.ZeistMangaSource
@@ -22,21 +25,24 @@ object CommunitySources {
         fun m(
             id: String, name: String, url: String, lang: String,
             type: String = "MANGA", adult: Boolean = false, list: String = "manga", tag: String = "genre", date: String? = null,
-            tags: Boolean = true, pagination: Boolean = true, sorts: Boolean = true,
+            tags: Boolean = true, pagination: Boolean = true, sorts: Boolean = true, broken: String? = null,
         ) = MadaraSource(
             id = id, name = name, baseUrl = url, client = client, contentTypeOverride = type, isAdultOverride = adult,
             listPath = list, tagPrefix = tag, languageOverride = lang, datePattern = date, inGlobalSearch = false,
             supportsTags = tags, hasPagination = pagination, supportsSorts = sorts,
+            isBroken = broken != null, brokenReason = broken,
         )
 
         fun t(
             id: String, name: String, url: String, lang: String,
             type: String = "MANGA", adult: Boolean = false, list: String = "manga", date: String? = null,
-            netShield: Boolean = false, tags: Boolean = true, pagination: Boolean = true,
+            netShield: Boolean = false, tags: Boolean = true, pagination: Boolean = true, broken: String? = null,
+            legacyHosts: Set<String> = emptySet(),
         ) = MangaThemesiaSource(
             id = id, name = name, baseUrl = url, client = client, contentTypeOverride = type, isAdultOverride = adult,
             languageOverride = lang, listPath = list, datePattern = date, inGlobalSearch = false,
             netShield = netShield, jsRunner = jsRunner, supportsTags = tags, hasPagination = pagination,
+            isBroken = broken != null, brokenReason = broken, legacyHosts = legacyHosts,
         )
 
         fun z(
@@ -53,13 +59,12 @@ object CommunitySources {
         return listOf(
         m("ext:allporn_comic", "AllPornComic", "https://allporncomic.com", "en", adult = true, list = "porncomic", tag = "porncomic-cat", date = "MMMM dd, yyyy"),
         m("ext:apoll_comics", "ApollComics", "https://apollcomics.es", "es", adult = true, tag = "manga-genre", tags = false),
-        // ArabToons - zanrova taxonomie je pod "/archives/manga-genre/{slug}/?page=N"
-        // (vychozi "/manga-genre/{slug}/page/N/" vraci 404 - audit 2026-10).
-        MadaraSource(
-            id = "ext:arabtoons", name = "ArabToons", baseUrl = "https://arabtoons.net", client = client,
-            isAdultOverride = true, tagPrefix = "manga-genre", languageOverride = "ar", datePattern = "dd-MM-yyyy",
-            inGlobalSearch = false,
-            genreUrl = { root, slug, page -> "$root/archives/manga-genre/$slug/?page=$page" },
+        // ArabToons - přešel z Madara (/manga/page/1/ -> 404) na Nuxt + Laravel JSON REST API
+        // (/api/browse, /api/latest_releases, /api/manga/{slug}, /api/manga/{slug}/{ch}).
+        // id "ext:arabtoons" zůstává zachováno pro kontinuitu knihovny (Fáze 2, 2026-12-15).
+        ArabToonsSource(
+            id = "ext:arabtoons", name = "ArabToons", baseUrl = "https://arabtoons.net",
+            client = client, inGlobalSearch = false,
         ),
         // 3Asq - 3asq.org 301-> 3asq.online (audit 2026-11, Madara markup overen).
         // Server odpovida mimoradne pomalu (~30 s na request), sdileny
@@ -82,10 +87,23 @@ object CommunitySources {
         m("ext:decadencescans", "DecadenceScans", "https://reader.decadencescans.com", "en", adult = true, tag = "manga-genre"),
         m("ext:diamondfansub", "DiamondFansub", "https://diamondfansub.com", "tr", list = "seri", tag = "seri-turu", date = "d MMMM", tags = false),
         // ext:gdscans odstranen 2026-10 - gdscans.com opakovane timeout (30s+), mrtvy web.
-        m("ext:gedecomix", "GedeComix", "https://gedecomix.com", "en", adult = true, list = "porncomic", tag = "comics-tag", tags = false),
-        m("ext:harmonyscan", "HarmonyScan", "https://harmony-scan.fr", "fr", tag = "manga-genre"),
+        // GedeComix - custom Madara child theme (article.mc-card, img.mc-rpage__img; Faze 2, 2026-12-15).
+        MadaraSource(
+            id = "ext:gedecomix", name = "GedeComix", baseUrl = "https://gedecomix.com", client = client,
+            selectors = com.haise.jiyu.source.madara.MadaraSelectors(
+                listItem = "article.mc-card, div.c-tabs-item__content, div.page-item-detail",
+                titleLink = "h2.mc-card__title a, .post-title a, a[href]",
+                description = ".mc-summary__text, div.summary__content, div.description-summary",
+                status = ".mc-tag--status, div.post-status .summary-content, .post-content_item .summary-content",
+                chapterList = "li.wp-manga-chapter, .mc-chapter",
+                pageImage = "img.mc-rpage__img, div.reading-content img, div.page-break img",
+            ),
+            isAdultOverride = true, listPath = "porncomic", tagPrefix = "comics-tag",
+            languageOverride = "en", inGlobalSearch = false, supportsTags = false,
+        ),
+        m("ext:harmonyscan", "HarmonyScan", "https://harmony-scan.fr", "fr", tag = "manga-genre", broken = "Domena harmony-scan.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:hentaixyuri", "HentaiXYuri", "https://hentaixyuri.com", "en", adult = true, tag = "manga-genre"),
-        m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre"),
+        m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre", broken = "Domena hhentai.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:ksgroupscans", "KsGroupScans", "https://ksgroupscans.com", "en", tag = "manga-genre"),
         m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre"),
         m("ext:manga18x", "Manga18x", "https://manga18x.net", "en", adult = true, tag = "manga-genre"),
@@ -95,6 +113,34 @@ object CommunitySources {
         m("ext:mangahub", "MangaHub", "https://mangahub.fr", "fr", adult = true, tag = "manga-genre", date = "d MMMM yyyy", tags = false),
         m("ext:mangamaniacs", "MangaManiacs", "https://mangamaniacs.org", "en", adult = true, tag = "manga-genre"),
         m("ext:manhwa68", "Manhwa68", "https://manhwa68.com", "en", adult = true, tag = "manga-genre"),
+        // Manhwaz (manhwaz.com) — obnoven 2026-12-15 (dříve odstraněn 2026-08-24 kvůli TCP timeoutu).
+        // Standardní Madara (/manga/{slug}/, /ajax/chapters/), ale WAF blokuje /page/N/?s=... (HTTP 403),
+        // zatímco /?s=...&post_type=wp-manga (&paged=N) vrací 200; žánrový archiv je /genres/{slug}/
+        // a div.post-status má jako první .summary-content rok vydání (Release) místo Status.
+        MadaraSource(
+            id = "ext:manhwaz",
+            name = "Manhwaz",
+            baseUrl = "https://manhwaz.com",
+            client = client,
+            selectors = com.haise.jiyu.source.madara.MadaraSelectors.DEFAULT.copy(
+                status = "div.post-content_item:has(h5:contains(Status)) .summary-content, div.post-status .summary-content",
+            ),
+            contentTypeOverride = "MANHWA",
+            listPath = "manga",
+            tagPrefix = "genres",
+            popularUrl = { root, page, orderby ->
+                if (page <= 1) "$root/manga/?m_orderby=$orderby" else "$root/manga/page/$page/?m_orderby=$orderby"
+            },
+            searchUrl = { root, query, page ->
+                val q = java.net.URLEncoder.encode(query, "UTF-8")
+                if (page <= 1) "$root/?s=$q&post_type=wp-manga" else "$root/?s=$q&post_type=wp-manga&paged=$page"
+            },
+            genreUrl = { root, slug, page ->
+                if (page <= 1) "$root/genres/$slug/" else "$root/genres/$slug/page/$page/"
+            },
+            languageOverride = "en",
+            inGlobalSearch = false,
+        ),
         // (ext:manhwatoon odstranen 2026-10: manhwatoon.com 301-> manhwatoon.me, ktery je nedostupny - mrtvy web.)
         m("ext:marmota", "Marmota", "https://marmota.me", "es", type = "COMIC", list = "comic", tag = "genero", date = "d 'de' MMMMM 'de' yyyy"),
         m("ext:mundo_manhwa", "MundoManhwa", "https://mundomanhwa.com", "es", tag = "manga-genre"),
@@ -102,28 +148,42 @@ object CommunitySources {
         m("ext:petrotechsociety", "Petrotech Society", "https://www.petrotechsociety.org", "en", adult = true, tag = "manga-genre"),
         m("ext:ragnarokscanlation", "RagnarokScanlation", "https://ragnarokscanlation.org", "es", tag = "manga-genre"),
         m("ext:richtoscan", "RichtoScan", "https://r1.richtoon.top", "es", tag = "manga-generos", tags = false),
-        m("ext:s2manga", "S2Read", "https://s2read.com", "en", tag = "manga-genre", date = "MMMM dd, yyyy"),
+        m("ext:s2manga", "S2Read", "https://s2read.com", "en", tag = "manga-genre", date = "MMMM dd, yyyy", broken = "Domena s2read.com je mrtva (NXDOMAIN, audit 2026-12)"),
         // SamuraiScan - archivni strankovani i razeni web ignoruje (page=N i m_orderby
         // vraci identicky obsah - audit DUP + latest==popular).
-        m("ext:samuraiscan", "SamuraiScan", "https://samuraiscan.com", "es", list = "read", tag = "manga-genre", tags = false, pagination = false, sorts = false),
+        m("ext:samuraiscan", "SamuraiScan", "https://samuraiscan.com", "es", list = "read", tag = "manga-genre", tags = false, pagination = false, sorts = false, broken = "Sluzba ukoncena - samuraiscan.com presmerovava na facebook.com (inventura JIYU-61 2026-07)"),
         m("ext:tankouhentai", "TankouHentai", "https://tankouhentai.com", "pt", adult = true, tag = "manga-genre", date = "dd 'de' MMMMM 'de' yyyy", tags = false),
         m("ext:toonizy", "Toonizy", "https://toonizy.com", "en", adult = true, list = "webtoon", tag = "manga-genre", date = "MMM d, yy"),
-        m("ext:topmanhua", "ManhuaTop", "https://manhuatop.org", "en", list = "manhua", tag = "manhua-genre", date = "MM/dd/yyyy"),
+        // ManhuaTop - přešel z Madara (/manhua/page/1/?m_orderby=views -> 422) na Next.js
+        // App Router s JSON discovery API (/api/discovery, /api/genres) a ?tab=chapters SSR.
+        // id "ext:topmanhua" i URL /manhua/{slug}/ zůstávají zachovány (Fáze 2, 2026-12-15).
+        ManhuaTopSource(
+            id = "ext:topmanhua", name = "ManhuaTop", baseUrl = "https://manhuatop.org",
+            client = client, inGlobalSearch = false,
+        ),
         m("ext:tortugaceviri", "TortugaCeviri", "https://tortugaceviri.com", "tr", tag = "manga-genre", tags = false),
         m("ext:trmangaoku", "TrMangaOku", "https://trmangaoku.com", "tr", tag = "tur", tags = false),
         t("ext:arenascans", "Arenascans", "https://arenascan.com", "en"),
         t("ext:asialotuss", "AsiaLotuss", "https://asialotuss.com", "es"),
         t("ext:bymichiby", "Bymichiby", "https://bymichiby.com", "es", adult = true),
         t("ext:dojing", "Dojing", "https://dojing.net", "id", adult = true, date = "MMM d, yyyy"),
-        t("ext:elftoon", "Elftoon", "https://elftoon.com", "en"),
+        // ElfToon presunut do vlastni tridy ElfToonSource (CSR web s internim JSON API,
+        // Themesia template nefunguje) - id "ext:elftoon" zustava kvuli knihovne.
         t("ext:gaiatoon", "GaiaToon", "https://gaiatoon.com", "tr"),
-        t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar"),
+        t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar", broken = "Sluzba ukoncena - hijala.com presmerovava na discord.com (inventura JIYU-61 2026-07)"),
         t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id"),
         t("ext:kanzenin", "Kanzenin", "https://kanzenin.info", "id", adult = true),
         // KofiScans - isekaikomik.com 301 presmerovava vsechno na
-        // ch1.isekaikomik.site (audit 2026-10); primy zapis odolnejsi.
-        t("ext:kofiscans", "KofiScans", "https://ch1.isekaikomik.site", "id"),
-        t("ext:kombatch", "KomBatch", "https://kombatch.cc", "id", adult = true),
+        // ch1.isekaikomik.site (audit 2026-10); oba hosty dlouhodobe vraci
+        // Cloudflare HTTP 523 (origin unreachable, overeno 2026-12-14 i 2026-12-15).
+        t("ext:kofiscans", "KofiScans", "https://ch1.isekaikomik.site", "id", broken = "Origin nedostupny - ch1.isekaikomik.site i isekaikomik.com trvale vraci Cloudflare HTTP 523 (re-check 2026-12-15)"),
+        // KomBatch - kombatch.cc 301-> kumapoi.cc a presel z MangaThemesia na
+        // KomaVerse CSR SPA s verejnym JSON API (/api/latest, /api/series, /api/read).
+        // id "ext:kombatch" zustava kvuli kontinuite knihovnich zaznamu.
+        KomaVerseSource(
+            id = "ext:kombatch", name = "KomBatch (Kumapoi)", baseUrl = "https://kumapoi.cc",
+            client = client, languageOverride = "id", isAdultOverride = true, inGlobalSearch = false,
+        ),
         t("ext:komikindo_live", "Komikindo.live", "https://komikindo.live", "id", adult = true, date = "MMMM d, yyyy"),
         // KomikStation - WAF blokuje klasicke "?s=" (403), ale path search
         // "/search/{q}/" funguje (overeno zive, audit 2026-10).
@@ -132,22 +192,31 @@ object CommunitySources {
             languageOverride = "id", datePattern = "MMM d, yyyy", inGlobalSearch = false,
             searchUrl = { root, q, p -> if (p <= 1) "$root/search/$q/" else "$root/search/$q/page/$p/" },
         ),
-        t("ext:lamimanga", "LamiManga", "https://mangalami.com", "th"),
-        t("ext:luvyaa", "Luvyaa", "https://v4.luvyaa.co", "id", adult = true, date = "MMM d, yyyy"),
+        t("ext:lamimanga", "LamiManga", "https://mangalami.com", "th", broken = "Domena mangalami.com je mrtva (NXDOMAIN, audit 2026-12)"),
+        // Luvyaa - presun domeny v4.luvyaa.co -> v6.luvyaa.co (Faze 2, 2026-12-15; za CF Managed Challenge).
+        t(
+            "ext:luvyaa", "Luvyaa", "https://v6.luvyaa.co", "id", adult = true, date = "MMM d, yyyy",
+            legacyHosts = setOf("v4.luvyaa.co", "v5.luvyaa.co", "luvyaa.co", "www.luvyaa.co"),
+        ),
         // ext:makimaaaaa odstranen 2026-11 - web vypnul archiv "/manga/" uplne
         // (404 i bez parametru); prochazi jen pres "?s=" a "/genres/{slug}/",
         // coz sablona jako vychozi vypis nedokaze.
         // ext:mangatx_cc odstranen 2026-11 - mangatx.cc ma rozbitou SSL
         // konfiguraci (hostname not verified), domena mrtva.
         t("ext:miauscan", "LectorMiau", "https://leemiau.com", "es"),
-        t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr"),
+        t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr", broken = "Neplatny SSL certifikat originu - nirvanamanga.com trvale vraci Cloudflare HTTP 526 (re-check 2026-12-15)"),
         t("ext:noromax", "Noromax", "https://noromax02.my.id", "id"),
-        t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt"),
+        t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt", broken = "Domena origami-orpheans.com je mrtva (NXDOMAIN, audit 2026-12)"),
         t("ext:rackusreads", "RackusReads", "https://rackusreads.com", "en"),
         t("ext:ravenscans", "RavenScans", "https://ravenscans.org", "en", date = "MMM d, yyyy"),
-        t("ext:reapertrans", "ReaperTrans", "https://reapertrans.com", "th"),
+        t("ext:reapertrans", "ReaperTrans", "https://reapertrans.com", "th", broken = "Reaper Translations trvale ukonceno (NXDOMAIN; sestersky Reaper Scans dostal C&D od Kakao 2025-05, audit 2026-12)"),
         t("ext:sasangeyou", "Sasangeyou", "https://sasangeyou.net", "id", adult = true),
-        t("ext:sektedoujin", "SekteDoujin", "https://sektedoujin.cc", "id", adult = true, date = "MMM d, yyyy"),
+        // SekteDoujin - presel z MangaThemesia (/manga/ -> 404) na stejny
+        // KomaVerse CSR SPA engine jako kumapoi.cc (/api/latest, /api/series, /api/read).
+        KomaVerseSource(
+            id = "ext:sektedoujin", name = "SekteDoujin", baseUrl = "https://sektedoujin.cc",
+            client = client, languageOverride = "id", isAdultOverride = true, inGlobalSearch = false,
+        ),
         t("ext:sereinscan", "SereinScan", "https://sereinscan.com", "tr"),
         t("ext:shijiescans", "ShijieScans", "https://shijiescans.com", "tr", list = "seri"),
         t("ext:shojoscans", "ShojoScans", "https://violetscans.com", "en", list = "comics"),

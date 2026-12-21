@@ -106,7 +106,11 @@ class JiyuApp : Application(), Configuration.Provider {
     }
 
     override fun onCreate() {
+        com.haise.jiyu.util.StartupTrace.mark("app:onCreate-entry")
         super.onCreate()
+        // Hilt field injection (vcetne zamerne eager supabaseClient) probehla
+        // v super.onCreate - tento milnik meritkuje cenu celeho grafu.
+        com.haise.jiyu.util.StartupTrace.mark("app:hilt-injected")
 
         // Cache jako sdilené INSTANCE pro oba loadery (viz PageDisplayImageLoader) -
         // disk cache je pres Coil SingletonDiskCache na stejnem adresari automaticky
@@ -156,6 +160,7 @@ class JiyuApp : Application(), Configuration.Provider {
             })
             .build()
         com.haise.jiyu.util.PageDisplayImageLoader.install(buildImageLoader(displayClient))
+        com.haise.jiyu.util.StartupTrace.mark("app:coil-ready")
 
         proxyRepository.bind(appScope)
 
@@ -178,15 +183,48 @@ class JiyuApp : Application(), Configuration.Provider {
         createNotificationChannel()
         scheduleChapterUpdates()
         initFirebase()
-        evictOldTranslationCache()
-        resetStuckDownloads()
         resumeBackgroundSyncIfSignedIn()
         // Cloudflare warm-up: na pozadi si pred-resi vyzvy znamych CF webu (detached WebView;
         // Turnstile hosty dobehne pres neviditelny auto-tap, az se objevi UI). Bez nej by prvni
         // request na CF zdroj stal ~5-18 s a hromadne operace (globalni hledani, stahovani)
-        // na CF hostech vzdycky selhaly.
+        // na CF hostech vzdycky selhaly. Záměrně MIMO startup frontu a hned v t=0: warmup je
+        // už sám navržen šetrně ke startu (interních 8s delay, sérioví hosté s 2s rozestupy,
+        // auto-tap čeká na uiActive) a start() registruje kolektor kicků z interceptoru
+        // (SharedFlow replay=0 — pozdější start by kicky z prvních sekund ztratil) i network
+        // callback pro revalidaci clearance. Odložení by přineslo jen pár sekund navíc proti
+        // ztrátě této registrace.
         cloudflareWarmup.start()
-        backfillComickChapters()
+
+        // JIYU-104: tezsi startovni prace se NESPOUSTI v t=0 naraz - konkurovala by prvni
+        // kompozici a prvnimu scrollu UI o CPU, disk, sit i DB zamky. Fronta se otevre az
+        // po prvni zobrazene aktivite (s grace prodlevou) a ulohy běži sériově: levne
+        // uklidy prvni, sitove a DB skeny pak, tezky backfill posledni. Proces bez UI
+        // (background start) frontu otevre sam fallbackem - prace se nikdy neztrati.
+        // Tezky Comick backfill je v poradi posledni: metadata importu pockaji, zatimco
+        // levne uklidy (cache, stuck downloads) a canonical repair doběhnou rychle pred nim.
+        val q = startupTaskQueue
+        q.schedule(listOf(
+            com.haise.jiyu.util.StartupTaskQueue.StartupTask("evictCache") { evictOldTranslationCache() },
+            com.haise.jiyu.util.StartupTaskQueue.StartupTask("resetStuckDownloads") { resetStuckDownloads() },
+            com.haise.jiyu.util.StartupTaskQueue.StartupTask("repairCanonical") {
+                mangaRepository.repairCanonicalIntegrity()
+            },
+            com.haise.jiyu.util.StartupTaskQueue.StartupTask("comickBackfill") { backfillComickChapters() },
+        ))
+        // Signal "UI je zobrazeno" pro frontu: prvni resume jakekoli aktivity.
+        registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+            override fun onActivityResumed(activity: android.app.Activity) {
+                q.onUiReady()
+                unregisterActivityLifecycleCallbacks(this)
+            }
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: android.os.Bundle?) {}
+            override fun onActivityStarted(activity: android.app.Activity) {}
+            override fun onActivityPaused(activity: android.app.Activity) {}
+            override fun onActivityStopped(activity: android.app.Activity) {}
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: android.os.Bundle) {}
+            override fun onActivityDestroyed(activity: android.app.Activity) {}
+        })
+        com.haise.jiyu.util.StartupTrace.mark("app:onCreate-done")
     }
 
     /**
@@ -196,22 +234,20 @@ class JiyuApp : Application(), Configuration.Provider {
      * kapitol, takze Seznam neukazoval pocet a progress se preskocil. Obe best-effort;
      * kdyz uz je vse naplnene, je to no-op.
      */
-    private fun backfillComickChapters() {
-        appScope.launch {
-            try {
-                comickImportManager.pullLibrarySync()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e.report("comick:pullSync")
-            }
-            try {
-                comickImportManager.backfillMissingChapterLists()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e.report("comick:backfillMissingChapters")
-            }
+    private suspend fun backfillComickChapters() {
+        try {
+            comickImportManager.pullLibrarySync()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("comick:pullSync")
+        }
+        try {
+            comickImportManager.backfillMissingChapterLists()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            e.report("comick:backfillMissingChapters")
         }
     }
 
@@ -264,8 +300,8 @@ class JiyuApp : Application(), Configuration.Provider {
         )
     }
 
-    private fun evictOldTranslationCache() {
-        appScope.launch {
+    private suspend fun evictOldTranslationCache() {
+        run {
             val cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
             translatedPageDao.deleteOlderThan(cutoff)
             // Novely se dřív neuklízely vůbec - byly jediná část cache, která rostla donekonečna.
@@ -279,6 +315,9 @@ class JiyuApp : Application(), Configuration.Provider {
         }
     }
 
+    /** JIYU-104: serializovaná fronta odložených startovních úloh - viz [com.haise.jiyu.util.StartupTaskQueue]. */
+    private val startupTaskQueue by lazy { com.haise.jiyu.util.StartupTaskQueue(appScope) }
+
     /**
      * Pokud appka spadla nebo byla zabita uprostřed stahování, kapitoly zůstanou navždy
      * ve stavu QUEUED/DOWNLOADING - nic je jinak nevrací zpět a uživatel je vidí jako
@@ -287,11 +326,8 @@ class JiyuApp : Application(), Configuration.Provider {
      * [com.haise.jiyu.data.db.ChapterDao.resetDownloadForChapter], což je jiný, souborově
      * uvědomělý mechanismus používaný jinde).
      */
-    private fun resetStuckDownloads() {
-        appScope.launch {
-            runCatching { mangaRepository.resetActiveDownloads() }
-                .onFailure { it.report("download:resetStuckDownloads") }
-        }
+    private suspend fun resetStuckDownloads() {
+        mangaRepository.resetActiveDownloads()
     }
 
     /**
@@ -315,6 +351,9 @@ class JiyuApp : Application(), Configuration.Provider {
         appScope.launch {
             val hours = runCatching { settings.updateIntervalHours.first() }.getOrDefault(ChapterUpdateScheduler.DEFAULT_INTERVAL_HOURS)
             ChapterUpdateScheduler.schedule(this@JiyuApp, hours.coerceAtLeast(1L))
+            // JIYU-108: casty beh pro aktivne ctene tituly - KEEP, periodika je fixni
+            // (uzivatelsky interval se uplatni az v adaptivni skip logice workera).
+            ChapterUpdateScheduler.schedulePriority(this@JiyuApp)
         }
     }
 }

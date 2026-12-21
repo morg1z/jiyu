@@ -8,6 +8,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -43,10 +44,10 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
 
     // /search ma <select id="filterGenre"> se statickym seznamem zanru (~580 polozek,
     // overeno zive) - stahne se jednou a cachuje po dobu behu appky, stejne jako u MangaDexu.
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/search"))
             val tags = doc.select("select#filterGenre option[value]").mapNotNull { opt ->
@@ -55,9 +56,9 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
                 val label = opt.text().trim().ifBlank { return@mapNotNull null }
                 FilterTag(id = value, label = label)
             }.distinctBy { it.id }
-            cachedTags = tags
+            tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     private fun get(url: String): String {

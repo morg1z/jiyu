@@ -187,8 +187,13 @@ object BubbleClassifier {
         val watermarkIndices = detectTiledWatermarkIndices(rawBlocks)
         return rawBlocks.mapIndexed { i, raw ->
             val classified = classify(raw, raw.lineCount, englishWords)
-            if (i in watermarkIndices && !classified.isSfx) {
-                classified.copy(isSfx = true, sizeTag = SizeTag.SFX, bubbleType = BubbleType.SFX)
+            if (i in watermarkIndices) {
+                classified.copy(
+                    isSfx = true,
+                    sizeTag = SizeTag.SFX,
+                    bubbleType = BubbleType.SFX,
+                    sfxKind = SfxKind.DECORATIVE_NOISE,
+                )
             } else {
                 classified
             }
@@ -198,7 +203,8 @@ object BubbleClassifier {
     fun classify(raw: RawTextBlock, lineCount: Int, englishWords: Set<String> = emptySet()): ClassifiedBubble {
         val trimmed = raw.text.trim()
         val letters = trimmed.filter { it.isLetter() }
-        val isSfx = detectSfx(raw, trimmed, letters, englishWords)
+        val sfxKind = classifySfxKind(raw, trimmed, letters, englishWords)
+        val isSfx = sfxKind != SfxKind.NONE
 
         val sizeTag = when {
             isSfx -> SizeTag.SFX
@@ -219,7 +225,14 @@ object BubbleClassifier {
             else -> BubbleType.SPEECH
         }
 
-        return ClassifiedBubble(raw = raw, sizeTag = sizeTag, bubbleType = bubbleType, isSfx = isSfx, lineCount = lineCount)
+        return ClassifiedBubble(
+            raw = raw,
+            sizeTag = sizeTag,
+            bubbleType = bubbleType,
+            isSfx = isSfx,
+            lineCount = lineCount,
+            sfxKind = sfxKind,
+        )
     }
 
     private fun classifySize(raw: RawTextBlock, trimmed: String): SizeTag {
@@ -257,11 +270,26 @@ object BubbleClassifier {
      * přeskočí - viz [MAX_LATIN_CODE] - takže tam krátké SFX bez uzavřeného seznamu
      * [sfxWords] neodhalí, ale ani nehrozí spolknutí běžné repliky.
      */
-    private fun detectSfx(raw: RawTextBlock, trimmed: String, letters: String, englishWords: Set<String> = emptySet()): Boolean {
-        if (trimmed.isEmpty()) return false
+    private fun classifySfxKind(raw: RawTextBlock, trimmed: String, letters: String, englishWords: Set<String> = emptySet()): SfxKind {
+        if (trimmed.isEmpty()) return SfxKind.NONE
+
+        // Strukturální invariant: zvukový efekt je ze definice KRÁTKÝ nápis. Nic, co má
+        // desítky písmen, nemůže být SFX ani šumový útržek - je to obsah
+        // (dialog/narration), a omyl tímhle směrem je nejhorší možná chyba klasifikace:
+        // blok se nikdy nepošle na překlad a čtenáři zůstane neprelozený odstavec
+        // (audit yaoshenji ch.2 str.5: 7řádková/120znaková expozice příběhu označená SFX
+        // skrze pravidlo o CJK interpunkci níž - jediný latin znak "F" z OCR v textu
+        // stačil). Pravidla pod touto branou jsou laděná pro krátké nápisy a na dlouhém
+        // textu nemají co hledat. Práh 25 písmen: nejdelší reálné sfx lettering
+        // ("FWOOOOOSH", "GULP GULP GULP") je hluboko pod ním. SCHVÁLNĚ bez lineCount
+        // složky - vertikální watermark čtený po písmenkách ("E N S C A N S") má řádků
+        // hodně, ale písmen málo a šumem skutečně je; počet řádků tady nic nerozlišuje.
+        // Pozor: dense/text-dump preserve cesty (asPreservedBlock) tahle brána NEOmezuje
+        // - tam jde o vědomé stránkové politiky, ne o rozhodnutí "je to zvuk".
+        if (letters.length >= SFX_MAX_LETTERS) return SfxKind.NONE
 
         // Čistě symboly/interpunkce - "!!!", "???", "*gasp*" bez písmen kolem
-        if (letters.isEmpty() && trimmed.any { it == '!' || it == '?' || it == '*' }) return true
+        if (letters.isEmpty() && trimmed.any { it == '!' || it == '?' || it == '*' }) return SfxKind.DECORATIVE_NOISE
 
         // Odstranit se musí VŠECHNA okrajová interpunkce, ne jen ta koncověvětná. Dřív tu
         // chyběla čárka (a dvojtečka, středník, vlnovka, uvozovky) a tím se rozbila jediná
@@ -270,9 +298,9 @@ object BubbleClassifier {
         // výslovně chrání, propadla mezi zvuky - "DAMN," i "WAIT," se klasifikovaly jako SFX,
         // tedy se vůbec neposlaly na překlad a v bublině zůstala angličtina.
         val core = trimmed.trim(*EDGE_PUNCTUATION)
-        if (core.isEmpty()) return false
+        if (core.isEmpty()) return SfxKind.NONE
 
-        if (looksLikeWatermark(raw, core)) return true
+        if (looksLikeWatermark(raw, core)) return SfxKind.DECORATIVE_NOISE
 
         // Víceslovný blok složený jen ze zvuků ("GULP GULP", "HUF HUF", "(HLIF HLUF)",
         // "BOOM CRASH") - lettering je kreslí jako víc oddělených nápisů, ale
@@ -281,14 +309,23 @@ object BubbleClassifier {
         // takže tahle mezera je obejde VŠECHNY najednou - živý nález: "GULP GULP"
         // (v `sfxWords`, ale s mezerou) prošlo jako obyčejný text a přeložilo se na
         // nesmysl, "(HLIF HLUF)" se přeložilo na "(Huf huf)" a překrylo originál.
-        if (isAllSfxTokens(core, englishWords)) return true
+        if (isAllSfxTokens(core, englishWords)) return SfxKind.SOUND_EFFECT
 
         // Holé číslo bez jediného písmene - typicky číslo panelu/stránky vypálené do skenu
         // (běžné u starších scanlation releasů jako MangaStream), ne replika. Skutečný dialog
         // se nikdy nezúží na samotnou číslici bez okolního textu. Bez tohohle OCR box kolem
         // takového čísla prochází i shape detekcí, kde floodfill z okolního bílého pozadí
         // často "uteče" do sousední skutečné bubliny a vytvoří tvar mimo obě.
-        if (letters.isEmpty() && core.all { it.isDigit() }) return true
+        if (letters.isEmpty() && core.all { it.isDigit() }) return SfxKind.DECORATIVE_NOISE
+
+        // Slovníkové / protažené zvuky vyhodnotíme před heuristikami délky, aby známé
+        // krátké zvuky ("OH", "AH", "POW", "GLP") vždy skončily jako SOUND_EFFECT, nikoli
+        // jako šumový útržek.
+        val upperCore = core.uppercase()
+        if (sfxWords.contains(upperCore)) return SfxKind.SOUND_EFFECT
+        if (upperCore !in commonShortWordsNotSfx && upperCore !in TINY_REPLICA_ALLOWLIST &&
+            collapsedSfxWords.contains(collapseRepeats(upperCore))
+        ) return SfxKind.SOUND_EFFECT
 
         // Zvuk psaný latinkou často NEMÁ SAMOHLÁSKU ("KRRR", "SHNK", "TSK", "GRR") - skutečné
         // slovo v jakémkoli jazyce psaném latinkou ji má vždycky. Tohle nahradilo dřívější
@@ -304,7 +341,10 @@ object BubbleClassifier {
         if (letters.isNotEmpty() && letters.length <= 6 && !core.contains(' ') &&
             letters.all { it.code <= MAX_LATIN_CODE } &&
             letters.none { it.uppercaseChar() in LATIN_VOWELS }
-        ) return true
+        ) {
+            // Samotné jedno odtržené písmeno ("F", "S", "ś") je OCR šum, nikoli zvuk.
+            return if (letters.length == 1) SfxKind.DECORATIVE_NOISE else SfxKind.SOUND_EFFECT
+        }
 
         // Zvuk se sází PŘES KRESBU, replika do bubliny (viz [RawTextBlock.bgUniform]) - druhý
         // nezávislý signál, který nestojí na žádném seznamu. Chytá i protažené/vymyšlené zvuky,
@@ -319,23 +359,26 @@ object BubbleClassifier {
         // Slovo se samohláskou delší než 4 písmena je přes kresbu spíš zdůrazněná replika
         // než vymyšlený zvuk - audit Vagabondu: "THAT'S…", "SWORDS?", "LETHAL…" se tímhle
         // pravidlem nikdy nedostaly na překlad. Zvuky se samohláskou delší než 4 písmena
-        // ("CRASH", "FWOOSH", "RUMBLE") chytá pořád seznam sfxWords/collapsedSfxWords níž;
+        // ("CRASH", "FWOOSH", "RUMBLE") chytá pořád seznam sfxWords/collapsedSfxWords výš;
         // krátké zvuky ("THUD", "POW", "BANG") a všechny bezesamohláskové (viz pravidlo výš)
         // zůstávají chycené tady.
+        // Latinkovy scope je nezbytny stejne jako u pravidla o samohlaskach vyse -
+        // bez nej podminka "zadna latinska samohlaska" plati pro KAZDY ciste CJK text
+        // (hanzi/kana/hangul latinskou samohlasku nemaji nikdy) a pravidlo spolkne
+        // veskere kratke CJK repliky nad kresbou. Pro CJK je <=6 znaku cela veta
+        // - audit manhuy (Twmanga yaoshenji): '这是哪儿', '最后力战而亡', '好厉害' se
+        // klasifikovaly jako SFX a nikdy neputovaly do prekladu.
         if (!raw.bgUniform && letters.isNotEmpty() && letters.length <= 6 && !core.contains(' ') &&
-            core.uppercase() !in commonShortWordsNotSfx &&
+            letters.all { it.code <= MAX_LATIN_CODE } &&
+            upperCore !in commonShortWordsNotSfx &&
             (letters.length <= 4 || letters.none { it.uppercaseChar() in LATIN_VOWELS })
-        ) return true
-
-        // Stlačení zdvojených písmen kvůli protaženému letteringu - "SOBB"/"BOOOM" je pořád
-        // tentýž zvuk (viz [collapsedSfxWords]). Collapsed shoda ale nesmí přebít chráněné
-        // krátké repliky: protažený slovníkový zvuk ("AHH", "OHH") se stlačí na "AH"/"OH",
-        // což je běžná interjekce - její ochrana má přednost (v31).
-        val upperCore = core.uppercase()
-        if (sfxWords.contains(upperCore)) return true
-        if (upperCore !in commonShortWordsNotSfx && upperCore !in TINY_REPLICA_ALLOWLIST &&
-            collapsedSfxWords.contains(collapseRepeats(upperCore))
-        ) return true
+        ) {
+            // Neznámý 1-2písmenný nebo 3písmenný fragment se samohláskou bez tvaru ("PAI") je
+            // spíš útržek sazby než přeložitelný zvukový efekt (známé zvuky chytila větev výš).
+            val isFragment = letters.all { it.code <= MAX_LATIN_CODE } &&
+                (letters.length <= 2 || (letters.length == 3 && raw.shape == null && letters.any { it.uppercaseChar() in LATIN_VOWELS }))
+            return if (isFragment) SfxKind.DECORATIVE_NOISE else SfxKind.SOUND_EFFECT
+        }
 
         // OCR literovka o jeden znak od známého zvuku - "HUIF"~"HUF", "HWIF"~"HUF". Stejná
         // tolerance, jakou má jeden token v [isSfxToken], jen pro celý blok: bez ní šel
@@ -349,24 +392,33 @@ object BubbleClassifier {
         if (englishWords.isNotEmpty() && upperCore.length >= 3 &&
             upperCore !in commonShortWordsNotSfx && upperCore.lowercase() !in englishWords &&
             sfxWords.any { levenshteinAtMost(upperCore, it, 1) }
-        ) return true
+        ) return SfxKind.SOUND_EFFECT
 
         // CJK interpunkce UVNITŘ latinského bloku ("LIR..、R") - pozůstatek OCR šumu z
         // japonského letteringu; model nad ním halucinoval český text ("Ugh… uh."), který
         // pak ležel přes kresbu. Samotná CJK interpunkce na kraji se už ořízla (viz
         // EDGE_PUNCTUATION), uvnitř latinky nemá co dělat.
-        if (letters.any { it.code <= MAX_LATIN_CODE } && core.any { it in CJK_PUNCTUATION }) return true
+        //
+        // Latinka musí DOMINOVAT - původní podmínka "aspoň jeden latin znak kdekoliv"
+        // zabíjela i pravý CJK obsah: čínská věta má legitimní CJK interpunkci vždycky,
+        // takže stačil jediný latin znak z OCR šumu ("F" místo 几 v produkčním textu
+        // yaoshenji ch.2 str.5) a celá expozice příběhu se označila za šum a nikdy se
+        // nepřeložila. Korektní polarita: pravidlo poznává latinsky blok znečištěný
+        // cjk tečkou, ne cjk blok se zapomenutým latin písmenem.
+        val latinLetters = letters.count { it.code <= MAX_LATIN_CODE }
+        val nonLatinLetters = letters.length - latinLetters
+        if (latinLetters > nonLatinLetters && core.any { it in CJK_PUNCTUATION }) return SfxKind.DECORATIVE_NOISE
 
         // CJK zvuky bývají krátký text složený z opakující se znakové sekvence (např. "ドドド"),
         // na rozdíl od běžné repliky, kde se znaky neopakují takhle mechanicky.
-        if (core.length in 2..6 && core.any { it.code > 0x3000 } && isRepeatingPattern(core)) return true
+        if (core.length in 2..6 && core.any { it.code > 0x3000 } && isRepeatingPattern(core)) return SfxKind.SOUND_EFFECT
 
         // --- Šumové brány: mikro-bloky, které nikdy nemají co překládat ---
 
         // Blok bez jediného písmene, co přežil všechna pravidla výš (osamocená
         // pomlčka/tečka apod.) - render by ho stejně přeskočil (hasTranslatableLetters)
         // a v dávce pro model je navíc. SFX = ponechat originál, neposílat nikam.
-        if (letters.isEmpty()) return true
+        if (letters.isEmpty()) return SfxKind.DECORATIVE_NOISE
 
         // Jedno/dvoupísmenný útržek, který není známá krátká replika - audit Vagabondu:
         // "ś", "S", "F" odtržená písmena ze sazby dostala vlastní "překlad" a model nad
@@ -376,7 +428,7 @@ object BubbleClassifier {
         if (letters.length <= 2 && letters.all { it.code <= MAX_LATIN_CODE } &&
             upperCore !in commonShortWordsNotSfx &&
             upperCore !in TINY_REPLICA_ALLOWLIST
-        ) return true
+        ) return SfxKind.DECORATIVE_NOISE
 
         // Trojpísmenný útržek nad pestrou kresbou bez detekovaného tvaru bubliny -
         // s největší pravděpodobností zbytek sazby ("PAI"). Skutečné krátké repliky
@@ -386,9 +438,9 @@ object BubbleClassifier {
         if (letters.length == 3 && letters.all { it.code <= MAX_LATIN_CODE } &&
             upperCore !in commonShortWordsNotSfx &&
             !raw.bgUniform && raw.shape == null
-        ) return true
+        ) return SfxKind.DECORATIVE_NOISE
 
-        return false
+        return SfxKind.NONE
     }
 
     /** Jedno/dvoupísmenné bloky, které můžou být skutečný text (zájmena, předložky). */
@@ -400,6 +452,9 @@ object BubbleClassifier {
 
     /** CJK interpunkce - uvnitř latinského bloku je to důkaz OCR šumu (viz [detectSfx]). */
     private val CJK_PUNCTUATION = charArrayOf('、', '。', '「', '」', '『', '』', '【', '】', '〜')
+
+    /** Strukturální strop počtu písmen zvukového efektu - viz brána v [classifySfxKind]. */
+    private const val SFX_MAX_LETTERS = 25
 
     /** Interpunkce, která může obalovat text zvenčí, aniž by patřila k samotnému slovu. */
     private val EDGE_PUNCTUATION = charArrayOf(
@@ -419,6 +474,23 @@ object BubbleClassifier {
      *     bublina takhle nevypadá ani u dlouhé replity.
      */
     private fun looksLikeWatermark(raw: RawTextBlock, core: String): Boolean {
+        // Rohový mikrotext: jednořádkový nápis s výškou řádku pod 1% stránky těsně u
+        // horního/dolního okraje a bez obrysu bubliny. Vydavatelské/scanlační microtagy
+        // ("RATED T+", corner-logo čtené jako "Image", zkomoleniny watermarku) - legitimní
+        // dialog v tehle velikosti a poloze nikdy nestojí: v produkční diagnostice
+        // (2000+ bublin přes mangu/manhwu/manhua i comics) pravidlo trefilo jen tenhle
+        // šum. Bez `shape` podmínky - skutečná bublina s obrysem je obsah, ne nálepka.
+        // Pozice se meri na stred radky: mikrotext vypaleny do spodniho okraje typicky
+        // zacina az uvnitr pasma (topF 94.2%, bottomF 94.9%), takze podminka "bottomF za
+        // hranici pasma" by ho minula o desetiny procenta.
+        val centerY = (raw.topF + raw.bottomF) / 2f
+        if (raw.shape == null && raw.lineCount == 1 &&
+            raw.nativeLineHeightF > 0f && raw.nativeLineHeightF < EDGE_MICROTEXT_MAX_LINE_HEIGHT &&
+            (centerY < EDGE_MICROTEXT_EDGE_FRACTION || centerY > 1f - EDGE_MICROTEXT_EDGE_FRACTION)
+        ) {
+            return true
+        }
+
         // Doména jako souvislý token v textu SE mezerami ("SIRENSCANS.COM" samotnou bublinu
         // tvoří). Zřetězený tvar sem nesmí jako první: vznikla by z něj falešná doména tam,
         // kde věta končí tečkou a další začíná slovem shodným s TLD - "FORGET THIS. I OWE
@@ -450,6 +522,12 @@ object BubbleClassifier {
         }
         return false
     }
+
+    /** Smycka [looksLikeWatermark]: maximalni vyska radky (zlomek stranky) rohoveho mikrotextu. */
+    private const val EDGE_MICROTEXT_MAX_LINE_HEIGHT = 0.01f
+
+    /** Smycka [looksLikeWatermark]: jak blizko horniho/dolniho okraje musi mikrotext byt. */
+    private const val EDGE_MICROTEXT_EDGE_FRACTION = 0.06f
 
     private const val WATERMARK_MIN_OVERLAP_CHARS = 4
     private const val WATERMARK_MAX_NORMALIZED_LENGTH = 24

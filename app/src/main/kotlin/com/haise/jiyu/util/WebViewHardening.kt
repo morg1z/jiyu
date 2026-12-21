@@ -29,6 +29,29 @@ object WebViewHardening {
         }
     }
 
+    /**
+     * Rozměří skrytý (nepřipojený) WebView na reálnou velikost displeje. Bez toho má
+     * viewport 0x0 - JS pak hlásí `innerHeight == 0`, dokument nejde scrollovat
+     * (`window.scrollTo` je no-op) a hlavně virtualizované/lazy renderery (čtečky,
+     * nekonečné listy) mountují jen pár počátečních položek, protože "viewport"
+     * nepokryl víc. Nulové rozměry jsou zároveň bot-detekční signál. Volat hned po
+     * vytvoření WebView, ještě před loadUrl/loadDataWithBaseURL.
+     */
+    fun layoutOffscreen(webView: WebView, heightScale: Int = 1) {
+        val metrics = webView.context.resources.displayMetrics
+        val w = if (metrics.widthPixels > 0) metrics.widthPixels else 1080
+        val baseH = if (metrics.heightPixels > 0) metrics.heightPixels else 1920
+        // heightScale > 1 pro capture virtualizovanych ctecek: kdyz je viewport
+        // vysoky jako cely dokument, IntersectionObserver/scroll virtualizace
+        // mountuje vsechny stranky najednou a neni potreba scrollovat (coz
+        // headless WebView bez inputu casto ani neumozni).
+        val h = baseH * heightScale.coerceIn(1, 32)
+        val specW = android.view.View.MeasureSpec.makeMeasureSpec(w, android.view.View.MeasureSpec.EXACTLY)
+        val specH = android.view.View.MeasureSpec.makeMeasureSpec(h, android.view.View.MeasureSpec.EXACTLY)
+        webView.measure(specW, specH)
+        webView.layout(0, 0, w, h)
+    }
+
     /** Zakaz third-party cookies pro WebView, co nepotrebuje embedded iframes. */
     fun blockThirdPartyCookies(webView: WebView) {
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false)

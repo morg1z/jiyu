@@ -3,12 +3,15 @@ package com.haise.jiyu.source.yaoimangaonline
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
+import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.fetchPagesBatched
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -112,27 +115,24 @@ class YaoiMangaOnlineSource @Inject constructor(
 
     // WP REST "/wp-json/wp/v2/tags" je (stejne jako posts endpoint) volne dostupny
     // a strankovany - FilterTag.id = numericke tag id, filtrovani pres "&tags={id}".
-    @Volatile private var cachedTags: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedTags?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         val tags = try {
-            val out = mutableListOf<FilterTag>()
-            var p = 1
-            while (p <= 10) {
+            // Paralelně v dávkách po 4 (WP REST tags mívá 4-10 stránek po 100 položkách)
+            fetchPagesBatched(firstPage = 1, maxPages = 10, batchSize = 4) { p ->
                 val arr = JSONArray(get("$base/wp-json/wp/v2/tags?per_page=100&page=$p&orderby=count&order=desc&_fields=id,name"))
-                for (i in 0 until arr.length()) {
-                    val t = arr.optJSONObject(i) ?: continue
-                    val tagId = t.optInt("id").takeIf { it > 0 }?.toString() ?: continue
-                    val label = decode(t.optString("name")).trim().ifBlank { continue }
-                    out += FilterTag(id = tagId, label = label)
+                val items = (0 until arr.length()).mapNotNull { i ->
+                    val t = arr.optJSONObject(i) ?: return@mapNotNull null
+                    val tagId = t.optInt("id").takeIf { it > 0 }?.toString() ?: return@mapNotNull null
+                    val label = decode(t.optString("name")).trim().ifBlank { return@mapNotNull null }
+                    FilterTag(id = tagId, label = label)
                 }
-                if (arr.length() < 100) break
-                p++
-            }
-            out.distinctBy { it.id }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        if (tags.isNotEmpty()) cachedTags = tags
+                PageBatch(items, isLast = arr.length() < 100)
+            }.distinctBy { it.id }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
+        tagListCache.put(tags)
         tags
     }
 

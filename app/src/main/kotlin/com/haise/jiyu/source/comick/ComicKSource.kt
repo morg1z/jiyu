@@ -2,7 +2,12 @@ package com.haise.jiyu.source.comick
 
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.source.ChapterFeedWatermark
+import com.haise.jiyu.source.ChapterFetchMode
 import com.haise.jiyu.source.FilterTag
+import com.haise.jiyu.source.IncrementalChapterContext
+import com.haise.jiyu.source.IncrementalChapterResult
+import com.haise.jiyu.source.IncrementalChapterSource
 import com.haise.jiyu.source.LanguageMap
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
@@ -51,7 +56,7 @@ internal val ADULT_COMICK_CONTENT_RATINGS = setOf("erotica", "pornographic")
 class ComicKSource @Inject constructor(
     private val client: OkHttpClient,
     private val settings: SettingsRepository,
-) : MangaSource {
+) : MangaSource, IncrementalChapterSource {
 
     override val id   = "comick"
     override val name = "ComicK"
@@ -66,6 +71,16 @@ class ComicKSource @Inject constructor(
     // @Volatile - cti/zapisuje se z withContext(Dispatchers.IO) bloku, ktere mohou bezet na
     // ruznych vlaknech; bez toho neni zaruceno, ze zapis z jednoho vlakna uvidi cteni z jineho.
     @Volatile private var cachedGenres: List<ComicKGenreOption>? = null
+
+    /**
+     * In-memory LRU cache `slug -> hid` (JIYU-109/116): ušetří opakovaný `/comic/{slug}`
+     * dotaz při každém dalším refreshi kapitol téhož titulu v rámci běhu appky.
+     * Při 404 na `/comic/{hid}/chapters` se záznam zneplatní a znovu vyřeší z `/comic/{slug}`.
+     */
+    private val slugHidCache = com.haise.jiyu.util.boundedLruMap<String, String>(MAX_CACHED_HIDS)
+
+    /** Strop délky stránkovací smyčky kapitol - `internal var` pro deterministické unit testy timeoutu. */
+    @Volatile internal var chapterListTimeoutMs: Long = CHAPTER_LIST_TIMEOUT_MS
 
     // ─── Vyhledávání & browse ────────────────────────────────────────────────
 
@@ -84,6 +99,9 @@ class ComicKSource @Inject constructor(
      * "Theme", ne "Genre") - `&genres[]=` proto stačí použít pro všechny vybrané
      * hodnoty, samostatný `&tags=` param navíc nepotřebujeme.
      */
+    // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
+    override val supportsMultiSelectFilters: Boolean get() = true
+
     override suspend fun getAvailableTags(): List<FilterTag> =
         getGenreList().map { FilterTag(id = it.slug, label = it.name) }.sortedBy { it.label }
 
@@ -217,6 +235,11 @@ class ComicKSource @Inject constructor(
                 notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
             )
             val comic = json.getJSONObject("comic")
+            if (!comic.isNull("hid")) {
+                comic.optString("hid").takeIf { it.isNotBlank() }?.let { hid ->
+                    synchronized(slugHidCache) { slugHidCache[slug] = hid }
+                }
+            }
 
             val desc = comic.optString("desc").ifBlank { null }
             val status = when (comic.optInt("status", -1)) {
@@ -337,6 +360,11 @@ class ComicKSource @Inject constructor(
             val slug = mangaUrl.substringAfterLast("/")
             val json = getObject("$apiBase/comic/$slug")
             val comic = json.getJSONObject("comic")
+            if (!comic.isNull("hid")) {
+                comic.optString("hid").takeIf { it.isNotBlank() }?.let { hid ->
+                    synchronized(slugHidCache) { slugHidCache[slug] = hid }
+                }
+            }
 
             val fallbackTitle = if (comic.isNull("title")) null else comic.optString("title").ifBlank { null }
             val titlesArr = comic.optJSONArray("md_titles")
@@ -610,9 +638,9 @@ class ComicKSource @Inject constructor(
 
     /**
      * Stáhne kompletní seznam kapitol NAPŘÍČ VŠEMI JAZYKY (ne jen jedním).
-     * API vyžaduje hid (ne slug) pro endpoint /comic/{hid}/chapters,
-     * proto nejdřív načteme detail mangy abychom hid získali.
-     * Prochází stránky po 60 dokud API nevrátí méně výsledků.
+     * Zpětně kompatibilní vstup přes [MangaSource] — vždy provede full scan
+     * (pro inkrementální refresh s watermarkem volá [MangaRepository.refreshChapters]
+     * přímo [getChapterListIncremental]).
      *
      * Dřív se filtrovalo přes `lang=` podle SettingsRepository.sourceLanguage - to je ale
      * nastavení PŘEKLADOVÉ funkce (z jakého jazyka OCR čte text), s katalogem kapitol ComicK
@@ -626,48 +654,387 @@ class ComicKSource @Inject constructor(
      * přes ComicK - viz ReaderViewModel.loadChapter, blokuje sourceId=="comick").
      */
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
-        withContext(Dispatchers.IO) {
-            // Krok 1: získat hid z detailu mangy
-            val slug = manga.url.substringAfterLast("/")
-            val detailJson = getObject(
-                "$apiBase/comic/$slug",
-                notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
+        getChapterListIncremental(
+            manga = manga,
+            context = IncrementalChapterContext(
+                knownChaptersByUrl = emptyMap(),
+                forceFullScan = true,
+            ),
+        ).chapters
+
+    /**
+     * Bezpečný hybridní inkrementální fetch kapitol ComicK (JIYU-109/116).
+     *
+     * V běžném refreshi (čerstvý safety-net watermark < 7 dnů a lokální kapitoly v DB):
+     *  - pokud je znám `comickHid` (z DB nebo LRU cache), přeskočí se `/comic/{slug}` dotaz
+     *    (s automatickým 404 fallbackem zpět na `/comic/{slug}`),
+     *  - stáhne se nejdřív JEN 1. stránka (`/comic/{hid}/chapters?page=1&limit=60`),
+     *  - politika [ComicKIncrementalPolicy] ověří směr řazení, vrcholové číslo, absenci
+     *    in-place přečíslování, dostatečný trailing streak známých kapitol a shodu pole
+     *    `total` -> při shodě bezpečný early-exit (1 request místo desítek),
+     *  - při jakékoli anomálii (hluboký backfill indikovaný `total`, zrušení kapitoly,
+     *    pokles hlavy, přečíslování, otočené řazení nebo překročení 5 inkrementálních stránek)
+     *    se plynule eskaluje do paralelního dávkového full scanu zbývajících stránek.
+     *
+     * Periodický safety-net full scan (výchozí 7 dnů) kryje i zbývající hrany bez `total`
+     * nebo se simultánním smazáním + backfillem s nulovou čistou změnou počtu.
+     */
+    override suspend fun getChapterListIncremental(
+        manga: SManga,
+        context: IncrementalChapterContext,
+    ): IncrementalChapterResult = withContext(Dispatchers.IO) {
+        val startedAtMs = System.currentTimeMillis()
+        val plan = ComicKIncrementalPolicy.decideInitialPlan(
+            knownChapterCount = context.knownChaptersByUrl.size,
+            watermark = context.watermark,
+            nowMs = context.nowMs,
+            forceFullScan = context.forceFullScan,
+        )
+        if (plan != ComicKIncrementalPolicy.InitialFetchPlan.INCREMENTAL) {
+            return@withContext runFullScan(
+                manga = manga,
+                context = context,
+                startedAtMs = startedAtMs,
+                mode = ChapterFetchMode.SCHEDULED_FULL_SCAN,
             )
-            val hid = detailJson.getJSONObject("comic").getString("hid")
-
-            // Krok 2: stránkovat přes všechny kapitoly
-            val chapters = mutableListOf<SChapter>()
-            val pageSize = 60
-            // Strop na počet stránek - bez něj by chybové/nekonečně se opakující API
-            // chování (server vždy vrátí přesně pageSize položek) zacyklilo tuhle funkci
-            // navždy (žádný pád, jen navěky visící "obnovuji kapitoly" na detailu mangy).
-            // 500 stránek * 60 = 30 000 kapitol, hluboko nad reálným maximem jakéhokoli titulu.
-            val maxPages = 500
-
-            // Casovy strop na CELOU smycku navic ke stropu poctu stranek vyse - i "jen"
-            // desitky stranek u obriho vicejazycneho titulu (nebo pomale/pretizene API) muzou
-            // dohromady trvat minuty; radeji vratit CASTECNY seznam nez appku nechat viset
-            // donekonecna na "obnovuji kapitoly" (stejny duvod jako maxPages, jina osa - tenhle
-            // strop chrani pred POMALYM, ne jen NEKONECNYM, prubehem).
-            withTimeoutOrNull(CHAPTER_LIST_TIMEOUT_MS) {
-                // Paralelní dávky: u titulu se stovkami kapitol se sekvenční smyčka
-                // po 60 položkách protáhne na desítky sekund (každá stránka = 1 RTT).
-                // onBatch plni `chapters` inkrementalne - bez nej by `chapters += ...`
-                // v tele withTimeoutOrNull pri timeoutu zahodilo VSECHNY doted stazene
-                // stranky a vratilo prazdny seznam (audit #5).
-                fetchPagesBatched(maxPages = maxPages, onBatch = { chapters += it }) { page ->
-                    val url = "$apiBase/comic/$hid/chapters?page=$page&limit=$pageSize"
-                    val arr = getObject(url).optJSONArray("chapters")
-                    val items = arr?.let { a ->
-                        (0 until a.length()).mapNotNull { i -> chapterFromJson(a.getJSONObject(i), manga.url) }
-                    }.orEmpty()
-                    // Méně výsledků než pageSize (nebo chybějící pole) = poslední stránka
-                    PageBatch(items, isLast = (arr?.length() ?: 0) < pageSize)
-                }
-            }
-
-            chapters
         }
+
+        val slug = manga.url.substringAfterLast("/")
+        val (hid, page1) = fetchFirstPageWithHidResolution(slug, manga.url, context.knownRemoteId)
+
+        // Prázdná 1. stránka nad existující DB = podezřelá odpověď (dočasný výpadek / DMCA):
+        // nic nemažeme a stávající watermark zachováme beze změny.
+        if (page1.rawCount == 0) {
+            return@withContext IncrementalChapterResult(
+                chapters = emptyList(),
+                mode = ChapterFetchMode.INCREMENTAL_REACHED_END,
+                isComplete = context.knownChaptersByUrl.isEmpty(),
+                updatedWatermark = null,
+                pagesFetched = 1,
+            )
+        }
+
+        val collected = ArrayList<SChapter>(page1.chapters)
+        var pagesFetched = 1
+        val page1Fingerprint = ComicKIncrementalPolicy.computePage1Fingerprint(page1.chapters)
+        val page1TopChapter = ComicKIncrementalPolicy.maxPositiveChapterNumber(page1.chapters)
+        val observedRemoteTotal = page1.remoteTotal
+
+        // Krátký titul (< 60 kapitol): 1. stránka je zároveň celý archiv -> platný full scan.
+        if (page1.isLast) {
+            return@withContext IncrementalChapterResult(
+                chapters = collected,
+                mode = ChapterFetchMode.INCREMENTAL_REACHED_END,
+                isComplete = true,
+                updatedWatermark = ChapterFeedWatermark(
+                    lastFullScanAt = context.nowMs,
+                    lastRemoteTotal = observedRemoteTotal,
+                    lastRemoteTopChapter = page1TopChapter,
+                    lastRemotePage1Fingerprint = page1Fingerprint,
+                ),
+                pagesFetched = pagesFetched,
+            )
+        }
+
+        val session = ComicKIncrementalPolicy.IncrementalSessionState(
+            knownChaptersByUrl = context.knownChaptersByUrl,
+            watermark = context.watermark,
+            observedRemoteTotal = observedRemoteTotal,
+            page1Fingerprint = page1Fingerprint,
+            page1TopChapter = page1TopChapter,
+        )
+
+        var evaluation = session.evaluatePage(page1.page, page1.chapters)
+        var nextPage = 2
+        var reachedLastPage = false
+        var timedOut = false
+
+        while (evaluation.decision == ComicKIncrementalPolicy.IncrementalPageDecision.CONTINUE_INCREMENTAL &&
+            nextPage <= ComicKIncrementalPolicy.MAX_INCREMENTAL_PAGES
+        ) {
+            val remainingMs = chapterListTimeoutMs - (System.currentTimeMillis() - startedAtMs)
+            if (remainingMs <= 0L) {
+                timedOut = true
+                break
+            }
+            val pageData = withTimeoutOrNull(remainingMs) {
+                fetchChapterPage(hid, manga.url, nextPage)
+            }
+            if (pageData == null) {
+                timedOut = true
+                break
+            }
+            pagesFetched++
+            collected += pageData.chapters
+            if (pageData.isLast) {
+                reachedLastPage = true
+                break
+            }
+            evaluation = session.evaluatePage(pageData.page, pageData.chapters)
+            nextPage++
+        }
+
+        if (timedOut) {
+            return@withContext IncrementalChapterResult(
+                chapters = collected,
+                mode = ChapterFetchMode.ESCALATED_FULL_SCAN,
+                isComplete = false,
+                updatedWatermark = null,
+                pagesFetched = pagesFetched,
+            )
+        }
+
+        if (reachedLastPage) {
+            return@withContext IncrementalChapterResult(
+                chapters = collected,
+                mode = ChapterFetchMode.INCREMENTAL_REACHED_END,
+                isComplete = true,
+                updatedWatermark = ChapterFeedWatermark(
+                    lastFullScanAt = context.nowMs,
+                    lastRemoteTotal = observedRemoteTotal,
+                    lastRemoteTopChapter = page1TopChapter,
+                    lastRemotePage1Fingerprint = page1Fingerprint,
+                ),
+                pagesFetched = pagesFetched,
+            )
+        }
+
+        if (evaluation.decision == ComicKIncrementalPolicy.IncrementalPageDecision.EARLY_EXIT) {
+            // Early-exit: safety-net timestamp `lastFullScanAt` se NEPOSOUVÁ (periodický
+            // full scan zůstává naplánován), ale aktualizujeme pozorovanou hlavu/total.
+            val prevFullScanAt = context.watermark?.lastFullScanAt ?: 0L
+            return@withContext IncrementalChapterResult(
+                chapters = collected,
+                mode = ChapterFetchMode.INCREMENTAL_EARLY_EXIT,
+                isComplete = true,
+                updatedWatermark = ChapterFeedWatermark(
+                    lastFullScanAt = prevFullScanAt,
+                    lastRemoteTotal = observedRemoteTotal ?: context.watermark?.lastRemoteTotal,
+                    lastRemoteTopChapter = page1TopChapter ?: context.watermark?.lastRemoteTopChapter,
+                    lastRemotePage1Fingerprint = page1Fingerprint ?: context.watermark?.lastRemotePage1Fingerprint,
+                ),
+                pagesFetched = pagesFetched,
+            )
+        }
+
+        finishFullScanFrom(
+            hid = hid,
+            mangaUrl = manga.url,
+            alreadyCollected = collected,
+            alreadyPagesFetched = pagesFetched,
+            firstPageToFetch = nextPage,
+            page1Total = observedRemoteTotal,
+            page1TopChapter = page1TopChapter,
+            page1Fingerprint = page1Fingerprint,
+            context = context,
+            startedAtMs = startedAtMs,
+            mode = ChapterFetchMode.ESCALATED_FULL_SCAN,
+        )
+    }
+
+    private suspend fun runFullScan(
+        manga: SManga,
+        context: IncrementalChapterContext,
+        startedAtMs: Long,
+        mode: ChapterFetchMode,
+    ): IncrementalChapterResult {
+        val slug = manga.url.substringAfterLast("/")
+        val (hid, page1) = fetchFirstPageWithHidResolution(slug, manga.url, context.knownRemoteId)
+
+        if (page1.rawCount == 0) {
+            val emptyIsValidBaseline = context.knownChaptersByUrl.isEmpty()
+            return IncrementalChapterResult(
+                chapters = emptyList(),
+                mode = mode,
+                isComplete = emptyIsValidBaseline,
+                updatedWatermark = if (emptyIsValidBaseline) {
+                    ChapterFeedWatermark(
+                        lastFullScanAt = context.nowMs,
+                        lastRemoteTotal = page1.remoteTotal,
+                        lastRemoteTopChapter = null,
+                        lastRemotePage1Fingerprint = null,
+                    )
+                } else {
+                    null
+                },
+                pagesFetched = 1,
+            )
+        }
+
+        val page1Fingerprint = ComicKIncrementalPolicy.computePage1Fingerprint(page1.chapters)
+        val page1TopChapter = ComicKIncrementalPolicy.maxPositiveChapterNumber(page1.chapters)
+
+        if (page1.isLast) {
+            return IncrementalChapterResult(
+                chapters = page1.chapters,
+                mode = mode,
+                isComplete = true,
+                updatedWatermark = ChapterFeedWatermark(
+                    lastFullScanAt = context.nowMs,
+                    lastRemoteTotal = page1.remoteTotal,
+                    lastRemoteTopChapter = page1TopChapter,
+                    lastRemotePage1Fingerprint = page1Fingerprint,
+                ),
+                pagesFetched = 1,
+            )
+        }
+
+        return finishFullScanFrom(
+            hid = hid,
+            mangaUrl = manga.url,
+            alreadyCollected = ArrayList(page1.chapters),
+            alreadyPagesFetched = 1,
+            firstPageToFetch = 2,
+            page1Total = page1.remoteTotal,
+            page1TopChapter = page1TopChapter,
+            page1Fingerprint = page1Fingerprint,
+            context = context,
+            startedAtMs = startedAtMs,
+            mode = mode,
+        )
+    }
+
+    private suspend fun finishFullScanFrom(
+        hid: String,
+        mangaUrl: String,
+        alreadyCollected: ArrayList<SChapter>,
+        alreadyPagesFetched: Int,
+        firstPageToFetch: Int,
+        page1Total: Int?,
+        page1TopChapter: Float?,
+        page1Fingerprint: String?,
+        context: IncrementalChapterContext,
+        startedAtMs: Long,
+        mode: ChapterFetchMode,
+    ): IncrementalChapterResult {
+        val remainingMaxPages = (MAX_CHAPTER_PAGES - (firstPageToFetch - 1)).coerceAtLeast(0)
+        var pagesFetched = alreadyPagesFetched
+        var reachedLastPage = false
+
+        val finishedBeforeTimeout = if (remainingMaxPages == 0) {
+            true
+        } else {
+            val remainingTimeoutMs = chapterListTimeoutMs - (System.currentTimeMillis() - startedAtMs)
+            if (remainingTimeoutMs <= 0L) {
+                false
+            } else {
+                // Pokud API vrátilo `total`, omezíme batchSize na zbývající očekávaný počet
+                // stránek (1..4), abychom neposílali zbytečné spekulativní prázdné requesty za
+                // koncem krátkých 2-4stránkových titulů. Pokud by `total` bylo podhodnocené,
+                // fetchPagesBatched pokračuje dál dokud nedorazí skutečné `isLast = true`.
+                val batchSize = page1Total?.takeIf { it > 0 }?.let { total ->
+                    val estimatedPagesToConfirmEnd = (total / ComicKIncrementalPolicy.PAGE_SIZE) + 1
+                    (estimatedPagesToConfirmEnd - firstPageToFetch + 1).coerceIn(1, 4)
+                } ?: 4
+                // Casovy strop na CELOU smycku navic ke stropu poctu stranek vyse -
+                // onBatch plni `alreadyCollected` inkrementalne v poradi stranek, takze
+                // ani pri timeoutu nezahodime doted stazene stranky (audit #5).
+                withTimeoutOrNull(remainingTimeoutMs) {
+                    fetchPagesBatched<ComicKChapterPage>(
+                        firstPage = firstPageToFetch,
+                        maxPages = remainingMaxPages,
+                        batchSize = batchSize,
+                        onBatch = { batch ->
+                            for (pageData in batch) {
+                                alreadyCollected += pageData.chapters
+                                pagesFetched++
+                                if (pageData.isLast) reachedLastPage = true
+                            }
+                        },
+                    ) { page ->
+                        val pageData = fetchChapterPage(hid, mangaUrl, page)
+                        PageBatch(listOf(pageData), isLast = pageData.isLast)
+                    }
+                    true
+                } != null
+            }
+        }
+
+        val isComplete = finishedBeforeTimeout && reachedLastPage
+        return IncrementalChapterResult(
+            chapters = alreadyCollected,
+            mode = mode,
+            isComplete = isComplete,
+            updatedWatermark = if (isComplete) {
+                ChapterFeedWatermark(
+                    lastFullScanAt = context.nowMs,
+                    lastRemoteTotal = page1Total,
+                    lastRemoteTopChapter = page1TopChapter,
+                    lastRemotePage1Fingerprint = page1Fingerprint,
+                )
+            } else {
+                null
+            },
+            pagesFetched = pagesFetched,
+        )
+    }
+
+    private fun fetchFirstPageWithHidResolution(
+        slug: String,
+        mangaUrl: String,
+        knownRemoteId: String?,
+    ): Pair<String, ComicKChapterPage> {
+        val fastHid = knownRemoteId?.takeIf { it.isNotBlank() }
+            ?: synchronized(slugHidCache) { slugHidCache[slug] }
+        if (fastHid != null) {
+            try {
+                val page1 = fetchChapterPage(fastHid, mangaUrl, page = 1)
+                synchronized(slugHidCache) { slugHidCache[slug] = fastHid }
+                return fastHid to page1
+            } catch (e: HttpStatusIOException) {
+                if (e.code != 404) throw e
+                // Zastaralý / neshodný hint nebo cache HID -> zneplatnit a přeložit přes /comic/{slug}.
+                synchronized(slugHidCache) { slugHidCache.remove(slug) }
+            }
+        }
+        val hid = fetchHidBySlug(slug)
+        val page1 = fetchChapterPage(hid, mangaUrl, page = 1)
+        return hid to page1
+    }
+
+    private fun fetchHidBySlug(slug: String): String {
+        val detailJson = getObject(
+            "$apiBase/comic/$slug",
+            notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
+        )
+        val hid = detailJson.getJSONObject("comic").getString("hid")
+        if (hid.isNotBlank()) {
+            synchronized(slugHidCache) { slugHidCache[slug] = hid }
+        }
+        return hid
+    }
+
+    private data class ComicKChapterPage(
+        val page: Int,
+        val chapters: List<SChapter>,
+        val rawCount: Int,
+        val remoteTotal: Int?,
+        val isLast: Boolean,
+    )
+
+    private fun fetchChapterPage(hid: String, mangaUrl: String, page: Int): ComicKChapterPage {
+        val pageSize = ComicKIncrementalPolicy.PAGE_SIZE
+        val url = "$apiBase/comic/$hid/chapters?page=$page&limit=$pageSize"
+        val json = getObject(url)
+        val arr = json.optJSONArray("chapters")
+        val rawCount = arr?.length() ?: 0
+        val items = arr?.let { a ->
+            (0 until a.length()).mapNotNull { i -> chapterFromJson(a.getJSONObject(i), mangaUrl) }
+        }.orEmpty()
+        val remoteTotal = if (json.has("total") && !json.isNull("total")) {
+            json.optInt("total", -1).takeIf { it >= 0 }
+        } else {
+            null
+        }
+        // Méně výsledků než pageSize (nebo chybějící pole) = poslední stránka.
+        return ComicKChapterPage(
+            page = page,
+            chapters = items,
+            rawCount = rawCount,
+            remoteTotal = remoteTotal,
+            isLast = rawCount < pageSize,
+        )
+    }
 
     // ─── Stránky kapitoly ────────────────────────────────────────────────────
 
@@ -712,12 +1079,17 @@ class ComicKSource @Inject constructor(
         }
     }
 
+    private class HttpStatusIOException(val code: Int, message: String) : java.io.IOException(message)
+
     private fun getObject(url: String, notFoundMessage: String? = null): JSONObject {
         val request = requestBuilder(url).build()
         client.newCall(request).execute().use { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw java.io.IOException(if (response.code == 404 && notFoundMessage != null) notFoundMessage else "ComicK API chyba ${response.code}: $url")
+                throw HttpStatusIOException(
+                    code = response.code,
+                    message = if (response.code == 404 && notFoundMessage != null) notFoundMessage else "ComicK API chyba ${response.code}: $url",
+                )
             }
             return JSONObject(body)
         }
@@ -821,7 +1193,7 @@ class ComicKSource @Inject constructor(
     /** Převede jeden objekt kapitoly na SChapter, nebo null pokud chybí hid. */
     private fun chapterFromJson(json: JSONObject, mangaUrl: String): SChapter? {
         val chHid = json.optString("hid").ifBlank { return null }
-        val chap  = json.optString("chap", "0")
+        val chap  = if (json.isNull("chap")) "0" else json.optString("chap", "0").ifBlank { "0" }
         // ComicK API vraci "vol"/"title" jako JSON null (ne jako chybejici klic) -
         // org.json.optString() na JSONObject.NULL vraci doslovny retezec "null",
         // proto je nutne nejdriv zkontrolovat isNull(), ne az .ifBlank {}.
@@ -893,6 +1265,12 @@ class ComicKSource @Inject constructor(
 
         /** Viz komentář u [getChapterList] - celkový strop na stránkovací smyčku. */
         const val CHAPTER_LIST_TIMEOUT_MS = 60_000L
+
+        /** Strop počtu stránek (500 × 60 = 30 000 kapitol) proti nekonečnému stránkování. */
+        const val MAX_CHAPTER_PAGES = 500
+
+        /** Velikost in-memory LRU cache `slug -> hid`. */
+        const val MAX_CACHED_HIDS = 1024
     }
 }
 

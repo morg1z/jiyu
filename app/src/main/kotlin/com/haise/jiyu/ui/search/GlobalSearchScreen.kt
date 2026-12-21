@@ -79,6 +79,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.titleGradient
+import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @Composable
 fun GlobalSearchScreen(
@@ -118,7 +119,7 @@ fun GlobalSearchScreen(
             }
             Text(
                 text = stringResource(R.string.search_title),
-                style = TextStyle(brush = titleGradient, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp),
+                style = screenTitleStyle(fontSize = 20.sp, letterSpacing = 1.sp),
                 modifier = Modifier.weight(1f).padding(start = 4.dp),
             )
             val isSaved = savedSearches.contains(inputText.trim())

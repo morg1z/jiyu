@@ -13,6 +13,14 @@ data class WebtoonSegment(
     val chapterId: String,
     val chapterName: String,
     val pages: List<String>,
+    /** Identita edice (mangaId), ze které segment pochází - detekce přechodu edice
+     *  na hranici segmentů v nekonečném čtení (JIYU-30). */
+    val editionId: String? = null,
+    /** Zobrazovaný popisek edice (název + zdroj) pro značku přechodu na hranici segmentu. */
+    val editionTitle: String? = null,
+    /** Referer hlavička zdroje tohoto segmentu - při cross-edition přechodu může mít
+     *  navazující segment jiný zdroj než aktuálně aktivní kapitola. */
+    val referer: String? = null,
 )
 
 /**

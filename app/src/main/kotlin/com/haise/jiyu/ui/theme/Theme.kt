@@ -29,6 +29,10 @@ val JiyuShapes = Shapes(
 fun JiyuTheme(
     mode: String = ThemeOption.SYSTEM,
     accentKey: String = AccentOption.VIOLET,
+    fontKey: String = UiFont.DEFAULT.key,
+    fontScale: Float = 1.0f,
+    headingFontKey: String = UiFont.SYSTEM.key,
+    glassStyle: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val resolvedMode = if (mode == ThemeOption.SYSTEM) {
@@ -42,7 +46,10 @@ fun JiyuTheme(
     // volat ho přímo v těle composable (ne přes LaunchedEffect, kde by se
     // hodnoty aplikovaly až o snímek později a colorScheme níže by na prvním
     // snímku ještě četl staré barvy).
-    applyPaletteMode(resolvedMode, accentKey)
+    applyPaletteMode(resolvedMode, accentKey, glassStyle)
+
+    // JIYU-122: context pro file-based resolution importovanych fontu (no-op pro katalog).
+    val fontContext = androidx.compose.ui.platform.LocalContext.current
 
     val colorScheme = if (isLight) {
         lightColorScheme(
@@ -74,10 +81,39 @@ fun JiyuTheme(
         )
     }
 
+    // JIYU-121: uzivatelske skalovani pisma - nasobi systemovy fontScale pres
+    // LocalDensity, takze sp jednotky v cele appce skaluji konzistentne a hit
+    // targets (v dp) zustavaji netknute - rozmery layoutu se nemeni, jen text.
+    val baseDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = if (fontScale == 1.0f) baseDensity
+        else androidx.compose.ui.unit.Density(baseDensity.density, baseDensity.fontScale * fontScale)
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity,
+    ) {
     MaterialTheme(
         colorScheme = colorScheme,
         shapes = JiyuShapes,
-        typography = JiyuTypography,
+        // JIYU-117/119: centralni font celeho UI - vymena fontu v nastaveni se
+        // projevi okamzite rekomposici (flow v MainActivity), bez restartu a bez
+        // zasahu do jednotlivych obrazovek. SYSTEM/unknown = vychozi Inter jako driv.
+        typography = run {
+            val base = typographyForKey(fontContext, fontKey) ?: JiyuTypography
+            // JIYU-123: nezavisly font nadpisu - SYSTEM znamena sdilet UI font (no-op).
+            // Merge jen title/headline rodin; body/label zustavaji v UI fontu.
+            val headingFamily = fontFamilyForKey(fontContext, headingFontKey)
+            if (headingFamily == null) base else base.copy(
+                displayLarge = base.displayLarge.copy(fontFamily = headingFamily),
+                displayMedium = base.displayMedium.copy(fontFamily = headingFamily),
+                displaySmall = base.displaySmall.copy(fontFamily = headingFamily),
+                headlineLarge = base.headlineLarge.copy(fontFamily = headingFamily),
+                headlineMedium = base.headlineMedium.copy(fontFamily = headingFamily),
+                headlineSmall = base.headlineSmall.copy(fontFamily = headingFamily),
+                titleLarge = base.titleLarge.copy(fontFamily = headingFamily),
+                titleMedium = base.titleMedium.copy(fontFamily = headingFamily),
+                titleSmall = base.titleSmall.copy(fontFamily = headingFamily),
+            )
+        },
         content = content,
     )
+    }
 }

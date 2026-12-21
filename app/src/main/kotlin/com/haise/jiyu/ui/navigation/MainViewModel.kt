@@ -14,9 +14,13 @@ import javax.inject.Inject
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val settings: SettingsRepository,
+    chapterDao: com.haise.jiyu.data.db.ChapterDao,
 ) : ViewModel() {
 
-    val newChaptersCount: StateFlow<Int> = settings.newChaptersCount
+    // JIYU-114: badge se odvozuje z per-chapter stavu seenAt (pravda v DB),
+    // ne z pocitadla v DataStore - pocitadlo driftovalo pri padu workera
+    // a neodpovidalo skutecnemu obsahu feedu.
+    val newChaptersCount: StateFlow<Int> = chapterDao.observeUnseenUpdatesCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
 
     val appMode: StateFlow<String> = settings.appMode
