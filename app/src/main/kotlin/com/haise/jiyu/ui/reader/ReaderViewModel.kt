@@ -615,6 +615,15 @@ class ReaderViewModel @Inject constructor(
     private val _translationProgress = MutableStateFlow<TranslationProgress?>(null)
     val translationProgress: StateFlow<TranslationProgress?> = _translationProgress.asStateFlow()
 
+    /**
+     * D1 - true dokud běží tichý prefetch překladu PŘÍŠTÍ kapitoly
+     * ([preloadNextChapterMangaTranslation]). Dřív neviditelný feature: uživatel u konce
+     * kapitoly nevěděl, že přechod bude seamless. UI zobrazí nenápadnou indikaci -
+     * jen informativní stav, nic interaktivního.
+     */
+    private val _nextChapterPreloading = MutableStateFlow(false)
+    val nextChapterPreloading: StateFlow<Boolean> = _nextChapterPreloading.asStateFlow()
+
     private val _translatedPages = MutableStateFlow<Map<Int, List<TranslatedBlock>>>(emptyMap())
     val translatedPages: StateFlow<Map<Int, List<TranslatedBlock>>> = _translatedPages.asStateFlow()
 
@@ -3019,14 +3028,19 @@ class ReaderViewModel @Inject constructor(
                 if (rawPages.any { it.imageUrl == "novel://text" }) return@launch // novela - viz preloadNextNovelChapter
                 val urls = rawPages.map { pageDisplayUrl(it, nextChapter.sourceId) }.filter { it.isNotBlank() }
                 if (urls.isEmpty()) return@launch
-                translateRepository.translateChapter(
-                    pages = urls,
-                    chapterId = nextChapter.id,
-                    mangaId = nextChapter.mangaId,
-                    targetLanguage = targetLanguage,
-                    sourceLanguage = sourceLanguage,
-                    sfxMode = sfxTranslationMode.value,
-                ) { _, _ -> } // jen zápis do cache, žádný viditelný UI stav pro tuhle kapitolu
+                _nextChapterPreloading.value = true
+                try {
+                    translateRepository.translateChapter(
+                        pages = urls,
+                        chapterId = nextChapter.id,
+                        mangaId = nextChapter.mangaId,
+                        targetLanguage = targetLanguage,
+                        sourceLanguage = sourceLanguage,
+                        sfxMode = sfxTranslationMode.value,
+                    ) { _, _ -> } // jen zápis do cache, žádný viditelný UI stav pro tuhle kapitolu
+                } finally {
+                    _nextChapterPreloading.value = false
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {

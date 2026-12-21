@@ -830,6 +830,7 @@
     <string name="reader_translate_ocr_progress">Reconociendo texto… %1$d/%2$d</string>
     <string name="reader_translate_all_button">Traducir todo</string>
     <string name="reader_translating_progress">Traduciendo… %1$d/%2$d</string>
+    <string name="reader_next_chapter_preloading">El siguiente capítulo ya se está traduciendo en segundo plano…</string>
     <string name="reader_translate_page_failed_retry">La traducción falló – pulsa para reintentar</string>
     <string name="reader_translate_page_no_text_retry">Sin texto detectado – pulsa para reintentar</string>
     <string name="reader_glossary_title">Glosario de traducción</string>
