@@ -36,6 +36,25 @@ object DeviceResourcePolicy {
         shouldAttemptOnDeviceModels(availableMemBytes(context), isLowMemory(context))
 
     /**
+     * Diagnostika vstupů rozhodnutí on-device modelů - validace v68/A2.1: manga-ocr
+     * v produkci evidovaně neběží (duplikace boundary znaků v cache textech = otisk
+     * ML-Kit line-merge cesty) a hlavní podezřelý je právě tenhle gate vyhodnocený
+     * pod tlakem dávkového OCR. Bez zalogovaných vstupů (availMem/lowMemory) se na
+     * zařízení nepozná, jestli gate zamítl, nebo selhalo něco jiného.
+     */
+    internal data class OnDeviceModelsDiagnosis(
+        val availableBytes: Long,
+        val lowMemory: Boolean,
+        val decision: Boolean,
+    )
+
+    internal fun diagnoseOnDeviceModels(context: Context): OnDeviceModelsDiagnosis {
+        val avail = availableMemBytes(context)
+        val low = isLowMemory(context)
+        return OnDeviceModelsDiagnosis(avail, low, shouldAttemptOnDeviceModels(avail, low))
+    }
+
+    /**
      * Má appka šetřit zdroje (úsporný režim baterie nebo málo paměti)? Čtečka pak předstahuje jen minimum stránek -
      * dopředu stažené stránky by jinak zbytečně zatěžovaly síť, baterii i paměť.
      */

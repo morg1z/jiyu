@@ -452,6 +452,28 @@ s `thought_level: "xhigh"` (extra effort).
   JPEG, recognizer vrací halucinované znaky v každém měřítku; velké glyfy
   (20px+) čte skoro bezchybně. Detection recall samotný je dobrý — ztráty
   vznikaly až ve filtrech, ne v ML Kit detekci.
+- **A2.1 forenzika: manga-ocr v produkci NEBĚŽÍ (observabilita 2026-12-21)**:
+  validační cache (snap9, mangaraw4u CSM ch.1) ukazuje systematickou duplikaci
+  boundary znaků ('ややっぱ…一番一番儲かるな' — duplikace na začátku I uprostřed
+  věty). To je otisk ML-Kit line-merge cesty (per-line fragmenty slévané s
+  překryvy), ne manga-ocr celobublinového čtení — obě cesty stripou mezery,
+  takže mezery nediskriminují, ale duplikace ano. Doplňkové důkazy: 0× tag
+  MangaOcrPipeline v 114MB logcatu (slabé — úspěch se nelogoval) a tempo
+  ~1s/strana nemožné s manga-ocr (cap 8s/bublina). Recall hole potvrzený
+  v datech: 1-5 bloků/strana vs reálná hustota, str.30 má 1 blok (validované
+  chybějící reakce うーん/そんで). Hlavní podezřelý: DeviceResourcePolicy
+  gate (availMem < 350MB) vyhodnocený PER-PAGE pod tlakem dávkového OCR —
+  souběžné bitmapy srážejí availMem a japonské stránky padají do line-merge
+  cesty. Observabilita (logcat tag OcrPath, jen DEBUG): vstupy gate
+  (availMB/lowMem/decision) per stránka + per-box outcomes japonské cesty
+  (mangaOk/mlkitFallback/vision/unread). Device validace: jedna dávková
+  kapitola japonštiny s čtením logcatu OcrPath rozhodne, jestli gate zamítá
+  (pak fix = hodnotit jednou za kapitolu / paměťové účetnictví modelů), nebo
+  selhává něco jiného. Strukturální nálepka bez ohledu na gate: vertikální
+  krátké bubliny mimo YOLO boxy nemají v japonské cestě ŽÁDNÉ pokrytí —
+  line-merge fallback existuje jen v else větvi. Kandidátní fix: slévat
+  nepokryté ML-Kit řádky i do výstupu japonské větve (recall), opatrně na
+  false positives art textu.
 - **texture_field filtr (v60)**: původní práh coverage 60% zabíjel hustou CJK
   sazbu — produkční logy OcrBlockFilter: reálné texty 54-85% coverage, ze
   4 zamítnutí vůbec žádné true-positive. Sondou změřeno, že saturující textura
