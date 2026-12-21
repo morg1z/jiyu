@@ -172,6 +172,21 @@ s `thought_level: "xhigh"` (extra effort).
   mikroskopického nečitelného zmenšení zkrátí čitelně s výpustkou (flip na originál
   zůstává). Bez odhadu nativní velikosti zůstává absolutní podlaha. Render-time
   změna — PIPELINE_VERSION bump nepotřebuje.
+- **Surfacing stavu stránek v readeru (2026-12-21)**: outcome OCR/MT se propaguje do
+  per-chapter StateFlow map v ReaderViewModelu a vykresluje jako malé chipy nad stránkou -
+  `translateFailedPages` (oranžový retry chip, outcomes bitmap_failed/engine_error/oom/
+  timeout/stall) a `translateNoTextPages` (muted info chip, outcome no_text - flaky false
+  negative na barevném artu). Pravidla: (a) chipy se ukazují AŽ nad načteným obrázkem
+  (stejný gate jako překladový overlay) - nad mrtvou/černou stránkou je translation chip
+  zavádějící šum, protože retry bez bitmapy nemůže uspět a správný signál je image error
+  UI (validace C1b dead pages); (b) `autoRetranslateOnImageReady` - dead-page self-healing:
+  jakmile se obrázek failed stránky načte, překlad se zkusí sám, ale session-once guard
+  (max 1 auto pokus/stránka/session - jinak by trvale nepřeložitelná stránka pálila
+  provider kvótu při každém odscrollování); manuální retry chipem guard nemá; (c) úspěšný
+  (re)překlad zhasíná oba flagy v putTranslatedPage; (d) prázdné výsledky se NIKDY
+  necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
+  zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
+  →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
 - **Glosářové návrhy z čtení (A1.1b, DB v58)**: lane-independent extrakce opakovaných
   neslovníkových latin tokenů z OCR zdrojového textu (GlossarySuggestionExtractor) — doplňuje

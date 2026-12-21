@@ -1109,6 +1109,28 @@ class ReaderViewModel @Inject constructor(
      * nad tuto toleranci, oprava zustane ulozena, ale nenaparuje se - konzervativni dormantni
      * degradace misto rizika nalepit cizi text na cizi bublinu.
      */
+    /**
+     * Automatický retry překladu stránky ve chvíli, kdy se její obrázek konečně načetl
+     * (edge z RetryableAsyncImage.onLoadedChange ve čtečce). Scénář dead-page z validace:
+     * bitmap load při hromadném překladu padne na přehlcené síti -> stránka označená jako
+     * failed. Čtenář na ni později dorazí, obrázek se zobrazí (síť se mezitím vzpamatovala),
+     * ale bez tohohle hooku by na ní visel retry chip a čekal na ruční klepnutí - přitom
+     * selhání nikdy nebylo chybou překladu, jen dočasně mrtvou bitmapou.
+     *
+     * Session-guard: každá stránka dostane automatický retry jen JEDNOU za session. Bez něj
+     * by trvale nepřeložitelná stránka (provider down) pálila kvótu řetězce providerů při
+     * každém návratu na stránku - image-load edge se totiž opakuje při každém recompose
+     * po odscrollnutí/vyřazení z paměťové cache. Manuální retry chipem guard nemá - vůle
+     * uživatele je silnější signál.
+     */
+    private val autoRetriedFailedPages = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    fun autoRetranslateOnImageReady(chapterId: String, pageIndex: Int) {
+        if (pageIndex !in (_translateFailedPages.value[chapterId] ?: emptySet())) return
+        if (!autoRetriedFailedPages.add("$chapterId:$pageIndex")) return
+        retranslatePage(chapterId, pageIndex)
+    }
+
     fun retranslatePage(chapterId: String, pageIndex: Int) {
         // Joby běžících/čekajících retranslatePage per chapterId (audit TR-6):
         // překlady se v TranslateRepository serializují per-chapter mutexem, takže

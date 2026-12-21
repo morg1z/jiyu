@@ -490,6 +490,7 @@ fun ReaderScreen(
                 translateFailedPages = translateFailedPages,
                 translateNoTextPages = translateNoTextPages,
                 onRetranslatePage = { chId, pageIndex -> viewModel.retranslatePage(chId, pageIndex) },
+                onImageReadyRetryFailed = { chId, pageIndex -> viewModel.autoRetranslateOnImageReady(chId, pageIndex) },
                 onPagePermanentlyFailed = { chId, pageIndex -> viewModel.onPagePermanentlyFailed(chId, pageIndex) },
                 onDeviceWarningText = if (!isApiKeyConfigured && translateMode) stringResource(R.string.reader_on_device_warning) else null,
                 pageCurlEnabled = pageCurlEnabled,

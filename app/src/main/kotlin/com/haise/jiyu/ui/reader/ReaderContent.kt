@@ -167,6 +167,9 @@ fun ReaderContent(
     translateNoTextPages: Map<String, Set<Int>> = emptyMap(),
     /** (chapterId, lokální index) -> retry překladu stránky (ReaderViewModel.retranslatePage). */
     onRetranslatePage: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
+    /** (chapterId, lokální index) -> obrázek stránky se právě načetl a stránka je failed -
+     *  auto retry překladu (viz ReaderViewModel.autoRetranslateOnImageReady). */
+    onImageReadyRetryFailed: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
     /** (chapterId, lokální index) -> stránka definitivně selhala; VM zkusí donor splice
      *  z jiného zdroje (viz ReaderViewModel.onPagePermanentlyFailed). */
     onPagePermanentlyFailed: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
@@ -338,6 +341,7 @@ fun ReaderContent(
                 translateFailedPagesByChapter = translateFailedPages,
                 translateNoTextPagesByChapter = translateNoTextPages,
                 onRetranslatePage = onRetranslatePage,
+                onImageReadyRetryFailed = onImageReadyRetryFailed,
                 onPagePermanentlyFailed = onPagePermanentlyFailed,
                 isAppendingNextChapter = webtoonAppendingNextChapter,
                 onScrollPositionChanged = { flatIdx, total ->
@@ -387,6 +391,7 @@ fun ReaderContent(
                 translateFailedPages = pagedFailed,
                 translateNoTextPages = pagedNoText,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
+                onImageReadyRetryFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onImageReadyRetryFailed(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
                 referer = referer,
                 contentEpoch = pagedEpoch,
@@ -426,6 +431,7 @@ fun ReaderContent(
                 translateFailedPages = pagedFailed,
                 translateNoTextPages = pagedNoText,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
+                onImageReadyRetryFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onImageReadyRetryFailed(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
                 referer = referer,
                 contentEpoch = pagedEpoch,
