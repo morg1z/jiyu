@@ -131,6 +131,7 @@ fun MangaReader(
     /** Ploché indexy stránek, kde překlad SELHAL (viz ReaderViewModel.translateFailedPages) -
      *  zobrazí se retry chip místo toho, aby stránka tiše vypadala jako "bez textu". */
     translateFailedPages: Set<Int> = emptySet(),
+    translateNoTextPages: Set<Int> = emptySet(),
     /** Plochý index -> retry překladu stránky (ReaderContent mapuje na chapterId+lokální). */
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
     /** Plochý index stránky, co definitivně selhala - cross-source donor splice
@@ -448,6 +449,7 @@ fun MangaReader(
                     onToggleBubbleFlip = onToggleBubbleFlip,
                     onEditBubble = onEditBubble,
                     translateFailedPages = translateFailedPages,
+                    translateNoTextPages = translateNoTextPages,
                     onRetranslatePage = onRetranslatePage,
                     onPagePermanentlyFailed = onPagePermanentlyFailed,
                     // Globalni crossfade(true) prehrava ~300ms fade i u stranek z DISK cache
@@ -476,6 +478,8 @@ fun MangaGroupContent(
     onEditBubble: (pageIndex: Int, originalText: String, currentText: String, offsetXDp: Float, offsetYDp: Float, centerX: Float, centerY: Float) -> Unit,
     /** Indexy stránek s neúspěšným překladem - retry chip (viz TranslationFailedChip). */
     translateFailedPages: Set<Int> = emptySet(),
+    /** Indexy stránek bez detekovaného textu (flaky OCR false negative) - info chip. */
+    translateNoTextPages: Set<Int> = emptySet(),
     onRetranslatePage: (pageIndex: Int) -> Unit = {},
     /** Index stránky v `pages`, co vyčerpala retry - donor splice (viz ReaderViewModel). */
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit = {},
@@ -544,6 +548,16 @@ fun MangaGroupContent(
                                 .padding(bottom = 16.dp),
                         )
                     }
+                    // no-text je slabší signál než selhání - mutually exclusive outcomes,
+                    // ale mapy jsou nezávislé, tak při kolizi vyhrává silnější fail chip.
+                    if (indices[0] in translateNoTextPages && indices[0] !in translateFailedPages) {
+                        TranslationNoTextChip(
+                            onRetry = { onRetranslatePage(indices[0]) },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -590,6 +604,14 @@ fun MangaGroupContent(
                         }
                         if (idx in translateFailedPages) {
                             TranslationFailedChip(
+                                onRetry = { onRetranslatePage(idx) },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 16.dp),
+                            )
+                        }
+                        if (idx in translateNoTextPages && idx !in translateFailedPages) {
+                            TranslationNoTextChip(
                                 onRetry = { onRetranslatePage(idx) },
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)

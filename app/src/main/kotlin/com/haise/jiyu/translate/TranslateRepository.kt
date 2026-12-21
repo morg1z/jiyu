@@ -1201,6 +1201,10 @@ class TranslateRepository @Inject constructor(
         sfxMode: SfxTranslationMode = SfxTranslationMode.DEFAULT,
         onOcrProgress: suspend (done: Int, total: Int) -> Unit = { _, _ -> },
         onPageFailed: suspend (pageIndex: Int) -> Unit = {},
+        // Stránka kde OCR čistě doběhl a nenašel ŽÁDNÝ text (outcome "no_text") - není to
+        // selhání (ty hlásí onPageFailed), ale u flaky OCR na barevném artu to často je
+        // false negative a čtenář o něm musí vědět (validace v68: 5/54 manga stran tiše).
+        onPageNoText: suspend (pageIndex: Int) -> Unit = {},
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
     ) {
         // TR-6: per-chapter mutex kolem CELE kapitoly (úvodní cache průchod + OCR
@@ -1219,7 +1223,7 @@ class TranslateRepository @Inject constructor(
             onPageReady(pageIndex, blocks)
         }
         chapterMutex(chapterId).withLock {
-            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, sfxMode, onOcrProgress, onPageFailed, teeOnPageReady)
+            translateChapterSerialized(pages, chapterId, mangaId, targetLanguage, sourceLanguage, sfxMode, onOcrProgress, onPageFailed, onPageNoText, teeOnPageReady)
         }
         // Extrakce až po úspěšném doběhnutí kapitoly (zrušený překlad nic neakumuluje - příští
         // dokončený běh posbírá znovu). runCatching: návrhy jsou best-effort nadstavba a nesmí
@@ -1249,6 +1253,7 @@ class TranslateRepository @Inject constructor(
         sfxMode: SfxTranslationMode,
         onOcrProgress: suspend (done: Int, total: Int) -> Unit,
         onPageFailed: suspend (pageIndex: Int) -> Unit,
+        onPageNoText: suspend (pageIndex: Int) -> Unit,
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
     ) {
         val translateSfx = sfxMode.translatesSfx
@@ -1449,6 +1454,11 @@ class TranslateRepository @Inject constructor(
                 // od legitimní "bez textu" liší - čtenář musí poznat, že se stránka
                 // nepřeložila CHYBOU a jde zkusit znovu, ne že tam nic není.
                 if (ocrOutcomes[pageIndex] in OCR_FAILURE_OUTCOMES) onPageFailed(pageIndex)
+                // Legitimně prázdné stránky (art-only, obálka) a flaky false-negative
+                // se outcome-samotným nerozliší - čtenář dostane informativní chip
+                // s možností retry u obou (validace: color spread stránky flip-flopují
+                // no_text/ok mezi běhy, takže retry má reálnou šanci něco najít).
+                if (ocrOutcomes[pageIndex] == "no_text") onPageNoText(pageIndex)
                 onPageReady(pageIndex, emptyList())
             }
         }

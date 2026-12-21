@@ -902,6 +902,7 @@
     <string name="reader_translate_all_button">Přeložit vše</string>
     <string name="reader_translating_progress">Překládám… %1$d/%2$d</string>
     <string name="reader_translate_page_failed_retry">Překlad selhal – zkusit znovu</string>
+    <string name="reader_translate_page_no_text_retry">Žádný text nenalezen – zkusit znovu</string>
     <string name="reader_glossary_title">Slovník překladu</string>
     <string name="reader_glossary_desc">Jména, techniky a přezdívky se přeloží vždy stejně napříč všemi kapitolami.</string>
     <string name="reader_glossary_translation_placeholder">Překlad</string>
