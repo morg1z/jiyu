@@ -194,11 +194,29 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     /** Čtečka `/{slug}/issue-{N}/{page}` - každá stránka je samostatný HTML dokument
-     * s jedním obrázkem. Počet stránek z `select[name=page_select] option` (value je
-     * plná URL, číslo stránky je text optionu; stránka 1 je base URL, 2+ jsou `/N`).
-     * Obrázek poznáme podle `/issue-` v URL (ostatní jpg na stránce jsou logo/share/covers). */
+     * s jedním obrázkem, ale web má i režim "All Pages" (`{chapterUrl}/all`, odkazovaný
+     * z `select.full-select` v čtečce): jediný dokument se všemi `img.chapter_img`
+     * (první v `src`, zbytek lazyload v `data-src`). Ověřeno proti živému webu
+     * 2026-12-21 na invincible/issue-127/all - 25 stran v jednom HTML. Primární cesta
+     * je proto `/all` (1 request místo 25-35 sekvenčních - rychlost, throttling,
+     * failure surface), per-page smyčka zůstává jako fallback.
+     *
+     * Pozn. k validaci v68 ("page URLs vrací 404, regex chytá og:image"): regex og:image
+     * nikdy nechytil (share URL nemá číselné segmenty) - živá obstarošní evidence
+     * 2026-12-21 ukazuje, že obrázky server-side hnědnou s časem od přidání issue
+     * (batman-2016: issue-163=200 vs issue-160=404, týž mechanismus v rámci jedné
+     * série; všechna čerstvě přidaná vydání z /comic-updates=200). Čerstvost je
+     * produktový účel zdroje (aktuální vydání), back-catalog rot je server-side
+     * realita neopravitelná klientem. */
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         val firstUrl = if (chapter.url.startsWith("http")) chapter.url else base + chapter.url
+        // Primární cesta: all-pages dokument. Rozdělovník stran je číslo za posledním
+        // lomítkem URL - spolehlivější než pořadí v dokumentu (lazyload data-src) a
+        // dedup proti dvojímu výskytu téhož obrázku (og/schema.org markup).
+        runCatching { getRaw("$firstUrl/all") }.getOrNull()?.let { allHtml ->
+            val allPages = parseAllPagesDocument(allHtml)
+            if (allPages.isNotEmpty()) return@withContext allPages
+        }
         val firstHtml = getRaw(firstUrl)
         val pageCount = Jsoup.parse(firstHtml, base).select("select[name=page_select] option")
             .mapNotNull { it.text().trim().toIntOrNull() }.maxOrNull() ?: 1
@@ -227,12 +245,38 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
         pages
     }
 
+    /** Rozbor all-pages dokumentu: `img.chapter_img` v pořadí dokumentu, obrázky
+     * v `src` i lazyload `data-src`. Číslo stránky se čte z koncového číselného
+     * segmentu URL (`.../47104/12.jpg` -> strana 12), výstup je seřazený podle něj
+     * a deduplikovaný - schema.org JSON-LD v hlavičce opakuje první obrázek ještě
+     * jednou a share/pinterest markup přidává další kopie, číselný klíč je jediná
+     * spolehlivá identita stránky. Oba atributy se zkoušejí v pořadí src,data-src:
+     * lazysizes placeholder (base64 nebo loading-small.gif) číselný tvar nemá, takže
+     * se přeskočí a první match je vždy reálný obrázek. */
+    private fun parseAllPagesDocument(html: String): List<Page> {
+        val doc = Jsoup.parse(html, base)
+        val byNumber = linkedMapOf<Int, String>()
+        for (img in doc.select("img.chapter_img")) {
+            for (candidate in listOf(img.attr("abs:src"), img.attr("abs:data-src"))) {
+                if (!candidate.startsWith("http")) continue
+                val number = ALL_PAGES_NUMBER.find(candidate)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+                byNumber.putIfAbsent(number, candidate)
+                break
+            }
+        }
+        return byNumber.entries.sortedBy { it.key }
+            .mapIndexed { index, entry -> Page(index = index, url = entry.value) }
+    }
+
     /** Žánrová taxonomie z navigace webu (`/{genre}-comic` cesty) - ověřeno proti
      * homepage 2026-12-15. Statický seznam: web nemá samostatný endpoint s přehledem
      * žánrů a navigace je invariantní. */
     override suspend fun getAvailableTags(): List<FilterTag> = GENRES
 
     companion object {
+        /** Koncový číselný segment URL obrázku stránky: `.../47104/12.jpg` -> 12. */
+        private val ALL_PAGES_NUMBER = Regex("""/(\d+)\.(?:jpg|jpeg|png|webp)(?:\?.*)?$""", RegexOption.IGNORE_CASE)
+
         private val GENRES = listOf(
             "action", "adventure", "anthology", "anthropomorphic", "biography",
             "comedy", "crime", "cyberpunk", "demons", "drama", "fantasy",
