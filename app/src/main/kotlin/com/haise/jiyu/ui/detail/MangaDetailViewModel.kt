@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.detail
 
+import coil.imageLoader
 import com.haise.jiyu.translate.GlossaryRepository
 import com.haise.jiyu.data.repository.MangaNotesRepository
 import kotlinx.coroutines.isActive
@@ -534,7 +535,23 @@ class MangaDetailViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 val manga = repository.getManga(chapter.mangaId) ?: return@launch
-                repository.getChapterPages(chapter.sourceId, chapter.url, manga.url)
+                val pages = repository.getChapterPages(chapter.sourceId, chapter.url, manga.url)
+                // Druhy k waterfalls collapse: prefetch prvni potrebne stranky - te, kde
+                // ctenar skoncil (continue), jinak prvni. Jen na unmetered siti - na
+                // metered se spekulativne nestahuji megabyty. URL se sestavi PRESNE jako
+                // v readeru (pageDisplayUrl logika: imageUrl > lazy encode), jinak by
+                // Coil klic nesedel a prefetch byl zbytecny.
+                if (!networkMonitor.isUnmetered) return@launch
+                if (pages.isEmpty()) return@launch
+                // prectena kapitola se typicky otevira znovu od zacatku - prefetch posledni
+                // pozice by byl zbytecny download
+                val position = if (chapter.read) 0 else chapter.lastPageRead.coerceIn(0, pages.size - 1)
+                val page = pages[position]
+                val displayUrl = com.haise.jiyu.util.LazyPageUrl.displayUrlFor(page, chapter.sourceId)
+                if (displayUrl.isBlank()) return@launch
+                appContext.imageLoader.enqueue(
+                    coil.request.ImageRequest.Builder(appContext).data(displayUrl).build(),
+                )
             }
         }
     }
