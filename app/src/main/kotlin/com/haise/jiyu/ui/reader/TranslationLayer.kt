@@ -234,6 +234,34 @@ internal fun TranslationFailedChip(onRetry: () -> Unit, modifier: Modifier = Mod
 }
 
 /**
+ * Chip "Žádný text nenalezen" pro stránky, kde OCR čistě doběhl bez nálezu (outcome no_text).
+ * Na rozdíl od [TranslationFailedChip] (chyba - oranžová) je informativní/muted - u legitimně
+ * prázdných art stránek je to jen poznámka, u flaky OCR na barevném artu (validace v68:
+ * flip-flop no_text/ok mezi běhy na color spreadech) má retry reálnou šanci text najít.
+ */
+@Composable
+internal fun TranslationNoTextChip(onRetry: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .clickable(onClick = onRetry)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.material3.Icon(
+            TablerIcons.Refresh, contentDescription = null,
+            tint = Color.White.copy(alpha = 0.55f), modifier = Modifier.size(14.dp),
+        )
+        androidx.compose.material3.Text(
+            stringResource(R.string.reader_translate_page_no_text_retry),
+            color = Color.White.copy(alpha = 0.7f), fontSize = 11.sp,
+            modifier = Modifier.padding(start = 6.dp),
+        )
+    }
+}
+
+/**
  * Vrstva všech (ne-SFX) přeložených bublin jedné stránky - jediné místo, odkud se volá
  * [TranslationOverlay], ať pro manga (MangaReader v ReaderPager.kt) nebo webtoon
  * (WebtoonPage ve WebtoonReader.kt) mód.

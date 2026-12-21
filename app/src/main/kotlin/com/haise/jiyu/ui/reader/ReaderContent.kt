@@ -164,6 +164,7 @@ fun ReaderContent(
      *  ReaderViewModel.translateFailedPages). Paged proud se projektuje flattenem
      *  jako translatedPages; webtoon si chapterId řeší per segment. */
     translateFailedPages: Map<String, Set<Int>> = emptyMap(),
+    translateNoTextPages: Map<String, Set<Int>> = emptyMap(),
     /** (chapterId, lokální index) -> retry překladu stránky (ReaderViewModel.retranslatePage). */
     onRetranslatePage: (chapterId: String, pageIndex: Int) -> Unit = { _, _ -> },
     /** (chapterId, lokální index) -> stránka definitivně selhala; VM zkusí donor splice
@@ -269,6 +270,13 @@ fun ReaderContent(
                 flattenFailedPages(translateFailedPages, webtoonSegments)
             }
         } else translateFailedPages[pagedChapterId] ?: emptySet()
+        // Stejný flatten pro no-text stránky - sdílí generickou flattenFailedPages
+        // (je parametrizovaná jen mapou, ne sémantikou).
+        val pagedNoText = if (useInfinitePaged) {
+            remember(translateNoTextPages, webtoonSegments) {
+                flattenFailedPages(translateNoTextPages, webtoonSegments)
+            }
+        } else translateNoTextPages[pagedChapterId] ?: emptySet()
         // Flip klice "$page:$bubble" premapovane na plochy index - jinak by se
         // lokalni indexy opakujici se v kazde kapitole krizily mezi segmenty.
         val pagedFlipped = if (useInfinitePaged) {
@@ -328,6 +336,7 @@ fun ReaderContent(
                 onToggleBubbleFlip = onToggleBubbleFlip,
                 onEditBubble = onEditBubble,
                 translateFailedPagesByChapter = translateFailedPages,
+                translateNoTextPagesByChapter = translateNoTextPages,
                 onRetranslatePage = onRetranslatePage,
                 onPagePermanentlyFailed = onPagePermanentlyFailed,
                 isAppendingNextChapter = webtoonAppendingNextChapter,
@@ -376,6 +385,7 @@ fun ReaderContent(
                 onToggleBubbleFlip = { pi, bi -> val (cid, li) = pagedLocateChapter(pi); onToggleBubbleFlip(cid, li, bi) },
                 onEditBubble = { pi, ot, ct, x, y, cx, cy -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y, cx, cy) },
                 translateFailedPages = pagedFailed,
+                translateNoTextPages = pagedNoText,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
                 referer = referer,
@@ -414,6 +424,7 @@ fun ReaderContent(
                 onToggleBubbleFlip = { pi, bi -> val (cid, li) = pagedLocateChapter(pi); onToggleBubbleFlip(cid, li, bi) },
                 onEditBubble = { pi, ot, ct, x, y, cx, cy -> val (cid, li) = pagedLocateChapter(pi); onEditBubble(cid, li, ot, ct, x, y, cx, cy) },
                 translateFailedPages = pagedFailed,
+                translateNoTextPages = pagedNoText,
                 onRetranslatePage = { pi -> val (cid, li) = pagedLocateChapter(pi); onRetranslatePage(cid, li) },
                 onPagePermanentlyFailed = { pi -> val (cid, li) = pagedLocateChapter(pi); onPagePermanentlyFailed(cid, li) },
                 referer = referer,

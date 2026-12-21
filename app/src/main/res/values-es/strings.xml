@@ -831,6 +831,7 @@
     <string name="reader_translate_all_button">Traducir todo</string>
     <string name="reader_translating_progress">Traduciendo… %1$d/%2$d</string>
     <string name="reader_translate_page_failed_retry">La traducción falló – pulsa para reintentar</string>
+    <string name="reader_translate_page_no_text_retry">Sin texto detectado – pulsa para reintentar</string>
     <string name="reader_glossary_title">Glosario de traducción</string>
     <string name="reader_glossary_desc">Los nombres, técnicas y apodos siempre se traducirán igual en todos los capítulos.</string>
     <string name="reader_glossary_translation_placeholder">Traducción</string>
