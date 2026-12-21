@@ -245,6 +245,20 @@ s `thought_level: "xhigh"` (extra effort).
   Strukturální fix zatím nenasazen - rozlišit legit jméno od echo šumu bez kontextu
   nelze (Sakura→Sakura je distance-0 a JE legitimní); forenzní hook pro device data
   existuje: `lintFlaggedTokens` v translation.jsonl.
+- **Automatický OCR retry no_text stran s jinými parametry (A1.2c, validace v68 M7)**:
+  barevné color-spread stránky mangy dávaly flaky no_text (jeden běh nic, druhý bubbles=3/5).
+  Zdroje nestability: detekční slepota (stylizovaný lettering na pestrém podkladu pod
+  YOLO prahem) + timeout race (modely deterministické, stránkový budget ne). Retry gate
+  v OcrNoTextRetry: jen no_text BAREVNÝCH stran (saturační mřížka 16x16, B/W art-only
+  stránky jsou legitimní obsah - retry by platil CPU naprázdno) a timeout s prázdným
+  partial bez ohledu na barvu (nedokončená práce ≠ absence textu; teplé modely druhý
+  průchod zrychlí). Parametry retry: YOLO conf 0.25→0.12 + upscale 1.5x pod pixelovým
+  stropem 12MP (souřadnice relativní = upscale transparentní). První průchod beze změny
+  → cache konzistentní, PIPELINE bump NENÍ potřeba (no_text se nikdy necachovalo, retry
+  jen doplňuje nové záznamy). POZOR api design: yoloConfThreshold v recognize() stojí
+  záměrně PŘED onPartial - trailing lambda se váže na poslední parametr, mock stuby
+  v testech potřebují 5 any(). isColorfulPage/retryBitmap jsou totalní funkce (horká
+  cesta dávky - výjimka by přes runOrderedWorkerPool zabila sibling workery).
 - **Restaurace celovětní ztráty diakritiky (v72, validace v68 comics str.46)**: GT občas
   vrátí překlad systematicky bez české diakritiky („PRACE" za „PRÁCE", „ZAMESTNANCE" za
   „ZAMĚSTNANCE") a slovníkový lint je slepý - frekvenční slovník z OpenSubtitles obsahuje

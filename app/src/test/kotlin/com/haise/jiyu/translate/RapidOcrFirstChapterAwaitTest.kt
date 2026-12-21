@@ -63,7 +63,7 @@ class RapidOcrFirstChapterAwaitTest {
             }
         }
         val ocr = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } returns listOf(rawBlock)
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } returns listOf(rawBlock)
         }
         val loader = mockk<PageBitmapLoader>().also {
             coEvery { it.load(any()) } returns mockk<Bitmap>()
@@ -269,7 +269,7 @@ class RapidOcrFirstChapterAwaitTest {
             }
         }
         val ocr = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } answers {
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } answers {
                 events += "ocr-start"
                 listOf(rawBlock)
             }

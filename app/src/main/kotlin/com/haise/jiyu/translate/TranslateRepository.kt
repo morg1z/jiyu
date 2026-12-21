@@ -752,8 +752,12 @@ class TranslateRepository @Inject constructor(
         // First-chapter race - viz translateChapterSerialized. Záměrně PŘED stránkovým
         // timeoutem: čekání na download by jinak sežralo budget samotného OCR.
         awaitRapidOcrModelIfUseful(sourceLanguage)
-        val rawBlocks = withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
-            val bitmap = pageBitmapLoader.load(pageUrl)
+        // Bitmapa se zachovává i vně timeout bloku - prázdný výsledek (no_text/timeout)
+        // může chytit automatický retry s jinými OCR parametry (validace v68 M7/A1.2c,
+        // viz [OcrNoTextRetry]).
+        var pageBitmap: android.graphics.Bitmap? = null
+        val firstPass = withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
+            val bitmap = pageBitmapLoader.load(pageUrl).also { pageBitmap = it }
             if (bitmap == null) {
                 ocrOutcome = "bitmap_failed"
                 emptyList()
@@ -782,6 +786,48 @@ class TranslateRepository @Inject constructor(
                 }
             }
         } ?: partial.get().also { if (it.isNotEmpty()) ocrOutcome = "partial" }
+        // Retry s jinými parametry (snížený YOLO práh + upscale) - gate v [OcrNoTextRetry]:
+        // jen no_text barevných stran a timeout s prázdným partial. První průchod se
+        // nemění, cache tedy zůstává konzistentní (no_text se nikdy necachuje).
+        val rawBlocks = if (
+            firstPass.isEmpty() &&
+            OcrNoTextRetry.shouldRetry(ocrOutcome, pageBitmap != null) { pageBitmap?.let { OcrNoTextRetry.isColorfulPage(it) } == true }
+        ) {
+            val bmp = pageBitmap!!
+            val retryInput = OcrNoTextRetry.retryBitmap(bmp)
+            val retried = try {
+                withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
+                    try {
+                        ocrEngine.recognize(
+                            retryInput,
+                            sourceLanguage,
+                            visionOcrFallbackFor(visionOcrBudget),
+                            yoloConfThreshold = OcrNoTextRetry.RETRY_YOLO_CONF,
+                        ) {
+                            partial.set(it)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: OutOfMemoryError) {
+                        e.report("translate:ocr:oom")
+                        emptyList()
+                    } catch (e: Exception) {
+                        e.report("translate:ocr:retry")
+                        emptyList()
+                    }
+                } ?: partial.get()
+            } finally {
+                if (retryInput !== bmp) retryInput.recycle()
+            }
+            if (retried.isNotEmpty()) {
+                ocrOutcome = "retry_ok"
+                retried
+            } else {
+                firstPass
+            }
+        } else {
+            firstPass
+        }
         if (rawBlocks.isEmpty()) {
             TranslationDiagnostics.recordPage(context, chapterId, pageIndex, targetLanguage, emptyList(), emptyList(), note = "ocr_$ocrOutcome")
             return emptyList()
@@ -1373,11 +1419,12 @@ class TranslateRepository @Inject constructor(
             // plni pres onPartial sink; pri timeoutu stranky z ni poskladame
             // castecny vysledek misto "bez textu" (audit OCR-3).
             val partial = AtomicReference<List<RawTextBlock>>(emptyList())
-            val raw = try {
+            var pageBitmap: android.graphics.Bitmap? = null
+            val rawFirst = try {
                 ocrOutcome = "bitmap_failed"
                 val bitmap = withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
                     pageBitmapLoader.load(pages[pageIndex])
-                }
+                }.also { pageBitmap = it }
                 if (bitmap == null) {
                     emptyList()
                 } else {
@@ -1420,6 +1467,48 @@ class TranslateRepository @Inject constructor(
                 e.report("translate:ocr:load")
                 ocrOutcome = "bitmap_error"
                 emptyList()
+            }
+            // Retry prázdných stran s jinými OCR parametry (validace v68 M7/A1.2c) -
+            // stejný gate jako interaktivní cesta, viz [OcrNoTextRetry]. Cena je jeden
+            // navýšený průchod jen u stránek, které by jinak skončily zcela bez textu.
+            val raw = if (
+                rawFirst.isEmpty() &&
+                OcrNoTextRetry.shouldRetry(ocrOutcome, pageBitmap != null) { pageBitmap?.let { OcrNoTextRetry.isColorfulPage(it) } == true }
+            ) {
+                val bmp = pageBitmap!!
+                val retryInput = OcrNoTextRetry.retryBitmap(bmp)
+                val retried = try {
+                    withTimeoutOrNull(PAGE_OCR_TIMEOUT_MILLIS) {
+                        try {
+                            ocrEngine.recognize(
+                                retryInput,
+                                sourceLanguage,
+                                visionOcrFallbackFor(visionOcrBudget),
+                                yoloConfThreshold = OcrNoTextRetry.RETRY_YOLO_CONF,
+                            ) {
+                                partial.set(it)
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: OutOfMemoryError) {
+                            e.report("translate:ocr:oom")
+                            emptyList()
+                        } catch (e: Exception) {
+                            e.report("translate:ocr:retry")
+                            emptyList()
+                        }
+                    } ?: partial.get()
+                } finally {
+                    if (retryInput !== bmp) retryInput.recycle()
+                }
+                if (retried.isNotEmpty()) {
+                    ocrOutcome = "retry_ok"
+                    retried
+                } else {
+                    rawFirst
+                }
+            } else {
+                rawFirst
             }
             // TOC/titulní stránky se nepřekládají (viz isDenseTextPage u
             // translatePage) - jen by spotřebovaly volání a dostaly šedé patche.
