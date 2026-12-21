@@ -2952,8 +2952,17 @@ class TranslateRepository @Inject constructor(
          *   (4) vision eskalace nově triggeruje pro inverted-provenance CJK bloky
          *   do 55px glyph pitch a pro kanu v nejaponském textu (přímý důkaz
          *   halucinace - produkce "赋凭借一己之カ成"). OCR výstupy se mění → invalidace.
+         * v69: glosářová placeholder substituce v MT lanes (Google Web + ML Kit) -
+         *   case-sensitive shoda nikdy nevstřelila pro all-caps lettering ("POCHITA"
+         *   vs uložené "Pochita"), takže GT/ML Kit pojmy překládaly jako běžná slova
+         *   - produkční POPOCHITA/BOCHITĚ/DEDENJI, TRAUMEREI→"traumatizující",
+         *   LIGHT BEARER→"lehký bobr" (validace v68, U1). LLM lane měla tentýž fix
+         *   dřív, pro MT se neportnul. Substituce je nově case-insensitive a sdílená
+         *   v [MtGlossaryPlaceholders]; restore je tolerantní na case/space mutace
+         *   tokenu, které MT engine produkčně dělá. Změna překladových výstupů
+         *   → invalidace.
          */
-        internal const val PIPELINE_VERSION = 68
+        internal const val PIPELINE_VERSION = 69
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
