@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -381,6 +382,23 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setAutoDeleteDelayDays(days: Int) =
         dataStore.edit { it[SettingsKeys.AUTO_DELETE_DELAY_DAYS] = days }
+
+    /**
+     * Explicitní opt-out automatické obnovy překladu kapitoly (A1.4). Zapisuje se JEN
+     * když uživatel překlad v čtečce vědomě vypnul - samotná existence cache překladu je
+     * pozitivní důkaz záměru (uživatel ho někdy zapnul), takže pozitivní stav se neukládá.
+     * Při `false` se klíč rovnou smaže, ať úložiště neroste.
+     */
+    suspend fun setChapterTranslateDisabled(chapterId: String, disabled: Boolean) =
+        dataStore.edit {
+            val key = booleanPreferencesKey("chapter_translate_disabled_" + chapterId)
+            if (disabled) it[key] = true else it.remove(key)
+        }
+
+    suspend fun isChapterTranslateDisabled(chapterId: String): Boolean =
+        dataStore.data.map {
+            it[booleanPreferencesKey("chapter_translate_disabled_" + chapterId)] ?: false
+        }.first()
 
     suspend fun setTargetLanguage(lang: String) =
         dataStore.edit { it[SettingsKeys.TARGET_LANGUAGE] = lang }

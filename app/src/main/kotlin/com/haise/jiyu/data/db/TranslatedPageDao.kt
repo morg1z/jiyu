@@ -17,6 +17,26 @@ interface TranslatedPageDao {
     @Query("SELECT COUNT(*) FROM translated_page")
     suspend fun count(): Int
 
+    /** Existuje pro kapitolu aspoň jedna zkasírovaná přeložená stránka v daném jazykovém
+     *  páru a aktuální PIPELINE_VERSION? Slouží obnově translateMode po reopenu (A1.4) -
+     *  překlad se obnoví jen když je co zobrazit, jinak by reopen tiše pálil kvótu za
+     *  retranslaci něčeho, co uživatel před týdny zapnul v jiné pipeline erře.
+     *  [langVersionSuffix] je tvaru "::$sourceLanguage::$targetLanguage::v$PIPELINE_VERSION"
+     *  (viz pageCacheKey) - sedí na konec klíče v nesfx variantě; sfx varianta končí "::sfx".
+     *  Prefix match přes substr místo LIKE - chapterId obsahuje URL s %/_ (viz relinkChapter). */
+    @Query(
+        """
+        SELECT COUNT(*) FROM translated_page
+        WHERE substr(id, 1, length(:chapterId) + 2) = :chapterId || '::'
+          AND (
+            substr(id, -length(:langVersionSuffix)) = :langVersionSuffix
+            OR substr(id, -length(:langVersionSuffix || '::sfx')) = :langVersionSuffix || '::sfx'
+          )
+        LIMIT 1
+        """
+    )
+    suspend fun countForChapterLanguage(chapterId: String, langVersionSuffix: String): Int
+
     @Query("DELETE FROM translated_page")
     suspend fun deleteAll()
 
