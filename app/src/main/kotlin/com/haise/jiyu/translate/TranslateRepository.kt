@@ -3107,8 +3107,17 @@ class TranslateRepository @Inject constructor(
          *   překládány. Titulky bez klíčových slov (merged mixed-scale bloky) a
          *   contents stránky zůstávají zdokumentovaný residuál. Změna překladových
          *   výstupů → invalidace.
+         * v75: digit-dominance exemption dlaždicové watermark detekce - validace v68
+         *   (U3/C2, Chainsaw Man EN ch.1 str.5): stránka počítání dluhu nese několik
+         *   částek s OCR záměnou 0->O („1,200,00o", „300,00O", „...38,040,000 YEN."),
+         *   záměnná normalizace číslice→písmeno je zkolabovala do vzájemných
+         *   podposloupností s dírami („EOOOOO" ⊂ „EBOAOOOOOYEN") a shluk 3+ se označil
+         *   za dlaždicový vodoznak - číselné bubliny se nikdy nepřeložily. Dlaždicovaný
+         *   vodoznak je vždy textový název/doména; číslicemi dominovaný opakovaný obsah
+         *   jsou data (částky, míry). Reprodukce page-level celé produkční stránky
+         *   v BubbleClassifierTest. Změna klasifikace → invalidace (SFX se cachuje).
          */
-        internal const val PIPELINE_VERSION = 74
+        internal const val PIPELINE_VERSION = 75
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
