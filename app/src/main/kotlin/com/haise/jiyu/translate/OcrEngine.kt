@@ -553,6 +553,17 @@ class OcrEngine @Inject constructor(
         language: String = "Japanese",
         visionOcrFallback: (suspend (Bitmap) -> String?)? = null,
         /**
+         * Override YOLO confidence prahu pro detekci bublin - null = výchozí (0.25).
+         * Retry průchod stránek ocr_no_text (validace v68 M7: barevné color-spread
+         * stránky manga ch.1 pg2-3 flaky no_text) běží se sníženým prahem - stylizovaný
+         * lettering na pestrém podkladu detektor hodnotí nejistě a defaultní práh ho
+         * zahodí dřív, než ho manga-ocr vůbec zkusí přečíst. První průchod se nemění,
+         * takže cache existujících stránek zůstává konzistentní. POZOR: záměrně stojí
+         * PŘED [onPartial] - trailing lambda volajících se váže na poslední parametr
+         * a existující call-sitey by se jinak tiše rozbily.
+         */
+        yoloConfThreshold: Float? = null,
+        /**
          * Průběžně dostává nejlepší dosud rozpoznanou podobu stránky - voláno po každé
          * dokončené japonské bublině a po merge řádků. TranslateRepository z ní při
          * timeoutu stránky poskládá částečný výsledek, místo aby 40s rozpoznané práce
@@ -646,7 +657,9 @@ class OcrEngine @Inject constructor(
         // ML-Kit-line-merge cestu jako ostatní jazyky (bez YOLO korekce, protože není co sdílet).
         val onDeviceModelsOk = DeviceResourcePolicy.shouldAttemptOnDeviceModels(context)
         val yoloBoxes = if (onDeviceModelsOk) {
-            detectWithTallImageSlicing(bitmap) { slice -> bubbleBoxDetector.detect(slice) }
+            detectWithTallImageSlicing(bitmap) { slice ->
+                bubbleBoxDetector.detect(slice, confThreshold = yoloConfThreshold ?: 0.25f)
+            }
         } else {
             emptyList()
         }

@@ -105,7 +105,7 @@ class OcrResilienceTest {
     @Test
     fun `OCR-2 - OutOfMemoryError z recognize vrati prazdnou stranku misto crashu`() = runTest {
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } throws OutOfMemoryError("test OOM")
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } throws OutOfMemoryError("test OOM")
         }
         // Bez catch (e: OutOfMemoryError) by Error proletěl přes catch (e: Exception)
         // až do korutiny volajícího - tady se má chovat jako tiše selhavší stránka.
@@ -119,7 +119,7 @@ class OcrResilienceTest {
     fun `OCR-2 - OutOfMemoryError v translateChapter nezabije sourozeneckou stranku`() = runTest {
         val oomThrown = AtomicBoolean(false)
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } coAnswers {
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } coAnswers {
                 // První stránka hodí OOM; ostatní stránky musí doběhnout - dřív by Error
                 // přes coroutineScope zabil celou sourozeneckou dávku.
                 if (oomThrown.getAndSet(true)) listOf(rawBlock) else throw OutOfMemoryError("test OOM")
@@ -137,10 +137,10 @@ class OcrResilienceTest {
     @Test
     fun `OCR-3 - castecny vysledek prezije strankovy timeout`() = runTest {
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } coAnswers {
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } coAnswers {
                 // Nejprv hlásí dokončenou bublinu, pak "nativní práce" visí donekonečna -
                 // stránkový timeout (virtuálně 40 s) ji zruší, ale blok musí zůstat.
-                arg<(List<RawTextBlock>) -> Unit>(3).invoke(listOf(rawBlock))
+                arg<(List<RawTextBlock>) -> Unit>(4).invoke(listOf(rawBlock))
                 awaitCancellation()
             }
         }
@@ -165,7 +165,7 @@ class OcrResilienceTest {
             }
         }
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } coAnswers {
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } coAnswers {
                 gate.await() // visí, dokud test neskočí - simuluje pomalé OCR
                 listOf(rawBlock)
             }
@@ -200,7 +200,7 @@ class OcrResilienceTest {
         // které by čekaly déle než 90 s, skončí jako "permit_timeout" - ale kapitola
         // se MUSÍ dokončit, ne viset na 0/N.
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } coAnswers {
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } coAnswers {
                 awaitCancellation()
             }
         }
