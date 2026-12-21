@@ -5,6 +5,9 @@ on:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+  # Rucni spusteni z Actions zalozky - jedina cesta, jak dostat instrumented
+  # suite na masteru po zmercovani PR (viz podminka jobu niz).
+  workflow_dispatch:
 
 # Nejnižší potřebná práva pro GITHUB_TOKEN; checks: write potřebuje jen dorny/test-reporter.
 permissions:
@@ -106,6 +109,15 @@ jobs:
           fail-on-error: false
 
   instrumented-tests:
+    # Instrumented suite NEBEZI na push do masteru - PR checky jedou na merge-preview
+    # refs/pull/N/merge, coz je byte-identicky obsah, ktery do masteru zmercuje, takze
+    # master run je redundantni kopie. Mereno 2026-12-21: job 24min z billable kvoty
+    # (2000min/mes u private repa) a kazdy merge push tak pali ~36min navic za nulovou
+    # informaci - vlna 10 PRs za den = ~360min, tj. 18% mesicni kvoty za redundanci.
+    # Unit test job (13min) na pushu zustava jako levna integracni kontrola semanticke
+    # kolize mezi zmercovanymi PRs. Plna verifikace masteru: Actions -> workflow
+    # spustit rucne (workflow_dispatch), nebo instrumented probehne na kazdem PR.
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
