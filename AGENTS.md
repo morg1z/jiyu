@@ -182,6 +182,14 @@ s `thought_level: "xhigh"` (extra effort).
   `assets/en_wordlist_full.txt` (76k tvarů; 20k frekvenční slovník nestačí).
   Stripuje i okrajové pipe/lomítko artefakty z OCR tahů obrysu ('|烈焰妖狐') —
   používá se v GT i ML Kit tieru (v58).
+- **Cenzurované tokeny v MT lanes (v70)**: hvězdičková cenzura je tištěná v originále
+  (appka ji věrně zachovává, žádné odcenzurování), ale token rozloží GT překlad celé
+  věty — validace v68: "THAT SLIMY SON OF A B****"→"TEN ŠTÍHLÝ SYN" (zbytek zahozen).
+  `CensorTokens` extrahuje tokeny (letter+asterisk běhy s 2+ hvězdičkami; markdown
+  emphasis "**bold**" odfiltrovaný, čisté "****" placeholderované) a MT lanes je slévají
+  do glosářové mapy jako identity záznamy — projdou placeholder infrastrukturou
+  ([MtGlossaryPlaceholders]) bez vlastního restore kódu: věta přežije intaktní a
+  hvězdičková forma se po překladu vrátí. Lint tokeny ignoruje (1 písmeno < práh 3).
 - Versálkový vstup se lowercasuje před GT (slang/idiomy), český lint zahazuje
   podezřelé výstupy (1/3+ tokenů mimo slovník) — u krátkých textů citlivé.
 - mergeNearbyLines: split proplatených výškových clusterů (drama stránky),
