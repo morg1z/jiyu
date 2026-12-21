@@ -2481,6 +2481,16 @@ class TranslateRepository @Inject constructor(
         return (migrated ?: raw).withManualEdits(chapterId, pageIndex, targetLanguage)
     }
 
+    /**
+     * Má kapitola v cache aspoň jednu přeloženou stránku pro aktuální pár jazyků a
+     * PIPELINE_VERSION? Gate pro obnovu translateMode po reopenu readeru (A1.4) - viz
+     * ReaderViewModel.maybeRestoreTranslateMode.
+     */
+    suspend fun hasCachedChapterTranslation(chapterId: String, targetLanguage: String, sourceLanguage: String): Boolean {
+        val suffix = "::" + sourceLanguage + "::" + targetLanguage + "::v" + PIPELINE_VERSION
+        return dao.countForChapterLanguage(chapterId, suffix) > 0
+    }
+
     private fun cacheId(
         chapterId: String,
         pageIndex: Int,
