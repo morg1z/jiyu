@@ -62,7 +62,7 @@ class ProviderResponseGuardsTest {
             coEvery { it.getProtectedEntries(any(), any()) } returns emptyList()
         }
         val ocrEngine = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } returns listOf(
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } returns listOf(
                 speechBlock("FIRST SENTENCE HERE.", 0.10f),
                 speechBlock("SECOND SENTENCE HERE.", 0.40f),
             )

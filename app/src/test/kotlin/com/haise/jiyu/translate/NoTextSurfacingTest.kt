@@ -75,7 +75,7 @@ class NoTextSurfacingTest {
     fun `stranka kde OCR nic nenasel hlasi onPageNoText a ne onPageFailed`() = runTest {
         val bitmap = mockk<Bitmap>()
         val ocr = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } returns emptyList()
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } returns emptyList()
         }
         val loader = mockk<PageBitmapLoader>().also {
             coEvery { it.load(any()) } returns bitmap
@@ -98,7 +98,7 @@ class NoTextSurfacingTest {
     @Test
     fun `mrtva bitmapa hlasi onPageFailed a ne onPageNoText`() = runTest {
         val ocr = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } returns listOf(rawBlock)
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } returns listOf(rawBlock)
         }
         val loader = mockk<PageBitmapLoader>().also {
             coEvery { it.load(any()) } returns null
@@ -122,7 +122,7 @@ class NoTextSurfacingTest {
     fun `stranka s textem nehlasi ani noText ani failed`() = runTest {
         val bitmap = mockk<Bitmap>()
         val ocr = mockk<OcrEngine>().also {
-            coEvery { it.recognize(any(), any(), any(), any()) } returns listOf(rawBlock)
+            coEvery { it.recognize(any(), any(), any(), any(), any()) } returns listOf(rawBlock)
         }
         val loader = mockk<PageBitmapLoader>().also {
             coEvery { it.load(any()) } returns bitmap
