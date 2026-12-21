@@ -657,6 +657,11 @@ class ReaderViewModel @Inject constructor(
     private val _translateFailedPages = MutableStateFlow<Map<String, Set<Int>>>(emptyMap())
     val translateFailedPages: StateFlow<Map<String, Set<Int>>> = _translateFailedPages.asStateFlow()
 
+    /** Stránky, kde OCR čistě doběhl bez nálezu textu (viz TranslateRepository.onPageNoText) -
+     *  informativní chip, ne retry-error (ale retry u flaky OCR má smysl). */
+    private val _translateNoTextPages = MutableStateFlow<Map<String, Set<Int>>>(emptyMap())
+    val translateNoTextPages: StateFlow<Map<String, Set<Int>>> = _translateNoTextPages.asStateFlow()
+
     /** Označí stránku kapitoly jako neúspěšně přeloženou - viz [_translateFailedPages]. */
     private fun markTranslatePageFailed(chapterId: String, pageIndex: Int) {
         // update{} = atomicky read-modify-write: tyto funkce volaji i korutiny na
@@ -664,6 +669,13 @@ class ReaderViewModel @Inject constructor(
         // zatimco jine zapisy jedou na Main - `value = value + x` by se dva kroky
         // mohl prolozit a jeden zapis prepsat druhy (audit #6).
         _translateFailedPages.update { m ->
+            m + (chapterId to ((m[chapterId] ?: emptySet()) + pageIndex))
+        }
+    }
+
+    /** Označí stránku jako "bez detekovaného textu" - viz [_translateNoTextPages]. */
+    private fun markTranslatePageNoText(chapterId: String, pageIndex: Int) {
+        _translateNoTextPages.update { m ->
             m + (chapterId to ((m[chapterId] ?: emptySet()) + pageIndex))
         }
     }
@@ -706,6 +718,11 @@ class ReaderViewModel @Inject constructor(
         _translateFailedPages.update { m ->
             val failed = m[chapterId] ?: return@update m
             if (pageIndex !in failed) m else m + (chapterId to failed - pageIndex)
+        }
+        // Stejně zhasne no-text chip - stránka nakonec text má (flaky OCR se trefil).
+        _translateNoTextPages.update { m ->
+            val noText = m[chapterId] ?: return@update m
+            if (pageIndex !in noText) m else m + (chapterId to noText - pageIndex)
         }
         _translatedPagesByChapter.update { byChapter ->
             val forChapter = (byChapter[chapterId] ?: emptyMap()) + (pageIndex to blocks)
@@ -3263,6 +3280,7 @@ class ReaderViewModel @Inject constructor(
                         }
                     },
                     onPageFailed = { pageIndex -> markTranslatePageFailed(chapterId, pageIndex) },
+                    onPageNoText = { pageIndex -> markTranslatePageNoText(chapterId, pageIndex) },
                 ) { pageIndex, blocks ->
                     putTranslatedPage(chapterId, pageIndex, blocks)
                     if (emittedPages.add(pageIndex)) done++
@@ -3346,6 +3364,7 @@ class ReaderViewModel @Inject constructor(
                         }
                     },
                     onPageFailed = { pageIndex -> markTranslatePageFailed(chapterId, pageIndex) },
+                    onPageNoText = { pageIndex -> markTranslatePageNoText(chapterId, pageIndex) },
                 ) { pageIndex, blocks ->
                     putTranslatedPage(chapterId, pageIndex, blocks)
                     if (emittedPages.add(pageIndex)) done++

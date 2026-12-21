@@ -83,6 +83,7 @@ fun ReaderScreen(
     val translatedPages     by viewModel.translatedPages.collectAsStateWithLifecycle()
     val translatedPagesByChapter by viewModel.translatedPagesByChapter.collectAsStateWithLifecycle()
     val translateFailedPages by viewModel.translateFailedPages.collectAsStateWithLifecycle()
+    val translateNoTextPages by viewModel.translateNoTextPages.collectAsStateWithLifecycle()
     val batchTranslating    by viewModel.batchTranslating.collectAsStateWithLifecycle()
     val batchProgress       by viewModel.batchProgress.collectAsStateWithLifecycle()
     val showOriginal        by viewModel.showOriginal.collectAsStateWithLifecycle()
@@ -487,6 +488,7 @@ fun ReaderScreen(
                     bubbleEdit = BubbleEditState(chId, pageIndex, originalText, currentText, offsetXDp, offsetYDp, centerX, centerY)
                 },
                 translateFailedPages = translateFailedPages,
+                translateNoTextPages = translateNoTextPages,
                 onRetranslatePage = { chId, pageIndex -> viewModel.retranslatePage(chId, pageIndex) },
                 onPagePermanentlyFailed = { chId, pageIndex -> viewModel.onPagePermanentlyFailed(chId, pageIndex) },
                 onDeviceWarningText = if (!isApiKeyConfigured && translateMode) stringResource(R.string.reader_on_device_warning) else null,
