@@ -99,6 +99,23 @@ class ComicHubFreeSourceTest {
         </body></html>
     """.trimIndent()
 
+    // all-pages dokument podle živého probu 2026-12-21 (invincible/issue-127/all):
+    // první strana v src, zbytek lazyload v data-src se src=loading placeholder;
+    // schema.org markup v hlavičce opakuje první obrázek (dedup test)
+    private fun allPagesHtml(slugPath: String, pages: Int) = buildString {
+        append("<html><head>")
+        append("<script type=\"application/ld+json\">{\"image\":\"https://comichubfree.com/$slugPath/294789/1.jpg\"}</script>")
+        append("</head><body>")
+        for (p in 1..pages) {
+            if (p == 1) {
+                append("<img class=\"chapter_img\" src=\"https://comichubfree.com/$slugPath/294789/1.jpg\" alt=\"page 1\">")
+            } else {
+                append("<img class=\"chapter_img lazyload\" src=\"https://comichubfree.com/images/site/loading-small.gif\" data-src=\"https://comichubfree.com/$slugPath/294789/$p.jpg\" alt=\"page $p\">")
+            }
+        }
+        append("</body></html>")
+    }
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -118,6 +135,11 @@ class ComicHubFreeSourceTest {
                     }
                     path == "/absolute-superman/issue-1" -> MockResponse().setBody(
                         readerHtml("absolute-superman/issue-1", 3, withImage = true)
+                    )
+                    // issue-2 má /all dokument - primární cesta; issue-1 /all nemá
+                    // (404 z else větve) a slouží jako test per-page fallbacku
+                    path == "/absolute-superman/issue-2/all" -> MockResponse().setBody(
+                        allPagesHtml("absolute-superman/issue-2", 5)
                     )
                     path.matches(Regex("/357/full/\\d+")) -> {
                         val p = path.removePrefix("/357/full/").toInt()
@@ -211,6 +233,30 @@ class ComicHubFreeSourceTest {
         assertEquals("https://comichubfree.com/absolute-superman/issue-1/294789/3.jpg", pages[2].url)
         // share/logo obrázky se nesmí zamést mezi stránky
         assertTrue(pages.none { it.url.contains("images/site") })
+    }
+
+    @Test
+    fun `getPageList prefers all-pages document in single request`() = runTest {
+        val manga = source.getPopular(1).first()
+        val chapter = source.getChapterList(manga).first { it.url.endsWith("issue-2") }
+        val pages = source.getPageList(chapter)
+        assertEquals(5, pages.size)
+        // seřazené podle číselného segmentu, indexy 0..4
+        assertEquals("https://comichubfree.com/absolute-superman/issue-2/294789/1.jpg", pages[0].url)
+        assertEquals("https://comichubfree.com/absolute-superman/issue-2/294789/5.jpg", pages[4].url)
+        // loading placeholder se nepropagoval - lazyload strany přečteny z data-src
+        assertTrue(pages.none { it.url.contains("images/site") })
+    }
+
+    @Test
+    fun `getPageList falls back to per-page when all-pages document missing`() = runTest {
+        // issue-1 /all v mocku nemá (404) - implicitní test fallbacku: výsledek musí
+        // být stejný jako před zavedením /all cesty
+        val manga = source.getPopular(1).first()
+        val chapter = source.getChapterList(manga).first { it.url.contains("issue-1") }
+        val pages = source.getPageList(chapter)
+        assertEquals(3, pages.size)
+        assertEquals("https://comichubfree.com/absolute-superman/issue-1/294789/1.jpg", pages[0].url)
     }
 
     @Test
