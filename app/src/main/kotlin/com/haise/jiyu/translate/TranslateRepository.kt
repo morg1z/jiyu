@@ -3116,8 +3116,16 @@ class TranslateRepository @Inject constructor(
          *   vodoznak je vždy textový název/doména; číslicemi dominovaný opakovaný obsah
          *   jsou data (částky, míry). Reprodukce page-level celé produkční stránky
          *   v BubbleClassifierTest. Změna klasifikace → invalidace (SFX se cachuje).
+         * v76: deterministická expanze CJK myriad numeriků v MT vstupu - validace v68
+         *   (U3): „3804万円" GT zhalucinoval na nesouvisející „NAJETO 99.800 KM",
+         *   „120万" vyšlo „11,2 MILIONU" (desetiná chyba o řád). digit+万/億/千/百 se
+         *   přepíše na arabské číslo PŘED MT voláním (přepis téhož čísla, ne překlad);
+         *   myriad řetězce se sčítají („3万5千"=35000), shorthand s holou koncovou
+         *   číslicí („12万5") se záměrně neexpanduje. Změna překladových výstupů +
+         *   cache klíčuje originál (špatné myriad výstupy by jinak zůstaly cachované)
+         *   → invalidace.
          */
-        internal const val PIPELINE_VERSION = 75
+        internal const val PIPELINE_VERSION = 76
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
