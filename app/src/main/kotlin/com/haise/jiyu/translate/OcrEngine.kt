@@ -655,16 +655,32 @@ class OcrEngine @Inject constructor(
         // == false) se YOLO/manga-ocr vůbec nezkouší - ONNX modely by na takovém telefonu spíš
         // skončily OOM než použitelným výsledkem. Japonština pak spadá na stejnou
         // ML-Kit-line-merge cestu jako ostatní jazyky (bez YOLO korekce, protože není co sdílet).
+        // Gate se vyhodnocuje per-page, ale modely se nikdy neukládají (singleton) - po
+        // prvním načtení je paměť irrevocabolně committed, takže re-evaluation nic nechrání
+        // a jen způsobuje flapping: stránka 3 by četla manga-ocrem a stránka 4 ML-Kitem podle
+        // momentálního systémového tlaku. Pozitivní rozhodnutí se proto latchuje - jakmile
+        // se modely jednou zkusily, zůstává cesta konzistentní do restartu procesu. Negativní
+        // se latchovat nesmí: transientní memory spike (typicky právě OCR inflight zatížení,
+        // které měření samo zatěžuje) by jinak zavřel bránu natrvalo. Měření samotné běží
+        // per-page i po latchi - je to levný syscall a čerstvé vstupy v logu ukážou vývoj
+        // tlaku (A2.1 device validace čte právě je).
         val modelsDiagnosis = DeviceResourcePolicy.diagnoseOnDeviceModels(context)
-        val onDeviceModelsOk = modelsDiagnosis.decision
+        val onDeviceModelsOk = if (onDeviceModelsLatched) {
+            true
+        } else {
+            modelsDiagnosis.decision.also { ok ->
+                if (ok) onDeviceModelsLatched = true
+            }
+        }
         if (BuildConfig.DEBUG) {
             // A2.1 observabilita - bez vstupů gate se na zařízení nepozná, proč se
             // japonská stránka sveze do line-merge cesty (validace v68: manga-ocr
-            // v produkci evidovaně neběží).
+            // v produkci evidovaně neběží). latched=true znamená modelsOk z latch
+            // rozhodnutí, ne z čerstvého měření - interpretovat první stránku kapitoly.
             Log.d(
                 "OcrPath",
                 "lang=$resolvedLanguage modelsOk=$onDeviceModelsOk " +
-                    "availMB=${modelsDiagnosis.availableBytes / 1024 / 1024} lowMem=${modelsDiagnosis.lowMemory}",
+                    "availMB=${modelsDiagnosis.availableBytes / 1024 / 1024} lowMem=${modelsDiagnosis.lowMemory} latched=$onDeviceModelsLatched",
             )
         }
         val yoloBoxes = if (onDeviceModelsOk) {
@@ -1381,6 +1397,14 @@ class OcrEngine @Inject constructor(
      * @param boxes YOLO detekce (viz [recognize], které je počítá JEDNOU pro celou stránku a
      *   sdílí je i s ne-japonskou větví - viz [linesInDifferentYoloBoxes]).
      */
+    /**
+     * Latch pozitivniho gate rozhodnuti pro on-device modely - viz komentar v [recognize].
+     * Volatile staci: zavodeni workeru max zduplikuje jedno levne mereni (syscall),
+     * zapis true je idempotentni.
+     */
+    @Volatile
+    private var onDeviceModelsLatched = false
+
     private suspend fun recognizeJapaneseWithMangaOcr(
         bitmap: Bitmap,
         mlKitLines: List<RawTextBlock>,
