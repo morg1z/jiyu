@@ -483,6 +483,16 @@ s `thought_level: "xhigh"` (extra effort).
   line-merge fallback existuje jen v else větvi. Kandidátní fix: slévat
   nepokryté ML-Kit řádky i do výstupu japonské větve (recall), opatrně na
   false positives art textu.
+- **A2.4 latin OCR noise gating - observabilita (2026-12-21)**: `LatinOcrNoise.score`
+  měří slovníkovou konzistenci latin tokenů OCR výstupu (en_wordlist_full, lookup
+  konvence zrcadlí VisionOcrEscalation: lowercase + kolaps protažení + digit-noise
+  vždy podezřelý). Čistě měření - žádný autofix ani flagování bloků (spec 2.4):
+  logcat tag OcrNoise v DEBUG buildech, per-page agregát (latinBlocks/noisy/
+  worstMissRatio) + per-block detail pro bloky s missRatio>=0,5. Záměrné meze:
+  jména vlastní počítá jako miss (nerozlišíš bez kontextu - metrika NIKDY nesmí
+  být hard gate) a záměny produkující skutečné slovo (ABOUT→ABUT) slovník
+  nechytí. Až repair lane bude mít klíče, metrika se zvedne do confidence
+  penalty - výstup je proto datová třída, ne logovací string.
 - **texture_field filtr (v60)**: původní práh coverage 60% zabíjel hustou CJK
   sazbu — produkční logy OcrBlockFilter: reálné texty 54-85% coverage, ze
   4 zamítnutí vůbec žádné true-positive. Sondou změřeno, že saturující textura
