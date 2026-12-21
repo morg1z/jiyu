@@ -187,6 +187,20 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **CJK interjekce jako sfx (v77, A1.8 režim „skip vše" - rozhodnutí uživatele)**:
+  validace v68 nekonzistence - 哈哈 (reduplikace, chycená starším repeat pravidlem)
+  zůstala čínsky, ale 哇 se přeložilo na „WOW". Nová větev `isCjkInterjection` v
+  BubbleClassifier chytá čisté vokalizace BEZ dialogové homonymie: smíchové glyfové
+  sekvence (i neperiodické うふふ/あはは a dlouhé >6 znaků), čínské křikové glyfy
+  哇啊呀呃唉哎哦噢 (1-3 čisté znaky), uzavřený JP/KO lexikon křiků (あっ, うわっ, きゃっ,
+  앗, 헉). V defaultním režimu KEEP_ORIGINAL se pak nikdy neposílají do překladu.
+  Konstrukční FP brána: obsahové repliky (うん/そうか/这是哪儿) neobsahují glyfy
+  interjekčních množin, takže je pravidlo matchnout nemůže - CJK větev sfx klasifikace
+  zůstává jinak zakázanou zónou (yaoshenji FP: 这是哪儿 je věta). POZOR na zdokumentovaný
+  pre-existující residuál: periodická reduplikace obsahových replik (ええ = „ano"!)
+  chytá starší repeat pravidlo - A1.8 ho záměrně nezesiluje ani neřeší. Klasifikace
+  se cachuje → PIPELINE_VERSION 77.
+
 - **CJK myriad numerik expansion v MT vstupu (v76, A2.2 validace v68 U3)**: digit+万/億/千/百
   se před MT voláním deterministicky přepíše na arabské číslo („3804万円"→„38040000円") -
   přepis téhož čísla, ne překlad; GT myriad jednotky systematicky halucinuje/špatně
