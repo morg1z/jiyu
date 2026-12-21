@@ -51,6 +51,21 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      # Robolectric si android-all jarry (jeden per API level, ~100MB+) stahuje vlastním
+      # resolverem do ~/.m2 ZA BĚHU testů z Maven Central - mimo Gradle dependency cache.
+      # Síťový výpadek v průběhu testovacího běhu tak shodil unrelated PR checky
+      # (IOException uvnitř Robolectric sandbox setupu, PR #79). Artefakty se podle verze
+      # Robolectricu prakticky nemění - cache je bezpečná a po prvním naplnění testovací
+      # běh síť za běhu vůbec nepotřebuje. Restore-keys prefix drží staré artefakty i při
+      # změně gradle závislostí (android-all jsou aditivní, nic nekoliduje).
+      - name: Cache Robolectric android-all
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ runner.os }}-${{ hashFiles('**/*.gradle*') }}
+          restore-keys: |
+            robolectric-${{ runner.os }}-
+
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
