@@ -194,6 +194,24 @@ class AppDatabaseMigrationTest {
         assertEquals(true, indexNames.contains("index_manga_url"))
         assertEquals(true, indexNames.contains("index_chapter_discoveredAt"))
 
+        // MIGRATION_57_58: glossary_suggestion tabulka (navrhy kandidatu do glosare) musi
+        // existovat i s indexem a prezit round-trip pres Room.
+        assertEquals(true, indexNames.contains("index_glossary_suggestion_mangaId"))
+        db.glossarySuggestionDao().upsert(
+            com.haise.jiyu.data.db.entity.GlossarySuggestionEntity(
+                id = "m1::pochita", mangaId = "m1", sourceTerm = "POCHITA",
+                occurrenceCount = 12, chapterRunCount = 2, lastSeenAt = 42L,
+                status = com.haise.jiyu.data.db.entity.GlossarySuggestionEntity.STATUS_PENDING,
+            ),
+        )
+        val suggestions = db.glossarySuggestionDao().observePendingForManga("m1", 3).first()
+        assertEquals(1, suggestions.size)
+        assertEquals("POCHITA", suggestions.single().sourceTerm)
+        assertEquals(12, suggestions.single().occurrenceCount)
+        // Dismissed navrh se v pending query neukaze.
+        db.glossarySuggestionDao().dismiss("m1::pochita")
+        assertEquals(0, db.glossarySuggestionDao().observePendingForManga("m1", 3).first().size)
+
         db.close()
         context.deleteDatabase(dbName)
     }

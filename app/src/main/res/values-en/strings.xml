@@ -846,6 +846,8 @@
     <string name="reader_glossary_translation_placeholder">Translation</string>
     <string name="reader_glossary_add_button">Add (%1$s)</string>
     <string name="reader_glossary_empty">No terms in the glossary yet.</string>
+    <string name="reader_glossary_suggestions_title">Suggestions from reading – tap to prefill</string>
+    <string name="reader_glossary_suggestion_dismiss">Dismiss suggestion</string>
     <string name="reader_glossary_protect_label">Don\'t inflect (exact)</string>
     <string name="reader_glossary_protect_on_description">Term is protected from inflection - tap to turn off</string>
     <string name="reader_glossary_protect_off_description">Term may be inflected - tap to protect its exact wording</string>

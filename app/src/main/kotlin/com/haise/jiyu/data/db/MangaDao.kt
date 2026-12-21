@@ -384,6 +384,7 @@ interface MangaDao {
         deleteTranslatedPagesOfManga(ids)
         deleteTranslatedNovelsOfManga(ids)
         deleteGlossaryOfManga(ids)
+        deleteGlossarySuggestionsOfManga(ids)
         deleteReadHistoryOfManga(ids)
         deleteChaptersOfManga(ids)
         deleteNotesOfManga(ids)
@@ -434,6 +435,12 @@ interface MangaDao {
 
     @Query("DELETE FROM glossary_entry WHERE mangaId IN (:ids)")
     suspend fun deleteGlossaryOfManga(ids: List<String>)
+
+    // glossary_suggestion je strojove regenerovatelna (nechrani mangu v browsed cleanup jako
+    // user-authored glossary_entry vyse), ale mazat se s mangou musi - jinak po cisteni zbyvaji
+    // sirotci bez FK ochrany (tabulku zavedla migrace 57->58).
+    @Query("DELETE FROM glossary_suggestion WHERE mangaId IN (:ids)")
+    suspend fun deleteGlossarySuggestionsOfManga(ids: List<String>)
 
     @Query("DELETE FROM chapter WHERE mangaId IN (:ids)")
     suspend fun deleteChaptersOfManga(ids: List<String>)

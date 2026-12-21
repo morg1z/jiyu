@@ -127,6 +127,7 @@ fun MangaDetailInfoScreen(
     val mangaNote        by viewModel.mangaNote.collectAsStateWithLifecycle()
     val mangaTags        by viewModel.mangaTags.collectAsStateWithLifecycle()
     val glossary         by viewModel.glossary.collectAsStateWithLifecycle()
+    val glossarySuggestions by viewModel.glossarySuggestions.collectAsStateWithLifecycle()
     val defaultTargetLanguage by viewModel.defaultTargetLanguage.collectAsStateWithLifecycle()
     val userRating       by viewModel.userRating.collectAsStateWithLifecycle()
     val excludeFromUpdates  by viewModel.excludeFromUpdates.collectAsStateWithLifecycle()
@@ -783,6 +784,36 @@ fun MangaDetailInfoScreen(
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
+                            // Návrhy z čtení - klepnutí otevře přidávací pole s předvyplněným
+                            // zdrojovým pojmem (stejná semantika jako v GlossaryBottomSheet).
+                            if (glossarySuggestions.isNotEmpty()) {
+                                Text(
+                                    stringResource(R.string.reader_glossary_suggestions_title),
+                                    color = TextSecondary.copy(alpha = 0.6f),
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    glossarySuggestions.take(8).forEach { suggestion ->
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(GlowCyan.copy(alpha = 0.12f))
+                                                .clickable {
+                                                    glossarySourceText = suggestion.sourceTerm
+                                                    showAddGlossaryField = true
+                                                }
+                                                .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Text("${suggestion.sourceTerm} ×${suggestion.occurrenceCount}", color = TextPrimary, fontSize = 12.sp)
+                                            IconButton(onClick = { viewModel.dismissGlossarySuggestion(suggestion) }, modifier = Modifier.size(22.dp)) {
+                                                Icon(TablerIcons.X, contentDescription = stringResource(R.string.reader_glossary_suggestion_dismiss), tint = TextSecondary, modifier = Modifier.size(12.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if (showAddGlossaryField) {
                                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {

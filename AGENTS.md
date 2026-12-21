@@ -173,6 +173,16 @@ s `thought_level: "xhigh"` (extra effort).
   zůstává). Bez odhadu nativní velikosti zůstává absolutní podlaha. Render-time
   změna — PIPELINE_VERSION bump nepotřebuje.
 - Tempo: celá 20stránková kapitola ~30 s (OCR 14 s + překlad 15 s, GT 0,4–1 s/batch).
+- **Glosářové návrhy z čtení (A1.1b, DB v58)**: lane-independent extrakce opakovaných
+  neslovníkových latin tokenů z OCR zdrojového textu (GlossarySuggestionExtractor) — doplňuje
+  LLM new_terms auto-učení, které se keyless/GT čtenářů netýká. Kandidáti se akumulují v
+  tabulce glossary_suggestion napříč kapitolami a surfacují jako chips ve Slovníku (reader
+  bottom sheet + detail) — klepnutí předvyplní pojem, uživatel doplní překlad, zamítnutí je
+  trvalé. NE automatika: glosář je závazný, bez odsouhlasení do něj nic nevstupuje. Hook:
+  tee na onPageReady v translateChapter (cache-hity i čerstvé stránky), per-session dedupe.
+  Známé meze v1: jen unigramy (dvouslovná jména typu LIGHT BEARER ne), latin-only (CJK
+  detekce jmen je jiný problém), jména-slovníková-slova (Power) nejdou detekovat, návrhy
+  nejsou v backupu (regenerovatelné). Nemění překladové výstupy — PIPELINE_VERSION beze změny.
 - PIPELINE_VERSION=68 — bumpnutí invaliduje cache překladů, nutné při změně
   mergedText/překladových výstupů/OCR. Changelog je u konstanty v TranslateRepository.
   POZOR: layout/render geometrie (TranslationLayout, fitter) se počítá render-time,

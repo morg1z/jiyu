@@ -31,7 +31,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.clickable
 import com.haise.jiyu.data.db.entity.GlossaryEntity
+import com.haise.jiyu.data.db.entity.GlossarySuggestionEntity
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Lock
 import compose.icons.tablericons.LockOpen
@@ -41,7 +45,7 @@ import com.haise.jiyu.ui.theme.Accent
 // ── Slovník AI překladu - rychlý přístup přímo z čtečky ─────────────────────
 // Použito jak z ReaderControls.kt (manga/webtoon mód), tak z NovelContent.kt (novely).
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun GlossaryBottomSheet(
     glossary: List<GlossaryEntity>,
@@ -49,6 +53,8 @@ fun GlossaryBottomSheet(
     onAdd: (String, String, Boolean) -> Unit,
     onRemove: (GlossaryEntity) -> Unit,
     onToggleProtectExact: (GlossaryEntity) -> Unit = {},
+    suggestions: List<GlossarySuggestionEntity> = emptyList(),
+    onDismissSuggestion: (GlossarySuggestionEntity) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var sourceText by remember { mutableStateOf("") }
@@ -72,6 +78,42 @@ fun GlossaryBottomSheet(
                 color = Color(0xFFB0BEC5),
                 fontSize = 12.sp,
             )
+            // Návrhy z čtení - strojem detekovaná opakovaná vlastní jména z OCR textu
+            // (viz extractGlossaryCandidates). Klepnutí předvyplní zdrojové pole, uživatel
+            // jen doplní překlad - glosář je závazný, takže nic nevstupuje bez odsouhlasení.
+            if (suggestions.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.reader_glossary_suggestions_title),
+                    color = Color(0xFFB0BEC5),
+                    fontSize = 11.sp,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    suggestions.take(MAX_SHOWN_SUGGESTIONS).forEach { suggestion ->
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Accent.copy(alpha = 0.14f))
+                                .clickable { sourceText = suggestion.sourceTerm }
+                                .padding(start = 10.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "${suggestion.sourceTerm} ×${suggestion.occurrenceCount}",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                            )
+                            IconButton(onClick = { onDismissSuggestion(suggestion) }, modifier = Modifier.size(22.dp)) {
+                                Icon(
+                                    TablerIcons.X,
+                                    contentDescription = stringResource(R.string.reader_glossary_suggestion_dismiss),
+                                    tint = Color(0xFFB0BEC5),
+                                    modifier = Modifier.size(12.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextField(
                     value = sourceText,
@@ -152,3 +194,7 @@ fun GlossaryBottomSheet(
         }
     }
 }
+
+/** Horní strop zobrazených návrhů v sheetu - seznam je seřazený podle počtu výskytů,
+ *  takže useknutí schovává jen nejméně významné. */
+private const val MAX_SHOWN_SUGGESTIONS = 8

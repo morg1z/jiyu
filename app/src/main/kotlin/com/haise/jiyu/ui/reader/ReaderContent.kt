@@ -149,6 +149,8 @@ fun ReaderContent(
     onAddGlossaryEntry: (String, String, Boolean) -> Unit = { _, _, _ -> },
     onRemoveGlossaryEntry: (GlossaryEntity) -> Unit = {},
     onToggleGlossaryProtectExact: (GlossaryEntity) -> Unit = {},
+    glossarySuggestions: List<com.haise.jiyu.data.db.entity.GlossarySuggestionEntity> = emptyList(),
+    onDismissGlossarySuggestion: (com.haise.jiyu.data.db.entity.GlossarySuggestionEntity) -> Unit = {},
     chapterComments: List<com.haise.jiyu.source.comments.ChapterComment> = emptyList(),
     commentsLoading: Boolean = false,
     commentsSupported: Boolean = false,
@@ -669,6 +671,8 @@ fun ReaderContent(
             onAdd = onAddGlossaryEntry,
             onRemove = onRemoveGlossaryEntry,
             onToggleProtectExact = onToggleGlossaryProtectExact,
+            suggestions = glossarySuggestions,
+            onDismissSuggestion = onDismissGlossarySuggestion,
             onDismiss = { showGlossarySheet = false },
         )
     }

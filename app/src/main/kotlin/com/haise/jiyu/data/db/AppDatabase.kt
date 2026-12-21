@@ -47,10 +47,11 @@ class Converters {
         MangaTagEntity::class,
         TranslatedNovelEntity::class,
         GlossaryEntity::class,
+        com.haise.jiyu.data.db.entity.GlossarySuggestionEntity::class,
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 57,
+    version = 58,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -66,6 +67,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun mangaNoteDao(): MangaNoteDao
     abstract fun mangaTagDao(): MangaTagDao
     abstract fun glossaryDao(): GlossaryDao
+    abstract fun glossarySuggestionDao(): GlossarySuggestionDao
     abstract fun manualTranslationDao(): ManualTranslationDao
     abstract fun sourceResolutionDao(): SourceResolutionDao
 
@@ -568,6 +570,28 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** A1.1b: navrhy kandidatu do glosare - strojove detekovana opakovana vlastni jmena
+         * z OCR textu, cekajici na odsouhlaseni uzivatelem (viz GlossarySuggestionEntity). */
+        val MIGRATION_57_58 = object : Migration(57, 58) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `glossary_suggestion` (" +
+                        "`id` TEXT NOT NULL, " +
+                        "`mangaId` TEXT NOT NULL, " +
+                        "`sourceTerm` TEXT NOT NULL, " +
+                        "`occurrenceCount` INTEGER NOT NULL, " +
+                        "`chapterRunCount` INTEGER NOT NULL, " +
+                        "`lastSeenAt` INTEGER NOT NULL, " +
+                        "`status` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`id`))"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_glossary_suggestion_mangaId` " +
+                        "ON `glossary_suggestion` (`mangaId`)"
+                )
+            }
+        }
+
         /** JIYU-32: kanonicke tituly - identita dila oddelena od zdrojovych zaznamu.
          * Backfill 1:1: kazdy existujici zaznam dostane vlastni kanonicky titul
          * (id ct-<mangaId>), grupovani az uzivatelskym potvrzenim v detektoru duplicit. */
@@ -704,6 +728,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_54_55,
             MIGRATION_55_56,
             MIGRATION_56_57,
+            MIGRATION_57_58,
         )
     }
 }
