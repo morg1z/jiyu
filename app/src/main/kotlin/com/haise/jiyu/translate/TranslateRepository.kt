@@ -422,19 +422,33 @@ class TranslateRepository @Inject constructor(
         if (dictionary.isEmpty()) return blocks
         var changed = false
         val result = blocks.mapIndexed { i, b ->
-            if (b.isSfx || b.isUntranslated || b.isArtText) {
+            // Korekce recurring typo-patternů (DŘÍŽET→DRŽET, LOWEC→LOVEC - validace v68)
+            // před lintem: opravené tvary jsou platná čeština, takže je lint neflaguje
+            // a zbytečný repair retry nespálí kvótu na reprodukci téže deterministické
+            // halucinace. Koreguje se jen nečeský tvar na český - legitimní text je
+            // z definice netknutý (viz [CzechTypoCorrections]).
+            val corrected = if (b.isSfx || b.isArtText) {
                 b
-            } else if (isSuspiciousCzechOutput(b.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())) {
+            } else {
+                val fixed = CzechTypoCorrections.correct(b.translatedText)
+                if (fixed != b.translatedText) {
+                    changed = true
+                    b.copy(translatedText = fixed)
+                } else b
+            }
+            if (corrected.isSfx || corrected.isUntranslated || corrected.isArtText) {
+                corrected
+            } else if (isSuspiciousCzechOutput(corrected.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())) {
                 changed = true
                 // Forenzika: přesně které tokeny rozhodly - z produkční diagnostiky pak jde
                 // poznat false positive lintu (vlastní jména z CJK, vzácné tvary) bez reprodukce.
-                val flagged = suspiciousCzechTokens(b.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())
-                b.copy(
+                val flagged = suspiciousCzechTokens(corrected.translatedText, classified[i].raw.text, dictionary, enOcrDictionary(), csCoreWordlist())
+                corrected.copy(
                     isUntranslated = true,
                     untranslatedReason = "lint",
                     lintFlaggedTokens = flagged.take(5).joinToString(","),
                 )
-            } else b
+            } else corrected
         }
         return if (changed) result else blocks
     }
@@ -3019,8 +3033,17 @@ class TranslateRepository @Inject constructor(
          *   intaktní a hvězdičková forma se po překladu vrátí věrně (cenzura je
          *   tištěná v originále, appka ji zachovává). Změna překladových výstupů
          *   → invalidace.
+         * v71: korekční slovník recurring typo-patternů [CzechTypoCorrections] -
+         *   GT produkčně halucinuje stabilní nečeské tvary napříč stranami (validace
+         *   v68: DŘÍŽET/DŘÍŘEN místo DRŽET str.50/55-56, LOWEC/LOWCŮ místo LOVEC
+         *   str.26-27). Slovníkový lint je proti nim slepý - v běžné větě se zkomolenina
+         *   zředí mezi správnými slovy pod třtinový práh a překlad projde. Korekce je
+         *   bezpečná bez kontextu: mění se jen tvar, který není platné české slovo.
+         *   Aplikuje se před lintem (jinak krátké věty zbytečně pálí repair kvótu na
+         *   reprodukci téže deterministické halucinace) i na retry výstupy. Změna
+         *   překladových výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 70
+        internal const val PIPELINE_VERSION = 71
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -3554,6 +3577,12 @@ internal suspend fun fillUntranslatedBlocks(
                 // nastavené - false positive lintu stojí repair kvótu i když se nakonec
                 // opraví, a bez stopy by ta cena byla neviditelná.
                 result[i] = candidate.copy(
+                    // Korekce recurring typo-patternů i na retry výstupu - retry
+                    // často volá stejný provider, který halucinaci vyrobí znovu, a
+                    // zředěná pod třtinovým prahem quality gate projde. Bezpečné pro
+                    // všechny cílové jazyky: korektované tvary nejsou platná slova
+                    // v žádném z nich (viz [CzechTypoCorrections]).
+                    translatedText = CzechTypoCorrections.correct(candidate.translatedText),
                     repairAttempts = result[i].repairAttempts + 1,
                     untranslatedReason = null,
                     lintFlaggedTokens = result[i].lintFlaggedTokens,
