@@ -187,6 +187,28 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **Front-matter skip comicsu - credits/copyright/titulky (v74, A1.7 validace v68)**:
+  `CreditsPageGuard` řeší překládání redakčního obsahu vydavatele, který má zůstat
+  netranslated - audit Chainsaw Man EN ch.1 (weebcentral): fragmenty ratings boxu
+  („RATE cOm"→„sazba com", „rages 16 and up. and is"→„zuří 16 a více") a autorovo
+  jméno („Tatsuki"→„Totsuki") protekly překladem. Dva mechanismy:
+  (a) `isCreditsLikePage` - stránková detekce klíčovými slovy skenovanými napříč
+  VŠEMI bloky včetně sfx (hlavní kolofon už je isOversizedTextDump-preserved blob
+  a jeho text je nejsilnější evidence: „All rights reserved", „Printed in the U.S.A.",
+  „Translation/… Lettering/… Story & Art"). Pravidla: 1+ colophon fráze, nebo shluk
+  2+ redakčních rolí (lomítková forma „editor/" - holé „editor" by FP střílelo na
+  redakční story dialog), nebo role+imprint, nebo shluk 2+ publisher imprintů.
+  Validace: detekce str.1 bio + str.2 copyright, nula FP napříč 263 cache stránkami
+  všech formátů. (b) `isDisplayLettering` - per-block preserve obřího display
+  letteringu titulků (nlh ≥ 6 % stránky: „CHAINSAWMAN" 16 %, „HAINSAMMAN" 9,2 %);
+  story křiky max nlh 0,049 („POCHITA!") zůstávají překládány - mez je čistá.
+  Stylizované display písmo je pro OCR principiálně nečitelný šum („CHAINGANAD")
+  a maska přes něj ničí art; asymetrie nákladů rozhoduje pro preserve.
+  **Zdokumentovaný residuál**: titulní stránky bez klíčových slov (mixed-scale
+  merged blok „CHAINGANAD\n1\nDOG AND CHAINSAW\nTatsuki Fujimoto" - nlh 0,0425
+  je pod prahem a oddělit by uměl jen heterogenní merge-split, follow-up kandidát)
+  a contents stránky (překlad obsahu je fakticky správný, klíčové slovo „contents"
+  by FP střílelo v běžné próze). Diagnostika: `credits_skip` tag v translation.jsonl.
 - **Sanitace českého MT výstupu - rezidua a repetice (v73, A1.6b validace v68)**:
   `CzechOutputSanitizer` řeší dva mechanismy. (a) CJK/kana/hangul rezidua v českém
   výstupu („TOTO JE SMLOUVA だは") se stripnou - obsah věty je lepší než nic; strip
