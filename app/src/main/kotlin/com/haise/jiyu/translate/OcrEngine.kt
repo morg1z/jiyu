@@ -644,7 +644,18 @@ class OcrEngine @Inject constructor(
         // == false) se YOLO/manga-ocr vůbec nezkouší - ONNX modely by na takovém telefonu spíš
         // skončily OOM než použitelným výsledkem. Japonština pak spadá na stejnou
         // ML-Kit-line-merge cestu jako ostatní jazyky (bez YOLO korekce, protože není co sdílet).
-        val onDeviceModelsOk = DeviceResourcePolicy.shouldAttemptOnDeviceModels(context)
+        val modelsDiagnosis = DeviceResourcePolicy.diagnoseOnDeviceModels(context)
+        val onDeviceModelsOk = modelsDiagnosis.decision
+        if (BuildConfig.DEBUG) {
+            // A2.1 observabilita - bez vstupů gate se na zařízení nepozná, proč se
+            // japonská stránka sveze do line-merge cesty (validace v68: manga-ocr
+            // v produkci evidovaně neběží).
+            Log.d(
+                "OcrPath",
+                "lang=$resolvedLanguage modelsOk=$onDeviceModelsOk " +
+                    "availMB=${modelsDiagnosis.availableBytes / 1024 / 1024} lowMem=${modelsDiagnosis.lowMemory}",
+            )
+        }
         val yoloBoxes = if (onDeviceModelsOk) {
             detectWithTallImageSlicing(bitmap) { slice -> bubbleBoxDetector.detect(slice) }
         } else {
@@ -1334,6 +1345,10 @@ class OcrEngine @Inject constructor(
         onBubbleDone: ((RawTextBlock) -> Unit)? = null,
     ): List<RawTextBlock> {
         val out = mutableListOf<RawTextBlock>()
+        var mangaOk = 0
+        var mlKitOk = 0
+        var visionOk = 0
+        var unread = 0
         for (box in boxes) {
             val crop = cropBubbleBoxWithMargin(bitmap, box)
             // Bez finally { crop.recycle() } schválně: recognizeCropWithMlKit níž nemá
@@ -1369,7 +1384,21 @@ class OcrEngine @Inject constructor(
                 )
                 out += block
                 onBubbleDone?.invoke(block)
+                when {
+                    !mangaOcrText.isNullOrBlank() -> mangaOk++
+                    !mlKitText.isNullOrBlank() -> mlKitOk++
+                    else -> visionOk++
+                }
+            } else {
+                unread++
             }
+        }
+        if (BuildConfig.DEBUG) {
+            // A2.1 observabilita - per-box outcomes: kolik bublin přečetl manga-ocr,
+            // kolik spadlo na ML Kit crop fallback, kolik zůstalo nepřečtených.
+            // Zdravá manga-ocr cesta má mangaOk dominantní; samé mlKitOk znamenají,
+            // že manga-ocr sice běží, ale čte prázdno (model/crop problém).
+            Log.d("OcrPath", "jpBoxes=${boxes.size} mangaOk=$mangaOk mlkitFallback=$mlKitOk vision=$visionOk unread=$unread")
         }
         return out
     }
