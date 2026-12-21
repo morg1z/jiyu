@@ -225,4 +225,35 @@ class FillUntranslatedBlocksTest {
 
         assertEquals(2, result.single().repairAttempts)
     }
+    @Test
+    fun `retry output is sanitized when czech core is provided - residue and repetition`() = runBlocking {
+        // Wiring A1.6b: retry reprodukuje reziduum/repetici stejně jako primární pokus,
+        // sanitace proto sedi i na retry vystupu. Mini slovnik stačí jako neprazdna mnozina -
+        // gate sanitace je jeji neprazdnost (jazykovy gate resi call site).
+        val classified = listOf(bubble("This is a contract"))
+        val blocks = listOf(untranslated("This is a contract"))
+
+        val result = fillUntranslatedBlocks(
+            blocks, classified,
+            listOf({ bubbles -> listOf(translated("This is a contract", "TOTO JE SMLOUVA だは ZAMĚSTNANCE ZAMĚSTNANCE")) }),
+            czechCore = setOf("práce"),
+        )
+
+        assertEquals("TOTO JE SMLOUVA ZAMĚSTNANCE", result.single().translatedText)
+    }
+
+    @Test
+    fun `retry output without czech core is left unsanitized`() = runBlocking {
+        // Default prazdny = jazykovy gate neprosel (necesky cil) - CJK obsah je legitimni.
+        val classified = listOf(bubble("This is a contract"))
+        val blocks = listOf(untranslated("This is a contract"))
+
+        val result = fillUntranslatedBlocks(
+            blocks, classified,
+            listOf({ bubbles -> listOf(translated("This is a contract", "TOTO JE SMLOUVA だは")) }),
+        )
+
+        assertEquals("TOTO JE SMLOUVA だは", result.single().translatedText)
+    }
+
 }
