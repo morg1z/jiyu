@@ -435,9 +435,16 @@ class TranslateRepository @Inject constructor(
                 // lint je proto neflaguje a neplýtvá se repair kvóta na reprodukci
                 // deterministického stripu. Idempotentní - text s diakritikou gate
                 // neprojde a funkce je pro něj identita (viz [CzechDiacriticsRestorer]).
-                val restored = if (CzechDiacriticsRestorer.needsRestoration(b.translatedText, csCoreWordlist())) {
-                    CzechDiacriticsRestorer.restore(b.translatedText, csCoreWordlist())
-                } else b.translatedText
+                // Sanitace před vším: strip CJK rezidua („TOTO JE SMLOUVA だは") a kolaps
+                // adjacent repetencí („ZAMĚSTNANCE ZAMĚSTNANCE") - obě evidence validace v68.
+                // Reziduum by jinak zbylo v renderu čtenáři a repetice zbytečně zhoršuje fit;
+                // čištěný tvar je pak vstupem diakritické restaurace i lintu.
+                val sanitized = CzechOutputSanitizer.collapseRepetitions(
+                    CzechOutputSanitizer.stripScriptResidue(b.translatedText),
+                )
+                val restored = if (CzechDiacriticsRestorer.needsRestoration(sanitized, csCoreWordlist())) {
+                    CzechDiacriticsRestorer.restore(sanitized, csCoreWordlist())
+                } else sanitized
                 val fixed = CzechTypoCorrections.correct(restored)
                 if (fixed != b.translatedText) {
                     changed = true
@@ -3061,8 +3068,15 @@ class TranslateRepository @Inject constructor(
          *   restaurovatelné tokeny) + reverse index nad cs_core; ambiguální klíče
          *   (jeste/porad) se zásadně nerestauují - zůstane čitelný stripped tvar
          *   místo hádanky měnící význam. Změna překladových výstupů → invalidace.
+         * v73: sanitace českého výstupu [CzechOutputSanitizer] - (a) strip CJK/kana/
+         *   hangul rezidua v českém textu (validace v68, M7b: „TOTO JE SMLOUVA だは",
+         *   „なハデしち JAKÝ ÚHLEDNÝ…") - pro českého čtenáře je CJK glyf vždy chyba,
+         *   obsah věty po stripu je lepší než nic; (b) kolaps adjacent exact repetencí
+         *   MT degenerace („ZAMĚSTNANCE ZAMĚSTNANCE" C8, „vychutnával…vychutnával" N3) -
+         *   jen tokeny ≥6 písmen a ngramy ≥2 slov, krátké interjekce („no no", „ha ha")
+         *   zůstávají netknuté. Změna překladových výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 72
+        internal const val PIPELINE_VERSION = 73
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
@@ -3606,10 +3620,17 @@ internal suspend fun fillUntranslatedBlocks(
                     // všechny cílové jazyky: korektované tvary nejsou platná slova
                     // v žádném z nich (viz [CzechTypoCorrections]).
                     translatedText = run {
+                        // Sanitace (rezidua/repetice) je czech-core-gated stejně jako restaurace -
+                        // pro nečeské cíle je CJK reziduum i repetice legitimní obsah (např. cíl
+                        // japonština), takže se nesahá. Bezpečná i pro latinkové cíle obecně,
+                        // ale evidence je česká a restorer bránu sdílíme.
                         val raw = candidate.translatedText
-                        val restored = if (czechCore.isNotEmpty() && CzechDiacriticsRestorer.needsRestoration(raw, czechCore)) {
-                            CzechDiacriticsRestorer.restore(raw, czechCore)
+                        val cleaned = if (czechCore.isNotEmpty()) {
+                            CzechOutputSanitizer.collapseRepetitions(CzechOutputSanitizer.stripScriptResidue(raw))
                         } else raw
+                        val restored = if (czechCore.isNotEmpty() && CzechDiacriticsRestorer.needsRestoration(cleaned, czechCore)) {
+                            CzechDiacriticsRestorer.restore(cleaned, czechCore)
+                        } else cleaned
                         CzechTypoCorrections.correct(restored)
                     },
                     repairAttempts = result[i].repairAttempts + 1,

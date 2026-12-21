@@ -187,6 +187,24 @@ s `thought_level: "xhigh"` (extra effort).
   necachují, takže no_text/failed stránky se při každém otevření kapitoly zkouší znovu
   zdarma. Wiring: ReaderScreen→ReaderContent→{MangaReader|MangaPageCurlReader|WebtoonReader}
   →MangaGroupContent/WebtoonPage (tiled webtoon chipy nemá - konzistentní absence).
+- **Sanitace českého MT výstupu - rezidua a repetice (v73, A1.6b validace v68)**:
+  `CzechOutputSanitizer` řeší dva mechanismy. (a) CJK/kana/hangul rezidua v českém
+  výstupu („TOTO JE SMLOUVA だは") se stripnou - obsah věty je lepší než nic; strip
+  jen když zbytek nese ≥2 písmena, jinak je to echo pro upstream detekci. (b) Adjacent
+  exact repetice MT degenerace („ZAMĚSTNANCE ZAMĚSTNANCE", „vychutnával…vychutnával")
+  kolabují na jednu instanci - jen tokeny ≥6 písmen (whitespace/výpustka separátor)
+  a ngramy ≥2 slov přes whitespace; krátké interjekce („no no", „ha ha") netknuté.
+  Regex lookbehind `(?<!\\p{L})` brání mid-word capture. Aplikuje se před diakritickou
+  restaurací v obou hookech (primární lint chain i retry výstupy, czech-core-gated).
+  **Otevřená investigace - lint escape (ISEHNAM COWDA, C5 str.44)**: zkomolenina prošla
+  slovníkovým lintem přestože 2/6 tokenů (isehnam/cowda) jsou mimo slovník a práh je
+  `flagged*3 >= checked` = splněn. Pravděpodobný mechanismus: jmenový filtr (edit distance
+  ≤2 vůči originálu) escapeuje OCR šum, který protéká vstupem i výstupem - echo šumu
+  je od originálu vzdálené 0, takže projde jako „jméno". Sekundární díra: „why" je
+  v czechCore (korpusový šum z titulků), čímž je anglický filtr pro něj neutralizován.
+  Strukturální fix zatím nenasazen - rozlišit legit jméno od echo šumu bez kontextu
+  nelze (Sakura→Sakura je distance-0 a JE legitimní); forenzní hook pro device data
+  existuje: `lintFlaggedTokens` v translation.jsonl.
 - **Restaurace celovětní ztráty diakritiky (v72, validace v68 comics str.46)**: GT občas
   vrátí překlad systematicky bez české diakritiky („PRACE" za „PRÁCE", „ZAMESTNANCE" za
   „ZAMĚSTNANCE") a slovníkový lint je slepý - frekvenční slovník z OpenSubtitles obsahuje
