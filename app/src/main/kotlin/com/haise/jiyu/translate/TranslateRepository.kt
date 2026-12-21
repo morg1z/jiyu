@@ -3213,8 +3213,20 @@ class TranslateRepository @Inject constructor(
          *   číslicí („12万5") se záměrně neexpanduje. Změna překladových výstupů +
          *   cache klíčuje originál (špatné myriad výstupy by jinak zůstaly cachované)
          *   → invalidace.
+         * v77: CJK interjekce jako sfx (A1.8 režim „skip vše") - validace v68:
+         *   哈哈 (reduplikace, chycená už dřív) zůstala čínsky, ale 哇 se přeložilo
+         *   na „WOW" - nekonzistence. Nová větev isCjkInterjection v klasifikátoru
+         *   chytá čisté vokalizace BEZ dialogové homonymie: smíchové glyfové sekvence
+         *   (i neperiodické うふふ/あはは a dlouhé >6 znaků, kam repeat pravidlo
+         *   nedosáhne), čínské křikové glyfy 哇啊呀呃唉哎哦噢 (1-3 znaky čisté) a
+         *   uzavřený JP/KO lexikon křiků (あっ, うわっ, きゃっ, 앗, 헉). Obsahové
+         *   repliky (うん/そうか/这是哪儿) chrání samotná konstrukce množin - žádná
+         *   neobsahuje jejich glyfy. Známý pre-existující residuál: periodická
+         *   reduplikace obsahových replik (ええ/だめだめ/好好好) chycená starším
+         *   repeat pravidlem - A1.8 ho ani nezesiluje, ani neřeší. Změna klasifikace
+         *   → invalidace (SFX flag se cachuje).
          */
-        internal const val PIPELINE_VERSION = 76
+        internal const val PIPELINE_VERSION = 77
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
