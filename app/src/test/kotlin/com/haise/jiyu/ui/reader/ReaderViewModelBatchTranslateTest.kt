@@ -23,6 +23,7 @@ import com.haise.jiyu.translate.TranslatedBlock
 import com.haise.jiyu.util.NetworkMonitor
 import com.haise.jiyu.util.SleepTimerManager
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
@@ -496,5 +497,79 @@ class ReaderViewModelBatchTranslateTest {
             "no-text chip musi zhasnout po uspesnem retry",
             vm.translateNoTextPages.value["ch1"].orEmpty().isEmpty(),
         )
+    }
+
+    @Test
+    fun `image-ready edge auto-retries a failed page once per session`() = runBlocking {
+        // Dead-page validace (C1b): bitmap load padne pri hromadnem prekladu na prehlcene
+        // siti -> stranka failed. Kdyz se jeji obrazek pozdeji nacte, preklad se ma zkusit
+        // sam - ale jen JEDNOU za session, jinak by trvale neprelozitelna stranka palila
+        // kvotu pri kazdem odscrollovani a navratu.
+        coEvery {
+            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            val onPageFailed = arg<suspend (Int) -> Unit>(7)
+            @Suppress("UNCHECKED_CAST")
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(9)
+            onPageReady(0, listOf(block("Kapitola")))
+            onPageFailed(1)
+        }
+
+        val vm = viewModel()
+        vm.translateAllPages()
+        assertEquals(setOf(1), vm.translateFailedPages.value["ch1"])
+
+        vm.autoRetranslateOnImageReady("ch1", 1)
+        coVerify(exactly = 1) {
+            translateRepository.translatePage(any(), any(), any(), eq(1), any(), any(), any(), any(), any())
+        }
+
+        // Druhy edge (recompose po odscrollovani) uz retry nespusti - session guard.
+        vm.autoRetranslateOnImageReady("ch1", 1)
+        coVerify(exactly = 1) {
+            translateRepository.translatePage(any(), any(), any(), eq(1), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `image-ready edge ignores pages that are not marked failed`() = runBlocking {
+        // Bez guardu na failed-stav by se auto-retry poustel pro KAZDOU nactenou stranku -
+        // zbytecny OCR+API naklad u stranek, co jsou davno prelozene nebo zadne selhani nemely.
+        stubTranslateChapter(0 to listOf(block("Kapitola")), 1 to listOf(block("Druha")))
+
+        val vm = viewModel()
+        vm.translateAllPages()
+
+        vm.autoRetranslateOnImageReady("ch1", 0)
+        vm.autoRetranslateOnImageReady("ch1", 1)
+        coVerify(exactly = 0) {
+            translateRepository.translatePage(any(), any(), any(), any(), any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `manual retranslatePage is not limited by the auto-retry session guard`() = runBlocking {
+        // Vule uzivatele je silnejsi signal nez guard - manualni klepnuti na chip musi
+        // vzdy spustit retry, i kdyz auto-retry uz svuj pokus spotreboval.
+        coEvery {
+            translateRepository.translateChapter(any(), any(), any(), any(), any(), any(), any(), any(), any(), any())
+        } coAnswers {
+            @Suppress("UNCHECKED_CAST")
+            val onPageFailed = arg<suspend (Int) -> Unit>(7)
+            @Suppress("UNCHECKED_CAST")
+            val onPageReady = arg<suspend (Int, List<TranslatedBlock>) -> Unit>(9)
+            onPageReady(0, listOf(block("Kapitola")))
+            onPageFailed(1)
+        }
+
+        val vm = viewModel()
+        vm.translateAllPages()
+
+        vm.autoRetranslateOnImageReady("ch1", 1)
+        vm.retranslatePage("ch1", 1)
+        coVerify(exactly = 2) {
+            translateRepository.translatePage(any(), any(), any(), eq(1), any(), any(), any(), any(), any())
+        }
     }
 }
