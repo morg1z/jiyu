@@ -131,8 +131,11 @@ class ProviderHealthTest {
     }
 
     @Test
-    fun `counts every provider the chain can use`() {
-        assertEquals(listOf("gemini", "groq", "openrouter", "mistral"), ProviderHealth.ALL_PROVIDERS)
+    fun `counts every proxy-dependent provider the chain can use`() {
+        // Jen lanes jedoucí přes proxy - když proxy sama umře, padají najednou (viz
+        // markAllUnavailable). mistral vyřazen (mrtvý upstream), ovh přes proxy běží.
+        // ovh_direct tu schválně není - keyless endpoint volá přímo ze zařízení.
+        assertEquals(listOf("gemini", "groq", "openrouter", "ovh"), ProviderHealth.ALL_PROVIDERS)
     }
 
     // ── knownRetryAfterSeconds (viz translate-proxy retryDelaySecondsFrom*) ──
