@@ -254,6 +254,44 @@ class BubbleClassifierTest {
     }
 
     @Test
+    fun `digit dominated money amounts are not swept into a watermark cluster`() {
+        // Produkce (validace v68, Chainsaw Man EN ch.1 str.5 - stránka počítání dluhu):
+        // záměnná normalizace číslice->písmeno zkolabovala částky do podposloupností s
+        // dírami ("EOOOOO" z "300,00O" v "EBOAOOOOOYEN" z "38,040,000 YEN") a shluk se
+        // označil za dlaždicový vodoznak - číselné bubliny se nikdy nepřeložily (U3/C2).
+        val blocks = listOf(
+            rawBlock("1,200,00o.", leftF = 0.07f, topF = 0.12f, rightF = 0.18f, bottomF = 0.14f),
+            rawBlock("300,00O.", leftF = 0.38f, topF = 0.38f, rightF = 0.47f, bottomF = 0.40f),
+            rawBlock("...38,040,000 YEN.", leftF = 0.11f, topF = 0.57f, rightF = 0.36f, bottomF = 0.59f),
+            rawBlock("...GETS ME 6000O YEN A MONTH.", leftF = 0.70f, topF = 0.33f, rightF = 0.84f, bottomF = 0.38f),
+            rawBlock("NOT EVEN 100,0O0?", leftF = 0.20f, topF = 0.38f, rightF = 0.31f, bottomF = 0.40f),
+        )
+        val indices = BubbleClassifier.detectTiledWatermarkIndices(blocks)
+        assertTrue("digit-dominated content is never a tiled watermark", indices.isEmpty())
+    }
+
+    @Test
+    fun `word bearing numeric bubbles survive page classification`() {
+        // Celostránková reprodukce produkčního scénáře - bubliny se slovy musí projít
+        // na překlad (holá čísla zůstávají noise - nemají co překládat).
+        val texts = listOf(
+            "Chapter 1: Dog & Chainsaw.", "1,200,00o.", "THE KIDNEY I JUST SOLD..",
+            "TREE-CUTTIN'..", "SOLD ONE OF MY NUTS FOR...", "HOW MUCH DID IT GO FOR AGAIN?",
+            "NOT EVEN 100,0O0?", "300,00O.", "MY RIGHT EYE...", "...GETS ME 6000O YEN A MONTH.",
+            "69.050-3804012o", "...38,040,000 YEN.", "THAT BRINGS MY DEBT DOWN TOOOO..",
+            "LET'S GO KILL SOMETHING!",
+        )
+        val blocks = texts.map {
+            rawBlock(it, leftF = 0.1f, topF = 0.1f, rightF = 0.5f, bottomF = 0.15f)
+        }
+        val classified = BubbleClassifier.classifyPage(blocks)
+        val byText = texts.zip(classified).toMap()
+        assertFalse("NOT EVEN 100,0O0? is dialogue content", byText["NOT EVEN 100,0O0?"]!!.isSfx)
+        assertFalse("YEN sentence is dialogue content", byText["...GETS ME 6000O YEN A MONTH."]!!.isSfx)
+        assertFalse("38 millions YEN is dialogue content", byText["...38,040,000 YEN."]!!.isSfx)
+    }
+
+    @Test
     fun `a short repeated word alone does not form a false-positive cluster`() {
         // "MAS" je jen 3 znaky (pod WATERMARK_MIN_OVERLAP_CHARS) - klasifikuje se (nebo ne)
         // podle existujicich pravidel, ne podle noveho shlukovani.
