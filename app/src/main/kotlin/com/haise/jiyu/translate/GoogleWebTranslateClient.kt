@@ -5,7 +5,11 @@ import com.haise.jiyu.di.TranslateProxyHttpClient
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,8 +47,10 @@ import org.json.JSONArray
  *
  * Poznámka k fair-use: endpoint je neveřejný/nesmluvní, ale jde o běžně používaný
  * read-only dotaz stejné povahy jako webový klient; appka nepoužívá scraping obcházející
- * ochranu, neposílá žádná osobní data a frekvenci dotazů drží nízko (dávky + zpoždění,
- * viz [CHUNK_DELAY_MS]).
+ * ochranu, neposílá žádná osobní data a frekvenci dotazů drží nízko - celkový počet
+ * requestů je invariantní vůči paralelizaci (ta zkracuje jen wall time), souběžnost
+ * je semaforem capovaná na 3 a mezi dávkami zůstává zdvořilostní prodleva
+ * v TranslateRepository.
  */
 @Singleton
 class GoogleWebTranslateClient @Inject constructor(
@@ -100,22 +106,29 @@ class GoogleWebTranslateClient @Inject constructor(
         val glossaryEntries = prepareGlossary(effectiveGlossary)
         val prepared = normalized.map { applyGlossaryPlaceholders(it, glossaryEntries) }
 
-        val result = mutableListOf<String?>()
-        var globalFailure = false
         val chunks = chunkTexts(prepared)
-        for ((index, chunk) in chunks.withIndex()) {
-            if (index > 0) delay(CHUNK_DELAY_MS)
-            val chunkResult = translateChunk(chunk, sourceCode, targetCode, glossaryEntries)
-            if (chunkResult == null) {
-                // Celý chunk se nepodařil ani po retry - sitě vypadly / throttling.
-                // Návrat null pro CELOU stránku (ne jen chunk), aby další provider
-                // v řetězci dostal šanci na kompletní výsledek místo polovičního.
-                globalFailure = true
-                break
-            }
-            result += chunkResult
+        // B4 paralelizace (produkční měření v68: google_web hit median 8,3s/dávku -
+        // 4 chunky po 8 bublinách sériově, každý ~0,74s latence z telefonu, navíc
+        // per-item fallback storm při mismatchi oddělovače). Chunky v rámci jedné
+        // dávky jsou nezávislé (kontext recentLines je per-dávka vstup, ne per-chunk
+        // výstup), takže je nic nebrání spustit souběžně - wall time dávky z sumy
+        // chunků klesne na nejpomalejší chunk. Souběžnost skutečných requestů
+        // omezuje sdílený semafor (bursty per-item fallbacku z více chunků najednou
+        // by jinak mohly vypadat jako útok na keyless endpoint). Zdvořilost vůči GT
+        // drží stále 800ms prodleva mezi dávkami v TranslateRepository.
+        val requestPermits = kotlinx.coroutines.sync.Semaphore(GT_MAX_PARALLEL_REQUESTS)
+        val chunkResults = coroutineScope {
+            chunks.map { chunk ->
+                async {
+                    translateChunk(chunk, sourceCode, targetCode, glossaryEntries, requestPermits)
+                }
+            }.awaitAll()
         }
-        if (globalFailure) return@withContext null
+        // Celý chunk se nepodařil ani po retry - sitě vypadly / throttling.
+        // Návrat null pro CELOU stránku (ne jen chunk), aby další provider
+        // v řetězci dostal šanci na kompletní výsledek místo polovičního.
+        if (chunkResults.any { it == null }) return@withContext null
+        val result = chunkResults.filterNotNull().flatten()
         if (result.size != texts.size) return@withContext null
         result
     }
@@ -137,10 +150,13 @@ class GoogleWebTranslateClient @Inject constructor(
         sourceCode: String,
         targetCode: String,
         entries: List<MtGlossaryPlaceholders.Entry>,
+        requestPermits: kotlinx.coroutines.sync.Semaphore,
     ): List<String?>? {
         val joined = chunk.joinToString(ITEM_SEPARATOR)
         for (attempt in 0..1) {
-            val translated = requestTranslate(joined, sourceCode, targetCode)
+            val translated = requestPermits.withPermit {
+                requestTranslate(joined, sourceCode, targetCode)
+            }
             if (translated == null) {
                 if (attempt == 0) delay(RETRY_DELAY_MS) else return null
                 continue
@@ -150,20 +166,22 @@ class GoogleWebTranslateClient @Inject constructor(
                 return parts.map { restoreGlossary(it, entries) }
             }
             // GT nespočítal oddělovače - přeložit znovu po jednom (v rámci stejné dávky).
-            val perItem = mutableListOf<String?>()
-            var anyNull = false
-            for ((i, item) in chunk.withIndex()) {
-                if (i > 0) delay(PER_ITEM_DELAY_MS)
-                val single = requestTranslate(item, sourceCode, targetCode)
-                if (single == null) {
-                    anyNull = true
-                    perItem += null
-                } else {
-                    perItem += restoreGlossary(single.trim(), entries)
-                }
+            // Per-item fallback paralelně (semaforem omezeno) - seriová varianta
+            // stála na dávce 25 bublin ~8s wall time (produkce v68), paralelní
+            // běh zkrátí fallback storm na zlomek bez zvýšení celkového počtu
+            // requestů. Pořadí výsledků drží indexace async úloh.
+            val perItemResults = coroutineScope {
+                chunk.map { item ->
+                    async {
+                        requestPermits.withPermit {
+                            requestTranslate(item, sourceCode, targetCode)
+                        }?.let { restoreGlossary(it.trim(), entries) }
+                    }
+                }.awaitAll()
             }
+            val anyNull = perItemResults.any { it == null }
             // Když se nepodařil ani jeden jednotlivý dotaz, je to globální výpadek.
-            return if (anyNull && perItem.all { it == null }) null else perItem
+            return if (anyNull && perItemResults.all { it == null }) null else perItemResults
         }
         return null
     }
@@ -246,9 +264,15 @@ class GoogleWebTranslateClient @Inject constructor(
         private const val TAG = "GoogleWebTranslate"
         private const val BATCH_CHAR_LIMIT = 1500
         private const val BATCH_MAX_ITEMS = 8
-        private const val CHUNK_DELAY_MS = 200L
-        private const val PER_ITEM_DELAY_MS = 120L
         private const val RETRY_DELAY_MS = 1200L
+
+        /**
+         * Semafor skutečných GT requestů v rámci jedné dávky (chunky + per-item
+         * fallbacky) - keyless endpoint zvládne malou souběžnost běžně (weboví
+         * klienti ji dělají nativně), ale burst 8 items x 4 chunky najednou už
+         * by mohl vypadat jako throttlingová výzva. 3 je konzervativní střed.
+         */
+        private const val GT_MAX_PARALLEL_REQUESTS = 3
         private const val NEWLINE = "\n"
         private const val CR = "\r"
         private const val ITEM_SEPARATOR = "\n"
