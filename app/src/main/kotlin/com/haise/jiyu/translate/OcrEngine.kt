@@ -834,6 +834,38 @@ class OcrEngine @Inject constructor(
         // Kompletni slouceny seznam (pred anotaci barev/tvaru) - posledni a nejlepsi
         // castecny vysledek, ktery pri timeoutu jeste muze poslouzit (OCR-3).
         onPartial?.invoke(escalated)
+        // A2.4 observabilita: slovnikova konzistence latin OCR. Ciste mereni pro
+        // logcat (OcrNoise) - zadny autofix, zadne flagovani bloku (spec 2.4).
+        // Pocita se jen v DEBUG buildech: metrika zatim nema konzumenta mimo
+        // logcat a v release by byla mrtva prace. Az repair lane bude mit klice,
+        // zvedne se odsud do confidence penalty.
+        if (BuildConfig.DEBUG) {
+            val wordlist = enOcrWordlist
+            if (wordlist != null) {
+                val isKnownWord: (String) -> Boolean = { w -> wordlist.contains(w) }
+                var latinBlocks = 0
+                var noisyBlocks = 0
+                var worstRatio = 0f
+                for (block in escalated) {
+                    // CJK-dominantni bloky latin slovnikem nemerit - jmena/kanji
+                    // by metriku zahltily false misses (merime OCR sum latinky).
+                    if (VisionOcrEscalation.cjkRatio(block.text) >= 0.5f) continue
+                    val score = LatinOcrNoise.score(block.text, isKnownWord)
+                    if (score.tokens < 2) continue
+                    latinBlocks++
+                    if (score.missRatio > worstRatio) worstRatio = score.missRatio
+                    if (score.missRatio >= 0.5f) {
+                        noisyBlocks++
+                        Log.d(
+                            "OcrNoise",
+                            "noisy block miss=${score.missed}/${score.tokens} " +
+                                "misses=${score.missedSample} text=\"${block.text.take(40)}\"",
+                        )
+                    }
+                }
+                Log.d("OcrNoise", "latinBlocks=$latinBlocks noisy=$noisyBlocks worstMissRatio=%.2f".format(worstRatio))
+            }
+        }
         logIfSuspiciousReadingOrder(escalated)
         // Prvni pruchod: klasicke (flood-fill / edge-aware) pokusy o tvar pro kazdy blok. Bloky,
         // kde OBA selzaly, se sesbiraji do `needsMaskSegmenter` - GPL model (viz nize) se pak
