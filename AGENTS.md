@@ -78,7 +78,7 @@ v T3 Code na provider `antigravity`, model `gemini-4-neon` (Gemini 4 Neon)
 s `thought_level: "xhigh"` (extra effort).
 ## Překladová pipeline — stav po opravách (2026-12-19)
 
-- **Supabase proxy žije** (v68+ nasazená, klíče: gemini/groq/openrouter — cerebras a
+- **Supabase proxy žije** (v69 nasazená a ověřená byte-for-byte 2026-12-21, klíče: gemini/groq/openrouter — cerebras a
   mistral lanes vyřazeny 2026-12-21, oba upstreamy trvale mrtvé: cerebras free tier
   zrušen 7/2026, mistral free API 402). LLM chain: gemini→openrouter_ultra→groq→openrouter
   →byok→gemini_nocheck→**ovh_direct**→ovh(proxy)→keyless GT→ML Kit.
