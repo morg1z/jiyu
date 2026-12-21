@@ -151,6 +151,16 @@ jobs:
       # Cely androidTest balik (10 translate probe testu + LibraryScreenTest/ReaderSmokeTest)
       # potrebuje realny Bitmap/Canvas a ML Kit OCR - nejde spustit jako JVM unit test
       # (viz `test` job vyse), proto samostatny job s emulatorem.
+      #
+      # Karantena live source testu (E4b): balik com.haise.jiyu.source scrapeuje ZIVE
+      # weby (comix.to pres WebView apod.) - z datacenter runneru jim Cloudflare obcas
+      # serviruje challenge misto obsahu a listing vyjde prazdny. To je environmental
+      # flake, ne signal o diffu - blokoval unrelated PRs (#72, #80). Proto dva behy:
+      # (1) hlavni suite BEZ source baliku = blocking gate, (2) jen source balik =
+      # non-blocking, vysledky jsou porad videt v reportu a ::warning:: annotaci.
+      # Orchestrace je v repo scriptu .github/ci/run-instrumented-tests.sh - runner
+      # spousti kazdy radek `script:` jako separatni sh -c a promenne se neprenaseji
+      # (overeno na behu 50835233068), proto jediny prikaz.
       - name: Run instrumented tests
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2
         with:
@@ -159,7 +169,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
-          script: ./gradlew connectedDebugAndroidTest --stacktrace
+          script: bash .github/ci/run-instrumented-tests.sh
 
       - name: Upload instrumented test results
         if: always()
