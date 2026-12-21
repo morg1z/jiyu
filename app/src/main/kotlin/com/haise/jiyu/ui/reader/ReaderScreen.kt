@@ -79,6 +79,7 @@ fun ReaderScreen(
     val loading             by viewModel.loading.collectAsStateWithLifecycle()
     val translateMode       by viewModel.translateMode.collectAsStateWithLifecycle()
     val translationProgress by viewModel.translationProgress.collectAsStateWithLifecycle()
+    val nextChapterPreloading by viewModel.nextChapterPreloading.collectAsStateWithLifecycle()
     val translationDegraded by viewModel.currentPageDegraded.collectAsStateWithLifecycle()
     val translatedPages     by viewModel.translatedPages.collectAsStateWithLifecycle()
     val translatedPagesByChapter by viewModel.translatedPagesByChapter.collectAsStateWithLifecycle()
@@ -379,6 +380,7 @@ fun ReaderScreen(
                 currentPage = currentPage,
                 translateMode = translateMode,
                 translationProgress = translationProgress,
+                nextChapterPreloading = nextChapterPreloading,
                 translatedPages = translatedPages,
                 translatedPagesByChapter = translatedPagesByChapter,
                 batchTranslating = batchTranslating,
