@@ -797,15 +797,24 @@ class TranslateRepository @Inject constructor(
         // audit Vagabondu: TOC dostal šedé patche a gibberish "ZacZachycéneí kapitolaí").
         // Nemá co překládat - všechny bloky se označí jako "preserve" (SFX), takže se
         // nikdy nepošlou modelu ani nemaskují; stránka zůstane čistý originál.
+        // Credits/copyright front-matter stránky (kolofon, autorova biografie -
+        // audit Chainsaw Man EN ch.1: fragmenty ratings boxu se překládaly do guláše)
+        // poznává stránková klíčová slova napříč VŠEMI bloky včetně sfx - hlavní
+        // kolofon už je typicky preserved blob a jeho text je nejsilnější evidence.
         val densePage = isDenseTextPage(classifiedRaw)
-        val classified = if (densePage) {
+        val creditsPage = isCreditsLikePage(classifiedRaw)
+        val classified = if (densePage || creditsPage) {
             classifiedRaw.map { it.asPreservedBlock() }
         } else {
             // Per-block pojistka proti obřím sloučeninám drobného textu (credits/letters
             // stránky comicsu - audit Invincible #144: 27řádková sloučenina přes třetinu
             // stránky dostala destruktivní masku a překlad-guláš jmen). Merge je zlepil
             // do JEDNoho bloku, takže stránková dense pojistka výš nic nepozná.
-            classifiedRaw.map { if (isOversizedTextDump(it)) it.asPreservedBlock() else it }
+            // Stejně tak obří display lettering titulků (nlh >= 6 % stránky) je
+            // dekorativní art - OCR ho čte jako šum a maska ho ničí.
+            classifiedRaw.map {
+                if (isOversizedTextDump(it) || isDisplayLettering(it)) it.asPreservedBlock() else it
+            }
         }
         // Registr jmen stránky (WP13) - zdrojové kandidáty jmen pro kanonický tvar
         // (včetně tvarů z titulku s diakritikou, "TAKEZŌ").
@@ -1028,6 +1037,7 @@ class TranslateRepository @Inject constructor(
             context, chapterId, pageIndex, targetLanguage, classified, dedupedBlocks,
             note = listOfNotNull(
                 if (densePage) "dense_skip" else null,
+                if (creditsPage) "credits_skip" else null,
                 // Degradovaný model se cachuje stejně (viz komentář u dao.upsert níž), ale
                 // v diagnostice zůstane označený, ať jde poznat, odkud výsledek pochází.
                 if (usedModels.any { it in DEGRADED_MODELS }) "degraded" else null,
@@ -1418,6 +1428,7 @@ class TranslateRepository @Inject constructor(
                 englishWords = enOcrDictionary(),
             )
             val dense = isDenseTextPage(cls)
+            val creditsLike = isCreditsLikePage(cls)
             val doneCount = ocrDone.incrementAndGet()
             Log.d("TranslateRepository", "ocr page $pageIndex: outcome=$ocrOutcome bubbles=${cls.size} ($doneCount/${uncached.size})")
             onOcrProgress(doneCount, uncached.size)
@@ -1426,9 +1437,11 @@ class TranslateRepository @Inject constructor(
                 // Stejné per-block pojistky jako translatePage - obří text dumpy
                 // (credits/letters comicsu) zůstávají v originále, jinak by dávková
                 // cesta pro ně slepě překládala guláš a maskovala půl stránky.
-                if (dense) cls.map { it.asPreservedBlock() }
-                else cls.map { if (isOversizedTextDump(it)) it.asPreservedBlock() else it },
-                ocrOutcome, raw.size, dense,
+                if (dense || creditsLike) cls.map { it.asPreservedBlock() }
+                else cls.map {
+                    if (isOversizedTextDump(it) || isDisplayLettering(it)) it.asPreservedBlock() else it
+                },
+                ocrOutcome, raw.size, dense, creditsLike,
             )
         }
         val ocrPass: List<PageOcrResult> = List(pages.size) { idx ->
@@ -1471,6 +1484,7 @@ class TranslateRepository @Inject constructor(
         val ocrOutcomes = ocrPass.associate { it.pageIndex to it.outcome }
         val ocrRawCounts = ocrPass.associate { it.pageIndex to it.rawCount }
         val ocrDense = ocrPass.associate { it.pageIndex to it.dense }
+        val ocrCredits = ocrPass.associate { it.pageIndex to it.credits }
 
         val translatable = uncached.filter { bubblesByPage.getValue(it).isNotEmpty() }
         for (pageIndex in uncached) {
@@ -1709,6 +1723,7 @@ class TranslateRepository @Inject constructor(
                     context, chapterId, pageIndex, targetLanguage, bubblesByPage[pageIndex].orEmpty(), pageBlocks,
                     note = listOfNotNull(
                         if (ocrDense[pageIndex] == true) "dense_skip" else null,
+                        if (ocrCredits[pageIndex] == true) "credits_skip" else null,
                         if (chunkDegraded) "degraded" else null,
                         if (dedup.coveredFromCurrent.isNotEmpty()) "slice_dup_covered" else null,
                         if (dedup.coverOnPrevious.isNotEmpty()) "slice_dup_won" else null,
@@ -1773,6 +1788,8 @@ class TranslateRepository @Inject constructor(
         val rawCount: Int,
         /** Dense/seznamová stránka (TOC/titulní list) - překlad se přeskočí, originál zůstane. */
         val dense: Boolean = false,
+        /** Credits/copyright front-matter stránka - překlad se přeskočí, originál zůstane. */
+        val credits: Boolean = false,
     )
 
 
@@ -3075,8 +3092,23 @@ class TranslateRepository @Inject constructor(
          *   MT degenerace („ZAMĚSTNANCE ZAMĚSTNANCE" C8, „vychutnával…vychutnával" N3) -
          *   jen tokeny ≥6 písmen a ngramy ≥2 slov, krátké interjekce („no no", „ha ha")
          *   zůstávají netknuté. Změna překladových výstupů → invalidace.
+         * v74: front-matter skip comicsu [CreditsPageGuard] - (a) isCreditsLikePage:
+         *   credits/copyright/bio stránky se poznávají klíčovými slovy skenovanými
+         *   napříč VŠEMI bloky včetně sfx (hlavní kolofon už je preserved blob a jeho
+         *   text je nejsilnější evidence - audit Chainsaw Man EN ch.1: fragmenty
+         *   ratings boxu „RATE cOm"→„sazba com" a „rages 16 and up" protekly překladem
+         *   do guláše); pravidla: 1+ colophon fráze, nebo shluk 2+ redakčních rolí,
+         *   nebo role+imprint, nebo shluk 2+ publisher imprintů - validace napříč
+         *   kapitolou: str.1 bio i str.2 copyright detekovány, nula false positive
+         *   na 50+ story stránkách. (b) isDisplayLettering: obří titulkové logo
+         *   (nlh ≥ 6 % stránky - „CHAINSAWMAN" 16 %, „HAINSAMMAN" 9,2 %) je per-block
+         *   preserve - stylizované display písmo je pro OCR principiálně nečitelný
+         *   šum a maska přes něj ničí art; story křiky max nlh 0,049 zůstávají
+         *   překládány. Titulky bez klíčových slov (merged mixed-scale bloky) a
+         *   contents stránky zůstávají zdokumentovaný residuál. Změna překladových
+         *   výstupů → invalidace.
          */
-        internal const val PIPELINE_VERSION = 73
+        internal const val PIPELINE_VERSION = 74
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
