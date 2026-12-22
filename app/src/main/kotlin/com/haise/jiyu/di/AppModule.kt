@@ -172,6 +172,9 @@ private class ThrottleInterceptor(private val maxConcurrentPerHost: Int = 5) : I
 // HotlinkRefererInterceptor, jinak jsou 403 na hotlink-CDN falešné WARNy.
 internal val hotlinkReferers = mapOf(
     "webtoon-phinf.pstatic.net" to "https://www.webtoons.com/",
+    // image-comic.pstatic.net (Naver Webtoon KR CDN) vraci bez Refereru 403 - overeno
+    // zive 2026-12-22 (C4). Stejny CDN operator jako webtoons.com vyse.
+    "image-comic.pstatic.net" to "https://comic.naver.com/",
     "comicbookplus.com" to "https://comicbookplus.com/",
     "cdn.readdetectiveconan.com" to "https://mangapill.com/",
     // Audit 2026-07-27 (6d) - dohledane CDN domeny chybejici v mape:
