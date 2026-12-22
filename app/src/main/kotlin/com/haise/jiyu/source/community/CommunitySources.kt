@@ -231,7 +231,10 @@ object CommunitySources {
         z("ext:ler999", "Ler999", "https://ler999.blogspot.com", "pt"),
         z("ext:lonertl", "LonerTranslations", "https://loner-tl.blogspot.com", "ar", tagFilter = false),
         z("ext:ngamenkomik", "NgamenKomik", "https://ngamenkomik05.blogspot.com", "id", tagFilter = false),
-        z("ext:shadowceviri", "ShadowCeviri", "https://shadowceviri.blogspot.com", "tr", type = "COMIC", tagFilter = false),
+        // Typ opraven z COMIC na MANGA default (audit tagu 2026-12): web je turecka manga
+        // scanlation skupina na ZeistManga sablone (headliner Hajime no Ippo, "Turkce Manga
+        // ve Cizgi Roman") - zadne western comics. Puvodni type="COMIC" byl explicitni omyl.
+        z("ext:shadowceviri", "ShadowCeviri", "https://shadowceviri.blogspot.com", "tr", tagFilter = false),
         z("ext:wolfscanbr", "WolfScanBr", "https://wolfscanbr.blogspot.com", "pt", tagFilter = false),
         z("ext:xsanomanga", "XsanoManga", "https://www.xsano-manga.com", "ar", tagFilter = false),
         )
