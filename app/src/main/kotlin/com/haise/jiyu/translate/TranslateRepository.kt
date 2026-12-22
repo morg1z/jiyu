@@ -504,6 +504,10 @@ class TranslateRepository @Inject constructor(
     ): List<TranslatedBlock> {
         if (targetLanguage != "Czech" || blocks.size != classified.size) return blocks
         if (degraded) return blocks
+        // GT arm A/B validace (F): review je gemini LLM volani a v armu "svet bez LLM"
+        // nema co delat - vystup GT armu musi byt cisty keyless GT, jinak se vysledky
+        // zamichaji a mereni ztrati vypovidaci hodnotu.
+        if (TranslationLaneOverride.gtOnly) return blocks
         // Bez nakonfigurovaného proxy nemá review smysl. Gate na primárního providera
         // (gemini), ne na allUnavailable: když gemini právě cooluje, review by pálilo
         // kvótu ZÁLOŽNÍHO providera na nepovinnou kontrolu - ta je pro samotný překlad
@@ -711,6 +715,9 @@ class TranslateRepository @Inject constructor(
          */
         onAdjacentPageRewritten: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit = { _, _ -> },
     ): List<TranslatedBlock> {
+        // A/B validacni seam (F) - stav override souboru se nacte jednou na stranku,
+        // takze validacni skript preppne arm adb prikazem bez rebuildu/restartu.
+        TranslationLaneOverride.refreshFromDevice(context)
         val translateSfx = sfxMode.translatesSfx
         if (!forceRefresh) getCachedPage(chapterId, pageIndex, targetLanguage, sourceLanguage, pageUrl, sfxMode)?.let { cached ->
             // Echo retry: cache stránky s isUntranslated bloky (model vrátil echo) se
@@ -1342,6 +1349,9 @@ class TranslateRepository @Inject constructor(
         onPageNoText: suspend (pageIndex: Int) -> Unit,
         onPageReady: suspend (pageIndex: Int, blocks: List<TranslatedBlock>) -> Unit,
     ) {
+        // A/B validacni seam (F) - batch cesta nemusti prochazet translatePageSerialized,
+        // takze refresh priznaku potrebuje vlastni. Levny stat jednou na davku.
+        TranslationLaneOverride.refreshFromDevice(context)
         val translateSfx = sfxMode.translatesSfx
         prefetchRapidOcrModelIfUseful(sourceLanguage)
         val uncached = mutableListOf<Int>()
@@ -3383,6 +3393,8 @@ class TranslateRepository @Inject constructor(
         // klice), takze existujici radek proste prepise.
         forceRefresh: Boolean = false,
     ): String? {
+        // A/B validacni seam (F) - viz translateChapterSerialized.
+        TranslationLaneOverride.refreshFromDevice(context)
         if (!forceRefresh) getCachedNovel(chapterId, targetLanguage, sourceLanguage, text)?.let { return it }
         // Pozor: tady záměrně NENÍ dřívější guard `if (!groqClient.isConfigured) return null`.
         // Nezkonfigurovaný/mrtvý LLM řetězec padá rychle a zdarma (prázdná odpověď bez sítě,
@@ -3689,6 +3701,16 @@ internal suspend fun translateChain(vararg steps: suspend () -> List<TranslatedB
  * a rethrownou - chování chainy se nemění, jde čistě o observabilitu.
  */
 internal suspend fun <T> timedLane(name: String, run: suspend () -> T): T {
+    // A/B validacni seam (F): v GT armu non-GT lane konci okamzitym missem bez site.
+    // `null as T` je bezpecne, protoze vsechna volani timedLane vraci nullable vysledek
+    // lane (List<TranslatedBlock>?) - null je pro ne platna hodnota = chain pokracuje
+    // na dalsi lane, presne jako prirodzeny miss. Pokryva primarni chainu i repair
+    // lanes v obou cestach (single-page i batch), protoze vsechny jedou pres timedLane.
+    if (!TranslationLaneOverride.laneAllowed(name)) {
+        Log.d("TranslateRepository", "lane $name: skipped gt-only arm")
+        @Suppress("UNCHECKED_CAST")
+        return null as T
+    }
     val started = System.nanoTime()
     try {
         val result = run()

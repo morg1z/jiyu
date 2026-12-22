@@ -23,7 +23,11 @@ internal fun pageCacheKey(
     includeSfx: Boolean = false,
 ): String {
     val base = "$chapterId::$pageIndex::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
-    return if (includeSfx) "$base::sfx" else base
+    val sfxPart = if (includeSfx) "$base::sfx" else base
+    // A/B validacni salt (F): GT arm a produkcni chain musi v cache koexistovat,
+    // jinak by se vysledky armu zamichaly a mereni bylo k nicemu. Ve vychozim stavu
+    // je klic bitove stejny jako driv - zadny produkcni dopad, PIPELINE_VERSION netreba.
+    return if (TranslationLaneOverride.gtOnly) "$sfxPart::gt" else sfxPart
 }
 
 /**
@@ -31,8 +35,11 @@ internal fun pageCacheKey(
  * stránek má odjakživa - překlady novel se proto po opravě promptu nikdy nepřepočítaly
  * a uživatel viděl starou, rozbitou verzi navždycky. Přesně tomu mělo verzování zabránit.
  */
-internal fun novelCacheKey(chapterId: String, sourceLanguage: String, targetLanguage: String) =
-    "$chapterId::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
+internal fun novelCacheKey(chapterId: String, sourceLanguage: String, targetLanguage: String): String {
+    val base = "$chapterId::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
+    // A/B validacni salt (F) - viz pageCacheKey.
+    return if (TranslationLaneOverride.gtOnly) "$base::gt" else base
+}
 
 internal fun List<TranslatedBlock>.toCacheJson(): String = JSONArray().also { arr ->
     forEach { b ->
