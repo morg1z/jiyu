@@ -42,7 +42,7 @@ cp -r /tmp/results-main/* app/build/outputs/androidTest-results/connected/ 2>/de
 # Bonus: dump perf logcat tagu (LibraryPerf zapisuje jen tam) - ring buffer moze byt
 # za dlouheho behu prepsany, proto je tenhle kanal jen doplnkovy.
 mkdir -p perf-results
-adb shell "run-as com.haise.jiyu.debug sh -c 'cat /data/data/com.haise.jiyu.debug/files/perf_results.jsonl 2>/dev/null'" > perf-results/perf_results.jsonl 2>/dev/null || true
+adb shell run-as com.haise.jiyu.debug cat /data/data/com.haise.jiyu.debug/files/perf_results.jsonl > perf-results/perf_results.jsonl 2>/dev/null || true
 adb logcat -d -s LibraryPerf:I ScenarioPerf:I PerfSeed:I > perf-results/perf_logcat.txt 2>/dev/null || true
 
 # gate je vyhradne hlavni suite

@@ -57,15 +57,25 @@ jak se měří, a jaká čísla jsou poslední známá baseline**. Infrastruktur
 
 > Čísla se plní z CI artifactů — emulator build/pixel_6/api34. Device sloupec z telefonních měření.
 
+První měření: CI run 51023505479 (2026-12-22, emulator x86_64/api34/pixel_6, seed
+1115 titulů / 289 530 kapitol / db 124MB):
+
 | metrika | emulator CI (ms) | device (ms) | poznámka |
 |---|---|---|---|
-| startup.db_open | _TBD z artifactu_ | — | |
-| startup.library_feed_chain | _TBD_ | — | 1115 titulů / ~160k kapitol seeded měřítko |
-| reader.chapter_list_mega | _TBD_ | — | mega-seriál 400–600 kapitol |
-| reader.first_page_decode | _TBD_ | — | manhua_p3.jpg (real fixture) |
-| reader.page_turn_strip_decode | _TBD_ | — | manhua_recall_strip.jpg worst case |
-| ocr.page[manhua_p3.jpg] | _TBD_ | — | cold vs steady viz all= v logu |
-| ocr.page[manhua_recall_p6duze.jpg] | _TBD_ | — | art-heavy stránka (rescue zóny) |
+| startup.db_open | **3** (cold 14) | — | schema validation je zanedbatelná i u mega-DB |
+| startup.library_feed_chain | **220** (cold 666) | — | 1115 titulů / ~290k kapitol seeded měřítko; cold/warm gap 3× = JIT+SQLite cache |
+| reader.chapter_list_mega | **35** | — | mega-seriál 400–600 kapitol — vůbec není bottleneck |
+| reader.first_page_decode | **11** | — | manhua_p3.jpg — decode je zanedbatelný, tap→first-page dominuje SÍŤ (page-list+image fetch) → potvrzuje směřování B1 prefetch |
+| reader.page_turn_strip_decode | **12** | — | worst-case long strip — page-turn offline cost nula, latence čtení je čistě síť/prefetch |
+| ocr.page[manhua_p3.jpg] | **4374** (cold 5654) | produkce ~700–900 | emulator x86 ML Kit je ~5× pomalejší než device — použitelné JEN jako regresní signál |
+| ocr.page[manhua_recall_p6duze.jpg] | **4779** (cold 4709) | — | art-heavy stránka; cold≈steady protože model už byl warm z p3 |
+
+Hlavní závěry prvního měření (framework pro reading čísel):
+1. **OCR dominuje offline překladovou latenci naprosto** (4,4s/str vs 220ms celá library
+   chain) — každá optimalizace OCR pipeline má větší user dopad než cokoliv v DB/decode.
+2. DB/decode vrstvy jsou v seeded měřítku všechny pod 220ms — čtenářsky vnímaná latence
+   readeru/browse je strukturálně síťová, proto B1 prefetching je správná investice.
+3. Device čísla se doplní při prvním telefonním měření (protokol výše).
 
 Existující LibraryPerf per-query čísla (JIYU-41/46) jsou v `perf_logcat.txt` artifactu —
 migrace do jsonl kanálu je otevřený follow-up.
