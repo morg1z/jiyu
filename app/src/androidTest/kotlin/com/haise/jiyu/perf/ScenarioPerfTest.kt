@@ -63,8 +63,14 @@ class ScenarioPerfTest {
      */
     private fun record(label: String, medianMs: Long, allMs: List<Long>) {
         runCatching {
-            val json = """{"label":"$label","median_ms":$medianMs,"all_ms":${allMs},"ts":${System.currentTimeMillis()}"""
-            java.io.File(context.filesDir, PERF_RESULTS_FILE).appendText(json + "\n")
+            val json = """{"label":"$label","median_ms":$medianMs,"all_ms":${allMs},"ts":${System.currentTimeMillis()}}"""
+            // Externi app-specific dir (/sdcard/Android/data/<pkg>/files) - zapisy nepotebuji
+            // zadne permission a adb shell muze cist BEZ run-as, takze CI pull nemuze zahyne
+            // na run-as restrikcich (overeno na behu 51028146775: run-as pull mlcky vytahl
+            // 0 bajtu i kdyz testy bezely a merily). Fallback interni filesDir, kdyby
+            // externi storage zrovna nebyl k dispozici.
+            val dir = context.getExternalFilesDir(null) ?: context.filesDir
+            java.io.File(dir, PERF_RESULTS_FILE).appendText(json + "\n")
         }
     }
 
