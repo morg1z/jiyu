@@ -206,6 +206,7 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
+            perf-results/
           retention-days: 14
 
       - name: Publish instrumented test report summary

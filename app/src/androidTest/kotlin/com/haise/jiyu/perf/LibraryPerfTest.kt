@@ -35,13 +35,29 @@ class LibraryPerfTest {
     @Test
     fun measureLibraryQueries() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        // Abecedni poradi trid v baliku spousti LibraryPerfTest PRED PerfDatasetSeederem
+        // (L<P) - v CI tak mereni vzdy skoncilo na "db neexistuje" a cisla se nikdy
+        // nevyrobila (dukaz: logcat behu 51023505479). Seed je idempotentni (naseedovanou
+        // knihovnu preskoci), takze ho proste zajistime sami pred merenim - tridni poradi
+        // uz na vysledek nema vliv. Kontrola poctu pres instanci DB, kterou seed sam
+        // udrzuje - mereni pak otevira vlastni az po zajisteni seedu.
         val dbFile = context.getDatabasePath("jiyu.db")
+        val seededCount = if (dbFile.exists()) {
+            val probe = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath).build()
+            try {
+                probe.openHelper.writableDatabase
+                    .query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1").use { c -> c.moveToFirst(); c.getLong(0) }
+            } finally {
+                probe.close()
+            }
+        } else 0L
+        if (seededCount < 1000) {
+            Log.i("LibraryPerf", "knihovna neni naseedovana ($seededCount) - seeduji inline")
+            PerfDatasetSeeder().seedLargeLibrary()
+        }
         if (!dbFile.exists()) { Log.w("LibraryPerf", "db neexistuje"); return@runBlocking }
         val db = Room.databaseBuilder(context, AppDatabase::class.java, dbFile.absolutePath).build()
         try {
-            val mangaCount = db.openHelper.writableDatabase
-                .query("SELECT COUNT(*) FROM manga WHERE inLibrary = 1").use { c -> c.moveToFirst(); c.getLong(0) }
-            if (mangaCount < 1000) { Log.w("LibraryPerf", "knihovna neni naseedovana ($mangaCount)"); return@runBlocking }
 
             // najit mega-serial pro detail screen test
             val megaId = db.openHelper.writableDatabase.query(
