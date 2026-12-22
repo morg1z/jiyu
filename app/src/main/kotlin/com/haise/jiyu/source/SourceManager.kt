@@ -21,6 +21,7 @@ import com.haise.jiyu.source.mangago.MangagoSource
 import com.haise.jiyu.source.asurascans.AsuraScansSource
 import com.haise.jiyu.source.flamecomics.FlameComicsSource
 import com.haise.jiyu.source.comic.BatCaveSource
+import com.haise.jiyu.source.naver.NaverWebtoonSource
 import com.haise.jiyu.source.comichubfree.ComicHubFreeSource
 import com.haise.jiyu.source.comic.ComicBookPlusSource
 import com.haise.jiyu.source.comic.ReadFreeComicsOnlineSource
@@ -164,6 +165,7 @@ class SourceManager @Inject constructor(
     comicBookPlusSource: ComicBookPlusSource,
     readFreeComicsOnlineSource: ReadFreeComicsOnlineSource,
     batCaveSource: BatCaveSource,
+    naverWebtoonSource: NaverWebtoonSource,
     comicHubFreeSource: ComicHubFreeSource,
     comicsKingdomSource: ComicsKingdomSource,
     globalComixSource: GlobalComixSource,
@@ -336,6 +338,7 @@ class SourceManager @Inject constructor(
         comicBookPlusSource,
         readFreeComicsOnlineSource,
         batCaveSource,
+        naverWebtoonSource,
         comicHubFreeSource,
         comicsKingdomSource,
         globalComixSource,
