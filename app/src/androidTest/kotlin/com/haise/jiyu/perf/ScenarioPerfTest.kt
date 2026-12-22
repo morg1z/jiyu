@@ -49,29 +49,7 @@ class ScenarioPerfTest {
         }
         val median = times.sorted()[times.size / 2]
         Log.i(TAG, "$label median_ms=$median all=$times")
-        record(label, median, times)
         return median
-    }
-
-    /**
-     * Appendne vysledek do `perf_results.jsonl` v filesDir appky. Proc soubor a ne jen
-     * logcat: v CI emulatoru logcat ring buffer nikdo necita a emulator umira s koncem
-     * stepu - CI script (run-instrumented-tests.sh) tahne tenhle soubor pres
-     * `adb shell run-as` a nahraje jako artifact, takze cisla jsou po kazdem behu
-     * skutecne videt (B0 merici infrastruktura). Format JSONL = jeden vysledek/radek,
-     * parsujtelemene stabilni napric bashe/pythonem.
-     */
-    private fun record(label: String, medianMs: Long, allMs: List<Long>) {
-        runCatching {
-            val json = """{"label":"$label","median_ms":$medianMs,"all_ms":${allMs},"ts":${System.currentTimeMillis()}}"""
-            // Externi app-specific dir (/sdcard/Android/data/<pkg>/files) - zapisy nepotebuji
-            // zadne permission a adb shell muze cist BEZ run-as, takze CI pull nemuze zahyne
-            // na run-as restrikcich (overeno na behu 51028146775: run-as pull mlcky vytahl
-            // 0 bajtu i kdyz testy bezely a merily). Fallback interni filesDir, kdyby
-            // externi storage zrovna nebyl k dispozici.
-            val dir = context.getExternalFilesDir(null) ?: context.filesDir
-            java.io.File(dir, PERF_RESULTS_FILE).appendText(json + "\n")
-        }
     }
 
     /**
@@ -184,6 +162,5 @@ class ScenarioPerfTest {
 
     private companion object {
         const val TAG = "ScenarioPerf"
-        const val PERF_RESULTS_FILE = "perf_results.jsonl"
     }
 }

@@ -19,12 +19,14 @@ jak se měří, a jaká čísla jsou poslední známá baseline**. Infrastruktur
 ## Kde čísla žijí
 
 1. **CI artifact** `instrumented-test-results` každého běhu android-tests.yml:
-   - `perf-results/perf_results.jsonl` — machine-readable (label, median_ms, all_ms, ts)
-   - `perf-results/perf_logcat.txt` — best-effort logcat dump (LibraryPerf zapisuje jen do logcatu;
-     ring buffer může být za dlouhého běhu přepsaný — jsonl je autoritativní kanál)
+   - `perf-results/perf_logcat.txt` — logcat dump perf tagů (jediný a dostatečný kanál;
+     buffer navýšený na 4M na začátku CI scriptu, takže celý 20min běh přežije — ověřeno
+     end-to-end běhy 51028146775+51033328952). Souborový jsonl transport byl vyřazen:
+     na API 34 emulatoru scoped storage schová `/sdcard/Android/data` i shellu a run-as
+     pull produkoval 0 bajtů — strukturálně mrtvé, logcat nese 100 % dat.
 2. **Device ručně**: `adb logcat -s ScenarioPerf:I LibraryPerf:I` při běhu perf suite na telefonu
-   (`adb shell am instrument` nebo přes Android Studio), případně
-   `adb shell run-as com.haise.jiyu.debug sh -c 'cat /data/data/com.haise.jiyu.debug/files/perf_results.jsonl'`.
+   (`adb shell am instrument` nebo přes Android Studio) — na telefonu logcat vystačí,
+   protože dump čteš průběžně, ne až po smrti emulátoru.
 3. **Tabulka níže** — poslední ověřená baseline, aktualizuje se při významných perf PRs.
 
 ## Scénáře a rozklady latence
@@ -77,8 +79,8 @@ Hlavní závěry prvního měření (framework pro reading čísel):
    readeru/browse je strukturálně síťová, proto B1 prefetching je správná investice.
 3. Device čísla se doplní při prvním telefonním měření (protokol výše).
 
-Existující LibraryPerf per-query čísla (JIYU-41/46) jsou v `perf_logcat.txt` artifactu —
-migrace do jsonl kanálu je otevřený follow-up.
+Existující LibraryPerf per-query čísla (JIYU-41/46) jsou ve stejném `perf_logcat.txt`
+artifactu — jediný kanál pro všechna perf měření.
 
 ## Regresní pravidlo
 

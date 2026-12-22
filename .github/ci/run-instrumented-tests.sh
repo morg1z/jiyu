@@ -40,23 +40,14 @@ for f in app/build/outputs/androidTest-results/connected/*.xml; do
 done
 cp -r /tmp/results-main/* app/build/outputs/androidTest-results/connected/ 2>/dev/null || true
 
-# Perf vysledky (B0): ScenarioPerfTest appenduje mereni do perf_results.jsonl v filesDir
-# appky - logcat v CI nikdo necte a emulator umira s timto stepem, takze se soubor tahne
-# pres adb run-as (debug build = com.haise.jiyu.debug) do perf-results/ pro artifact
-# upload. Best-effort: stary klient bez perf testu soubor nema a pull tiše selze.
-# Bonus: dump perf logcat tagu (LibraryPerf zapisuje jen tam) - ring buffer moze byt
-# za dlouheho behu prepsany, proto je tenhle kanal jen doplnkovy.
+# Perf vysledky (B0): ScenarioPerf/LibraryPerf loguji mereni do logcatu (buffer 4M
+# navizeny na zacatku scriptu, takze cely beh prezije) a tenhle dump je jediny a
+# dostatecny transport - overeno end-to-end CI behy 51028146775+51033328952.
+# Souborovy jsonl kanal byl vyrazen: na API 34 emulatoru scoped storage schova
+# /sdcard/Android/data i shellu (ls = ENOENT) a run-as pull produkoval 0 bajtu -
+# dva behy dokazaly, ze je transport na emulatoru strukturalne mrtvy. Logcat nese
+# 100% dat, takze souborovy zapis netreba ani v testu.
 mkdir -p perf-results
-# Primarni kanal: externi app-specific dir - cistelny primo shell-em, zadny run-as.
-# Diagnostika ls + stderr NESTIUME - minule behy selhaly potichu a prazdny soubor
-# se nedal rozlisit od chybejiciho souboru na zarizeni.
-echo "--- perf external dir listing:"
-adb shell ls -la /sdcard/Android/data/com.haise.jiyu.debug/files/ 2>&1 || true
-adb shell cat /sdcard/Android/data/com.haise.jiyu.debug/files/perf_results.jsonl > perf-results/perf_results.jsonl 2>&1 || true
-# fallback interni filesDir pres run-as (starsi klient / null externi dir)
-if [ ! -s perf-results/perf_results.jsonl ]; then
-  adb shell run-as com.haise.jiyu.debug cat /data/data/com.haise.jiyu.debug/files/perf_results.jsonl >> perf-results/perf_results.jsonl 2>&1 || true
-fi
 adb logcat -d -s LibraryPerf:I ScenarioPerf:I PerfSeed:I > perf-results/perf_logcat.txt 2>/dev/null || true
 
 # gate je vyhradne hlavni suite
