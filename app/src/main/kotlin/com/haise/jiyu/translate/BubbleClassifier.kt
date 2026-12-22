@@ -413,6 +413,16 @@ object BubbleClassifier {
         // na rozdíl od běžné repliky, kde se znaky neopakují takhle mechanicky.
         if (core.length in 2..6 && core.any { it.code > 0x3000 } && isRepeatingPattern(core)) return SfxKind.SOUND_EFFECT
 
+        // A1.8 rezim (a) - uzivatel: SFX se neprekladaji vubec. Dosud unikaly ciste CJK
+        // interjekce, ktere nejsou mechanicke reduplikace (nesmyslne-klasicke smichy
+        // うふふ/あはは delsi nez 6 znaku, jednoslabicny krik 哇/あっ): repeat pravidlo vys
+        // chyta jen periodicke opakovani. Tyhle vzory NEMAJI dialogovou homonymii - kazdy
+        // z nich je ze definice vokalizace, ne obsahova replika. Prave ta absence homonymie
+        // je duvod, proc smi existovat vyjimka z zakazane zony CJK vetve sfx klasifikace
+        // (yaoshenji FP: '这是哪儿' je veta - a zadny z techto vzorů ji matchnout nemuze,
+        // protoze obsahuje glyfy mimo interjekcni mnoziny).
+        if (core.isNotEmpty() && core.any { it.code > 0x3000 } && isCjkInterjection(core)) return SfxKind.SOUND_EFFECT
+
         // --- Šumové brány: mikro-bloky, které nikdy nemají co překládat ---
 
         // Blok bez jediného písmene, co přežil všechna pravidla výš (osamocená
@@ -513,6 +523,45 @@ object BubbleClassifier {
         val aspectRatio = if (height > 0f) width / height else 1f
         return raw.lineCount >= 8 && aspectRatio < 0.15f
     }
+
+    /**
+     * Je blok čistá CJK vokalizace bez dialogové homonymie (A1.8)? Tři nezávislé tvary:
+     *
+     *  1) Smích: celý blok složený jen ze smíchových glyfů (はひふへほ+カナ+哈呵嘿嘻噗+ㅋㅎ).
+     *     Zadne skutecne slovo v zadnem z jazyku neni cista sekvence techto glyfu -
+     *     jedina kolize je はは ("matka" psana kanou), coz je v praxi vzacne a akceptovane.
+     *  2) Cinsky krik: 1-3 glyfy vyhradne z interjekcni mnoziny 哇啊呀呃唉哎哦噢 - kazdy
+     *     z nich je inherentne vokalizace, libovolna cista kombinace taky (哎呀 = aiya).
+     *  3) Uzavreny lexikon JP/KO kriku (あっ, うわっ, きゃっ, 앗, 헉) - jedine formy,
+     *     ktere se v mange/komiksu vyskytuji jako samostatne bloky a vzdy znamenaji krik.
+     *
+     * SCHVALNE zadne strukturni pravidlo pro reduplikaci obecne - だめだめ/好好好 jsou
+     * reduplikovane DIALOGY a hola reduplikace by je spolkla (proto lexikon, ne struktura).
+     */
+    private fun isCjkInterjection(core: String): Boolean {
+        if (core.length >= 2 && core.all { it in CJK_LAUGHTER_GLYPHS }) return true
+        if (core.length <= 3 && core.all { it in ZH_SCREAM_GLYPHS }) return true
+        return core in JA_SCREAM_LEXICON || core in KO_SCREAM_LEXICON
+    }
+
+    /** Smichove glyfy napric CJK - cista sekvence 2+ je vzdy smich/zvuk, nikdy obsah. */
+    private val CJK_LAUGHTER_GLYPHS: Set<Char> =
+        ("はひふへほハヒフヘホあうアウ" + "哈呵嘿嘻噗" + "ㅋㅎ").toSet()
+
+    /** Cinske ciste interjekcni glyfy - kazdy je inherentne vokalizace (krik/povzdech). */
+    private val ZH_SCREAM_GLYPHS: Set<Char> = "哇啊呀呃唉哎哦噢".toSet()
+
+    /** Uzavrene japonske/korejske kriky - auditovatelny lexikon, zadna otevrena struktura. */
+    private val JA_SCREAM_LEXICON = setOf(
+        "あ", "え", "う", "お", "わ",
+        "あっ", "えっ", "うっ", "おっ", "わっ", "ひっ", "ふっ", "んっ",
+        "きゃっ", "ぎゃっ", "ひゃっ",
+        "うわ", "うわっ", "うわあ", "わあ",
+        "あー", "えー", "うー", "おー", "わー",
+        "ああ", "ええっ",
+    )
+
+    private val KO_SCREAM_LEXICON = setOf("앗", "헉", "꺅", "으앗", "아앗", "아", "억")
 
     private fun isRepeatingPattern(text: String): Boolean {
         for (unitLen in 1..2) {
