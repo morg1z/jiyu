@@ -40,7 +40,13 @@ class CommunitySourcesTest {
     fun `adult flag and content type are carried over`() {
         assertTrue("v katalogu mají být i 18+ zdroje", sources.any { it.isAdult })
         assertTrue(sources.any { !it.isAdult })
-        assertTrue(sources.all { it.contentType in setOf("MANGA", "MANHWA", "MANHUA", "COMIC") })
+        // Multi-tag aware (feat 2026-12): mixed zdroje jako Tsundoku nesou pipe tag
+        // ("MANGA|NOVEL") - invariant je, ze KAZDA slozka je znamy typ a primarni
+        // (prvni) slozka neni NOVEL (novel-primarni zdroje patri do NovelCommunitySources).
+        assertTrue(sources.all { src ->
+            val tokens = src.contentType.split('|').map { it.trim() }
+            tokens.all { it in setOf("MANGA", "MANHWA", "MANHUA", "COMIC", "NOVEL") } && tokens.first() != "NOVEL"
+        })
     }
 
     @Test

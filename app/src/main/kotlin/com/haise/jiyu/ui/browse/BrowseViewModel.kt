@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.haise.jiyu.util.contentTypeIncludes
 
 /**
  * Drží jen seznam zdrojů (filtrovaný podle typu obsahu a jazyka) pro mřížku na
@@ -79,8 +80,9 @@ class BrowseViewModel @Inject constructor(
         // "Manga" tag v UI zahrnuje manga/manhwa/manhua dohromady - jde jen o
         // region asijského komiksu, uzivatele je zajima spis "je to asijske"
         // vs. "je to western komiks/novela", ne presny puvod.
-        MANGA_GROUP -> sourceType == "MANGA" || sourceType == "MANHWA" || sourceType == "MANHUA"
-        else -> sourceType == filter
+        // Multi-tag zdroje ("MANGA|NOVEL") matchuji, když kterákoli složka sedí.
+        MANGA_GROUP -> sourceType.split('|').any { it.trim() == "MANGA" || it.trim() == "MANHWA" || it.trim() == "MANHUA" }
+        else -> contentTypeIncludes(sourceType, filter)
     }
 
     companion object {

@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
+import com.haise.jiyu.util.contentTypeIncludes
 
 /**
  * Jedna položka sjednoceného komiksového katalogu - stejný titul nalezený na více
@@ -143,7 +144,7 @@ class ComicHomeViewModel @Inject constructor(
     /** Agregovaný Komiks režim je JEN pro anglické comic zdroje (es/tr kopie
      * uživatele číst nebudou) - stejný scope jako ComicResolver. */
     private suspend fun comicSources() = sourceManager.getAll()
-        .filter { it.contentType == "COMIC" && it.language == "en" && !it.isAdult }
+        .filter { contentTypeIncludes(it.contentType, "COMIC") && it.language == "en" && !it.isAdult }
 
     private fun emitMerged(listings: List<List<Pair<SManga, Int>>>) {
         _items.value = mergeComicEntries(listings).map { entry ->

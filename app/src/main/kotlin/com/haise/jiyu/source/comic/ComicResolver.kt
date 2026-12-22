@@ -22,6 +22,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.floor
+import com.haise.jiyu.util.contentTypeIncludes
 
 /**
  * Komiksový protějšek [com.haise.jiyu.source.novel.NovelResolver] pro
@@ -123,7 +124,7 @@ class ComicResolver @Inject constructor(
             // includeInGlobalSearch se záměrně NEfiltruje - dedikovaný comic sweep
             // má z podstaty pokrýt VŠECHNY comic zdroje (stejná logika jako Novel).
             val eligible = sourceManager.getAllForCrossSourceSearch()
-                .filter { it.contentType == "COMIC" && it.language == "en" }
+                .filter { contentTypeIncludes(it.contentType, "COMIC") && it.language == "en" }
                 .filter { !it.isAdult }
             eligible.map { source ->
                 launch {

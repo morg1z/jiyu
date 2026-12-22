@@ -12,6 +12,7 @@ import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.util.normalizeContentType
+import com.haise.jiyu.util.primaryContentType
 import com.haise.jiyu.util.parseChapterNumber
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -138,7 +139,7 @@ class KomaVerseSource(
                 title = title,
                 coverUrl = cover,
                 status = item.optString("status").trim().lowercase().ifBlank { null },
-                contentType = normalizeContentType(typeRaw, default = contentTypeOverride),
+                contentType = normalizeContentType(typeRaw, default = primaryContentType(contentTypeOverride)),
             )
         }
     }

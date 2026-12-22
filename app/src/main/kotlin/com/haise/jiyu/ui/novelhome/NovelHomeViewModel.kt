@@ -25,6 +25,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
+import com.haise.jiyu.util.contentTypeIncludes
 
 /**
  * Jedna položka sjednoceného novelového katalogu - stejný titul nalezený na více
@@ -157,7 +158,7 @@ class NovelHomeViewModel @Inject constructor(
     /** Agregovaný Novela režim je JEN pro anglické novel zdroje (ru/ar/tr/id/es kopie
      * uživatele číst nebudou a sweep nad nimi jen zdržuje) - stejný scope jako NovelResolver. */
     private suspend fun novelSources() = sourceManager.getAll()
-        .filter { it.contentType == "NOVEL" && it.language == "en" && !it.isAdult }
+        .filter { contentTypeIncludes(it.contentType, "NOVEL") && it.language == "en" && !it.isAdult }
 
     /** Dosud nasbírané výpisy -> merge + doplnění cover refereru ze zdroje reprezentanta. */
     private fun emitMerged(listings: List<List<Pair<SManga, Int>>>) {

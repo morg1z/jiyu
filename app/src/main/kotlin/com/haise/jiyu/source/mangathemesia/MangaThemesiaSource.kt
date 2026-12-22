@@ -14,6 +14,7 @@ import com.haise.jiyu.source.comments.parseWpDiscuzComments
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.normalizeContentType
+import com.haise.jiyu.util.primaryContentType
 import com.haise.jiyu.util.parseChapterDate
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.resolveSourceUrl
@@ -183,7 +184,9 @@ class MangaThemesiaSource(
                 url = resolveSourceUrl(root, link.attr("href")),
                 title = title,
                 coverUrl = cover,
-                contentType = contentTypeOverride,
+                // Primární složka multi-tagu - pipe tag se na tituly nestampuje
+                // (per-titul typ stejně přesně dotěží detail série, viz getMangaDetails).
+                contentType = primaryContentType(contentTypeOverride),
             )
         }.distinctBy { it.url }
     }
@@ -316,7 +319,7 @@ class MangaThemesiaSource(
             author = infoField(doc, "Author"),
             artist = infoField(doc, "Artist"),
             status = infoField(doc, "Status")?.lowercase(),
-            contentType = normalizeContentType(infoField(doc, "Type"), default = contentTypeOverride),
+            contentType = normalizeContentType(infoField(doc, "Type"), default = primaryContentType(contentTypeOverride)),
         )
     }
 
