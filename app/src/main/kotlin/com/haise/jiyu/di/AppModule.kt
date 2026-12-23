@@ -326,6 +326,30 @@ internal class HotlinkRefererInterceptor : Interceptor {
 }
 
 /**
+ * Povýší `http://` požadavky na `https://` dřív, než opustí interceptor řetězec.
+ *
+ * Proč: `network_security_config.xml` zakazuje cleartext (`cleartextTrafficPermitted=false`),
+ * takže jakýkoli holý HTTP požadavek platforma zablokuje ještě před odesláním - na zařízení
+ * selže vždy, zatímco v JVM testech projde a vypadá zdravě (přesně tento rozpor ukázal
+ * audit 2026-12-23: FanFox/MangaTown/MangaHome covers "200" v JVM, na telefonu nic).
+ * Scanlation weby v HTML stále servírují cover/page URLs jako `http://` (mfcdn family aj.).
+ *
+ * Upgrade je bezpečný i globálně: čistě-HTTP server je dnes tak jako tak 100% rozbitý,
+ * takže povýšení může selhání jen zmenšit (špatný cert/redirect zpět na http skončí stejným
+ * failurem jako zablokovaný cleartext). CDN hosty, kvůli kterým to vzniklo, HTTPS podporují
+ * (ověřeno živě: fmcdn.mfcdn.net, fmcdn.mangahere.com - 200/image).
+ */
+internal class HttpsUpgradeInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.isHttps) return chain.proceed(request)
+        return chain.proceed(
+            request.newBuilder().url(request.url.newBuilder().scheme("https").build()).build()
+        )
+    }
+}
+
+/**
  * `internal` (ne `private`) a mimo třídu, aby to šlo přímo zavolat z čistého JVM testu
  * (stejný vzor jako `isCloudflareBlocked` v `CloudflareInterceptor.kt`). Parsuje `Retry-After`
  * hlavičku - buď počet sekund (RFC 7231), nebo HTTP-date formát. `null`, když ani jedno
@@ -463,6 +487,7 @@ object AppModule {
         .callTimeout(150, TimeUnit.SECONDS)
         .dns(ToggleableDns(dohConfig))
         .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
         .apply { if (BuildConfig.DEBUG) addInterceptor(SlowRequestLogInterceptor()) }
@@ -511,6 +536,7 @@ object AppModule {
         .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
         .dns(ToggleableDns(dohConfig))
         .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
         .apply { if (BuildConfig.DEBUG) addInterceptor(SlowRequestLogInterceptor()) }
