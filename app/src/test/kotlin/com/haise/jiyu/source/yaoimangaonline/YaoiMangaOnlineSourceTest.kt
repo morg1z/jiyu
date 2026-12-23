@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.yaoimangaonline
 
 import com.haise.jiyu.source.MangaFilter
+import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
@@ -121,6 +122,65 @@ class YaoiMangaOnlineSourceTest {
         val pages = source.getPageList(chapters[1])
         assertEquals(1, pages.size)
         assertTrue(pages[0].url.endsWith("02-1.webp"))
+    }
+
+    @Test
+    fun `getPageList parses live 2026-12 resized, plain numeric and prefixed page filenames while skipping site banners`() = runTest {
+        val mixedPostJson = """
+            [{"slug":"resized-post","title":{"rendered":"Resized Series"},"modified_gmt":"2026-12-20T00:00:00",
+            "content":{"rendered":"<p>Series intro</p><!--nextpage--><p>Chapter 1<br /><img src=\"https://yaoimangaonline.com/wp-content/uploads/2024/09/Read-Manhwa-Message.jpg\" alt=\"Yaoi Manhwa\" /><img src=\"https://yaoimangaonline.com/wp-content/uploads/2023/01/139794_26800216.jpg\" alt=\"Yaoi Manhwa\" /><img loading=\"lazy\" src=\"https://yaoimangaonline.com/wp-content/uploads/2026/12/resized_chapter1_Series-Chapter-01-1.jpg\" alt=\"\" /><img src=\"https://yaoimangaonline.com/wp-content/uploads/2026/12/60.webp\" alt=\"\" /><img src=\"https://yaoimangaonline.com/wp-content/uploads/2026/08/panel_001-15.webp\" alt=\"\" /><img src=\"https://yaoimangaonline.com/wp-content/uploads/2024/12/e_0001.jpg\" alt=\"\" /></p>"}}]
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(mixedPostJson)
+        }
+        val manga = SManga("yaoimangaonline", "/resized-post/", "Resized Series", null)
+        val chapters = source.getChapterList(manga)
+        assertEquals(1, chapters.size)
+
+        val pages = source.getPageList(chapters[0])
+        assertEquals(
+            listOf(
+                "https://yaoimangaonline.com/wp-content/uploads/2026/12/resized_chapter1_Series-Chapter-01-1.jpg",
+                "https://yaoimangaonline.com/wp-content/uploads/2026/12/60.webp",
+                "https://yaoimangaonline.com/wp-content/uploads/2026/08/panel_001-15.webp",
+                "https://yaoimangaonline.com/wp-content/uploads/2024/12/e_0001.jpg",
+            ),
+            pages.map { it.url },
+        )
+    }
+
+    @Test
+    fun `single-segment oneshot post exposes one chapter and extracts pages from segment 0`() = runTest {
+        val oneshotJson = """
+            [{"slug":"oneshot-dj","title":{"rendered":"Oneshot DJ"},"modified_gmt":"2026-12-22T00:00:00",
+            "content":{"rendered":"<p>DJ: Oneshot<br />Language: Japanese</p><p><img src=\"https://yaoimangaonline.com/wp-content/uploads/2026/12/resized_nhentai-708095-Sample_1.jpg\" alt=\"\" /></p><p><img src=\"https://yaoimangaonline.com/wp-content/uploads/2026/12/resized_nhentai-708095-Sample_2.jpg\" alt=\"\" /></p>"}}]
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(oneshotJson)
+        }
+        val manga = SManga("yaoimangaonline", "/oneshot-dj/", "Oneshot DJ", null)
+        val chapters = source.getChapterList(manga)
+        assertEquals(1, chapters.size)
+        assertEquals("oneshot-dj|0", chapters[0].url)
+        assertEquals(1f, chapters[0].chapterNumber)
+
+        val pages = source.getPageList(chapters[0])
+        assertEquals(2, pages.size)
+        assertTrue(pages[0].url.endsWith("resized_nhentai-708095-Sample_1.jpg"))
+        assertTrue(pages[1].url.endsWith("resized_nhentai-708095-Sample_2.jpg"))
+    }
+
+    @Test
+    fun `single-segment post without page images returns no chapters`() = runTest {
+        val textOnlyJson = """
+            [{"slug":"notice-only","title":{"rendered":"Notice"},"modified_gmt":"2026-12-22T00:00:00",
+            "content":{"rendered":"<p>Announcement text only.</p><p><img src=\"https://yaoimangaonline.com/wp-content/uploads/2024/09/Read-Manhwa-Message.jpg\" alt=\"Yaoi Manhwa\" /></p>"}}]
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(textOnlyJson)
+        }
+        val chapters = source.getChapterList(SManga("yaoimangaonline", "/notice-only/", "Notice", null))
+        assertTrue(chapters.isEmpty())
     }
 
     @Test
