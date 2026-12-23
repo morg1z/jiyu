@@ -60,6 +60,34 @@ object CloudflareUserAgent {
  * stránka načítá, `error` = tvrdá blokace. Tvrdí se z titulku (víc jazyků), viditelných prvků výzvy a neprázdného těla.
  * Změna cookie `cf_clearance` sama o sobě NENÍ důkaz, že je hotovo - může se změnit, zatímco mezistránka ještě běží.
  */
+
+/**
+ * Najde Turnstile iframe v challenge stránce a vrátí souřadnice checkboxu v CSS
+ * pixelech WebView viewportu (JSON `{"x":..,"y":..}`), nebo null. Sdílené overlay
+ * solverem (CloudflareChallengeDialog) i silent solverem (CloudflareInterceptor) -
+ * druhé kopie by se rozjely a auto-tap je bezpečnostně citlivý mechanismus.
+ */
+internal const val CF_FIND_TURNSTILE_IFRAME_JS = """
+(function() {
+    var sel = [
+        'iframe[src*="challenges.cloudflare.com"]',
+        '.cf-turnstile iframe',
+        'div[class*="turnstile"] iframe',
+        'iframe[title*="challenge" i]',
+        'iframe[title*="widget containing" i]'
+    ];
+    var f = null;
+    for (var i = 0; i < sel.length; i++) {
+        f = document.querySelector(sel[i]);
+        if (f) break;
+    }
+    if (!f) return null;
+    var r = f.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    return { x: r.left + Math.min(30, r.width * 0.18), y: r.top + r.height / 2 };
+})();
+"""
+
 internal const val CF_PAGE_STATE_JS = """
 (function() {
     try {

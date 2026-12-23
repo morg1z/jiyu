@@ -578,6 +578,17 @@ class CloudflareInterceptor @Inject constructor(
                         // hotovo je, až se stránka opakovaně ohlásí jako skutečná (viz SolveTracker).
                         val tracker = SolveTracker()
                         var lastPollState: String? = null
+                        // Auto-tap pro INTERAKTIVNI variantu vyzvy (cType: 'interactive' -
+                        // napr. japscan 2026-12): neinteraktivni Turnstile projde sama, takze
+                        // prvni tap az po 8s (matrix-mereni: casny synteticky tap do auto-pass
+                        // vyzvy je bot-like signal a zabiji pruchod). Tap je realna MotionEvent
+                        // udalost na souradnice Turnstile iframe checkboxu - JS element.click()
+                        // by Cloudflare poznal. Odpojene WebView dostava udalost primo pres
+                        // dispatchTouchEvent; jestli ji chromium v detached stavu zpracuje jako
+                        // trusted input je device-overitelna hypoteza (viz AGENTS.md).
+                        val firstFinishedAt = android.os.SystemClock.uptimeMillis()
+                        var tapsUsed = 0
+                        var lastTapAt = 0L
                         val poll = object : Runnable {
                             override fun run() {
                                 if (latch.count == 0L) return
@@ -593,6 +604,23 @@ class CloudflareInterceptor @Inject constructor(
                                     Log.i("CfSolve", "$host: silent ACCEPT cf_clearance")
                                     finishWithCapture(cookies)
                                     return
+                                }
+                                // Auto-tap pokus (jen kdyz vyzva stale trva - bez cf_clearance).
+                                val nowTap = android.os.SystemClock.uptimeMillis()
+                                if (tapsUsed < SILENT_MAX_TAP_ATTEMPTS &&
+                                    nowTap - lastTapAt >= SILENT_TAP_RETRY_INTERVAL_MS &&
+                                    nowTap - firstFinishedAt >= SILENT_FIRST_TAP_DELAY_MS
+                                ) {
+                                    webView.evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { rawPoint ->
+                                        if (latch.count == 0L) return@evaluateJavascript
+                                        val point = parseSilentTapPoint(rawPoint, webView.resources.displayMetrics.density)
+                                        if (point != null) {
+                                            tapsUsed++
+                                            lastTapAt = android.os.SystemClock.uptimeMillis()
+                                            Log.i("CfSolve", "$host: silent autotap #$tapsUsed x=${point.first.toInt()} y=${point.second.toInt()}")
+                                            dispatchSilentTap(webView, point.first, point.second, tapsUsed)
+                                        }
+                                    }
                                 }
                                 // Slabsi signal pro custom JS+PoW gaty typu BatCave, kde zadna cf_clearance
                                 // neexistuje: settled na cilove URL + jakekoli cookies + stabilita stavu.
@@ -736,6 +764,48 @@ private const val MAX_HOSTS = 256
 
 /** Klasifikace hostu v hostClasses mape - viz CloudflareInterceptor.hostClasses. */
 private const val HOST_CLASS_BROWSER_TRUSTED = "browser_trusted"
+
+
+/** Auto-tap konstanty silent solveru - zrcadli overlay solver (CloudflareChallengeDialog). */
+private const val SILENT_FIRST_TAP_DELAY_MS = 8_000L
+private const val SILENT_TAP_RETRY_INTERVAL_MS = 2_500L
+private const val SILENT_MAX_TAP_ATTEMPTS = 3
+private const val SILENT_TAP_PRESS_MS = 90L
+
+/**
+ * Parsuje vysledek [CF_FIND_TURNSTILE_IFRAME_JS] - viz parseTapPoint v dialogu,
+ * ze ktereho je tahle logika portovana (CSS px -> device px pres density).
+ */
+private fun parseSilentTapPoint(raw: String?, density: Float): Pair<Float, Float>? {
+    if (raw.isNullOrBlank() || raw == "null") return null
+    return try {
+        val decoded = com.haise.jiyu.util.decodeJsResult(raw) ?: raw
+        val obj = org.json.JSONObject(decoded)
+        val x = obj.optDouble("x").takeIf { !it.isNaN() } ?: return null
+        val y = obj.optDouble("y").takeIf { !it.isNaN() } ?: return null
+        (x.toFloat() * density) to (y.toFloat() * density)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Realna touch udalost do (odpojeneho) solver WebView - trusted input, ktery
+ * synteticky JS click nenapodobi. attempt posouva misto o par pixelu, kdyz
+ * odhad souradnic minul (widget se behem nacitani posunul).
+ */
+private fun dispatchSilentTap(view: android.webkit.WebView, x: Float, y: Float, attempt: Int) {
+    val tx = x + (attempt - 1) * 3f
+    val downTime = android.os.SystemClock.uptimeMillis()
+    val down = android.view.MotionEvent.obtain(downTime, downTime, android.view.MotionEvent.ACTION_DOWN, tx, y, 0)
+    view.dispatchTouchEvent(down)
+    down.recycle()
+    view.postDelayed({
+        val up = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), android.view.MotionEvent.ACTION_UP, tx, y, 0)
+        view.dispatchTouchEvent(up)
+        up.recycle()
+    }, SILENT_TAP_PRESS_MS + attempt * 15L)
+}
 
 internal fun isCloudflareBlocked(response: Response): Boolean {
     if (response.code in listOf(403, 503)) {
