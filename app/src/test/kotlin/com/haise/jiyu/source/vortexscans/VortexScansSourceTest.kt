@@ -83,32 +83,22 @@ class VortexScansSourceTest {
         }
     """.trimIndent()
 
-    private val chapterPagesJson = """
-        {
-          "chapter": {
-            "id": 61564,
-            "slug": "chapter-1",
-            "number": 1,
-            "isLockedByCoins": false,
-            "images": [
-              {"id": 2, "url": "https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp", "order": 1},
-              {"id": 1, "url": "https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp", "order": 0}
-            ]
-          }
-        }
+    // Server-renderovane HTML ctecky (live tvar 2026-12-23 po tokenizaci /api/chapter):
+    // img tagy v ctenarskem poradi, duplicity v JS payloadu se ignoruji.
+    private val chapterPagesHtml = """
+        <html><body>
+        <script>var x=[{url:"https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp",order:1}]</script>
+        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp" width="800" alt="Page 1"/>
+        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp" width="800" alt="Page 2"/>
+        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp" width="800" alt="dupe"/>
+        </body></html>
     """.trimIndent()
 
-    private val lockedChapterJson = """
-        {
-          "chapter": {
-            "id": 61599,
-            "slug": "chapter-99",
-            "number": 99,
-            "isLockedByCoins": true,
-            "price": 50,
-            "images": []
-          }
-        }
+    private val lockedChapterHtml = """
+        <html><body>
+        <img src="https://storage.vortexscans.org/upload/series/featured/cm83/a02f7.webp"/>
+        <div>Cost to Unlock: <span>5</span> coins</div>
+        </body></html>
     """.trimIndent()
 
     @Before
@@ -122,8 +112,8 @@ class VortexScansSourceTest {
                     path == "/api/genres" -> MockResponse().setBody(genresJson)
                     path.startsWith("/api/post?postSlug=lookismbig-deal") -> MockResponse().setBody(postJson)
                     path.startsWith("/api/chapters?postId=874") -> MockResponse().setBody(chaptersJson)
-                    path.startsWith("/api/chapter?mangaslug=lookismbig-deal&chapterslug=chapter-1") -> MockResponse().setBody(chapterPagesJson)
-                    path.startsWith("/api/chapter?mangaslug=lookismbig-deal&chapterslug=chapter-99") -> MockResponse().setBody(lockedChapterJson)
+                    path == "/series/lookismbig-deal/chapter-1" -> MockResponse().setBody(chapterPagesHtml)
+                    path == "/series/lookismbig-deal/chapter-99" -> MockResponse().setBody(lockedChapterHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
