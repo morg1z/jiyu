@@ -36,7 +36,9 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
 
     override val id = "mangaraw4u"
     override val name = "MangaRaw4u"
-    override val language = "vi" // vietnamsky web (html lang="vi", overeno zive)
+    override val language = "ja" // japonske raws - cely web i obsah je japonsky (kana UI,
+    // japonske titulky). Puvodni "vi" vychazelo z html lang atributu sablony, ne z obsahu
+    // (audit 2026-12: 2164 kana znaku na homepage, vietnamska diakritika ~0).
     override val homepageUrl get() = base
     private val base = "https://mangaraw4u.com"
 
