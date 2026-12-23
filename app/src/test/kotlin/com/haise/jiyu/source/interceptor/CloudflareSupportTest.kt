@@ -83,11 +83,27 @@ class CloudflareSupportTest {
 
     @Test
     fun `an unusual page is accepted after enough cookie only polls`() {
+        // Escape hatch je pro stranky, kde stav NELZE zjistit (null) - napr. custom
+        // JS brany s neobvyklou strukturou, kam CF_PAGE_STATE_JS nesahne.
         val t = SolveTracker(requiredStable = 2, maxCookieOnlyPolls = 4)
-        assertFalse(t.onPoll(true, "wait"))
+        assertFalse(t.onPoll(true, null))
         assertFalse(t.onPoll(true, null))
         assertFalse(t.onPoll(true, "error"))
-        assertTrue(t.onPoll(true, "wait"))
+        assertTrue(t.onPoll(true, null))
+    }
+
+    @Test
+    fun `an active wait state never counts toward cookie only acceptance`() {
+        // Standardni CF managed challenge: stranka aktivne hlasi wait a cf cookies
+        // jsou pritomne od zacatku - force-acceptance by prijala nekompletni reseni
+        // jeste pred dobehnutim vyzvy (on-device regrese, harness fail za ~4s).
+        val t = SolveTracker(requiredStable = 2, maxCookieOnlyPolls = 4)
+        repeat(20) { assertFalse(t.onPoll(true, "wait")) }
+        // Teprve kdyz wait zmizi (vyzva doresena / prestala se detekovat), pocita se znovu.
+        assertFalse(t.onPoll(true, null))
+        assertFalse(t.onPoll(true, null))
+        assertFalse(t.onPoll(true, null))
+        assertTrue(t.onPoll(true, null))
     }
 
     // ── čištění cookies ──────────────────────────────────────────────────────

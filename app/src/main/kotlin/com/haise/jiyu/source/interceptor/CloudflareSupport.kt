@@ -94,7 +94,19 @@ class SolveTracker(
     private var stable = 0
     private var cookieOnly = 0
 
-    /** [pageState] = výsledek [CF_PAGE_STATE_JS] (`null` = nezjištěno). Vrací `true`, když je hotovo. */
+    /**
+     * [pageState] = výsledek [CF_PAGE_STATE_JS] (`null` = nezjištěno). Vrací `true`, když je hotovo.
+     *
+     * Stav `wait` (stránka AKTIVNĚ hlásí běžící výzvu - titulek "Just a moment", viditelné
+     * challenge markery) NIKDY nepřispívá do cookie-only force-acceptance: u standardní CF
+     * managed challenge zůstává prohlížeč celou dobu na cílové URL a `__cf_bm` cookie je
+     * přítomná od první vteřiny, takže `hasClearance` (se settled-on-target zkratkou pro
+     * custom gaty typu BatCave) je pravdivé okamžitě - bez výjimky pro `wait` by tracker
+     * po ~12 pollech "přijal" cookies bez cf_clearance ještě před tím, než výzva vůbec
+     * doběhla (on-device měření 2026-12: harness fail za ~4s místo skutečného průchodu
+     * za 3-15s). Cookie-only escape hatch slouží jen pro stránky, kde stav NELZE zjistit
+     * (`null`) - ne pro stránky, co aktivně říkají "ještě čekej".
+     */
     fun onPoll(hasClearance: Boolean, pageState: String?): Boolean {
         if (!hasClearance) {
             stable = 0
@@ -107,7 +119,9 @@ class SolveTracker(
         } else {
             stable = 0
         }
-        cookieOnly++
+        if (pageState != "wait") {
+            cookieOnly++
+        }
         return cookieOnly >= maxCookieOnlyPolls
     }
 }
