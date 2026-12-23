@@ -41,6 +41,12 @@ import javax.inject.Singleton
 class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
     override val id = "utoon"
     override val name = "Utoon"
+    // Hosting-level suspension: vsechny cesty (apex i /en) vraci stranku
+    // "This site is currently suspended" s HTTP 200 - overeno z datacentra
+    // i z telefonu 2026-12-23. Neni parser drift, web je mrtvy u providera.
+    override val isBroken: Boolean get() = true
+    override val brokenReason: String get() =
+        "Hosting suspended - utoon.us serviruje 'This site is currently suspended' na vsech cestach (overeno datacenter i telefon 2026-12-23)"
     override val supportsSortOrder: Boolean get() = false
     override val homepageUrl get() = base
     override val supportsTagFilter: Boolean get() = false // web nema zanrovou/tagovou taxonomii

@@ -199,6 +199,10 @@ object CommunitySources {
         // Komikindo.live - presun domeny komikindo.live 301-> komikindo.blog (overeno zive
         // 2026-12-23); obrazky na *.linksaya.com vraci 403 se starym komikindo.live a 200
         // s Refererem https://komikindo.blog/. id zustava kvuli kontinuite knihovny.
+        // Znama limitace: STARE kapitoly hotlinkuji komik.fajarsumatera.com, ktery je plne
+        // za Cloudflare WAF - 403 pro kazdeho klienta v kazde variante (zadny/platny referer,
+        // desktop i Googlebot UA, overeno 2026-12-23). Neresitelne klientem; nove kapitoly
+        // na img8.linksaya.com funguji.
         t(
             "ext:komikindo_live", "Komikindo.live", "https://komikindo.blog", "id", adult = true, date = "MMMM d, yyyy",
             legacyHosts = setOf("komikindo.live", "www.komikindo.live"),

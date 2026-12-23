@@ -166,6 +166,7 @@ object NovelCommunitySources {
                 itemSelector = ".one-book-home", linkSelector = ".title-home a",
                 chapterItemSelector = ".li-ranobe .li-col1-ranobe a",
                 contentSelector = ".entry-content",
+                brokenMark = "Server odmitha vsechna spojeni - HTTP/2 PROTOCOL_ERROR stream reset, HTTP/1.1 read timeout; overeno z datacentra i z telefonu 2026-12-23 (geo-block mimo RU nebo mrtvy edge)",
             ),
 
             // Ranobes.com (DLE engine - odlisny od ranobes.net)
