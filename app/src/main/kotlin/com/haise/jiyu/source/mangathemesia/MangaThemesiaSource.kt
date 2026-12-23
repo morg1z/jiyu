@@ -178,7 +178,14 @@ class MangaThemesiaSource(
             val link = el.selectFirst("a[href]") ?: return@mapNotNull null
             val title = link.attr("title").ifBlank { el.selectFirst(selectors.listTitle)?.text().orEmpty() }
                 .trim().ifBlank { return@mapNotNull null }
-            val cover = el.selectFirst("img")?.lazySrc()?.let { resolveSourceUrl(root, it) }
+            // Cover je img s wp-post-image/ts-post-image tridou, ne prvni img obecne:
+            // mangastream-child motivy (KomikStation) maji v karte driv ikonu vlajky
+            // typu (kr.svg/cn.svg v span.type) - ta se jako prvni img chytla jako
+            // "cover" a Coil SVG nerenderuje, takze obalky zdroje nikdy nenabehly
+            // (nalez z UI testu na telefonu 2026-12). Fallback na prvni img zustava
+            // pro motivy bez post-image trid.
+            val cover = (el.selectFirst("img.ts-post-image, img.wp-post-image") ?: el.selectFirst("img"))
+                ?.lazySrc()?.let { resolveSourceUrl(root, it) }
             SManga(
                 sourceId = id,
                 url = resolveSourceUrl(root, link.attr("href")),
