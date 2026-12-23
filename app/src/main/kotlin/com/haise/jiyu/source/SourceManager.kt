@@ -119,7 +119,7 @@ import com.haise.jiyu.source.eahentai.EAHentaiSource
 import com.haise.jiyu.source.simplyhentai.SimplyHentaiSource
 import com.haise.jiyu.source.oppaistream.OppaiStreamSource
 import com.haise.jiyu.source.thunderscans.ThunderscansSource
-import com.haise.jiyu.source.vcomics.VComicsSource
+import com.haise.jiyu.source.kencomics.KenComicsSource
 import com.haise.jiyu.source.astratoons.AstraToonsSource
 import com.haise.jiyu.source.utoon.UtoonSource
 import com.haise.jiyu.source.kscans.KScansSource
@@ -917,12 +917,14 @@ class SourceManager @Inject constructor(
         // ktery uz je samostatny funkcni zdroj "kaynscans" - duplicita.)
         // Ken Scans presunuto na kencomics.com 2026-08-24 - kenscans.org presmerovava
         // (overeno zive), ale primy zapis odolnejsi nez spolehani na redirect.
-        // Faze 3 triaz (2026-12-15): web presel z Astro VComicsSource na Next.js;
-        // katalog/detail maji SSR RSC, ale ctecka (/manga/{slug}/chapter-N) je prazdny
-        // Suspense CSR shell a cele cteckove API (/api/v1/series, /api/v1/chapters/{id})
-        // vraci tvrdy Cloudflare WAF HTTP 403 ("Attention Required!"). V inventuri
-        // reklasifikovano jako CLOUDFLARE (cf_403_waf).
-        VComicsSource("kenscans", "Ken Scans", "https://kencomics.com", client),
+        // Faze 3 triaz (2026-12-15): web presel z Astro VComicsSource na Next.js a
+        // cteckove API vracelo tvrdy Cloudflare WAF 403. Re-verifikace 2026-12-23:
+        // API /api/v1/* dnes vraci ciste JSON i z datacentra - staci Referer
+        // hlavicka (bez ni obcas CF/HTML chyba). Kompletni rewrite na JSON API
+        // (katalog/detail/chapter-nav/stranky s podepsanymi URL) - viz KenComicsSource.
+        // Stare knihovni URL /series/{slug} se resolvuji spravne, protoze slug je
+        // posledni segment v obou formatech (stary /series/x, novy /manga/x).
+        KenComicsSource("kenscans", "Ken Scans", "https://kencomics.com", client),
         // (Hades Scans odstranen 2026-10: hadesscans.com vraci jen maintenance
         // stranku - mrtvy web.)
         // Dragon Tea (dragontea.ink) - puvodne pridano s contentTypeOverride = "NOVEL" (odhad
