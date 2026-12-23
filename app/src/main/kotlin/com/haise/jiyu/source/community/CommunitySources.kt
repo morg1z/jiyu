@@ -106,7 +106,11 @@ object CommunitySources {
         m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre", broken = "Domena hhentai.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:ksgroupscans", "KsGroupScans", "https://ksgroupscans.com", "en", tag = "manga-genre"),
         m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre"),
-        m("ext:manga18x", "Manga18x", "https://manga18x.net", "en", adult = true, tag = "manga-genre"),
+        // Manga18x - vsechny kapitoly (overeno zive 14/14 titulu popular + latest, 2026-12-23)
+        // odkazuji na zastarale http://manhwaclub.net/wp-content/uploads/WP-manga/data/...
+        // cesty po prehashovani uloziste na manhwaclub.net, ktere 302 presmerovavaji na HTML
+        // homepage https://manhwaclub.net/ (necitelne i v prohlizeci).
+        m("ext:manga18x", "Manga18x", "https://manga18x.net", "en", adult = true, tag = "manga-genre", broken = "Vsechny kapitoly odkazuji na smazane cesty na manhwaclub.net (302 -> HTML homepage, overeno zive 2026-12-23)"),
         m("ext:mangacrazy", "MangaCrazy", "https://mangacrazy.net", "en", adult = true, tag = "manga-genre"),
         m("ext:mangaeclipse", "MangaEclipse", "https://mangaeclipse.com", "en", tag = "manga-genre"),
         m("ext:mangaforfree", "MangaForFree", "https://mangaforfree.com", "en", adult = true, tag = "manga-genre"),
