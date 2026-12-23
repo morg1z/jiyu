@@ -52,6 +52,21 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds fanfox Referer for fmcdn covers`() {
+        // fmcdn.mfcdn.net vraci bez Refereru 403 i na tokenizovane cover URLs
+        // (overeno zive 2026-12-23) - FanFox obalky v UI testu na telefonu
+        // nenabehly ani po 30 s. S Referer fanfox.net odpovida CDN 200.
+        server.enqueue(MockResponse().setBody("ok"))
+        val client = clientWithHostRewrite("fmcdn.mfcdn.net")
+        client.newCall(
+            Request.Builder().url("http://fmcdn.mfcdn.net/store/manga/106/cover.jpg?token=abc").build()
+        ).execute().use { it.body?.string() }
+
+        val recorded = server.takeRequest()
+        assertEquals("https://fanfox.net/", recorded.getHeader("Referer"))
+    }
+
+    @Test
     fun `uses app User-Agent instead of browser UA for MangaDex API and uploads CDN`() {
         // 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
         // challenge (HTML misto JSON/obrazku) - katalog i covery se pak nenactou. Nebrowser
