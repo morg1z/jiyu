@@ -14,8 +14,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import java.time.OffsetDateTime
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,24 +74,46 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
         return Jsoup.parse(html)
     }
 
-    private fun parseList(doc: Document): List<SManga> =
-        doc.select("a[href*=\"/novel/\"]")
+    // Web je Laravel + Inertia v2 SSR: komplet data listing/detail nesou
+    // <script data-page="app" type="application/json"> payload (overeno zive
+    // 2026-12-23). HTML anchory nove nesou ani <p> titul, ani <img> cover -
+    // legacy scraping proto z listing stranky nevytahuje nic pouzitelneho.
+    private fun inertiaProps(doc: Document): JSONObject? {
+        val raw = doc.selectFirst("script[data-page][type=\"application/json\"]")?.data()
+            ?.trim().orEmpty()
+        if (raw.isBlank()) return null
+        return runCatching { JSONObject(raw).optJSONObject("props") }.getOrNull()
+    }
+
+    private fun parseList(doc: Document): List<SManga> {
+        val novels = inertiaProps(doc)?.optJSONArray("novels")
+        if (novels != null) {
+            return (0 until novels.length()).mapNotNull { i ->
+                val n = novels.optJSONObject(i) ?: return@mapNotNull null
+                val href = n.optString("link").ifBlank { return@mapNotNull null }
+                val title = n.optString("name").ifBlank { return@mapNotNull null }
+                SManga(
+                    sourceId = id,
+                    url = href,
+                    title = title,
+                    coverUrl = n.optString("cover_url").ifBlank { null },
+                    contentType = "NOVEL",
+                )
+            }
+        }
+        // Fallback pro pripad navratu klientskeho renderovani karet.
+        return doc.select("a[href*=\"/novel/\"]")
             .filterNot { it.attr("href").contains("/chapter-") }
             .distinctBy { it.attr("href") }
             .mapNotNull { a ->
                 val href = a.attr("href").ifBlank { return@mapNotNull null }
-                // Web predelal karty na <a><div><img/><span>ch</span></div><p>titul</p><p>views</p></a>
-                // (overeno zive 2026-12-23) - titul je prvni <p> UVNITR anchoru, ne sourozenec
-                // za nim, jak tomu bylo ve starem markupu. Druhy <p> nese jen "NNk views".
                 val title = a.selectFirst("p")?.text()?.trim()
                     ?.ifBlank { null } ?: return@mapNotNull null
-                // Web mezitim odstranil lazy-loading (data-src) uplne - vsechny obrazky
-                // maji rovnou "src" - bez fallbacku vychazel cover null pro KAZDY
-                // titul (overeno zive, 0/50 melo jeste data-src).
                 val img = a.selectFirst("img")
                 val cover = img?.attr("data-src")?.ifBlank { img.attr("src") }?.let { absoluteMediaUrl(base, it) }
                 SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "NOVEL")
             }
+    }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         // "?page=" web ignoruje - archiv je jedna SSR stranka (~55 titulu), dalsi
@@ -116,6 +140,19 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         try {
             val doc = get(manga.url)
+            val novel = inertiaProps(doc)?.optJSONObject("novel")
+            if (novel != null) {
+                return@withContext manga.copy(
+                    title = novel.optString("name").ifBlank { manga.title },
+                    description = novel.optString("description").ifBlank { novel.optString("synopsis") }
+                        .ifBlank { null },
+                    author = novel.optString("author").ifBlank { null },
+                    status = novel.optString("status").ifBlank { null }
+                        ?.replaceFirstChar { it.uppercase() },
+                    coverUrl = novel.optString("cover_url").ifBlank { null } ?: manga.coverUrl,
+                    contentType = "NOVEL",
+                )
+            }
             manga.copy(
                 title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
                 description = doc.selectFirst("div.prose div")?.text()?.trim()?.takeIf { it.isNotBlank() },
@@ -126,30 +163,69 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // Kapitoly jsou v Inertia payloadu strankovane (100/stranka, vzestupne -
+    // Chaotic Sword God ma 41 stranek). id="chapters" je dnes jen prazdny
+    // kotvici <span> bez obsahu, proto stary DOM selektor nachazel 0 kapitol
+    // (audit FAIL 2026-12-23). ?page=N paginace vraci SSR HTML s vlastnim
+    // chapters objektem pro danou stranku.
+    private fun parseChaptersPayload(props: JSONObject, mangaUrl: String): Pair<List<SChapter>, Int> {
+        val chapters = props.optJSONObject("chapters") ?: return emptyList<SChapter>() to 1
+        val lastPage = chapters.optInt("last_page", 1)
+        val data = chapters.optJSONArray("data") ?: return emptyList<SChapter>() to lastPage
+        val parsed = (0 until data.length()).mapNotNull { i ->
+            val c = data.optJSONObject(i) ?: return@mapNotNull null
+            if (!c.optBoolean("is_visible", true)) return@mapNotNull null
+            val href = c.optString("link").ifBlank { return@mapNotNull null }
+            val num = c.optDouble("number", Double.NaN)
+            if (num.isNaN()) return@mapNotNull null
+            val date = runCatching {
+                OffsetDateTime.parse(c.optString("publish_at")).toEpochSecond() * 1000L
+            }.getOrDefault(0L)
+            SChapter(
+                sourceId = id,
+                mangaUrl = mangaUrl,
+                url = href,
+                name = c.optString("title").ifBlank { "Chapter ${num.toInt()}" },
+                chapterNumber = num.toFloat(),
+                dateUpload = date,
+            )
+        }
+        return parsed to lastPage
+    }
+
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
-            val doc = get(manga.url)
-            doc.select("div#chapters a[href*=\"/chapter-\"]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val num = Regex("""/chapter-(\d+)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: return@mapNotNull null
-                val name = a.text().trim().let { Regex("""Chapter\s+\d+:?.*""").find(it)?.value ?: it }
-                    .ifBlank { "Chapter ${num.toInt()}" }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }.distinctBy { it.url }
+            val first = get(manga.url)
+            val props = inertiaProps(first) ?: return@withContext emptyList()
+            val (pageOne, lastPage) = parseChaptersPayload(props, manga.url)
+            val all = pageOne.toMutableList()
+            // Stranky 2..last - u novel s tisici kapitolami desitky requestu,
+            // proto zdvořilostni jitter mezi nimi (ranobescom lekce z burst 429).
+            for (pageNum in 2..lastPage) {
+                kotlinx.coroutines.delay(150L + (0..150).random())
+                val nextProps = inertiaProps(get("${manga.url}?page=$pageNum")) ?: break
+                val (chunk, _) = parseChaptersPayload(nextProps, manga.url)
+                if (chunk.isEmpty()) break
+                all += chunk
+            }
+            all.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val text = get(chapter.url).selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
+            val doc = get(chapter.url)
+            // Inertia payload props.chapter.parsed_content - HTML fragment odstavcu.
+            // POZOR: server text ucelove zkracuje (~2200 znaku, orez uprostred vety)
+            // bez Cloudflare Turnstile tokenu - zdokumentovana degradace zdroje,
+            // ne parser bug (viz komentar tridy).
+            val parsedContent = inertiaProps(doc)?.optJSONObject("chapter")
+                ?.optString("parsed_content").orEmpty()
+            val text = if (parsedContent.isNotBlank()) {
+                Jsoup.parse(parsedContent).text().trim()
+            } else {
+                doc.selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
+            }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
