@@ -177,6 +177,22 @@ class HotlinkRefererInterceptorTest {
 
         assertEquals("https://mangadistrict.com/", server.takeRequest().getHeader("Referer"))
     }
+
+    @Test
+    fun `adds MangaFire Referer for all mfcdn page shards`() {
+        for (host in listOf("k99.mfcdn1.xyz", "m3z.mfcdn2.xyz", "o48.mfcdn3.xyz")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/mf/bc/1/01.jpg").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://mangafire.to/", recorded.getHeader("Referer"))
+        }
+    }
+
+    @Test
     fun `adds MangaK Referer for tx and rx page CDNs`() {
         for (host in listOf("tx.tvzkg.org", "rx.qvzra.org")) {
             server.enqueue(MockResponse().setBody("ok"))

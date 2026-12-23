@@ -235,9 +235,13 @@ internal val hotlinkRefererSuffixes = mapOf(
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.
     "comicknew.pictures" to "https://comick.art/",
-    // MangaFire v2 stranky kapitol bezi na subdomenach mfcdn1.xyz (napr. k99.mfcdn1.xyz)
-    // a bez Refereru na mangafire.to vraci HTTP 403 (overeno zive 2026-12-23).
+    // MangaFire v2 stranky kapitol bezi na subdomenach mfcdn1-3.xyz (napr. k99.mfcdn1.xyz,
+    // m3z.mfcdn2.xyz, o48.mfcdn3.xyz) a bez Refereru na mangafire.to vraci HTTP 403
+    // (overeno zive 2026-12-23 na vsech trech shardech: bez ref 403, s ref 404 na
+    // neexistujici ceste - tj. referer gate projde; mfcdn4+ zatim DNS neexistuji).
     "mfcdn1.xyz" to "https://mangafire.to/",
+    "mfcdn2.xyz" to "https://mangafire.to/",
+    "mfcdn3.xyz" to "https://mangafire.to/",
     // Komikindo.live -> komikindo.blog: obrazky na linksaya.com / img8.linksaya.com
     // vraci 403 bez Refereru i se starym komikindo.live, 200 s komikindo.blog
     // (overeno zive 2026-12-23). Suffix match pokryje apex i cislovane subdomeny.
