@@ -140,6 +140,7 @@ object SettingsKeys {
     val BACKUP_FOLDER_URI      = stringPreferencesKey("backup_folder_uri")
     val CLOUDFLARE_CLEARANCE_CACHE = stringPreferencesKey("cloudflare_clearance_cache")
     val CLOUDFLARE_WARMUP_HOSTS = stringPreferencesKey("cloudflare_warmup_hosts")
+    val CLOUDFLARE_HOST_CLASSES = stringPreferencesKey("cloudflare_host_classes")
     val MANGACLOUD_SESSION_CACHE = stringPreferencesKey("mangacloud_session_cache")
 
     /**

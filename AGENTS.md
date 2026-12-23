@@ -109,6 +109,35 @@ Hotovo (2026-12-23, druhá vlna - sanace zdrojů po live auditu):
   AES-256-GCM+raw-DEFLATE šifrováním odpovědí (`X-Enc: 1`). Kompletní RE
   specifikace v `/tmp/mangafire-v2-analysis.md` (pozor /tmp je dočasné -
   při reimplementaci přenést klíčové části do KDoc zdroje).
+- **CF solve architektura - finální podoba (device-verified 2026-12-23)**:
+  Cloudflare rozlišuje režimy ochrany a cf_clearance replay přes OkHttp je u
+  všech křehký, protože clearance je vázaná na TLS/HTTP fingerprint prohlížeče,
+  který ji získal (OkHttp má cizí JA3 - retry dostane novou výzvu i s platnou
+  clearance, ověřeno: dragontea solve 902ms ale retry 403 cf-mitigated=challenge).
+  Proto interceptor po úspěšném silent solve ZACHYTÍ DOM přímo ze solver WebView
+  (capture čeká, až se challenge dokument vymění za reálný obsah - cf_clearance
+  se vydává dřív, než se obsah dosadí) a ten servíruje jako syntetickou OkHttp
+  odpověď. Když capture chybí a retry selže, GET spadne do WebView-fetch rescue
+  (WebViewHtmlFetcher: přímá navigace na cíl + contentType-aware extrakce -
+  html→outerHTML, json/text→body.innerText). XHR fetch() z JS kontextu se jako
+  primitivum NEOSVĚDČIL - CF ho umí od navigace odlišit a vyzvat ho i když
+  stránky prochází (japscan: root nav ok, fetch() deep 403). Hosty se klasifikují
+  per-host do Settings (browser_trusted = obsluhovat WebView tierem rovnou).
+  Device-verdicts: ext:mangahub PERFECT harness score cold+warm (katalog, filtry,
+  detail, 102 kapitol přes ajax endpoint, čtení); dragontea CF vrstva solved
+  (solve_dom_served ~1s) - "catalog empty" je parser drift zdroje, ne CF;
+  japscan servíruje interaktivní/stuck challenge variantu (45KB "Okamžik…" se
+  nehne 20s) - rozlišit interaktivní výzvu vs degradovanou IP reputaci po
+  hammeringu nelze, pozor při měření nehammerovat IP. Detekce výzvy musí být
+  jazykově-nezávislá (window._cf_chl_opt), ne title-regex - telefon v češtině
+  dostává "Okamžik…", které původní regex neznal. Titulková heuristika fetcheru
+  musí být full-match (francouzské titulky obsahují "un instant" legitimně).
+- **UI-driving metodika pro on-device verifikaci**: uiautomator dump +
+  ElementTree parsing dává přesné souřadnice z textů (Compose nody nemají
+  clickable=true, ale bounds stačí). Pozor na neviditelný SilentWebView overlay
+  během CF pokusu - taps na error screen procházejí, ale uiautomator strom se
+  mění. Adult zdroje jsou v Procházet skryté dokud se nezapne "Zobrazovat adult
+  zdroje" v Nastavení/Zdroje mang (po verifikaci vrátit původní stav!).
 
 ## Styl práce
 
