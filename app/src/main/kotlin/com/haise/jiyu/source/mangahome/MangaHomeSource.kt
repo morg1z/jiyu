@@ -226,6 +226,13 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
     // dekoduje JsPacker). Stejny mechanismus jako FanFox/MangaFox - viz tam.
     // Page.url je "virtualni" chapterfun URL, skutecne image URL se resi az
     // v getImageUrl (lazy, stejne jako webovy reader - 1 request na stranku).
+    //
+    // ZNAMA DEGRADACE (2026-12-23): na rozdil od fanfoxu (kde keyless chapterfun
+    // funguje - overeno na zarizeni) mangahome chapterfun pro keyless dotaz vraci
+    // placeholder images/war.jpg a zjcdn.mangahere.org 403kuje i s platnym refererem
+    // - cteni kapitol je proto neduzive bez vyreseni key generace (obfuskovany
+    // dm5 JS). Katalog/detail/seznam kapitol funguji; pro cteni tehoz obsahu
+    // slouzi zdroj FanFox (stejna mangafox databaze, plne funkcni na zarizeni).
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val readerUrl = resolveSourceUrl(base, chapter.url)
