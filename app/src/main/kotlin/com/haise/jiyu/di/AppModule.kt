@@ -185,6 +185,11 @@ internal val hotlinkReferers = mapOf(
     // weebcentral obrazky prochazely i bez Refereru pri testu, ale pridano
     // defenzivne - hotlink ochrana bezi na strane CDN a muze byt nekonzistentni.
     "hot.planeptune.us" to "https://weebcentral.com/",
+    // fmcdn.mfcdn.net (FanFox/mangafox CDN) vraci bez Refereru 403 i na tokenizovane
+    // signed URLs - overeno zive 2026-12-23: HTTP 403 bez, HTTP 200 s Referer
+    // fanfox.net (dokonce i bez tokenu). Prubenem byl nalez z UI testu na telefonu:
+    // FanFox obalky nenabehly ani po 30 s cekani.
+    "fmcdn.mfcdn.net" to "https://fanfox.net/",
 )
 
 // Hitomi.La serví thumbnaily (tn.*) i plné stránky (w1.*/w2.*/…) na
