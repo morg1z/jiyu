@@ -18,3 +18,20 @@ fun normalizeContentType(text: String?, default: String = "MANGA"): String = whe
     "novel", "light novel" -> "NOVEL"
     else -> default
 }
+
+/**
+ * Primární (první) složka multi-tag typu obsahu: "MANGA|NOVEL" -> "MANGA".
+ * Prostý typ projde beze změny. Pravidlo multi-tagu: primární typ řídí CHOVÁNÍ
+ * (co se nastampuje na tituly v katalogu/detailu jako výchozí, behaviorální větve
+ * scraperu jako Madara novel-text extrakce), dodatečné složky za "|" přidávají
+ * jen discovery viditelnost (browse filtr, novel/comic feedy, cross-source sweepy).
+ */
+fun primaryContentType(type: String): String = type.substringBefore('|')
+
+/**
+ * True, když typ obsahuje danou složku - u prostého typu ("NOVEL") jde o obyčejné
+ * porovnání, u multi-tagu ("MANGA|NOVEL") o členství v množině složek.
+ * Porovnání je case-insensitive a tolerantní k mezerám kolem "|".
+ */
+fun contentTypeIncludes(type: String, token: String): Boolean =
+    type.split('|').any { it.trim().equals(token, ignoreCase = true) }

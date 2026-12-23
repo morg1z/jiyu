@@ -114,7 +114,11 @@ interface MangaSource {
     /** Jméno zobrazené v UI (výběr zdroje). */
     val name: String
 
-    /** Typ obsahu: MANGA | MANHWA | MANHUA | NOVEL | COMIC. Výchozí = MANGA. */
+    /** Typ obsahu: MANGA | MANHWA | MANHUA | NOVEL | COMIC. Výchozí = MANGA.
+     * Smíšené zdroje (web hostí víc druhů obsahu dohromady) mohou nést multi-tag
+     * složený pipe oddělovačem, např. "MANGA|NOVEL" - první složka je primární typ
+     * (řídí výchozí stamping na tituly a behaviorální větve scraperu), další složky
+     * přidávají jen discovery viditelnost ve filtrech/feedech (viz contentTypeIncludes). */
     val contentType: String get() = "MANGA"
 
     /** Kód jazyka dle BCP-47 (en, cs, fr, es, pt, ja, ko, zh, …). Výchozí = en. */

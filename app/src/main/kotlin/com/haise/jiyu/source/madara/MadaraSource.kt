@@ -20,6 +20,7 @@ import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import java.net.URLEncoder
+import com.haise.jiyu.util.primaryContentType
 
 enum class MadaraCommentStyle { WPDISCUZ, NATIVE_WP }
 
@@ -331,7 +332,8 @@ class MadaraSource(
                 img.lazySrc().orEmpty()
             }?.trim()?.ifBlank { null }
 
-            SManga(sourceId = id, url = url, title = title, coverUrl = cover, contentType = contentTypeOverride)
+            // Primární složka multi-tagu - pipe tag se na tituly nestampuje.
+            SManga(sourceId = id, url = url, title = title, coverUrl = cover, contentType = primaryContentType(contentTypeOverride))
         }
     }
 
@@ -365,7 +367,7 @@ class MadaraSource(
                 ?: doc.select("div.post-content_item:has(h5:contains(Genre)) a")
                     .firstNotNullOfOrNull { normalizeContentType(it.text()) }
 
-            manga.copy(description = desc, status = status, contentType = detectedType ?: contentTypeOverride)
+            manga.copy(description = desc, status = status, contentType = detectedType ?: primaryContentType(contentTypeOverride))
         }
 
     // ─── Kapitoly ────────────────────────────────────────────────────────────
@@ -474,7 +476,10 @@ class MadaraSource(
             // takze romanove Madara zdroje (wuxiaworldsite, ranovel) vzdy
             // vratily prazdny seznam stranek. "novel://text" je sentinel,
             // ktery ctecka (ReaderViewModel) rozezna jako text, ne obrazek.
-            if (contentTypeOverride == "NOVEL") {
+            // Behaviorální větev řídí primární složka multi-tagu: mixed zdroj
+            // s primárkou MANGA extrahuje obrázky (textové kapitoly novel se stejně
+            // nedají poznat bez per-titul rozlišení, což architektura nemá).
+            if (primaryContentType(contentTypeOverride) == "NOVEL") {
                 val text = doc.select(selectors.novelContent).joinToString("\n\n") { it.text().trim() }
                 return@withContext if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
             }

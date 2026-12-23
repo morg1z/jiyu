@@ -22,6 +22,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
 import kotlin.math.floor
+import com.haise.jiyu.util.contentTypeIncludes
 
 /**
  * Novelový protějšek [com.haise.jiyu.source.comick.ComicKChapterResolver] pro
@@ -133,7 +134,7 @@ class NovelResolver @Inject constructor(
             // globální hledání rychlé (community novel zdroje ho mají false), ale
             // dedikovaný novel sweep má z podstaty pokrýt VŠECHNY novel zdroje.
             val eligible = sourceManager.getAllForCrossSourceSearch()
-                .filter { it.contentType == "NOVEL" && it.language == "en" }
+                .filter { contentTypeIncludes(it.contentType, "NOVEL") && it.language == "en" }
                 // Novelový titul nemá spolehlivý content_rating - adult zdroje
                 // vynechat (konzistentně s non-adult výchozí politikou resolveru).
                 .filter { !it.isAdult }

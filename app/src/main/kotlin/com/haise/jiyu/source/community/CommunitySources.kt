@@ -222,7 +222,12 @@ object CommunitySources {
         t("ext:shojoscans", "ShojoScans", "https://violetscans.com", "en", list = "comics"),
         t("ext:toomtammanga", "ToomtamManga", "https://toomtam-manga.com", "th", adult = true),
         t("ext:toonhunter", "ToonHunter", "https://toonhunter.com", "th", adult = true, date = "MMM d, yyyy"),
-        t("ext:tsundoku", "Tsundoku", "https://tsundoku.com.br", "pt", date = "MMM d, yyyy"),
+        // Mixed zdroj: tsundoku.com.br je prekladatelska skupina dominantne novel
+        // ("Traducao de Light Novels, Web Novels e Mangas", polozky "Type: Novel"),
+        // ale hosti i manga sekce. Multi-tag = discovery v obou kategoriich; primarni
+        // MANGA zachovava dosavadni scraping chovani (per-titul typ stejne dotezi
+        // detail serie z pole "Type"). Audit tagu 2026-12.
+        t("ext:tsundoku", "Tsundoku", "https://tsundoku.com.br", "pt", type = "MANGA|NOVEL", date = "MMM d, yyyy"),
         z("ext:datgarscanlation", "DatgarScanlation", "https://datgarscanlation.blogspot.com", "es", tagFilter = false),
         // DuoScanlators - blog vubec nepouziva Blogger labely (filtr vraci
         // identicky listing, protoze label hodnota nikam nevede) - audit 2026-10.

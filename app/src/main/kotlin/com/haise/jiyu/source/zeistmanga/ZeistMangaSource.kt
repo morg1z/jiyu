@@ -22,6 +22,7 @@ import org.jsoup.nodes.Document
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.time.OffsetDateTime
+import com.haise.jiyu.util.primaryContentType
 
 /**
  * Generický zdroj pro weby na Blogger šabloně "ZeistManga". Web je obyčejný blog: seznam titulů, hledání i
@@ -117,7 +118,7 @@ class ZeistMangaSource(
         val cover = e.optJSONObject("media\$thumbnail")?.optString("url")?.ifBlank { null }?.let(::bigCover)
             ?: Jsoup.parse(e.text("content")).selectFirst("img")?.lazySrc()
         SManga(sourceId = id, url = href, title = title, coverUrl = cover?.let { resolveSourceUrl(root, it) },
-            contentType = contentTypeOverride)
+            contentType = primaryContentType(contentTypeOverride))
     }.distinctBy { it.url }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
