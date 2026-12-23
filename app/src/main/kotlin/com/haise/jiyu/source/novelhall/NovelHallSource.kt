@@ -57,53 +57,18 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     // Navigacni "dropdown-menu" (pritomne na kazde strance vc. homepage) obsahuje
-    // kompletni seznam zanru jako odkazy /genre/{slug}/. Kazda zanrova archivni
-    // stranka ma vlastni sekci "{Genre} Popular Recommendation" (div.section1) s
-    // jinym seznamem knih nez ostatni zanry - overeno zive (action3 vs mystery maji
-    // odlisne tituly uz na pozici #2). Tahle sekce ale nema strankovani (page-nav je
-    // prazdny <div>), takze zanrovy filtr podporuje jen page 1, stejne jako
-    // /search-keyword-*.html vysledky.
+    // seznam zanru jako odkazy /genre/{slug}/. Od redizajnu webu (overeno zive
+    // 2026-12-23) pouzivaji zebricky (/rank/power/, /rank/latest/), zanrove archivy
+    // (/genre/{slug}/{page}/) i vyhledavani (/search?q=...) jednotnou karetni
+    // strukturu <article class="novel-card"> vcetne prime obalky v kazde karte.
     private val tagListCache = TagListCache()
-    @Volatile private var cachedHomepageCovers: Map<String, String>? = null
 
     override val supportsTagFilter: Boolean get() = true
-
-    /**
-     * Tabulkové stránky `/ranking.html` a `/lastupdate.html` na NovelHall žádné `<img>`
-     * obálky neobsahují, ale homepage (`div.section1`) vystavuje obálky pro top 8
-     * populárních titulů žebříčku se shodnými URL. Extrahujeme jen reálné `<img>`
-     * ze stránky (žádné odvozování URL).
-     */
-    private fun parseHomepageCovers(doc: org.jsoup.nodes.Document): Map<String, String> {
-        val map = LinkedHashMap<String, String>()
-        for (div in doc.select("div.section1 div.book-img")) {
-            val href = div.selectFirst("a[href]")?.attr("href")?.trim()?.ifBlank { null } ?: continue
-            val src = div.selectFirst("img[src]")?.attr("src")?.trim()
-                ?.let { absoluteMediaUrl(base, it) } ?: continue
-            map[href] = src
-        }
-        return map
-    }
-
-    private fun getHomepageCovers(): Map<String, String> {
-        cachedHomepageCovers?.let { return it }
-        return try {
-            val covers = parseHomepageCovers(Jsoup.parse(get("$base/")))
-            cachedHomepageCovers = covers
-            covers
-        } catch (e: Exception) {
-            e.rethrowIfControl()
-            emptyMap()
-        }
-    }
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/"))
-            if (cachedHomepageCovers == null) {
-                cachedHomepageCovers = parseHomepageCovers(doc)
-            }
             val tags = doc.select("ul.dropdown-menu a[href^=/genre/]").mapNotNull { a ->
                 val href = a.attr("href")
                 val slug = href.removePrefix("/genre/").removeSuffix("/").ifBlank { null } ?: return@mapNotNull null
@@ -115,16 +80,43 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
-    private fun genreUrl(slug: String) = "$base/genre/$slug/"
+    private fun genreUrl(slug: String, page: Int) =
+        if (page <= 1) "$base/genre/$slug/" else "$base/genre/$slug/$page/"
 
-    private fun parseGenreList(html: String): List<SManga> {
+    private fun parseNovelCards(html: String): List<SManga> {
         val doc = Jsoup.parse(html)
+        val cards = doc.select("article.novel-card").mapNotNull { card ->
+            val link = card.selectFirst("h2.novel-card-title a[href], a.novel-card-cover[href]")
+                ?: return@mapNotNull null
+            val href = link.attr("href").trim().ifBlank { return@mapNotNull null }
+            val title = link.text().trim()
+                .ifBlank { link.attr("title").trim() }
+                .ifBlank { link.attr("aria-label").trim() }
+                .ifBlank { return@mapNotNull null }
+            val cover = card.selectFirst("a.novel-card-cover img[src], img[src]")
+                ?.attr("src")?.trim()?.takeIf { it.isNotBlank() }
+                ?.let { absoluteMediaUrl(base, it) }
+            val author = card.selectFirst("span.novel-card-author")?.text()?.trim()?.ifBlank { null }
+            val status = card.selectFirst("span.status-pill")?.text()?.trim()?.ifBlank { null }
+            SManga(
+                sourceId = id,
+                url = href,
+                title = title,
+                coverUrl = cover,
+                author = author,
+                status = status,
+                contentType = "NOVEL",
+            )
+        }
+        if (cards.isNotEmpty()) return cards
+        // Fallback pro doporuceni na homepage (div.section1 ul > li)
         val section = doc.selectFirst("div.section1 ul") ?: return emptyList()
         return section.select("> li").mapNotNull { li ->
             val h2a = li.selectFirst("div.book-info h2 a") ?: return@mapNotNull null
-            val href = h2a.attr("href").ifBlank { return@mapNotNull null }
+            val href = h2a.attr("href").trim().ifBlank { return@mapNotNull null }
             val title = h2a.text().trim().ifBlank { return@mapNotNull null }
-            val cover = li.selectFirst("div.book-img img")?.attr("src")?.let { absoluteMediaUrl(base, it) }
+            val cover = li.selectFirst("div.book-img img[src]")?.attr("src")?.trim()
+                ?.takeIf { it.isNotBlank() }?.let { absoluteMediaUrl(base, it) }
             SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "NOVEL")
         }
     }
@@ -133,42 +125,37 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val genre = filter.genres.firstOrNull()
             if (genre != null) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseGenreList(get(genreUrl(genre)))
+                return@withContext parseNovelCards(get(genreUrl(genre, page)))
             }
-            // overeno zive: puvodne se pro "popularni" pouzival jen lastupdate.html
-            // (= "nejnovejsi"), pritom /ranking.html ma jine (skutecne popularitni)
-            // razeni a stejny strankovaci vzor "-{page}.html".
-            val isLatest = filter.sortBy == "latest"
-            val slug = if (isLatest) "lastupdate" else "ranking"
-            val url = if (page <= 1) "$base/$slug.html" else "$base/$slug-$page.html"
-            val doc = Jsoup.parse(get(url))
-            val covers = if (!isLatest && page <= 1) getHomepageCovers() else emptyMap()
-            doc.select("table tr").mapNotNull { row ->
-                val link = row.selectFirst("td.w70 a") ?: return@mapNotNull null
-                val href = link.attr("href").ifBlank { return@mapNotNull null }
-                val title = link.text().trim().ifBlank { return@mapNotNull null }
-                SManga(sourceId = id, url = href, title = title, coverUrl = covers[href], contentType = "NOVEL")
-            }
+            // Puvodni /ranking.html a /lastupdate.html presmerovavaji na /rank/power/
+            // a /rank/latest/ (a /ranking-2.html vraci 404). Strankovani je /rank/{slug}/{page}/
+            // (stranky 1-2 po 50 kartach, stranka 3+ vraci 404 -> prazdny seznam).
+            val slug = if (filter.sortBy == "latest") "latest" else "power"
+            val url = if (page <= 1) "$base/rank/$slug/" else "$base/rank/$slug/$page/"
+            parseNovelCards(get(url))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try {
             if (filter.genres.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseGenreList(get(genreUrl(filter.genres.first())))
+                return@withContext parseNovelCards(get(genreUrl(filter.genres.first(), page)))
             }
+            // /search?q=... ignoruje &page=2 (vraci identickou stranku 1 - overeno zive).
+            if (page > 1) return@withContext emptyList()
             val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search-keyword-$q.html"))
-            doc.select("h4.search-title").mapNotNull { h4 ->
-                val link = h4.selectFirst("a") ?: return@mapNotNull null
-                val href = link.attr("href").ifBlank { return@mapNotNull null }
-                val title = link.text().trim().ifBlank { return@mapNotNull null }
-                val cover = h4.parent()?.parent()?.selectFirst("img")?.attr("src")?.let { absoluteMediaUrl(base, it) }
-                SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "NOVEL")
-            }
+            parseNovelCards(get("$base/search?q=$q"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    }
+
+    private fun extractTagValue(tags: List<Element>, prefix: String): String? {
+        val text = tags.firstOrNull { it.ownText().contains(prefix) }?.ownText() ?: return null
+        val after = when {
+            text.contains("：") -> text.substringAfter("：")
+            text.contains(":") -> text.substringAfter(":")
+            else -> return null
+        }
+        return after.trim().ifBlank { null }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -176,18 +163,19 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
             val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
             val bookInfo = doc.selectFirst("div.book-info")
             val tags = bookInfo?.select("div.booktag span.blue").orEmpty()
-            // ownText() (ne text()) protoze span.blue u Author obsahuje
+            // ownText() (ne text()) protoze span.blue u Author muze obsahovat
             // skryty <p style="display:none"> s hit-counter cislem jako
             // vnoreny element - Jsoup ho na rozdil od prohlizece
             // nerespektuje a .text() by ho zahrnul do vysledku.
-            val author = tags.firstOrNull { it.ownText().contains("Author") }
-                ?.ownText()?.substringAfter("：")?.trim()
-            val status = tags.firstOrNull { it.ownText().contains("Status") }
-                ?.ownText()?.substringAfter("：")?.trim()
+            val author = extractTagValue(tags, "Author")
+            val status = extractTagValue(tags, "Status")
             val description = bookInfo?.selectFirst("span.js-close-wrap")?.text()
-                ?.removeSuffix("back<<")?.trim()
+                ?.removeSuffix("back<<")?.trim()?.ifBlank { null }
+                ?: bookInfo?.selectFirst("span.js-open-wrap")?.text()
+                    ?.removeSuffix("more>>")?.trim()?.ifBlank { null }
             val genres = bookInfo?.select("div.booktag a.red")?.map { it.text().trim() } ?: emptyList()
-            val cover = bookInfo?.selectFirst("img")?.attr("src")?.let { absoluteMediaUrl(base, it) }
+            val cover = (doc.selectFirst("div.book-img img[src]") ?: bookInfo?.selectFirst("img[src]"))
+                ?.attr("src")?.trim()?.takeIf { it.isNotBlank() }?.let { absoluteMediaUrl(base, it) }
 
             manga.copy(
                 title = bookInfo?.selectFirst("h1")?.text()?.trim() ?: manga.title,
@@ -201,11 +189,31 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    private fun parseChapterAnchors(doc: org.jsoup.nodes.Document): List<Element> =
+        doc.select("div#morelist li a").ifEmpty { doc.select("div.book-catalog li a") }
+
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("div.book-catalog li a").mapIndexed { i, a ->
-                val href = a.attr("href")
+            val anchors = mutableListOf<Element>()
+            anchors += parseChapterAnchors(doc)
+            // Delsi novely (>500 kapitol) strankuji katalog pres #catalog-ranges
+            // (odkazy /{slug}/chapters/2/, /chapters/3/, ...). Kratke novely maji
+            // #catalog-ranges prazdne, takze nevznikaji zadne extra requesty.
+            val extraRangeUrls = doc.select("div#catalog-ranges a.catalog-range-btn:not(.active)[href]")
+                .mapNotNull { it.attr("href").trim().ifBlank { null } }
+                .distinct()
+                .take(20)
+            for (rangeHref in extraRangeUrls) {
+                try {
+                    val rangeDoc = Jsoup.parse(get(resolveSourceUrl(base, rangeHref)))
+                    anchors += parseChapterAnchors(rangeDoc)
+                } catch (e: Exception) {
+                    e.rethrowIfControl()
+                }
+            }
+            anchors.mapIndexedNotNull { i, a ->
+                val href = a.attr("href").trim().ifBlank { return@mapIndexedNotNull null }
                 val title = a.text().trim().ifBlank { "Chapter ${i + 1}" }
                 val num = Regex("""\d+(?:\.\d+)?""").find(title)?.value?.toFloatOrNull() ?: (i + 1).toFloat()
                 SChapter(
@@ -216,7 +224,7 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
                     chapterNumber = num,
                     dateUpload = 0L,
                 )
-            }
+            }.distinctBy { it.url }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
