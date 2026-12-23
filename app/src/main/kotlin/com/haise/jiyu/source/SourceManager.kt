@@ -951,6 +951,12 @@ class SourceManager @Inject constructor(
             popularUrl = { root, page, orderby -> "$root/comics/page/$page/?m_orderby=$orderby" },
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
             supportsSorts = false, // m_orderby web ignoruje - latest == popular (audit)
+            // Web zavedl povinne prihlaseni (audit 2026-12-23): vsechny cesty
+            // (/comics/, /manga/, detail serii i ctecka kapitol) 302 presmerovavaji
+            // na /logar/ - proto audit videl "HTTP 200 s 1x page-item-detail"
+            // (login stranka v CSS). Appka login pro community zdroje nepodporuje.
+            isBroken = true,
+            brokenReason = "Web zavedl povinne prihlaseni - vsechny cesty 302 na /logar/ (audit 2026-12-23)",
         ),
         // kScans (kscans.xyz) - misto "SacIND" (nedohledatelne, uzivatel nemel presnou
         // URL) najit uzivatelem misto toho tenhle NOVEL zdroj - overeno zive, vlastni
