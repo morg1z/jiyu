@@ -52,6 +52,20 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds Comizy Referer for cmzcdna and cmzcdnb page CDNs`() {
+        for (host in listOf("ex.cmzcdna.site", "dx.cmzcdnb.site")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/e/page1.webp").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://comizy.io/", recorded.getHeader("Referer"))
+        }
+    }
+
+    @Test
     fun `uses app User-Agent instead of browser UA for MangaDex API and uploads CDN`() {
         // 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
         // challenge (HTML misto JSON/obrazku) - katalog i covery se pak nenactou. Nebrowser
