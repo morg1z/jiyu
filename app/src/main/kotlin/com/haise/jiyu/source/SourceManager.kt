@@ -931,8 +931,17 @@ class SourceManager @Inject constructor(
         // testem potvrdil (2026-08-24), ze zdroj ve skutecnosti obsahuje manga/komiksovy obsah -
         // NOVEL filtr ho tak nespravne zobrazoval mezi novelami. contentTypeOverride odstranen,
         // MadaraSource defaultuje na MANGA (viz [MangaSource.contentType]).
+        // Post-type slug je u Dragon Tea prejmenovany na "novel" (Google-index
+        // 2026-12: archiv vsech titulu zije na /novel/ s titulkem "All Mangas",
+        // taxonomie novel-genre/complete/ a novel-release/2026/ - vychozi
+        // /manga/page/N/ vraci z originu 404, overeno na zarizeni po pruchodu
+        // CF vyzvou). listPath/tagPrefix opravuji archiv i zanrove filtry;
+        // search (?s=&post_type=wp-manga) je slug-nezavisly a serie URL se
+        // parsuji z HTML, takze zbytek zdroje menit netreba.
         MadaraSource(
             "dragontea", "Dragon Tea", "https://dragontea.ink", client,
+            listPath = "novel",
+            tagPrefix = "novel-genre",
         ),
         // AstraToons (astratoons.com, pt-BR) - overeno zive: cisty Laravel JSON API
         // pro katalog/hledani/detail (/api/comics), jen seznam kapitol je HTML
