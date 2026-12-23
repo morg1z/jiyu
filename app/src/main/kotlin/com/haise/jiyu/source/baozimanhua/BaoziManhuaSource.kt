@@ -22,10 +22,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Baozi Manhua (包子漫畫) - čínský raw manhua agregátor. Čtecí stránky se
- * fyzicky obsluhují přes zrcadlo twmanga.com, ale wwww.baozimh.com funguje
- * jako přímý alias se stejnou strukturou (`/comic/chapter/{id}/{section}_{slot}.html`),
- * takže se dá číst bez extra přesměrování přes /user/page_direct.
+ * Baozi Manhua (包子漫畫) - čínský raw manhua agregátor. Provozuje se přes
+ * zrcadlo twmanga.com, které servíruje komplet klasický web se stejnou
+ * strukturou (`/classify`, `/comic/{slug}`, `/comic/chapter/{id}/{section}_{slot}.html`)
+ * - overeno zive 2026-12-23: katalog 200 se vsemi comics-card selektory,
+ * detail s og:novel mety, 855 kapitol, reader 20 amp-img stranek a CDN
+ * s2.bzcdn.net 302 -> s1.baozimh.com image/webp 200 i bez refereru.
+ * Puvodni baozimh.com je za WAF 403 a www.baozimanhua.com za JS-gatem
+ * (Joken/zokvisitor redirect chain) - obe cesty pro plain klienta mrtve.
  */
 @Singleton
 class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
@@ -34,14 +38,8 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
     override val supportsSortOrder: Boolean get() = false
     override val contentType = "MANHUA"
     override val language = "zh"
-    // baozimh.com vraci 403 i s browser hlavickami; web se prestehoval na
-    // baozimh.org s komplet novym Astro frontendem (/hots, /manga/{slug},
-    // /chapterlist/{slug} bez statickych odkazu) - parser ceka na prepis.
-    override val isBroken: Boolean get() = true
-    override val brokenReason: String get() =
-        "baozimh.com je mrtvé (403 WAF), baozimh.org má nový Astro frontend - vyžaduje přepis parseru"
     override val homepageUrl get() = base
-    private val base = "https://www.baozimh.com"
+    private val base = "https://www.twmanga.com"
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
