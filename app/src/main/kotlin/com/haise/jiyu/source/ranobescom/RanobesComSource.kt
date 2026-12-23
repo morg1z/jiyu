@@ -14,6 +14,7 @@ import com.haise.jiyu.util.parseChapterDate
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
@@ -211,10 +212,15 @@ class RanobesComSource(
             } ?: return@withContext emptyList()
             // Sekvenční stránkování místo paralelního fetchPagesBatched: ranobes.com nasazuje
             // burst anti-bot bránu při souběžných dotazech na /chapters/{id}/page/N/.
+            // Brána je objemová i pro SEKVENČNí rychlé dotazy (live audit 2026-12-23 chytil
+            // 429 s Retry-After 284s po burstu detail+paginace) - proto jittered delay mezi
+            // stránkami a per-page runCatching: výpadek stránky N+1 nesmí zahodit už posbírané
+            // kapitoly (dřív jediná chyba uprostřed smyčky znamenala prázdný seznam celého titulu).
             val chapters = mutableListOf<Triple<String, String, Long>>()
             for (page in 1..60) {
                 val url = "$root/chapters/$key/" + if (page > 1) "page/$page/" else ""
-                val html = get(url)
+                if (page > 1) delay(350L + (0..350L).random())
+                val html = try { get(url) } catch (e: Exception) { e.rethrowIfControl(); break }
                 val data = extractWindowData(html)
                 if (data != null && data.has("chapters")) {
                     val arr = data.optJSONArray("chapters")

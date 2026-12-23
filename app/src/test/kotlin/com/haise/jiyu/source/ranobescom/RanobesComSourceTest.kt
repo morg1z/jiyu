@@ -128,6 +128,26 @@ class RanobesComSourceTest {
     }
 
     @Test
+    fun `mid-pagination failure keeps already collected chapters`() = runTest {
+        // Burst anti-bot brana (429/5xx) uprostred strankovani nesmi zahodit
+        // kapitoly z uspesnych stranek - drive cely titul vypadal jako bez kapitol.
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/chapters/659867/" -> MockResponse().setBody(chaptersPage1Html)
+                    path == "/chapters/659867/page/2/" -> MockResponse().setResponseCode(429)
+                    path == "/ranobe/659867-test.html" -> MockResponse().setBody(detailHtml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val chapters = source.getChapterList(SManga("ext:ranobescom", "/ranobe/659867-test.html", "T", null))
+        assertEquals(2, chapters.size)
+        assertEquals("Глава 74.2", chapters[0].name)
+    }
+
+    @Test
     fun `page text from arrticle`() = runTest {
         val pages = source.getPageList(
             SChapter("ext:ranobescom", "/ranobe/659867-test.html", "/test-659867/659133.html", "Г1", 1f, 0L)

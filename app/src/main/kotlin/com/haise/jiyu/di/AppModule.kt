@@ -210,9 +210,12 @@ internal val hotlinkRefererSuffixes = mapOf(
     // fmcdn.mangahere.com, ...) - suffix match pokryje obe TLD varianty.
     "mangahere.org" to "https://www.mangatown.com/",
     "mangahere.com" to "https://www.mangatown.com/",
-    // Comizy (drive MangaBuddy) servi obrazky na x{N}.cmzcdn.org, cislo subdomeny
-    // se meni chapter od chapteru - suffix match pokryje vsechny varianty.
+    // Comizy (drive MangaBuddy) servi obrazky na x{N}.cmzcdn.org a nove (2026-12)
+    // na {ax..ex}.cmzcdna.site / cmzcdnb.site (403 bez Refereru, 200 s Refererem
+    // https://comizy.io/) - suffix match pokryje vsechny varianty.
     "cmzcdn.org" to "https://comizy.io/",
+    "cmzcdna.site" to "https://comizy.io/",
+    "cmzcdnb.site" to "https://comizy.io/",
     // MangaDoom servi obrazky na nahodne pojmenovanych subdomenach redirectto.cc
     // (napr. 9giiu0g54k8c.redirectto.cc) - suffix match pokryje vsechny varianty.
     "redirectto.cc" to "https://manga-doom.com/",
@@ -241,12 +244,13 @@ internal val hotlinkRefererSuffixes = mapOf(
     "linksaya.com" to "https://komikindo.blog/",
 )
 
-// MangaK servi obrazky na rx.{nahodne-slovo}.org - CELA druha uroven domeny
-// (ne jen subdomena) se meni chapter od chapteru (rx.qvzrg.org, rx.resmk.org, ...),
-// takze ani presny host, ani prípona nefunguje spolehlive. Spolecny je jen prefix
-// "rx." - match je proto podle zacatku hostu.
+// MangaK servi obrazky na rx.{nahodne-slovo}.org a nove (2026-12) i na
+// tx.{nahodne-slovo}.org (napr. tx.tvzkg.org - overeno zive: 403 bez Refereru,
+// 200 s Refererem https://mangak.io/). CELA druha uroven domeny (ne jen
+// subdomena) se meni chapter od chapteru, spolecny je jen prefix "rx." / "tx.".
 internal val hotlinkRefererPrefixes = mapOf(
     "rx." to "https://mangak.io/",
+    "tx." to "https://mangak.io/",
 )
 
 /**

@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.mangak
 
+import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -38,8 +39,14 @@ class MangaKSourceTest {
         """{"initialManga":{"name":"Test Series","cover":"https://cdn.example.com/test.jpg","summary":"A description.","genres":[{"name":"Action"}],"authors":[{"name":"Some Author"}],"chapters":[{"name":"Chapter 1","url":"/test-series/chapter-1"}]}}"""
     )
 
+    // Live 2026-12-23 structure: initialChapter.pages is an array of {url, width, height} objects
+    // (migrated from the legacy initialChapter.images string array).
     private val pagesHtml = nextDataHtml(
-        """{"initialChapter":{"images":["https://cdn.example.com/test/1/01.jpg"]}}"""
+        """{"initialChapter":{"id":"27eJer3Y","url":"/test-series/chapter-1","name":"Chapter 1","pages":[{"url":"https://tx.tvzkg.org/r/p/d1b301a5/6d87849a/01.webp","width":800,"height":1268},{"url":"https://rx.qvzra.org/r/p/d1b301a5/6d87849a/02.webp","width":800,"height":1200}]}}"""
+    )
+
+    private val legacyPagesHtml = nextDataHtml(
+        """{"initialChapter":{"images":["https://cdn.example.com/test/1/01.jpg","https://cdn.example.com/test/1/02.jpg"]}}"""
     )
 
     @Before
@@ -53,6 +60,7 @@ class MangaKSourceTest {
                     path.startsWith("/search?q=") -> MockResponse().setBody(searchHtml)
                     path == "/test-series" -> MockResponse().setBody(detailHtml)
                     path == "/test-series/chapter-1" -> MockResponse().setBody(pagesHtml)
+                    path == "/test-series/chapter-legacy" -> MockResponse().setBody(legacyPagesHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -94,8 +102,48 @@ class MangaKSourceTest {
         assertEquals(1f, chapters[0].chapterNumber)
 
         val pages = source.getPageList(chapters[0])
-        assertEquals(1, pages.size)
+        assertEquals(2, pages.size)
+        assertEquals(0, pages[0].index)
+        assertEquals("https://tx.tvzkg.org/r/p/d1b301a5/6d87849a/01.webp", pages[0].url)
+        assertEquals("https://tx.tvzkg.org/r/p/d1b301a5/6d87849a/01.webp", pages[0].imageUrl)
+        assertEquals(1, pages[1].index)
+        assertEquals("https://rx.qvzra.org/r/p/d1b301a5/6d87849a/02.webp", pages[1].url)
+    }
+
+    @Test
+    fun `getPageList falls back to legacy initialChapter images string array`() = runTest {
+        val pages = source.getPageList(
+            SChapter("mangak", "/test-series", "/test-series/chapter-legacy", "Legacy", 0f, 0L)
+        )
+        assertEquals(2, pages.size)
         assertEquals("https://cdn.example.com/test/1/01.jpg", pages[0].url)
+        assertEquals("https://cdn.example.com/test/1/02.jpg", pages[1].url)
+    }
+
+    @Test
+    fun `getPageList skips blank page entries and returns empty when pages and images are absent`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/test-series/chapter-sparse" -> MockResponse().setBody(
+                    nextDataHtml("""{"initialChapter":{"pages":[{"url":"","width":800,"height":1200},{"url":"https://tx.tvzkg.org/r/p/ok.webp","width":800,"height":1200}]}}""")
+                )
+                "/test-series/chapter-empty" -> MockResponse().setBody(
+                    nextDataHtml("""{"initialChapter":{"id":"empty","pages":[]}}""")
+                )
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        val sparse = source.getPageList(
+            SChapter("mangak", "/test-series", "/test-series/chapter-sparse", "Sparse", 1f, 0L)
+        )
+        assertEquals(1, sparse.size)
+        assertEquals(0, sparse[0].index)
+        assertEquals("https://tx.tvzkg.org/r/p/ok.webp", sparse[0].url)
+
+        val empty = source.getPageList(
+            SChapter("mangak", "/test-series", "/test-series/chapter-empty", "Empty", 2f, 0L)
+        )
+        assertTrue(empty.isEmpty())
     }
 
     @Test
