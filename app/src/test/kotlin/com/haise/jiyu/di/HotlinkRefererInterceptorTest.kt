@@ -52,6 +52,35 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds Comizy Referer for cmzcdna and cmzcdnb page CDNs`() {
+        for (host in listOf("ex.cmzcdna.site", "dx.cmzcdnb.site")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/e/page1.webp").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://comizy.io/", recorded.getHeader("Referer"))
+        }
+    }
+
+    @Test
+    fun `adds fanfox Referer for fmcdn covers`() {
+        // fmcdn.mfcdn.net vraci bez Refereru 403 i na tokenizovane cover URLs
+        // (overeno zive 2026-12-23) - FanFox obalky v UI testu na telefonu
+        // nenabehly ani po 30 s. S Referer fanfox.net odpovida CDN 200.
+        server.enqueue(MockResponse().setBody("ok"))
+        val client = clientWithHostRewrite("fmcdn.mfcdn.net")
+        client.newCall(
+            Request.Builder().url("http://fmcdn.mfcdn.net/store/manga/106/cover.jpg?token=abc").build()
+        ).execute().use { it.body?.string() }
+
+        val recorded = server.takeRequest()
+        assertEquals("https://fanfox.net/", recorded.getHeader("Referer"))
+    }
+
+    @Test
     fun `uses app User-Agent instead of browser UA for MangaDex API and uploads CDN`() {
         // 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
         // challenge (HTML misto JSON/obrazku) - katalog i covery se pak nenactou. Nebrowser
@@ -82,5 +111,19 @@ class HotlinkRefererInterceptorTest {
         val recorded = server.takeRequest()
         assertEquals("CustomUA/1.0", recorded.getHeader("User-Agent"))
         assertEquals("https://weebcentral.com/", recorded.getHeader("Referer"))
+    }
+
+    @Test
+    fun `adds MangaK Referer for tx and rx page CDNs`() {
+        for (host in listOf("tx.tvzkg.org", "rx.qvzra.org")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/r/p/abc/01.webp").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://mangak.io/", recorded.getHeader("Referer"))
+        }
     }
 }

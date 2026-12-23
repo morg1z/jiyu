@@ -75,6 +75,24 @@ class GlobalComixSourceTest {
         }}}
     """.trimIndent()
 
+    private val readJsonWithPageKeys = """
+        {"meta":{"code":200},"payload":{"results":{
+          "entity_type":"Release","id":183483,"key":"ca21969c-eb4d-4d8e-8a17-d4607b678ec8","is_free":true,
+          "page_objects":[
+            {"id":1,"order":1,"is_page_paid":false},
+            {"id":2,"order":2,"is_page_paid":false},
+            {"id":3,"order":3,"is_page_paid":true}
+          ],
+          "reader_cdn_access":{"base_url":"https://reader-cdn.globalcomix.com",
+            "release_key":"ca21969c-eb4d-4d8e-8a17-d4607b678ec8",
+            "url_template":"{base_url}/r/{release_key}/p/{order}/{quality}.webp",
+            "ranges":[[1,3]],"page_count":3,
+            "page_keys":{"1":"N6lOPqH0C0tUZGsj9CDfgQ","2":"35u8bmqBZyjVdUNAhHHUfQ","3":"03DQtulQorwYq2CdIQK4KQ"}}
+        }}}
+    """.trimIndent()
+
+    private var activeReadJson = readJson
+
     private val initJson = """
         {"meta":{"code":200},"payload":{"results":{"comic_genres":[
           {"id":1,"name":"Action","slug":"action"},{"id":9,"name":"Horror","slug":"horror"}
@@ -92,7 +110,7 @@ class GlobalComixSourceTest {
                     path.startsWith("/v1/search/query") -> MockResponse().setBody(searchJson)
                     path.startsWith("/v1/comics/the-backwards-house") -> MockResponse().setBody(detailJson)
                     path.startsWith("/v1/comics/33221/releases") -> MockResponse().setBody(releasesJson)
-                    path.startsWith("/v1/readV3/") -> MockResponse().setBody(readJson)
+                    path.startsWith("/v1/readV3/") -> MockResponse().setBody(activeReadJson)
                     path.startsWith("/v1/app/init") -> MockResponse().setBody(initJson)
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -151,6 +169,7 @@ class GlobalComixSourceTest {
 
     @Test
     fun `getPageList expands cdn template and skips paid pages`() = runTest {
+        activeReadJson = readJson
         val pages = source.getPageList(SChapter("globalcomix", "/c/x", "/r/ca21969c-eb4d-4d8e-8a17-d4607b678ec8", "c", 1f, 0L))
         assertEquals(2, pages.size)
         assertEquals(
@@ -158,6 +177,21 @@ class GlobalComixSourceTest {
             pages[0].url,
         )
         assertTrue(pages[1].url.endsWith("/p/2/desktop.webp"))
+    }
+
+    @Test
+    fun `getPageList substitutes reader_cdn_access page_keys into order placeholder`() = runTest {
+        activeReadJson = readJsonWithPageKeys
+        val pages = source.getPageList(SChapter("globalcomix", "/c/x", "/r/ca21969c-eb4d-4d8e-8a17-d4607b678ec8", "c", 1f, 0L))
+        assertEquals(2, pages.size)
+        assertEquals(
+            "https://reader-cdn.globalcomix.com/r/ca21969c-eb4d-4d8e-8a17-d4607b678ec8/p/N6lOPqH0C0tUZGsj9CDfgQ/desktop.webp",
+            pages[0].url,
+        )
+        assertEquals(
+            "https://reader-cdn.globalcomix.com/r/ca21969c-eb4d-4d8e-8a17-d4607b678ec8/p/35u8bmqBZyjVdUNAhHHUfQ/desktop.webp",
+            pages[1].url,
+        )
     }
 
     @Test

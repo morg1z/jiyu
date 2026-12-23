@@ -228,8 +228,15 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
                     for (o in r.getInt(0)..r.getInt(1)) orders += o
                 }
             }
+            val pageKeys = access.optJSONObject("page_keys")
             orders.sorted().filter { it !in paidOrders }.mapIndexed { idx, order ->
-                Page(idx, template.replace("{order}", order.toString()).replace("{quality}", "desktop"))
+                // reader-cdn.globalcomix.com od 2026-12 vyzaduje token z
+                // reader_cdn_access.page_keys[order] misto ciselneho poradi (jinak 404
+                // {"error":"not_found"} - overeno zive + v app.Crfzn58v.js:
+                // `t.page_keys?.[a.order] ?? String(a.order)`). Fallback na cislo zustava
+                // pro starsi/alternativni odpovedi bez page_keys.
+                val pageKey = pageKeys?.optString(order.toString())?.ifBlank { null } ?: order.toString()
+                Page(idx, template.replace("{order}", pageKey).replace("{quality}", "desktop"))
             }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }

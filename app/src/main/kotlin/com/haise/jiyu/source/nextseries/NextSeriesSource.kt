@@ -180,6 +180,18 @@ class NextSeriesSource(
             pageImageRegex.findAll(html).map { it.value }.distinct().toList()
         }
         if (paths.isEmpty()) {
+            // Premium early-access redakce (overeno live 2026-12-23 na divascans.org):
+            // zamcene kapitoly maji v payloadu page objekty s isRedacted=true a imageUrl=""
+            // - nespletl si s parser driftem. Starsi kapitoly jedou normalne.
+            // Escapovani uvozovek v RSC payloadu kolisa (0..N backslashes) - regex
+            // s nula-nebo-vice backslashi pokryje plain JSON i zanoreny flight format.
+            val redacted = Regex("""\\*"isRedacted\\*"\s*:\s*true""").containsMatchIn(html)
+            if (redacted) {
+                throw SourceParseException(
+                    "Kapitola je na webu zamčená (premium early-access) - stránky se odemknou až po uvolnění zdarma",
+                    url,
+                )
+            }
             throw SourceParseException("Stránky kapitoly NextSeries nenalezeny (změněný RSC payload?)", url)
         }
         paths.mapIndexed { i, path ->

@@ -105,7 +105,7 @@ object CommunitySources {
         m("ext:hentaixyuri", "HentaiXYuri", "https://hentaixyuri.com", "en", adult = true, tag = "manga-genre"),
         m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre", broken = "Domena hhentai.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:ksgroupscans", "KsGroupScans", "https://ksgroupscans.com", "en", tag = "manga-genre"),
-        m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre"),
+        m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre", broken = "Skupina ukoncila cinnost - web je relikt s prazdnym katalogem (jen oznameni z 2021, manga-list prazdny; overeno live 2026-12-23)"),
         // Manga18x - vsechny kapitoly (overeno zive 14/14 titulu popular + latest, 2026-12-23)
         // odkazuji na zastarale http://manhwaclub.net/wp-content/uploads/WP-manga/data/...
         // cesty po prehashovani uloziste na manhwaclub.net, ktere 302 presmerovavaji na HTML
@@ -175,7 +175,15 @@ object CommunitySources {
         // Themesia template nefunguje) - id "ext:elftoon" zustava kvuli knihovne.
         t("ext:gaiatoon", "GaiaToon", "https://gaiatoon.com", "tr"),
         t("ext:hijalacom", "Hijalacom", "https://hijala.com", "ar", broken = "Sluzba ukoncena - hijala.com presmerovava na discord.com (inventura JIYU-61 2026-07)"),
-        t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id"),
+        // Scanlatorska skupina se rebrandovala: izanamiscans.my.id vraci statickou
+        // stranku "Izanami Scans Kini Menjadi Asmori" s odkazem na asmori.my.id a
+        // katalog 404uje (audit 2026-12-23). Novy web zije, ALE bezi na uplne jine
+        // platforme - WordPress "comic-theme" (serie /komik/slug/, cteni /baca/slug-chapter-NN/),
+        // zadne themesia/zeist signatury - stavajici engine nesedi ani po presmerovani
+        // domeny. Plnohodnotna oprava = nova implementace parseru.
+        t("ext:izanamiscans", "IzanamiScans", "https://izanamiscans.my.id", "id",
+            broken = "Rebrand na asmori.my.id - nova WordPress comic-theme platforma, vyzaduje reimplementaci parseru (audit 2026-12-23)"),
+
         t("ext:kanzenin", "Kanzenin", "https://kanzenin.info", "id", adult = true),
         // KofiScans - isekaikomik.com 301 presmerovava vsechno na
         // ch1.isekaikomik.site (audit 2026-10); oba hosty dlouhodobe vraci

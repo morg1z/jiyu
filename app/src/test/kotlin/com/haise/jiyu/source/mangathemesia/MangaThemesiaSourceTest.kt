@@ -125,6 +125,30 @@ class MangaThemesiaSourceTest {
     }
 
     @Test
+    fun `getPopular skips type flag icon when picking card cover`() = runTest {
+        // mangastream-child motivy (KomikStation) maji v bsx karte pred coverem ikonu
+        // vlajky typu (span.type img s kr.svg) - prvni img v karte neni cover a SVG
+        // Coil nerenderuje, takze obalky celeho zdroje nikdy nenabehly (nalez z UI
+        // testu na telefonu 2026-12). Cover pozna engine podle wp/ts-post-image tridy.
+        overrideBody = """
+            <html><body><div class="listupd">
+            <div class="bsx">
+              <a href="https://site.test/manga/flagged/" title="Flagged Series">
+                <div class="limit">
+                  <span class="type Manhwa"><img src="data:image/svg+xml,AAA" data-src="https://site.test/assets/flags/kr.svg" class="lazyload" /></span>
+                  <img src="data:image/svg+xml,BBB" data-src="https://cdn.example.com/real-cover.jpg" class="lazyload ts-post-image wp-post-image" />
+                </div>
+              </a>
+              <div class="tt">Flagged Series</div>
+            </div>
+            </div></body></html>
+        """.trimIndent()
+        val result = source().getPopular(1)
+        assertEquals(1, result.size)
+        assertEquals("https://cdn.example.com/real-cover.jpg", result[0].coverUrl)
+    }
+
+    @Test
     fun `popular and latest ask for different order`() = runTest {
         val s = source()
         s.getPopular(2, MangaFilter(sortBy = "popular"))

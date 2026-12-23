@@ -40,6 +40,11 @@ class NovelCoolSource @Inject constructor(client: OkHttpClient) : NovelCoolEngin
     name = "Novel Cool",
     base = "https://www.novelcool.com",
     inGlobalSearch = true,
+    // TLS handshake selhava na www i ru mirroru (audit ssl_error 2026-12-23,
+    // nezavisle overeno curl - certifikatove retezce rozbité). Web je pro
+    // scraping nedostupny bez ohledu na klienta.
+    isBroken = true,
+    brokenReason = "TLS handshake na novelcool.com domebach selhava (ssl_error, audit 2026-12-23)",
 )
 
 /** Sdílený engine - ru.novelcool.com používá identický markup (overeno zive),
@@ -51,6 +56,8 @@ open class NovelCoolEngine(
     private val base: String,
     private val languageOverride: String = "en",
     private val inGlobalSearch: Boolean = false,
+    override val isBroken: Boolean = false,
+    override val brokenReason: String? = null,
 ) : MangaSource {
 
     override val contentType: String get() = "NOVEL"

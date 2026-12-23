@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.yaoimangaonline
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -35,8 +36,11 @@ import javax.inject.Singleton
  * `<!--nextpage-->` značkami, takže z jednoho requestu jde vytáhnout jak popis,
  * tak obrázky všech kapitol). Zdroj proto vůbec neparsuje HTML, jen JSON.
  *
- * Do obsahu kapitol se občas vloží reklamní/doporučovací obrázek z jiné složky
- * uploadů (název bez vzoru "NN-XX.pripona") - filtrujeme podle jména souboru.
+ * Do obsahu kapitol se občas vloží oznamovací/reklamní banner (např.
+ * `Read-Manhwa-Message.jpg`, `ad.jpg` bez číslic v názvu, nebo banner s
+ * `alt="Yaoi Manhwa"`) - filtrujeme je v [isPageImage], zatímco všechny reálné
+ * formáty pojmenování stránek (`01-90.webp`, `60.webp`, `resized_chapter1_...`,
+ * `resized_nhentai-..._1.jpg`, `panel_001-15.webp`, ...) prochází.
  */
 @Singleton
 class YaoiMangaOnlineSource @Inject constructor(
@@ -52,8 +56,28 @@ class YaoiMangaOnlineSource @Inject constructor(
     private val base = "https://yaoimangaonline.com"
     private val apiBase = "$base/wp-json/wp/v2/posts"
 
-    /** Skutečné stránky mají v souboru vzor "01-90.webp"/"12-345.jpg" - reklamy/doporučení ne. */
-    private val pageFilenameRegex = Regex("""^\d{1,3}-\d+\.\w+$""", RegexOption.IGNORE_CASE)
+    private fun isPageImage(filename: String, alt: String): Boolean {
+        if (alt.equals("Yaoi Manhwa", ignoreCase = true)) return false
+        // Live 2026-12-23: real chapter/oneshot pages use many naming schemes
+        // ("01-90.webp", "60.webp", "resized_chapter1_...-1.jpg", "resized_..._1.jpg",
+        // "panel_001-15.webp", "e_0001.jpg", "screencapture-...jpg") - all contain at
+        // least one digit, whereas inserted notice/ad banners ("Read-Manhwa-Message.jpg",
+        // "ad.jpg") do not.
+        return filename.any(Char::isDigit)
+    }
+
+    private fun extractPageUrls(segmentHtml: String): List<String> =
+        Jsoup.parseBodyFragment(segmentHtml)
+            .select("img")
+            .mapNotNull { img ->
+                val url = listOf("src", "data-src", "data-lazy-src")
+                    .firstNotNullOfOrNull { attr -> absoluteMediaUrl(base, img.attr(attr)) }
+                    ?: return@mapNotNull null
+                val filename = url.substringAfterLast('/').substringBefore('?').substringBefore('#')
+                if (!isPageImage(filename, img.attr("alt").trim())) return@mapNotNull null
+                url
+            }
+            .distinct()
 
     private fun get(url: String): String {
         val req = Request.Builder().url(url)
@@ -186,16 +210,32 @@ class YaoiMangaOnlineSource @Inject constructor(
             val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
             val segments = content.split("<!--nextpage-->")
             val date = dateOf(post)
-            // segments[0] je uvod/popis, kapitoly zacinaji od segments[1]
-            (1 until segments.size).map { idx ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "$slug|$idx",
-                    name = "Chapter $idx",
-                    chapterNumber = idx.toFloat(),
-                    dateUpload = date,
+            if (segments.size > 1) {
+                // segments[0] je uvod/popis, kapitoly zacinaji od segments[1]
+                (1 until segments.size).map { idx ->
+                    SChapter(
+                        sourceId = id,
+                        mangaUrl = manga.url,
+                        url = "$slug|$idx",
+                        name = "Chapter $idx",
+                        chapterNumber = idx.toFloat(),
+                        dateUpload = date,
+                    )
+                }
+            } else if (extractPageUrls(segments[0]).isNotEmpty()) {
+                // Jednostrankove oneshoty/doujinshi nemaji <!--nextpage-->, stranky jsou v segments[0]
+                listOf(
+                    SChapter(
+                        sourceId = id,
+                        mangaUrl = manga.url,
+                        url = "$slug|0",
+                        name = "Chapter 1",
+                        chapterNumber = 1f,
+                        dateUpload = date,
+                    )
                 )
+            } else {
+                emptyList()
             }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
@@ -210,12 +250,7 @@ class YaoiMangaOnlineSource @Inject constructor(
             val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
             val segments = content.split("<!--nextpage-->")
             if (idx !in segments.indices) return@withContext emptyList()
-            val imgSrcRegex = Regex("""<img[^>]+src="([^"]+)"""")
-            imgSrcRegex.findAll(segments[idx]).mapNotNull { it.groupValues[1] }
-                .filter { it.substringAfterLast('/').let(pageFilenameRegex::matches) }
-                .distinct()
-                .mapIndexed { i, url -> Page(i, url, url) }
-                .toList()
+            extractPageUrls(segments[idx]).mapIndexed { i, url -> Page(i, url, url) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 }
