@@ -114,6 +114,69 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds and normalizes trailing-slash Referer for Manhwa210 image CDN`() {
+        val client = clientWithHostRewrite("img.manhwa210.com")
+
+        // Bez Refereru -> doplni se s koncovym lomitkem
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder().url("https://img.manhwa210.com/07-03-2025/test.jpg").build()
+        ).execute().use { it.body?.string() }
+        assertEquals("https://manhwa210.com/", server.takeRequest().getHeader("Referer"))
+
+        // Holý homepageUrl z ReaderViewModel bez "/" -> opravi se na "https://manhwa210.com/"
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://img.manhwa210.com/07-03-2025/test.jpg")
+                .header("Referer", "https://manhwa210.com")
+                .build()
+        ).execute().use { it.body?.string() }
+        assertEquals("https://manhwa210.com/", server.takeRequest().getHeader("Referer"))
+
+        // Konkretni same-origin Referer kapitoly zustane zachovan
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://img.manhwa210.com/07-03-2025/test.jpg")
+                .header("Referer", "https://manhwa210.com/manga/stop-smoking/chapter-1")
+                .build()
+        ).execute().use { it.body?.string() }
+        assertEquals(
+            "https://manhwa210.com/manga/stop-smoking/chapter-1",
+            server.takeRequest().getHeader("Referer"),
+        )
+    }
+
+    @Test
+    fun `matches linksaya suffix CDN and overrides stale komikindo live referer`() {
+        for (host in listOf("linksaya.com", "img8.linksaya.com")) {
+            val client = clientWithHostRewrite(host)
+            server.enqueue(MockResponse().setBody("ok"))
+            client.newCall(
+                Request.Builder()
+                    .url("https://$host/storage/drive/test.jpg")
+                    .header("Referer", "https://komikindo.live")
+                    .build()
+            ).execute().use { it.body?.string() }
+
+            assertEquals("host $host", "https://komikindo.blog/", server.takeRequest().getHeader("Referer"))
+        }
+    }
+
+    @Test
+    fun `overrides mangacrazy referer on cdn mangadistrict com to avoid 429 hotlink block`() {
+        val client = clientWithHostRewrite("cdn.mangadistrict.com")
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://cdn.mangadistrict.com/publication/manga_test/chapter-16/002.jpg")
+                .header("Referer", "https://mangacrazy.net")
+                .build()
+        ).execute().use { it.body?.string() }
+
+        assertEquals("https://mangadistrict.com/", server.takeRequest().getHeader("Referer"))
+    }
     fun `adds MangaK Referer for tx and rx page CDNs`() {
         for (host in listOf("tx.tvzkg.org", "rx.qvzra.org")) {
             server.enqueue(MockResponse().setBody("ok"))

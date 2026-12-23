@@ -62,4 +62,14 @@ class CommunitySourcesTest {
         )
         assertTrue(sources.filterIsInstance<ZeistMangaSource>().all { it.availableSorts == setOf("latest") })
     }
+
+    @Test
+    fun `komikindo_live targets komikindo blog and normalizes legacy live urls`() {
+        val src = sources.first { it.id == "ext:komikindo_live" } as com.haise.jiyu.source.mangathemesia.MangaThemesiaSource
+        assertEquals("https://komikindo.blog", src.homepageUrl)
+        assertEquals(
+            "https://komikindo.blog/manga/secret-class/",
+            src.normalizeUrl("https://komikindo.live/manga/secret-class/"),
+        )
+    }
 }

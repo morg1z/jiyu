@@ -190,6 +190,15 @@ internal val hotlinkReferers = mapOf(
     // fanfox.net (dokonce i bez tokenu). Prubenem byl nalez z UI testu na telefonu:
     // FanFox obalky nenabehly ani po 30 s cekani.
     "fmcdn.mfcdn.net" to "https://fanfox.net/",
+    // img.manhwa210.com (Cloudflare) vyzaduje Referer s koncovym lomitkem
+    // (overeno zive 2026-12-23: bez Refereru i s "https://manhwa210.com" bez "/"
+    // vraci 403, s "https://manhwa210.com/" vraci 200 image/jpeg).
+    "img.manhwa210.com" to "https://manhwa210.com/",
+    // ext:mangacrazy (mangacrazy.net) hotlinkuje stranky primo z cdn.mangadistrict.com -
+    // nginx na cdn.mangadistrict.com za Referer mangacrazy.net vraci HTTP 429
+    // (Retry-After: 3600), zatimco s Refererem https://mangadistrict.com/ vraci 200
+    // image/jpeg i v davce (overeno zive 2026-12-23).
+    "cdn.mangadistrict.com" to "https://mangadistrict.com/",
 )
 
 // Hitomi.La serví thumbnaily (tn.*) i plné stránky (w1.*/w2.*/…) na
@@ -229,6 +238,10 @@ internal val hotlinkRefererSuffixes = mapOf(
     // MangaFire v2 stranky kapitol bezi na subdomenach mfcdn1.xyz (napr. k99.mfcdn1.xyz)
     // a bez Refereru na mangafire.to vraci HTTP 403 (overeno zive 2026-12-23).
     "mfcdn1.xyz" to "https://mangafire.to/",
+    // Komikindo.live -> komikindo.blog: obrazky na linksaya.com / img8.linksaya.com
+    // vraci 403 bez Refereru i se starym komikindo.live, 200 s komikindo.blog
+    // (overeno zive 2026-12-23). Suffix match pokryje apex i cislovane subdomeny.
+    "linksaya.com" to "https://komikindo.blog/",
 )
 
 // MangaK servi obrazky na rx.{nahodne-slovo}.org a nove (2026-12) i na
@@ -322,12 +335,17 @@ internal class HotlinkRefererInterceptor : Interceptor {
             modified = true
         }
 
-        if (request.header("Referer") == null) {
-            val host = request.url.host
-            val referer = hotlinkReferers[host]
-                ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
-                ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
-            if (referer != null) {
+        val host = request.url.host
+        val referer = hotlinkReferers[host]
+            ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
+            ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
+        if (referer != null) {
+            val existing = request.header("Referer")
+            // ReaderViewModel posila homepageUrl zdroje (bez koncoveho lomitka nebo z jine
+            // domeny, kdyz web hotlinkuje cizi CDN - napr. "https://manhwa210.com" bez "/"
+            // na img.manhwa210.com -> 403). Presnejsi same-origin Referer (napr. URL kapitoly
+            // na stejnem webu) zustava zachovan, jinak se doplni/opravi z hotlink mapy.
+            if (existing == null || !existing.startsWith(referer, ignoreCase = true)) {
                 builder.header("Referer", referer)
                 modified = true
             }
