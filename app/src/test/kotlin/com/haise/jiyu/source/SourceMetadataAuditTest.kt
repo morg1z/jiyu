@@ -40,7 +40,6 @@ class SourceMetadataAuditTest {
         assertEquals("de", DankeMoeSource(client).language)
         assertEquals("id", KiryuuSource(client).language)
         assertEquals("zh", TwmangaSource(client).language)
-        assertEquals("vi", MangaRaw4uSource(client).language)
     }
 
     @Test
@@ -49,6 +48,9 @@ class SourceMetadataAuditTest {
         assertEquals("ja", HachirawSource(client).language)
         assertEquals("ja", WeLoMaSource(client).language)
         assertEquals("ja", MangaRawBestSource(client).language)
+        // mangaraw4u.com je cely japonsky (kana UI i titulky raws) - audit tagu 2026-12
+        // opravil chybne "vi" z html lang atributu sablony; patrí mezi japonske raw zdroje.
+        assertEquals("ja", MangaRaw4uSource(client).language)
     }
 
     @Test
