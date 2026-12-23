@@ -384,6 +384,8 @@ class SourceManager @Inject constructor(
         // reading-content s wp-manga-chapter-img obrazky - vse na vychozich selektorech).
         MadaraSource("manhwanex",     "ManhwaNex",          "https://manhwanex.com",        client, contentTypeOverride = "MANHWA",
             supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            isBroken = true,
+            brokenReason = "Domena manhwanex.com neodpovida (connection timeout, audit 2026-12-23 - 4 nezavisle pokusy)",
         ),
         // Wuxiaworld Lite (lite.wuxiaworld.com) — oficiální odlehčený SSR katalog vydavatele
         // Kakao/Wuxiaworld (nesouvisí se scraper klonem wuxiaworldsite výše).
@@ -498,7 +500,9 @@ class SourceManager @Inject constructor(
             popularUrl = { root, page, orderby ->
                 if (page <= 1) "$root/ys/?m_orderby=$orderby" else "$root/ys/page/$page/?m_orderby=$orderby"
             },
-            supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10)
+            supportsTags = false, // web zanrovou taxonomii nevystavuje (audit 2026-10),
+            isBroken = true,
+            brokenReason = "Cloudflare origin je mrtvy - HTTP 523 dvakrat za sebou (audit i rucni probe 2026-12-23)"
         ),
         // pawmanga (pawmanga.com) odstraněno 2026-08-04 - doména je zaparkovaná
         // (FingerprintJS tracking/redirect skript, žádný manga obsah).
