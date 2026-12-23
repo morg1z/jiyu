@@ -105,7 +105,7 @@ object CommunitySources {
         m("ext:hentaixyuri", "HentaiXYuri", "https://hentaixyuri.com", "en", adult = true, tag = "manga-genre"),
         m("ext:hhentaifr", "H-Hentai", "https://hhentai.fr", "fr", adult = true, tag = "manga-genre", broken = "Domena hhentai.fr je mrtva (NXDOMAIN, audit 2026-12)"),
         m("ext:ksgroupscans", "KsGroupScans", "https://ksgroupscans.com", "en", tag = "manga-genre"),
-        m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre"),
+        m("ext:lhtranslation", "LhTranslation", "https://lhtranslation.net", "en", tag = "manga-genre", broken = "Skupina ukoncila cinnost - web je relikt s prazdnym katalogem (jen oznameni z 2021, manga-list prazdny; overeno live 2026-12-23)"),
         m("ext:manga18x", "Manga18x", "https://manga18x.net", "en", adult = true, tag = "manga-genre"),
         m("ext:mangacrazy", "MangaCrazy", "https://mangacrazy.net", "en", adult = true, tag = "manga-genre"),
         m("ext:mangaeclipse", "MangaEclipse", "https://mangaeclipse.com", "en", tag = "manga-genre"),
