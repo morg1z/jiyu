@@ -225,7 +225,12 @@ object CommunitySources {
         // coz sablona jako vychozi vypis nedokaze.
         // ext:mangatx_cc odstranen 2026-11 - mangatx.cc ma rozbitou SSL
         // konfiguraci (hostname not verified), domena mrtva.
-        t("ext:miauscan", "LectorMiau", "https://leemiau.com", "es"),
+        // LectorMiau - presun domeny leemiau.com -> leer.lectovela.com (301 redirect,
+        // overeno 2026-12-23; stejny MangaThemesia engine - listupd/bs/bsx markup).
+        t(
+            "ext:miauscan", "LectorMiau", "https://leer.lectovela.com", "es",
+            legacyHosts = setOf("leemiau.com", "www.leemiau.com"),
+        ),
         t("ext:nirvanamanga", "NirvanaManga", "https://nirvanamanga.com", "tr", broken = "Neplatny SSL certifikat originu - nirvanamanga.com trvale vraci Cloudflare HTTP 526 (re-check 2026-12-15)"),
         t("ext:noromax", "Noromax", "https://noromax02.my.id", "id"),
         t("ext:origamiorpheans", "Origami Orpheans", "https://origami-orpheans.com", "pt", broken = "Domena origami-orpheans.com je mrtva (NXDOMAIN, audit 2026-12)"),
