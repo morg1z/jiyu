@@ -290,32 +290,27 @@ class VortexScansSource @Inject constructor(private val client: OkHttpClient) : 
         try {
             val (mangaSlug, chapterSlug) = slugsFromChapterUrl(chapter.url, chapter.mangaUrl)
                 ?: throw SourceParseException("Neplatná URL kapitoly: ${chapter.url}")
-            val url = "$apiBase/api/chapter?mangaslug=${URLEncoder.encode(mangaSlug, "UTF-8")}&chapterslug=${URLEncoder.encode(chapterSlug, "UTF-8")}"
-            val root = JSONObject(get(url))
-            val ch = root.optJSONObject("chapter")
-                ?: throw SourceParseException("Vortex Scans API nevrátilo objekt chapter ($url)")
-            val imagesArr = ch.optJSONArray("images")
-            val parsed = if (imagesArr != null) {
-                (0 until imagesArr.length()).mapNotNull { i ->
-                    val imgObj = imagesArr.optJSONObject(i) ?: return@mapNotNull null
-                    val imgUrl = imgObj.optString("url").trim().ifBlank { return@mapNotNull null }
-                    val order = imgObj.optInt("order", i)
-                    order to imgUrl
-                }.sortedBy { it.first }
-            } else {
-                emptyList()
-            }
-            if (parsed.isEmpty()) {
-                val locked = ch.optBoolean("isLockedByCoins", false) ||
-                    ch.optBoolean("isLocked", false) ||
-                    ch.optBoolean("isPermanentlyLocked", false) ||
-                    ch.optInt("price", 0) > 0
+            // /api/chapter je nove za tokenizovanou ochranou (HTTP 403
+            // "Open this chapter on the website", overeno live 2026-12-23 - stejna
+            // platforma jako Nyx Scans, rollout na obou webech). Stranky se ctou ze
+            // server-renderovaneho HTML ctecky: img tagy page-0001..NNNN v ctenarskem
+            // poradi na storage.vortexscans.org.
+            val url = "$base/series/$mangaSlug/$chapterSlug"
+            val html = get(url)
+            val pageImgRegex = Regex("""<img[^>]+src="(https://storage\.vortexscans\.org/[^"]*page-[^"]+)"""")
+            val urls = pageImgRegex.findAll(html)
+                .map { it.groupValues[1].replace("&amp;", "&") }
+                .distinct()
+                .toList()
+            if (urls.isEmpty()) {
+                // Zamcene kapitoly maji jen nahledovy obrazek serie a "Cost to Unlock".
+                val locked = html.contains("Cost to Unlock") || html.contains("cost to unlock")
                 if (locked) {
                     throw SourceParseException("Kapitola je zamčená za mincemi (Vortex Scans)")
                 }
-                throw SourceParseException("Stránky kapitoly nenalezeny (Vortex Scans API: $url)")
+                throw SourceParseException("Stránky kapitoly nenalezeny (Vortex Scans HTML: $url)")
             }
-            parsed.mapIndexed { idx, (_, imgUrl) -> Page(idx, imgUrl, imgUrl) }
+            urls.mapIndexed { idx, imgUrl -> Page(idx, imgUrl, imgUrl) }
         } catch (e: Exception) {
             e.rethrowIfControl()
             throw e
