@@ -231,12 +231,13 @@ internal val hotlinkRefererSuffixes = mapOf(
     "mfcdn1.xyz" to "https://mangafire.to/",
 )
 
-// MangaK servi obrazky na rx.{nahodne-slovo}.org - CELA druha uroven domeny
-// (ne jen subdomena) se meni chapter od chapteru (rx.qvzrg.org, rx.resmk.org, ...),
-// takze ani presny host, ani prípona nefunguje spolehlive. Spolecny je jen prefix
-// "rx." - match je proto podle zacatku hostu.
+// MangaK servi obrazky na rx.{nahodne-slovo}.org a nove (2026-12) i na
+// tx.{nahodne-slovo}.org (napr. tx.tvzkg.org - overeno zive: 403 bez Refereru,
+// 200 s Refererem https://mangak.io/). CELA druha uroven domeny (ne jen
+// subdomena) se meni chapter od chapteru, spolecny je jen prefix "rx." / "tx.".
 internal val hotlinkRefererPrefixes = mapOf(
     "rx." to "https://mangak.io/",
+    "tx." to "https://mangak.io/",
 )
 
 /**

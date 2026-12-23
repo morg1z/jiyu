@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.mangak
 
+import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
@@ -146,11 +147,24 @@ class MangaKSource @Inject constructor(private val client: OkHttpClient) : Manga
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
+    private fun extractPageUrls(initialChapter: JSONObject): List<String> {
+        // Live 2026-12-23: Next.js reader migrated initialChapter.images ([String])
+        // to initialChapter.pages ([{url, width, height}]). Keep images fallback for
+        // legacy payloads.
+        val arr = initialChapter.optJSONArray("pages")?.takeIf { it.length() > 0 }
+            ?: initialChapter.optJSONArray("images")
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val raw = arr.optJSONObject(i)?.optString("url") ?: arr.optString(i)
+            absoluteMediaUrl(base, raw)
+        }
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val images = pageProps(get(resolveSourceUrl(base, chapter.url))).optJSONObject("initialChapter")?.optJSONArray("images")
+            val ic = pageProps(get(resolveSourceUrl(base, chapter.url))).optJSONObject("initialChapter")
                 ?: return@withContext emptyList()
-            (0 until images.length()).map { i -> val u = images.getString(i); Page(i, u, u) }
+            extractPageUrls(ic).mapIndexed { i, u -> Page(i, u, u) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 

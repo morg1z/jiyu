@@ -112,4 +112,18 @@ class HotlinkRefererInterceptorTest {
         assertEquals("CustomUA/1.0", recorded.getHeader("User-Agent"))
         assertEquals("https://weebcentral.com/", recorded.getHeader("Referer"))
     }
+
+    @Test
+    fun `adds MangaK Referer for tx and rx page CDNs`() {
+        for (host in listOf("tx.tvzkg.org", "rx.qvzra.org")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/r/p/abc/01.webp").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://mangak.io/", recorded.getHeader("Referer"))
+        }
+    }
 }
