@@ -83,26 +83,32 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
         return client.newCall(req).execute().use { it.bodyOrThrow(url) }
     }
 
-    private suspend fun apiGet(path: String): JSONObject = withContext(Dispatchers.IO) {
+    private class ApiResponse(val json: JSONObject, val setCookies: List<String>)
+
+    private suspend fun apiGet(path: String): JSONObject = apiGetRaw(path).json
+
+    private suspend fun apiGetRaw(path: String): ApiResponse = withContext(Dispatchers.IO) {
         var key = apiKey()
-        var json = requestJson(path, key)
+        var resp = requestJson(path, key)
         // Klic se po deployi webu muze zmenit - jednou ho obnovime a zopakujeme.
-        if (json.optString("error") == "CLIENT_HEADER_MISSING") {
+        if (resp.json.optString("error") == "CLIENT_HEADER_MISSING") {
             cachedApiKey = null
             key = apiKey()
-            json = requestJson(path, key)
+            resp = requestJson(path, key)
         }
-        json
+        resp
     }
 
-    private fun requestJson(path: String, key: String): JSONObject {
+    private fun requestJson(path: String, key: String): ApiResponse {
         val req = Request.Builder().url("$api$path")
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .header("Accept", "application/json")
             .header("X-Gc-Client", key)
             .header("X-Gc-Identmode", "cookie")
             .build()
-        return client.newCall(req).execute().use { JSONObject(it.bodyOrThrow("$api$path")) }
+        return client.newCall(req).execute().use {
+            ApiResponse(JSONObject(it.bodyOrThrow("$api$path")), it.headers("Set-Cookie"))
+        }
     }
 
     // ─── Listing / hledani ───────────────────────────────────────────────────
@@ -205,7 +211,18 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val key = chapter.url.substringAfter("/r/").substringBefore('/')
-            val results = apiGet("/readV3/$key?readerV=2")
+            var resp = apiGetRaw("/readV3/$key?readerV=2")
+            if (resp.setCookies.none { it.startsWith("gc_reader_auth=") }) {
+                // reader-cdn vyzaduje JWT cookie gc_reader_auth, ale readV3 ji vyda az
+                // na dotaz s uz navazenou identitou - prvni dotaz v relaci dostane jen
+                // identitni gcg2_id/gcg2_hash (ulozi je WebViewCookieInterceptor). Bez
+                // retry proto prvni otevreni kazde kapitoly koncilo 401 na vsech
+                // strankach (overeno zive curl sekvenci 2026-12-23: 1. readV3 -> zadna
+                // auth cookie + image 401; 2. readV3 s identitou -> gc_reader_auth +
+                // image 200).
+                resp = apiGetRaw("/readV3/$key?readerV=2")
+            }
+            val results = resp.json
                 .optJSONObject("payload")?.optJSONObject("results") ?: return@withContext emptyList()
             val access = results.optJSONObject("reader_cdn_access") ?: return@withContext emptyList()
             val baseUrl = access.optString("base_url").trimEnd('/')
