@@ -224,27 +224,25 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
         if (mangaSlug.isBlank() || chapterSlug.isBlank()) {
             throw SourceParseException("Nelze určit slug mangy/kapitoly: ${chapter.url}", chapter.url)
         }
-        val url = "$api/api/chapter?mangaslug=${URLEncoder.encode(mangaSlug, "UTF-8")}&chapterslug=${URLEncoder.encode(chapterSlug, "UTF-8")}"
-        val root = try {
-            JSONObject(get(url))
-        } catch (_: org.json.JSONException) {
-            throw SourceParseException("Neplatný JSON ze čtečky Nyx Scans API", url)
-        }
-        val ch = root.optJSONObject("chapter")
-            ?: throw SourceParseException("Chybí objekt 'chapter' v Nyx Scans API", url)
-        val arr = ch.optJSONArray("images")
-            ?: throw SourceParseException("Chybí pole 'images' v Nyx Scans API", url)
-        val pages = (0 until arr.length()).mapNotNull { i ->
-            val img = arr.optJSONObject(i) ?: return@mapNotNull null
-            val imgUrl = img.optString("url").trim().ifBlank { return@mapNotNull null }
-            val order = img.optInt("order", i)
-            order to imgUrl
-        }.sortedBy { it.first }
-            .mapIndexed { idx, (_, imgUrl) -> Page(idx, imgUrl, imgUrl) }
-        if (pages.isEmpty()) {
-            val reason = if (ch.optBoolean("isLocked")) "Kapitola je zamčená (Nyx Scans)" else "Stránky kapitoly nenalezeny (Nyx Scans API)"
+        // /api/chapter endpoint je nově za tokenizovanou ochranou (HTTP 403
+        // "Open this chapter on the website", overeno live 2026-12-23) - ani
+        // Referer/Origin nepomuze. Stranky se proto ctou ze server-renderovaneho
+        // HTML ctecky, kam je web stejne vklada v ctenarskem poradi (img tagy
+        // page-0001..page-NNNN, prvni vyskyt = poradi renderu).
+        val url = "$base/series/$mangaSlug/$chapterSlug"
+        val html = get(url)
+        val pageImgRegex = Regex("""<img[^>]+src="(https://storage\.nyxscans\.com/[^"]*page-[^"]+)"""")
+        val urls = pageImgRegex.findAll(html)
+            .map { it.groupValues[1].replace("&amp;", "&") }
+            .distinct()
+            .toList()
+        if (urls.isEmpty()) {
+            // Zamcene kapitoly (coin/time lock) maji v HTML jen nahledovy obrazek
+            // serie a text "Cost to Unlock" - zadne page-* stranky.
+            val locked = html.contains("Cost to Unlock") || html.contains("cost to unlock")
+            val reason = if (locked) "Kapitola je zamčená (Nyx Scans)" else "Stránky kapitoly nenalezeny (Nyx Scans HTML)"
             throw SourceParseException(reason, url)
         }
-        pages
+        urls.mapIndexed { idx, imgUrl -> Page(idx, imgUrl, imgUrl) }
     }
 }
