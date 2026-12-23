@@ -134,4 +134,18 @@ class HotlinkRefererInterceptorTest {
             assertEquals("host $host", "https://komikindo.blog/", server.takeRequest().getHeader("Referer"))
         }
     }
+
+    @Test
+    fun `overrides mangacrazy referer on cdn mangadistrict com to avoid 429 hotlink block`() {
+        val client = clientWithHostRewrite("cdn.mangadistrict.com")
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://cdn.mangadistrict.com/publication/manga_test/chapter-16/002.jpg")
+                .header("Referer", "https://mangacrazy.net")
+                .build()
+        ).execute().use { it.body?.string() }
+
+        assertEquals("https://mangadistrict.com/", server.takeRequest().getHeader("Referer"))
+    }
 }

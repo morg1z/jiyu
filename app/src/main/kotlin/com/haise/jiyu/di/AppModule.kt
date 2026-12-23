@@ -189,6 +189,11 @@ internal val hotlinkReferers = mapOf(
     // (overeno zive 2026-12-23: bez Refereru i s "https://manhwa210.com" bez "/"
     // vraci 403, s "https://manhwa210.com/" vraci 200 image/jpeg).
     "img.manhwa210.com" to "https://manhwa210.com/",
+    // ext:mangacrazy (mangacrazy.net) hotlinkuje stranky primo z cdn.mangadistrict.com -
+    // nginx na cdn.mangadistrict.com za Referer mangacrazy.net vraci HTTP 429
+    // (Retry-After: 3600), zatimco s Refererem https://mangadistrict.com/ vraci 200
+    // image/jpeg i v davce (overeno zive 2026-12-23).
+    "cdn.mangadistrict.com" to "https://mangadistrict.com/",
 )
 
 // Hitomi.La serví thumbnaily (tn.*) i plné stránky (w1.*/w2.*/…) na
