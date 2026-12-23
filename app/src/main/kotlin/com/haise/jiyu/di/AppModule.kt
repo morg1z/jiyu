@@ -205,6 +205,12 @@ internal val hotlinkReferers = mapOf(
 // libovolně pojmenovaných subdoménách gold-usergeneratedcontent.net -
 // match je proto podle přípony domény, ne přesného hostu.
 internal val hotlinkRefererSuffixes = mapOf(
+    // zjcdn.mangafox.me serviruje tokenizovane stranky kapitol FanFox readeru
+    // (chapterfun.ashx -> packovany JS) - bez Refereru fanfox.net vraci 403
+    // text/html i na platne tokenizovane URL, s nim 200 image/jpeg (overeno zive
+    // 2026-12-23; nalez z on-device verifikace - chapter images padaly
+    // CloudflareBlockedException). Suffix match pokryva apex i shard subdomeny.
+    "mangafox.me" to "https://fanfox.net/",
     "gold-usergeneratedcontent.net" to "https://hitomi.la/",
     // MangaTown obrazky bezi na ruznych CDN subdomenach mangahere sit (zjcdn.mangahere.org,
     // fmcdn.mangahere.com, ...) - suffix match pokryje obe TLD varianty.
