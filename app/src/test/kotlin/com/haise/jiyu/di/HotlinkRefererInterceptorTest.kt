@@ -52,6 +52,20 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds Comizy Referer for cmzcdna and cmzcdnb page CDNs`() {
+        for (host in listOf("ex.cmzcdna.site", "dx.cmzcdnb.site")) {
+            server.enqueue(MockResponse().setBody("ok"))
+            val client = clientWithHostRewrite(host)
+            client.newCall(
+                Request.Builder().url("https://$host/e/page1.webp").build()
+            ).execute().use { it.body?.string() }
+
+            val recorded = server.takeRequest()
+            assertEquals("host $host", "https://comizy.io/", recorded.getHeader("Referer"))
+        }
+    }
+
+    @Test
     fun `adds fanfox Referer for fmcdn covers`() {
         // fmcdn.mfcdn.net vraci bez Refereru 403 i na tokenizovane cover URLs
         // (overeno zive 2026-12-23) - FanFox obalky v UI testu na telefonu

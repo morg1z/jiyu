@@ -1,6 +1,8 @@
 package com.haise.jiyu.source.comizy
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.absoluteMediaUrl
+import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -225,11 +227,24 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
         Instant.parse(text).toEpochMilli()
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
+    private fun extractPageUrls(initialChapter: JSONObject): List<String> {
+        // Live 2026-12-23: Next.js reader migrated initialChapter.images ([String])
+        // to initialChapter.pages ([{url, width, height}]). Keep images fallback for
+        // legacy payloads.
+        val arr = initialChapter.optJSONArray("pages")?.takeIf { it.length() > 0 }
+            ?: initialChapter.optJSONArray("images")
+            ?: return emptyList()
+        return (0 until arr.length()).mapNotNull { i ->
+            val raw = arr.optJSONObject(i)?.optString("url") ?: arr.optString(i)
+            absoluteMediaUrl(base, raw)
+        }
+    }
+
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
-            val props = pageProps(nextData(get(chapter.url)) ?: return@withContext emptyList())
-            val images = props.getJSONObject("initialChapter").getJSONArray("images")
-            (0 until images.length()).map { i -> Page(i, images.getString(i), images.getString(i)) }
+            val props = pageProps(nextData(get(resolveSourceUrl(base, chapter.url))) ?: return@withContext emptyList())
+            val ic = props.optJSONObject("initialChapter") ?: return@withContext emptyList()
+            extractPageUrls(ic).mapIndexed { i, url -> Page(i, url, url) }
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
