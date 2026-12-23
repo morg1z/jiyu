@@ -54,14 +54,16 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
 
     private fun parseCard(a: Element): SManga? {
         val href = a.attr("href").ifBlank { return null }
-        val img = a.selectFirst("img.browse") ?: return null
-        // Na /browse je nazev v aria-label / img[alt], ale na /search?q= oba atributy
-        // chybi a nazev je az v sourozeneckem div.details (h4/h5 a) + cover je relativni.
+        val img = a.selectFirst("img.browse, img.trending-img, img.thumbnail") ?: return null
+        // Na /genre je nazev v aria-label / img[alt], na homepage v img[alt] (trending)
+        // nebo img[title] (latest thumbnail), a na /search?q= chybi vsechny tyhle atributy
+        // a nazev je az v sourozeneckem div.details (h4/h5 a) / div.trending-text a.
         val title = a.attr("aria-label").trim()
             .ifBlank { img.attr("alt").trim() }
+            .ifBlank { img.attr("title").trim() }
             .ifBlank {
-                a.closest("div.browse")
-                    ?.selectFirst("div.details h4 a, div.details h5 a, h4 a, h5 a")
+                a.closest("div.browse, div.trending, div.item")
+                    ?.selectFirst("div.trending-text a, div.details a[itemprop=title], div.details h4 a, div.details h5 a, h4 a, h5 a")
                     ?.text()?.trim().orEmpty()
             }
             .ifBlank { return null }
@@ -70,16 +72,18 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     // "/genre/{slug}" jsou archivni stranky jednotlivych zanru (stejna karetni
-    // struktura "a:has(img.browse)" jako browse) - web nema zadnou dedikovanou
+    // struktura "a:has(img.browse)" jako search) - web nema zadnou dedikovanou
     // stranku vypisujici VSECHNY zanry ("/genres", "/genre", "/tags" vraci 404),
     // takze seznam je overeny rucne (kazdy slug 200 vs bogus slug 404 - overeno
     // zive) misto zive natazeni. Genre archiv nema vlastni razeni - pri vybranem
     // tagu se filter.sortBy ignoruje, kombinace vice zanru neni podporovana.
     override val supportsTagFilter: Boolean get() = true
 
-    // "/browse/N" nema zadny sort parametr - web vraci vzdy stejne razeni
-    // (audit: latest == popular), prepinac v UI by nic nedelal.
-    override val supportsSortOrder: Boolean get() = false
+    // Homepage "/" vystavuje odlisne sekce "Trending" / "New additions" (img.trending-img)
+    // a "Latest Chapters" (img.thumbnail), takze popular a latest maji realne ruzne razeni.
+    // Endpoint "/browse/{page}" vraci HTTP 200 s 118B MySQL chybou ("No space left on device"),
+    // proto se vychozi katalog cte primo z homepage (overeno zive 2026-12-23).
+    override val supportsSortOrder: Boolean get() = true
 
     private val staticTags = listOf(
         "action", "adventure", "comedy", "doujinshi", "drama", "ecchi", "fantasy",
@@ -99,8 +103,16 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
                 val doc = Jsoup.parse(get(genreUrl(filter.genres.first(), page)))
                 return@withContext doc.select("a:has(img.browse)").mapNotNull(::parseCard)
             }
-            val doc = Jsoup.parse(get("$base/browse/$page"))
-            doc.select("a:has(img.browse)").mapNotNull(::parseCard)
+            if (page > 1) return@withContext emptyList()
+            val doc = Jsoup.parse(get("$base/"))
+            val trending = doc.select("a:has(img.trending-img)").mapNotNull(::parseCard)
+            val latest = doc.select("a:has(img.thumbnail)").mapNotNull(::parseCard)
+            val ordered = if (filter.sortBy == "latest") {
+                latest.ifEmpty { trending }
+            } else {
+                trending + latest
+            }
+            ordered.distinctBy { it.url }
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
