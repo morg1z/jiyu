@@ -155,7 +155,7 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
             val items = doc.select("ul.detail-chlist li")
-            items.mapIndexedNotNull { i, li ->
+            val parsed = items.mapIndexedNotNull { i, li ->
                 // Odkaz muze mit pred /c jeste svazek: /manga/{slug}/v35/c300
                 // (drivejsi selektor a[href^={url}/c] tyhle kapitoly preskocil).
                 val a = li.selectFirst("a[href*=${manga.url}/]") ?: return@mapIndexedNotNull null
@@ -168,7 +168,57 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
                 SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
                     chapterNumber = num, dateUpload = date)
             }
+            if (parsed.isNotEmpty()) return@withContext parsed
+            // Vetsina titulu nema SSR chlist - web ho nacita script-includem
+            // z w.mangahome.com/ajax/manga?series_id=, ktery je pro nebrowser
+            // klienty vzdy 403 (overeno z datacentra i z telefonu, cookies
+            // nepomahaji). Fanfox.net je stejna mangafox databaze se
+            // server-rendered seznamem a identickymi cestami readeru
+            // (/manga/{slug}/cNNN/1.html - overeno zive, ze c137.6 ajax-only
+            // titulu na mangahome ctecku spusti), takze seznam dotahneme
+            // odtud a cesty nechame hostovane na mangahome.
+            parseFanfoxChapterList(manga, dateFormat)
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+    }
+
+    private fun parseFanfoxChapterList(manga: SManga, dateFormat: java.text.SimpleDateFormat): List<SChapter> {
+        val fanfoxBase = "https://fanfox.net"
+        return try {
+            val path = manga.url.trimEnd('/') + "/"
+            val doc = Jsoup.parse(get("$fanfoxBase$path", referer = "$fanfoxBase/"))
+            // Zalozka CHAPTER (list-1) ma jen hrst nejnovejsich plochych cisel
+            // (namaikizakari: 17), zatimco zalozka VOL (list-2) nese kompletni
+            // backlog organizovany do svazku (/v{N}/c{M}/1.html; 149 cisel).
+            // Parsujeme OBa taby a dedupujeme podle cisla kapitoly (kryji se
+            // jen extra vydani 000/043.5/067.5; ploche tvary maji prednost).
+            // Svazkove cesty ale prepisujeme na plochy tvar /c{M}/1.html -
+            // mangahome ctecka existuje JEN pro plochy tvar (/v{}/c{} vraci
+            // genericky shell bez imagecount, overeno zive 2026-12-23), zatimco
+            // plochy tvar funguje i pro vol-only kapitoly (c137.8 -> 28 stran,
+            // c100 -> 39 stran) - jen nejstarsi cisla nekdy chybi (c1/c50 -
+            // stejne by ale nefungovala ani ve svazkovem tvaru).
+            val items = doc.select("#list-1 ul.detail-main-list li") +
+                doc.select("#list-2 ul.detail-main-list li")
+            val seenNumbers = mutableSetOf<Float>()
+            items.mapIndexedNotNull { i, li ->
+                val a = li.selectFirst("a[href^=/manga/]") ?: return@mapIndexedNotNull null
+                val href = a.attr("href").replace(
+                    Regex("""^(/manga/[^/]+/)v[\d.]+/c"""), "$1c"
+                )
+                val text = li.selectFirst("p.title3")?.text()?.trim()
+                    ?: a.attr("title").trim()
+                val num = Regex("""/c(\d+(?:\.\d+)?)/""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
+                    ?: (items.size - i).toFloat()
+                if (!seenNumbers.add(num)) return@mapIndexedNotNull null
+                val dateText = li.selectFirst("p.title2")?.text()?.trim()
+                val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
+                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
+                    chapterNumber = num, dateUpload = date)
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            emptyList()
+        }
     }
 
     // Cteci stranka je JS-driven: <img id="image"> se plni az pres
@@ -176,6 +226,13 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
     // dekoduje JsPacker). Stejny mechanismus jako FanFox/MangaFox - viz tam.
     // Page.url je "virtualni" chapterfun URL, skutecne image URL se resi az
     // v getImageUrl (lazy, stejne jako webovy reader - 1 request na stranku).
+    //
+    // ZNAMA DEGRADACE (2026-12-23): na rozdil od fanfoxu (kde keyless chapterfun
+    // funguje - overeno na zarizeni) mangahome chapterfun pro keyless dotaz vraci
+    // placeholder images/war.jpg a zjcdn.mangahere.org 403kuje i s platnym refererem
+    // - cteni kapitol je proto neduzive bez vyreseni key generace (obfuskovany
+    // dm5 JS). Katalog/detail/seznam kapitol funguji; pro cteni tehoz obsahu
+    // slouzi zdroj FanFox (stejna mangafox databaze, plne funkcni na zarizeni).
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val readerUrl = resolveSourceUrl(base, chapter.url)
