@@ -218,6 +218,9 @@ internal val hotlinkRefererSuffixes = mapOf(
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.
     "comicknew.pictures" to "https://comick.art/",
+    // MangaFire v2 stranky kapitol bezi na subdomenach mfcdn1.xyz (napr. k99.mfcdn1.xyz)
+    // a bez Refereru na mangafire.to vraci HTTP 403 (overeno zive 2026-12-23).
+    "mfcdn1.xyz" to "https://mangafire.to/",
 )
 
 // MangaK servi obrazky na rx.{nahodne-slovo}.org - CELA druha uroven domeny
