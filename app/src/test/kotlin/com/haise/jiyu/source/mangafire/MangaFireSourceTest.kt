@@ -13,9 +13,9 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * mangafire.to je cisty JS-rendered SPA shell bez obsahu v HTML - misto
- * scrapovani se pouziva verejne JSON API objevene pres network tab v
- * realnem prohlizeci (viz komentar v MangaFireSource.kt).
+ * Základní smoke testy parsování API v2 (`/api/v2/`) v [MangaFireSource].
+ * Detailní testy v2 podepisování, AES-GCM/deflate-raw dešifrování a `token_expired`
+ * obnovy jsou v [MangaFireV2Test].
  */
 class MangaFireSourceTest {
 
@@ -23,24 +23,60 @@ class MangaFireSourceTest {
     private lateinit var source: MangaFireSource
 
     private val listJson = """
-        { "items": [ {"title": "Black Clover", "url": "/title/abc-black-clover", "poster": {"large": "https://cdn.example.com/bc.jpg"}} ] }
+        {
+          "data": [
+            {
+              "id": "abc",
+              "title": "Black Clover",
+              "url": "/title/abc-black-clover",
+              "type": "manga",
+              "status": "releasing",
+              "poster": {"large": "https://s.mfcdn.nl/images/poster/bc.webp"}
+            }
+          ],
+          "meta": {"page": 1, "limit": 30, "has_more": false}
+        }
     """.trimIndent()
 
     private val detailJson = """
-        { "data": {
-            "title": "Black Clover", "poster": {"large": "https://cdn.example.com/bc.jpg"},
-            "synopsisHtml": "A <b>farm boy</b> dreams big.",
-            "genres": [{"id": 1, "title": "Action"}],
-            "authors": [{"id": 2, "title": "Tabata Yuki"}]
-        } }
+        {
+          "data": {
+            "id": "abc",
+            "title": "Black Clover",
+            "poster": {"large": "https://s.mfcdn.nl/images/poster/bc.webp"},
+            "synopsis_html": "A <b>farm boy</b> dreams big.",
+            "genres": [{"id": 1, "name": "Action"}],
+            "authors": [{"id": 2, "name": "Tabata Yuki"}]
+          }
+        }
     """.trimIndent()
 
     private val chaptersJson = """
-        { "items": [ {"id": 999, "number": 1, "name": "", "language": "en", "createdAt": 1750000000} ] }
+        {
+          "data": [
+            {
+              "id": "9k9abc",
+              "number": 1,
+              "name": "",
+              "language": "en",
+              "type": "official",
+              "created_at": 1750000000
+            }
+          ],
+          "meta": {"page": 1, "limit": 200, "has_more": false, "last_page": 1}
+        }
     """.trimIndent()
 
     private val pagesJson = """
-        { "data": { "pages": [ {"url": "https://cdn.example.com/bc/1/01.jpg", "width": 800, "height": 1200} ] } }
+        {
+          "data": {
+            "pages": {
+              "items": [
+                {"url": "https://k99.mfcdn1.xyz/mf/bc/1/01.jpg", "width": 800, "height": 1200}
+              ]
+            }
+          }
+        }
     """.trimIndent()
 
     @Before
@@ -50,10 +86,10 @@ class MangaFireSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/api/titles/abc/chapters") -> MockResponse().setBody(chaptersJson)
-                    path.startsWith("/api/titles/abc") -> MockResponse().setBody(detailJson)
-                    path.startsWith("/api/titles") -> MockResponse().setBody(listJson)
-                    path.startsWith("/api/chapters/999") -> MockResponse().setBody(pagesJson)
+                    path.startsWith("/api/v2/titles/abc/chapters") -> MockResponse().setBody(chaptersJson)
+                    path.startsWith("/api/v2/titles/abc") -> MockResponse().setBody(detailJson)
+                    path.startsWith("/api/v2/titles") -> MockResponse().setBody(listJson)
+                    path.startsWith("/api/v2/chapters/9k9abc") -> MockResponse().setBody(pagesJson)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -72,7 +108,7 @@ class MangaFireSourceTest {
         val result = source.getPopular(1)
         assertEquals(1, result.size)
         assertEquals("Black Clover", result[0].title)
-        assertEquals("https://cdn.example.com/bc.jpg", result[0].coverUrl)
+        assertEquals("https://s.mfcdn.nl/images/poster/bc.webp", result[0].coverUrl)
         assertEquals("/title/abc-black-clover", result[0].url)
     }
 
@@ -86,12 +122,12 @@ class MangaFireSourceTest {
     }
 
     @Test
-    fun `getChapterList parses chapter number from the number field`() = runTest {
+    fun `getChapterList parses chapter number and string id`() = runTest {
         val manga = source.getPopular(1).first()
         val chapters = source.getChapterList(manga)
         assertEquals(1, chapters.size)
         assertEquals(1f, chapters[0].chapterNumber)
-        assertEquals("999", chapters[0].url)
+        assertEquals("9k9abc", chapters[0].url)
     }
 
     @Test
@@ -100,7 +136,7 @@ class MangaFireSourceTest {
         val chapters = source.getChapterList(manga)
         val pages = source.getPageList(chapters[0])
         assertEquals(1, pages.size)
-        assertEquals("https://cdn.example.com/bc/1/01.jpg", pages[0].url)
+        assertEquals("https://k99.mfcdn1.xyz/mf/bc/1/01.jpg", pages[0].url)
     }
 
     @Test

@@ -154,6 +154,8 @@ object NovelCommunitySources {
             NovelCoolEngine(
                 client = client, id = "ext:novelcool_ru", name = "NovelCool (RU)",
                 base = "https://ru.novelcool.com", languageOverride = "ru",
+                isBroken = true,
+                brokenReason = "TLS handshake na ru.novelcool.com selhava stejne jako hlavni domena (audit 2026-12-23)",
             ),
 
             // Ifreedom/bookhamster rodina (ru) - VIP kapitoly se filtrují

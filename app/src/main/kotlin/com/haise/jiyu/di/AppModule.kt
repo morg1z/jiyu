@@ -185,6 +185,11 @@ internal val hotlinkReferers = mapOf(
     // weebcentral obrazky prochazely i bez Refereru pri testu, ale pridano
     // defenzivne - hotlink ochrana bezi na strane CDN a muze byt nekonzistentni.
     "hot.planeptune.us" to "https://weebcentral.com/",
+    // fmcdn.mfcdn.net (FanFox/mangafox CDN) vraci bez Refereru 403 i na tokenizovane
+    // signed URLs - overeno zive 2026-12-23: HTTP 403 bez, HTTP 200 s Referer
+    // fanfox.net (dokonce i bez tokenu). Prubenem byl nalez z UI testu na telefonu:
+    // FanFox obalky nenabehly ani po 30 s cekani.
+    "fmcdn.mfcdn.net" to "https://fanfox.net/",
 )
 
 // Hitomi.La serví thumbnaily (tn.*) i plné stránky (w1.*/w2.*/…) na
@@ -221,6 +226,9 @@ internal val hotlinkRefererSuffixes = mapOf(
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.
     "comicknew.pictures" to "https://comick.art/",
+    // MangaFire v2 stranky kapitol bezi na subdomenach mfcdn1.xyz (napr. k99.mfcdn1.xyz)
+    // a bez Refereru na mangafire.to vraci HTTP 403 (overeno zive 2026-12-23).
+    "mfcdn1.xyz" to "https://mangafire.to/",
 )
 
 // MangaK servi obrazky na rx.{nahodne-slovo}.org - CELA druha uroven domeny
@@ -325,6 +333,30 @@ internal class HotlinkRefererInterceptor : Interceptor {
         }
 
         return chain.proceed(if (modified) builder.build() else request)
+    }
+}
+
+/**
+ * Povýší `http://` požadavky na `https://` dřív, než opustí interceptor řetězec.
+ *
+ * Proč: `network_security_config.xml` zakazuje cleartext (`cleartextTrafficPermitted=false`),
+ * takže jakýkoli holý HTTP požadavek platforma zablokuje ještě před odesláním - na zařízení
+ * selže vždy, zatímco v JVM testech projde a vypadá zdravě (přesně tento rozpor ukázal
+ * audit 2026-12-23: FanFox/MangaTown/MangaHome covers "200" v JVM, na telefonu nic).
+ * Scanlation weby v HTML stále servírují cover/page URLs jako `http://` (mfcdn family aj.).
+ *
+ * Upgrade je bezpečný i globálně: čistě-HTTP server je dnes tak jako tak 100% rozbitý,
+ * takže povýšení může selhání jen zmenšit (špatný cert/redirect zpět na http skončí stejným
+ * failurem jako zablokovaný cleartext). CDN hosty, kvůli kterým to vzniklo, HTTPS podporují
+ * (ověřeno živě: fmcdn.mfcdn.net, fmcdn.mangahere.com - 200/image).
+ */
+internal class HttpsUpgradeInterceptor : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        if (request.url.isHttps) return chain.proceed(request)
+        return chain.proceed(
+            request.newBuilder().url(request.url.newBuilder().scheme("https").build()).build()
+        )
     }
 }
 
@@ -466,6 +498,7 @@ object AppModule {
         .callTimeout(150, TimeUnit.SECONDS)
         .dns(ToggleableDns(dohConfig))
         .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
         .apply { if (BuildConfig.DEBUG) addInterceptor(SlowRequestLogInterceptor()) }
@@ -514,6 +547,7 @@ object AppModule {
         .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
         .dns(ToggleableDns(dohConfig))
         .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
         .apply { if (BuildConfig.DEBUG) addInterceptor(SlowRequestLogInterceptor()) }

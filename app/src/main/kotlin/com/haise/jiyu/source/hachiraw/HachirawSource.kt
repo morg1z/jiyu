@@ -32,6 +32,10 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
     override val supportsSortOrder: Boolean get() = false
     override val homepageUrl get() = base
     override val supportsTagFilter: Boolean get() = true
+    // HTTP 530 (Cloudflare origin error) opakovane - audit 2026-12-23 i rucni probe,
+    // driv probehtoval i na hijack redirect. Hosting je mrtvy.
+    override val isBroken: Boolean get() = true
+    override val brokenReason get() = "Hosting hachiraw.win je mrtvy - HTTP 530 Cloudflare origin error (audit 2026-12-23)"
     private val base = "https://hachiraw.win"
 
     private fun get(url: String): String {
