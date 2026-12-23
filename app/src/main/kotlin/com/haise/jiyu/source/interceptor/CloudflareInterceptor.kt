@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import android.util.Log
 import okhttp3.Interceptor
 import okhttp3.Request
 import okhttp3.Response
@@ -138,6 +139,7 @@ class CloudflareInterceptor @Inject constructor(
 
         val response = chain.proceed(requestToTry)
         if (!isCloudflareBlocked(response)) return response
+        logCf(host, "blocked_initial code=${response.code} cfMitigated=${response.header("cf-mitigated")} cached=${cached != null} url=${request.url.toString().take(70)}")
         // Zaznamenat host pro proaktivni warm-up - i kdyz je pozadavek v noSolve kontextu
         // (intercept sem pak uz nedojde, takze jedina sance se naucit host je tady).
         recordProtectedHost(host)
@@ -175,6 +177,8 @@ class CloudflareInterceptor @Inject constructor(
             else request.url.toString()
             val isCancelled = chain.call()::isCanceled
             val interactive = !interactiveSuppressed && !chain.call().isCanceled()
+            val solveStartMs = System.currentTimeMillis()
+            logCf(host, "solve_start interactive=$interactive hasUi=${CloudflareChallengeBridge.hasUi} url=${url.take(70)}")
             val cookies = if (interactive && CloudflareChallengeBridge.hasUi) {
                 // Appka je v popředí: dialog si výzvu nejdřív zkusí sám v PŘIPOJENÉM (neviditelném) WebView
                 // v reálné velikosti, kde Turnstile funguje spolehlivěji než v odpojeném, a až pak se ukáže.
@@ -193,6 +197,7 @@ class CloudflareInterceptor @Inject constructor(
             }
 
             if (cookies == null) {
+                logCf(host, "solve_null afterMs=${System.currentTimeMillis() - solveStartMs}")
                 // Kdyz to bylo "jen" potlacene (viz InteractiveChallengePolicy.suppressed), nejde o
                 // skutecne zjisteny trvaly block - do failureCache se to nedava, aby pozdejsi
                 // PRIME prochazeni tohohle zdroje (mimo hromadne hledani) porad dostalo sanci
@@ -200,6 +205,7 @@ class CloudflareInterceptor @Inject constructor(
                 if (!interactiveSuppressed) failureCache[host] = System.currentTimeMillis()
                 throw CloudflareProtectedException(host, request.url.toString())
             }
+            logCf(host, "solve_cookies afterMs=${System.currentTimeMillis() - solveStartMs} hasClearance=${cookies.contains("cf_clearance")} len=${cookies.length}")
 
             // Cookie z WebView (cf_clearance) neni zaruka uspechu - napr. kdyz chybi dalsi
             // cookie jako __cf_bm, nebo interaktivni reseni bylo neuplne. Bez tyhle kontroly
@@ -207,10 +213,13 @@ class CloudflareInterceptor @Inject constructor(
             // dalsich 25 minut dostaval 403 bez jakekoli dalsi sance to zkusit znovu.
             val retried = chain.proceed(request.withClearance(cookies))
             if (isCloudflareBlocked(retried)) {
+                val peek = retried.peekBody(2048).string().take(300).replace("\n", " ")
+                logCf(host, "retry_blocked code=${retried.code} cfMitigated=${retried.header("cf-mitigated")} server=${retried.header("Server")} ray=${retried.header("cf-ray")} bodyStart=${peek.take(120)}")
                 failureCache[host] = System.currentTimeMillis()
                 retried.close()
                 throw CloudflareProtectedException(host, request.url.toString())
             }
+            logCf(host, "retry_ok code=${retried.code}")
 
             AndroidCookieEditor.flush()
             clearanceCache[host] = CachedClearance(cookies, System.currentTimeMillis() + clearanceTtlMs)
@@ -310,6 +319,12 @@ class CloudflareInterceptor @Inject constructor(
         true
     }
 
+    private fun logCf(host: String, msg: String) {
+        // Diagnostika reseni CF vyzvi - bojiste, kde se bez mereni neda delat
+        // spolehliva korenova analyza (viz dokumentovane regrese 2026-12).
+        Log.i("CfSolve", "$host: $msg")
+    }
+
     private fun isInFailureCooldown(host: String): Boolean {
         val failedAt = failureCache[host] ?: return false
         if (System.currentTimeMillis() - failedAt >= failureCooldownMs) {
@@ -343,11 +358,15 @@ class CloudflareInterceptor @Inject constructor(
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     userAgentString = engineUserAgent
-                    blockNetworkImage = true
-                    loadsImagesAutomatically = false
+                    // Obrazky zamerne NEchame zapnute (default): mereni na zarizeni
+                    // (CfSolverMatrixProbe 2026-12) ukazalo, ze neinteraktivni Turnstile
+                    // prochazi s nactenymi obrazky za ~3-4s, zatimco bez nich az ~14s
+                    // (tesne pred timeoutem) - prohlizec, kdy nestahne jediny obrazek,
+                    // je pro behavioralni skorovani bot signal.
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, finishedUrl: String) {
+                        Log.i("CfSolve", "$host: silent pageFinished url=${finishedUrl.take(60)}")
                         // Misto jednoho pevneho cekani na jeden konkretni cas (drive 3000ms -
                         // u pomalejsich webu/zarizeni casto prilis brzo, cf_clearance jeste
                         // nestihla dorazit) appka teď kontroluje cookie opakovane po 500ms az
@@ -367,6 +386,7 @@ class CloudflareInterceptor @Inject constructor(
                         // Cookie sama nestačí (cf_clearance se může změnit, zatímco mezistránka ještě běží):
                         // hotovo je, až se stránka opakovaně ohlásí jako skutečná (viz SolveTracker).
                         val tracker = SolveTracker()
+                        var lastPollState: String? = null
                         val poll = object : Runnable {
                             override fun run() {
                                 if (latch.count == 0L) return
@@ -381,7 +401,13 @@ class CloudflareInterceptor @Inject constructor(
                                 }
                                 webView.evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
                                     if (latch.count == 0L) return@evaluateJavascript
-                                    if (tracker.onPoll(true, com.haise.jiyu.util.decodeJsResult(raw))) {
+                                    val state = com.haise.jiyu.util.decodeJsResult(raw)
+                                    if (state != lastPollState) {
+                                        lastPollState = state
+                                        Log.i("CfSolve", "$host: silent poll state=$state cookies=${cookies.take(50)}")
+                                    }
+                                    if (tracker.onPoll(true, state)) {
+                                        Log.i("CfSolve", "$host: silent ACCEPT state=$state")
                                         result = cookies
                                         latch.countDown()
                                         webView.destroy()
@@ -412,6 +438,7 @@ class CloudflareInterceptor @Inject constructor(
                     val cookies = CookieManager.getInstance().getCookie(url)
                     val settledOnTarget = webView.url == url
                     result = cookies?.takeIf { it.contains("cf_clearance") || (settledOnTarget && it.isNotBlank()) }
+                    Log.i("CfSolve", "$host: silent TIMEOUT result=${if (result != null) "cookies" else "null"}")
                     latch.countDown()
                     webView.destroy()
                 }
@@ -423,6 +450,7 @@ class CloudflareInterceptor @Inject constructor(
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(18)
         while (System.nanoTime() < deadline && !latch.await(250, TimeUnit.MILLISECONDS)) {
             if (isCancelled()) {
+                Log.i("CfSolve", "$host: silent CANCELLED")
                 // Bez countDown+destroy by poll runnable na WebView bezel az do sveho 15s
                 // timeoutu - zombie WebView a drzene prostredky i po navratu (audit).
                 mainHandler.post {
@@ -438,7 +466,10 @@ class CloudflareInterceptor @Inject constructor(
     }
 
     companion object {
-        const val CHROME_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.210 Mobile Safari/537.36"
+        // Fallback v reduced tvaru, ktery posila skutecny Chrome na Androidu (viz CloudflareUserAgent) -
+        // pouziva se jen kdyz engine UA nelze zjistit vubec. Verze zamerne vysssi major; Cloudflare
+        // akceptuje i mirne starsi Chrome, ale prehnane stary (120 a mene) uz samotny je bot signal.
+        const val CHROME_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }
 
