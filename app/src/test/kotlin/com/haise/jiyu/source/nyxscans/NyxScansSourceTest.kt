@@ -20,8 +20,8 @@ import java.io.IOException
 
 /**
  * Fixtury podle živého JSON API `api.nyxscans.com` (ověřeno 2026-12-15):
- * kompletní tok včetně čtečky (`/api/chapter?mangaslug=...&chapterslug=...`
- * vracející `chapter.images[{url, order}]` z `media.nyxscans.com`).
+ * kompletní tok včetně čtečky (server-renderovane HTML s img tagy stranek
+ * z `storage.nyxscans.com` - API `/api/chapter` je od 2026-12 tokenizovane).
  */
 class NyxScansSourceTest {
 
@@ -52,18 +52,23 @@ class NyxScansSourceTest {
 
     private val chaptersJson = """[{"slug":"chapter-1","number":1,"title":"Start","createdAt":"2026-01-01T00:00:00Z"}]"""
 
-    private val chapterApiJson = """
-        {"chapter":{
-          "id":34428,"slug":"chapter-1","number":1,"isLocked":false,
-          "images":[
-            {"id":2,"url":"https://media.nyxscans.com/upload/series/alpha/abc/page-0002.webp","order":1},
-            {"id":1,"url":"https://media.nyxscans.com/upload/series/alpha/abc/page-0001.webp","order":0}
-          ]
-        }}
+    // Server-renderovane HTML ctecky (live tvar 2026-12-23): img tagy v ctenarskem
+    // poradi + opakovane url v JS payloadu (ty se ignoruji - nejsou v img tagu).
+    private val chapterHtml = """
+        <html><body>
+        <script>var x=[{url:"https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp",order:1},{url:"https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp",order:0}]</script>
+        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp" width="800" alt="Alpha Chapter 1 Page 1"/>
+        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp" width="800" alt="Alpha Chapter 1 Page 2"/>
+        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp" width="800" alt="dupe"/>
+        </body></html>
     """.trimIndent()
 
-    private val lockedChapterApiJson = """
-        {"chapter":{"id":34429,"slug":"chapter-2","number":2,"isLocked":true,"images":[]}}
+    // Zamcena kapitola: jen nahledovy obrazek serie (bez page-) + text Cost to Unlock.
+    private val lockedChapterHtml = """
+        <html><body>
+        <img src="https://storage.nyxscans.com/public/upload/series/featured/cm83/a02f7.webp"/>
+        <div>Cost to Unlock: <span>5</span> coins</div>
+        </body></html>
     """.trimIndent()
 
     @Before
@@ -79,8 +84,8 @@ class NyxScansSourceTest {
                     )
                     path.startsWith("/api/post/public") -> MockResponse().setBody(detailJson)
                     path.startsWith("/api/post/chapters") -> MockResponse().setBody(chaptersJson)
-                    path == "/api/chapter?mangaslug=alpha&chapterslug=chapter-1" -> MockResponse().setBody(chapterApiJson)
-                    path == "/api/chapter?mangaslug=alpha&chapterslug=chapter-2" -> MockResponse().setBody(lockedChapterApiJson)
+                    path == "/series/alpha/chapter-1" -> MockResponse().setBody(chapterHtml)
+                    path == "/series/alpha/chapter-2" -> MockResponse().setBody(lockedChapterHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -136,13 +141,13 @@ class NyxScansSourceTest {
     }
 
     @Test
-    fun `getPageList reads chapter JSON API and sorts pages by order`() = runTest {
+    fun `getPageList scrapes reader HTML img tags in document order and dedupes`() = runTest {
         val manga = source.getPopular(1).first()
         val chapter = source.getChapterList(manga).first()
         val pages = source.getPageList(chapter)
         assertEquals(2, pages.size)
-        assertEquals("https://media.nyxscans.com/upload/series/alpha/abc/page-0001.webp", pages[0].url)
-        assertEquals("https://media.nyxscans.com/upload/series/alpha/abc/page-0002.webp", pages[1].url)
+        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp", pages[0].url)
+        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp", pages[1].url)
     }
 
     @Test
