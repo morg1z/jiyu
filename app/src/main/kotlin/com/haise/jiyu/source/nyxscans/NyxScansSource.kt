@@ -231,8 +231,24 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
         // page-0001..page-NNNN, prvni vyskyt = poradi renderu).
         val url = "$base/series/$mangaSlug/$chapterSlug"
         val html = get(url)
-        val pageImgRegex = Regex("""<img[^>]+src="(https://storage\.nyxscans\.com/[^"]*page-[^"]+)"""")
-        val urls = pageImgRegex.findAll(html)
+        // CDN se presunul ze storage.nyxscans.com na media.nyxscans.com a soubory
+        // stranek jsou /upload/series/{slug}/{hash}/N.webp s ciselynmi jmeny BEZ
+        // page- prefixu (overeno zive 2026-12-23 na nekolika seriich; stary page-
+        // vzor nechavame jako fallback pro archiv). Seradi se v poradi prvniho
+        // vyskytu v server-renderovanem HTML - odpovida ctenarskemu poradi.
+        // POZOR - nazvy souboru se lisi titul od titulu (postupna migrace CDN):
+        //  a) page-0001_01_{timestamp}-{rand}.webp  (aktualni nyx, napr. baby-wildcat)
+        //  b) NNN.webp / NNNN.webp                  (ciselne, transitional)
+        //  c) image_{dim}_{hex8}.webp               (aktualni vortex reality-quest)
+        // Regex pokryva vsechny tri plus legacy page-0001.webp; ciselne/cover
+        // UUID soubory nechyteji, protoze hex-uuid v sobe vzdy ma pismena a
+        // filename-match vyzaduje souvislou cislicovou/pomlckovou runu koncici
+        // primo priponou.
+        val pageImgRegex = Regex(
+            """<img[^>]+src="(https://(?:media|storage)\.nyxscans\.com/+upload/series/[^"]+?/(?:page-\d[\d_\-]*|image_\d+_[0-9a-fA-F]{8}|\d[\d_\-]*)\.(?:webp|jpg|png))""""
+        )
+        val legacyImgRegex = Regex("""<img[^>]+src="(https://storage\.nyxscans\.com/[^"]*page-[^"]+)"""")
+        val urls = (pageImgRegex.findAll(html) + legacyImgRegex.findAll(html))
             .map { it.groupValues[1].replace("&amp;", "&") }
             .distinct()
             .toList()

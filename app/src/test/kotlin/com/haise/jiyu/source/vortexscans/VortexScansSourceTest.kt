@@ -87,10 +87,12 @@ class VortexScansSourceTest {
     // img tagy v ctenarskem poradi, duplicity v JS payloadu se ignoruji.
     private val chapterPagesHtml = """
         <html><body>
-        <script>var x=[{url:"https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp",order:1}]</script>
-        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp" width="800" alt="Page 1"/>
-        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp" width="800" alt="Page 2"/>
-        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp" width="800" alt="dupe"/>
+        <script>var x=[{url:"https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/002.webp",order:1}]</script>
+        <img src="https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/001.webp" width="800" alt="Page 1"/>
+        <img src="https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/002.webp" width="800" alt="Page 2"/>
+        <img src="https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/001.webp" width="800" alt="dupe"/>
+        <img src="https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/image_863_9e13be05.webp" width="800" alt="dimhex"/>
+        <img src="https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0003.webp" width="800" alt="legacy"/>
         </body></html>
     """.trimIndent()
 
@@ -170,9 +172,11 @@ class VortexScansSourceTest {
         assertTrue(chapters[1].dateUpload > 0)
 
         val pages = source.getPageList(chapters[1])
-        assertEquals(2, pages.size)
-        assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0001.webp", pages[0].url)
-        assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0002.webp", pages[1].url)
+        assertEquals(4, pages.size)
+        assertEquals("https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/001.webp", pages[0].url)
+        assertEquals("https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/002.webp", pages[1].url)
+        assertEquals("https://storage.vortexscans.org//upload/series/lookismbig-deal/abc/image_863_9e13be05.webp", pages[2].url)
+        assertEquals("https://storage.vortexscans.org/upload/series/lookismbig-deal/abc/page-0003.webp", pages[3].url)
     }
 
     @Test
