@@ -78,7 +78,10 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
             .distinctBy { it.attr("href") }
             .mapNotNull { a ->
                 val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val title = a.nextElementSibling()?.takeIf { it.tagName() == "p" }?.text()?.trim()
+                // Web predelal karty na <a><div><img/><span>ch</span></div><p>titul</p><p>views</p></a>
+                // (overeno zive 2026-12-23) - titul je prvni <p> UVNITR anchoru, ne sourozenec
+                // za nim, jak tomu bylo ve starem markupu. Druhy <p> nese jen "NNk views".
+                val title = a.selectFirst("p")?.text()?.trim()
                     ?.ifBlank { null } ?: return@mapNotNull null
                 // Web mezitim odstranil lazy-loading (data-src) uplne - vsechny obrazky
                 // maji rovnou "src" - bez fallbacku vychazel cover null pro KAZDY
