@@ -64,7 +64,9 @@ class NyxScansSourceTest {
         <img src="https://media.nyxscans.com//upload/series/alpha/abc/1.webp" width="800" alt="Alpha Chapter 1 Page 1"/>
         <img src="https://media.nyxscans.com//upload/series/alpha/abc/2.webp" width="800" alt="Alpha Chapter 1 Page 2"/>
         <img src="https://media.nyxscans.com//upload/series/alpha/abc/1.webp" width="800" alt="dupe"/>
-        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0003_01_y.webp" width="800" alt="legacy"/>
+        <img src="https://media.nyxscans.com//upload/series/alpha/abc/page-0003_01_1792595410095-87743.webp" width="800" alt="hybrid"/>
+        <img src="https://media.nyxscans.com//upload/series/alpha/abc/image_1280_c57b79b5.webp" width="800" alt="dimhex"/>
+        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0005.webp" width="800" alt="legacy"/>
         </body></html>
     """.trimIndent()
 
@@ -150,11 +152,14 @@ class NyxScansSourceTest {
         val manga = source.getPopular(1).first()
         val chapter = source.getChapterList(manga).first()
         val pages = source.getPageList(chapter)
-        // 2 nove + 1 legacy (union, dedupe na duplicitni 1.webp)
-        assertEquals(3, pages.size)
+        // ciselne + hybridni page- + image_dim_hex + legacy page- (union,
+        // dedupe na duplicitni 1.webp; vsechny tri migracni tvary najednou)
+        assertEquals(5, pages.size)
         assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/1.webp", pages[0].url)
         assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/2.webp", pages[1].url)
-        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0003_01_y.webp", pages[2].url)
+        assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/page-0003_01_1792595410095-87743.webp", pages[2].url)
+        assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/image_1280_c57b79b5.webp", pages[3].url)
+        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0005.webp", pages[4].url)
     }
 
     @Test

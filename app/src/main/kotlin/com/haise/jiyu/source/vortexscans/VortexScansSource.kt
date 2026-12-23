@@ -297,11 +297,14 @@ class VortexScansSource @Inject constructor(private val client: OkHttpClient) : 
             // poradi na storage.vortexscans.org.
             val url = "$base/series/$mangaSlug/$chapterSlug"
             val html = get(url)
-            // Soubory stranek jsou /upload/series/{slug}/{hash}/NNN.webp (ciselne,
-            // zero-padded, BEZ page- prefixu - overeno zive 2026-12-23). Stary
-            // page- vzor zustava jako fallback.
+            // Soubory stranek jsou /upload/series/{slug}/{hash}/... - nazev se lisi
+            // titul od titulu (postupna CDN migrace): NNN.webp zero-padded ciselne,
+            // image_{dim}_{hex8}.webp (reality-quest, overeno na zarizeni 2026-12-23),
+            // page-0001_01_{ts}-{rand}.webp na sesterske nyxscans platforme.
+            // Regex pokryva vsechny tvary; poradi = prvni vyskyt v server-rendered HTML
+            // (u reality-quest odpovida alt="...Page N" poradi 1..233).
             val pageImgRegex = Regex(
-                """<img[^>]+src="(https://storage\.vortexscans\.org/+upload/series/[^"]+?/(?:page-)?\d+\.(?:webp|jpg|png))""""
+                """<img[^>]+src="(https://storage\.vortexscans\.org/+upload/series/[^"]+?/(?:page-\d[\d_\-]*|image_\d+_[0-9a-fA-F]{8}|\d[\d_\-]*)\.(?:webp|jpg|png))""""
             )
             val legacyImgRegex = Regex("""<img[^>]+src="(https://storage\.vortexscans\.org/[^"]*page-[^"]+)"""")
             val urls = (pageImgRegex.findAll(html) + legacyImgRegex.findAll(html))
