@@ -81,6 +81,21 @@ class HotlinkRefererInterceptorTest {
     }
 
     @Test
+    fun `adds fanfox Referer for zjcdn mangafox me chapter pages`() {
+        // zjcdn.mangafox.me (stranky kapitol z chapterfun.ashx) vraci bez Refereru
+        // 403 i na platne tokenizovane URL, s Referer fanfox.net 200 image/jpeg
+        // (overeno zive 2026-12-23). Suffix mangafox.me kryje i shard subdomeny.
+        server.enqueue(MockResponse().setBody("ok"))
+        val client = clientWithHostRewrite("zjcdn.mangafox.me")
+        client.newCall(
+            Request.Builder().url("https://zjcdn.mangafox.me/store/manga/27418/01-131.0/compressed/f000.jpg?token=abc").build()
+        ).execute().use { it.body?.string() }
+
+        val recorded = server.takeRequest()
+        assertEquals("https://fanfox.net/", recorded.getHeader("Referer"))
+    }
+
+    @Test
     fun `uses app User-Agent instead of browser UA for MangaDex API and uploads CDN`() {
         // 2026-12-16: api.mangadex.org i uploads.mangadex.org posilaji browser UA na 302 edge
         // challenge (HTML misto JSON/obrazku) - katalog i covery se pak nenactou. Nebrowser
