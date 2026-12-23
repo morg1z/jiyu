@@ -56,6 +56,14 @@ class NextSeriesSourceTest {
         </body></html>
     """.trimIndent()
 
+    // Zamcena premium early-access kapitola (live tvar z divascans.org 2026-12-23):
+    // page objekty s isRedacted=true a prazdnym imageUrl.
+    private val redactedChapterHtml = """
+        <html><body>
+        <script>self.__next_f.push([1,"{\"pages\":[{\"pageNumber\":1,\"kind\":\"CONTENT\",\"isRedacted\":true,\"imageUrl\":\"\",\"width\":800},{\"pageNumber\":2,\"kind\":\"CONTENT\",\"isRedacted\":true,\"imageUrl\":\"\",\"width\":800}]}"])</script>
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -69,6 +77,8 @@ class NextSeriesSourceTest {
                         MockResponse().setBody(detailHtml)
                     path == "/series/comic/i-am-the-fated-villain/chapter/1" ->
                         MockResponse().setBody(chapterHtml)
+                    path == "/series/comic/i-am-the-fated-villain/chapter/2" ->
+                        MockResponse().setBody(redactedChapterHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -147,6 +157,17 @@ class NextSeriesSourceTest {
         assertEquals(1, list.size)
         assertEquals("Hashtag", list[0].title)
         assertEquals("https://media.divascans.org/api/f8feecb3b3070ba13f9ca5e0bf1327c0.webp", list[0].coverUrl)
+    }
+
+    @Test
+    fun `fully redacted premium chapter reports locked instead of payload drift`() = runTest {
+        val manga = source.getPopular(1).first()
+        val chapters = source.getChapterList(manga)
+        val locked = chapters.first { it.chapterNumber == 2f }
+        val ex = assertThrows(SourceParseException::class.java) {
+            runBlocking { source.getPageList(locked) }
+        }
+        assertTrue(ex.message.orEmpty().contains("early-access"))
     }
 
     @Test
