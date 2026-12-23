@@ -65,6 +65,23 @@ Hotovo (2026-07-12):
   "označit knihovnu jako přečtenou", per-manga čas čtení, retry jednotlivé
   stránky v readeru, tap zóny, deep linky i při cold startu appky.
 
+Hotovo (2026-12-23):
+- **Verifikace tagů všech 177 zdrojů + multi-tag typy obsahu** (PR #105-107):
+  audit deklarovaných contentType/language proti reálnému obsahu homepage
+  odhalil 2 chyby - MangaRaw4u `vi`→`ja` (japonské raws, původní hodnota z
+  html lang atributu šablony) a ShadowCeviri COMIC→MANGA (turecká scanlation,
+  žádné western comics). Ostatní jazyky/typy ověřeny jako správné.
+- **Multi-tag `contentType` pro smíšené zdroje** - formát pipe-separated
+  "MANGA|NOVEL" (Tsundoku první konzument). Sémantika: primární (první) složka
+  řídí chování (stamping na tituly přes `primaryContentType()`, behaviorální
+  větve scraperu jako Madara novel-text extrakce), další složky jen discovery
+  viditelnost (browse filtr, novel/comic feedy, cross-source sweepy přes
+  `contentTypeIncludes()`). Pipe tag se NIKDY nestampuje na tituly - per-titul
+  typ dotěží detail série z pole "Type". Helpery v `util/ContentTypeUtils.kt`.
+- **Pozor při opravách tagů zdrojů**: `SourceMetadataAuditTest` fixuje ověřené
+  jazyky/typy jako assertions - při změně tagu zdroje je nutné aktualizovat
+  expectation ve stejném PR, jinak CI failne (zažito na PR #105).
+
 ## Styl práce
 
 Vysvětluj kroky stručně česky, než něco uděláš. Kód piš čistě v Kotlinu podle
