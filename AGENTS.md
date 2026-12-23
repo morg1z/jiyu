@@ -82,6 +82,34 @@ Hotovo (2026-12-23):
   jazyky/typy jako assertions - při změně tagu zdroje je nutné aktualizovat
   expectation ve stejném PR, jinak CI failne (zažito na PR #105).
 
+Hotovo (2026-12-23, druhá vlna - sanace zdrojů po live auditu):
+- **Live audit 262 zdrojů** (`LiveSourceInventoryAuditTest -Djiyu.live=true`,
+  report v `app/build/reports/source-inventory-raw.json`): 133 OK / 67 WARN /
+  40 FAIL / 22 CLOUDFLARE. WARN je z 36x jen "popular p2 prázdná" (weby bez
+  stránkování - benign), ale skrývá i reálné pády (obrázek stránky 403/404).
+- **KRITICKÁ METODIKA audit vs zařízení**: JVM audit NEMÁ Android cleartext
+  blok (`cleartextTrafficPermitted=false`), takže `http://` cover/page URLs
+  v auditu prochází (200), zatímco na telefonu nikdy neopustí zařízení. Rozpor
+  "audit zdravý / telefon mrtvý" u FanFox/MangaTown/MangaHome/LonerTL vysvětlen
+  právě tím - fix je `HttpsUpgradeInterceptor` jako první interceptor obou
+  klientů (PR #110). Při čtení audit výsledků pro cover/page problémy vždy
+  zkontrolovat schéma URL, které parser emituje.
+- **Hotlink referer mapa** (`AppModule.hotlinkReferers/Suffixes`): fmcdn.mfcdn.net
+  (FanFox) a mfcdn CDN rodina vrací 403 bez Refereru i na tokenizované signed
+  URLs - token není ochrana, referer ano. Ověřeno live 403→200.
+- **CF-flaky image hosty**: když CDN/host sedí za Cloudflare s občasnou výzvou
+  (noicetranslations), covery flapují - image klient záměrně CF výzvy NEŘEŠÍ
+  (fail-fast, viz komentář v AppModule). Není to referer problém.
+- **Dead-hosting markování**: isBroken=true + brokenReason - zdroj zmizí z
+  Procházet/hledání, ale knihovní tituly dál resolvují přes getById. Před
+  označením vždy aspoň 2 nezávislé živé probey (audit timeout/SSL umí být
+  transientní - miauscan/bookhamster se ukázaly živé).
+- **MangaFire v2**: web přešel na SPA + `/api/v2` s HMAC-SHA256 `vrf` podpisem
+  požadavků (10min base36 buckety, statické klíče v polyfill bundle) a
+  AES-256-GCM+raw-DEFLATE šifrováním odpovědí (`X-Enc: 1`). Kompletní RE
+  specifikace v `/tmp/mangafire-v2-analysis.md` (pozor /tmp je dočasné -
+  při reimplementaci přenést klíčové části do KDoc zdroje).
+
 ## Styl práce
 
 Vysvětluj kroky stručně česky, než něco uděláš. Kód piš čistě v Kotlinu podle
