@@ -94,27 +94,6 @@ private const val MAX_TAP_ATTEMPTS = 3
  * nebo jen popisny `title` atribut) - overeno zive jen na hrstce webu, proto
  * radeji vic pokusu nez spoleh na jedinou strukturu.
  */
-private const val FIND_TURNSTILE_IFRAME_JS = """
-(function() {
-    var sel = [
-        'iframe[src*="challenges.cloudflare.com"]',
-        '.cf-turnstile iframe',
-        'div[class*="turnstile"] iframe',
-        'iframe[title*="challenge" i]',
-        'iframe[title*="widget containing" i]'
-    ];
-    var f = null;
-    for (var i = 0; i < sel.length; i++) {
-        f = document.querySelector(sel[i]);
-        if (f) break;
-    }
-    if (!f) return null;
-    var r = f.getBoundingClientRect();
-    if (r.width <= 0 || r.height <= 0) return null;
-    return { x: r.left + Math.min(30, r.width * 0.18), y: r.top + r.height / 2 };
-})();
-"""
-
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun InvisibleAutoTapAttempt(
@@ -176,7 +155,7 @@ private fun InvisibleAutoTapAttempt(
                                 if (tapsUsed < MAX_TAP_ATTEMPTS && now - lastTapAt >= AUTO_TAP_RETRY_INTERVAL_MS &&
                                     now - firstFinishedAt >= AUTO_TAP_FIRST_TAP_DELAY_MS
                                 ) {
-                                    view.evaluateJavascript(FIND_TURNSTILE_IFRAME_JS) { raw ->
+                                    view.evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { raw ->
                                         if (stopped[0] || gaveUp) return@evaluateJavascript
                                         val point = parseTapPoint(raw, view.resources.displayMetrics.density)
                                         if (point != null) {
@@ -208,7 +187,7 @@ private fun InvisibleAutoTapAttempt(
 }
 
 /**
- * Parsuje vysledek [FIND_TURNSTILE_IFRAME_JS] ("null" retezec, nebo JSON objekt
+ * Parsuje vysledek [CF_FIND_TURNSTILE_IFRAME_JS] ("null" retezec, nebo JSON objekt
  * `{"x":..,"y":..}` v CSS pixelech WebView viewportu) a prevede na skutecne
  * pixely zarizeni pro [MotionEvent] - nasobenim density displeje. Appka
  * nenastavuje `useWideViewPort`/vlastni zoom, takze CSS px WebView viewportu
