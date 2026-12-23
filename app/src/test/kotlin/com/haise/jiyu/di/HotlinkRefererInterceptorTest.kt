@@ -83,4 +83,39 @@ class HotlinkRefererInterceptorTest {
         assertEquals("CustomUA/1.0", recorded.getHeader("User-Agent"))
         assertEquals("https://weebcentral.com/", recorded.getHeader("Referer"))
     }
+
+    @Test
+    fun `adds and normalizes trailing-slash Referer for Manhwa210 image CDN`() {
+        val client = clientWithHostRewrite("img.manhwa210.com")
+
+        // Bez Refereru -> doplni se s koncovym lomitkem
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder().url("https://img.manhwa210.com/07-03-2025/test.jpg").build()
+        ).execute().use { it.body?.string() }
+        assertEquals("https://manhwa210.com/", server.takeRequest().getHeader("Referer"))
+
+        // Holý homepageUrl z ReaderViewModel bez "/" -> opravi se na "https://manhwa210.com/"
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://img.manhwa210.com/07-03-2025/test.jpg")
+                .header("Referer", "https://manhwa210.com")
+                .build()
+        ).execute().use { it.body?.string() }
+        assertEquals("https://manhwa210.com/", server.takeRequest().getHeader("Referer"))
+
+        // Konkretni same-origin Referer kapitoly zustane zachovan
+        server.enqueue(MockResponse().setBody("ok"))
+        client.newCall(
+            Request.Builder()
+                .url("https://img.manhwa210.com/07-03-2025/test.jpg")
+                .header("Referer", "https://manhwa210.com/manga/stop-smoking/chapter-1")
+                .build()
+        ).execute().use { it.body?.string() }
+        assertEquals(
+            "https://manhwa210.com/manga/stop-smoking/chapter-1",
+            server.takeRequest().getHeader("Referer"),
+        )
+    }
 }

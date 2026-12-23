@@ -185,6 +185,10 @@ internal val hotlinkReferers = mapOf(
     // weebcentral obrazky prochazely i bez Refereru pri testu, ale pridano
     // defenzivne - hotlink ochrana bezi na strane CDN a muze byt nekonzistentni.
     "hot.planeptune.us" to "https://weebcentral.com/",
+    // img.manhwa210.com (Cloudflare) vyzaduje Referer s koncovym lomitkem
+    // (overeno zive 2026-12-23: bez Refereru i s "https://manhwa210.com" bez "/"
+    // vraci 403, s "https://manhwa210.com/" vraci 200 image/jpeg).
+    "img.manhwa210.com" to "https://manhwa210.com/",
 )
 
 // Hitomi.La serví thumbnaily (tn.*) i plné stránky (w1.*/w2.*/…) na
@@ -310,12 +314,17 @@ internal class HotlinkRefererInterceptor : Interceptor {
             modified = true
         }
 
-        if (request.header("Referer") == null) {
-            val host = request.url.host
-            val referer = hotlinkReferers[host]
-                ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
-                ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
-            if (referer != null) {
+        val host = request.url.host
+        val referer = hotlinkReferers[host]
+            ?: hotlinkRefererSuffixes.entries.find { (suffix, _) -> host == suffix || host.endsWith(".$suffix") }?.value
+            ?: hotlinkRefererPrefixes.entries.find { (prefix, _) -> host.startsWith(prefix) }?.value
+        if (referer != null) {
+            val existing = request.header("Referer")
+            // ReaderViewModel posila homepageUrl zdroje (bez koncoveho lomitka nebo z jine
+            // domeny, kdyz web hotlinkuje cizi CDN - napr. "https://manhwa210.com" bez "/"
+            // na img.manhwa210.com -> 403). Presnejsi same-origin Referer (napr. URL kapitoly
+            // na stejnem webu) zustava zachovan, jinak se doplni/opravi z hotlink mapy.
+            if (existing == null || !existing.startsWith(referer, ignoreCase = true)) {
                 builder.header("Referer", referer)
                 modified = true
             }
