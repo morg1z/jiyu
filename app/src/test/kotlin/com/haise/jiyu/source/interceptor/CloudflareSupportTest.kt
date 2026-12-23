@@ -16,13 +16,34 @@ class CloudflareSupportTest {
     // ── User-Agent ───────────────────────────────────────────────────────────
 
     @Test
-    fun `the real webview user agent is used and remembered`() {
+    fun `the webview user agent is reduced to the real chrome shape and remembered`() {
         val context = mockk<Context>()
-        val real = "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP3A; wv) AppleWebKit/537.36 Chrome/141.0.0.0 Mobile Safari/537.36"
+        val engine = "Mozilla/5.0 (Linux; Android 15; Pixel 9 Build/AP3A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/141.0.7390.43 Mobile Safari/537.36"
+        val reduced = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36"
         var calls = 0
-        assertEquals(real, CloudflareUserAgent.value(context) { calls++; real })
-        assertEquals(real, CloudflareUserAgent.value(context) { calls++; "jiny" })
+        assertEquals(reduced, CloudflareUserAgent.value(context) { calls++; engine })
+        assertEquals(reduced, CloudflareUserAgent.value(context) { calls++; "jiny" })
         assertEquals("druhé volání se bere z paměti", 1, calls)
+    }
+
+    @Test
+    fun `reduced ua takes the chromium major version from the engine ua`() {
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+            CloudflareUserAgent.reduceToChromeAndroidUa(
+                "Mozilla/5.0 (Linux; Android 17; SM-S948B Build/CP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/159.0.8154.107 Mobile Safari/537.36"
+            ),
+        )
+        // Uz reduced vstup zustane reduced (major se zachova).
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+            CloudflareUserAgent.reduceToChromeAndroidUa(
+                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36"
+            ),
+        )
+        // Bez Chrome tokenu se vrati vstup beze zmeny - lepsi nez smysluprlny fallback.
+        val exotic = "Mozilla/5.0 (Linux; Android 14) Gecko/20100101 Firefox/132.0"
+        assertEquals(exotic, CloudflareUserAgent.reduceToChromeAndroidUa(exotic))
     }
 
     @Test
@@ -31,9 +52,12 @@ class CloudflareSupportTest {
         assertEquals(CloudflareInterceptor.CHROME_UA, CloudflareUserAgent.value(context) { null })
         assertEquals(CloudflareInterceptor.CHROME_UA, CloudflareUserAgent.value(context) { "   " })
         assertEquals(CloudflareInterceptor.CHROME_UA, CloudflareUserAgent.value(context) { "Mozilla/5.0 (X11; Linux) Firefox/1" })
-        // Když se UA později podaří zjistit, použije se.
+        // Když se UA později podaří zjistit, použije se (v reduced tvaru).
         val real = "Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile"
-        assertEquals(real, CloudflareUserAgent.value(context) { real })
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+            CloudflareUserAgent.value(context) { real },
+        )
     }
 
     // ── SolveTracker ─────────────────────────────────────────────────────────

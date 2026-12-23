@@ -72,6 +72,12 @@ private class SilentWebView(context: android.content.Context) : WebView(context)
 private const val AUTO_TAP_TIMEOUT_MS = 18_000L
 private const val AUTO_TAP_POLL_MS = 400L
 private const val AUTO_TAP_RETRY_INTERVAL_MS = 2_500L
+// Neinteraktivni Turnstile projde sam typicky za 3-5s (mereno CfSolverMatrixProbe
+// na realnem zarizeni 2026-12). Synteticky klik v prvnich sekundach je presne to
+// bot-like chovani, ktere behavioralni skorovani lovi - muze znevazit relaci driv,
+// nez pasivni pruchod vubec dostal sanci. Tapy proto zustavaji jen jako posledni
+// zachrana pro skutecne interaktivni widgety, ktere bez kliku cekaji donekonecna.
+private const val AUTO_TAP_FIRST_TAP_DELAY_MS = 8_000L
 private const val AUTO_TAP_PRESS_MS = 90L
 private const val MAX_TAP_ATTEMPTS = 3
 
@@ -137,9 +143,11 @@ private fun InvisibleAutoTapAttempt(
                 settings.userAgentString = CloudflareUserAgent.value(ctx)
                 var tapsUsed = 0
                 var lastTapAt = 0L
+                var firstFinishedAt = 0L
                 var gaveUp = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
+                        if (firstFinishedAt == 0L) firstFinishedAt = SystemClock.uptimeMillis()
                         val tracker = SolveTracker()
                         postDelayed(object : Runnable {
                             override fun run() {
@@ -165,7 +173,9 @@ private fun InvisibleAutoTapAttempt(
                                 // efektu. Kazdy dalsi pokus znovu preplocuje iframe (pozice se
                                 // muze behem nacitani stranky jeste posunout).
                                 val now = SystemClock.uptimeMillis()
-                                if (tapsUsed < MAX_TAP_ATTEMPTS && now - lastTapAt >= AUTO_TAP_RETRY_INTERVAL_MS) {
+                                if (tapsUsed < MAX_TAP_ATTEMPTS && now - lastTapAt >= AUTO_TAP_RETRY_INTERVAL_MS &&
+                                    now - firstFinishedAt >= AUTO_TAP_FIRST_TAP_DELAY_MS
+                                ) {
                                     view.evaluateJavascript(FIND_TURNSTILE_IFRAME_JS) { raw ->
                                         if (stopped[0] || gaveUp) return@evaluateJavascript
                                         val point = parseTapPoint(raw, view.resources.displayMetrics.density)

@@ -343,8 +343,11 @@ class CloudflareInterceptor @Inject constructor(
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     userAgentString = engineUserAgent
-                    blockNetworkImage = true
-                    loadsImagesAutomatically = false
+                    // Obrazky zamerne NEchame zapnute (default): mereni na zarizeni
+                    // (CfSolverMatrixProbe 2026-12) ukazalo, ze neinteraktivni Turnstile
+                    // prochazi s nactenymi obrazky za ~3-4s, zatimco bez nich az ~14s
+                    // (tesne pred timeoutem) - prohlizec, kdy nestahne jediny obrazek,
+                    // je pro behavioralni skorovani bot signal.
                 }
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, finishedUrl: String) {
@@ -438,7 +441,10 @@ class CloudflareInterceptor @Inject constructor(
     }
 
     companion object {
-        const val CHROME_UA = "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.210 Mobile Safari/537.36"
+        // Fallback v reduced tvaru, ktery posila skutecny Chrome na Androidu (viz CloudflareUserAgent) -
+        // pouziva se jen kdyz engine UA nelze zjistit vubec. Verze zamerne vysssi major; Cloudflare
+        // akceptuje i mirne starsi Chrome, ale prehnane stary (120 a mene) uz samotny je bot signal.
+        const val CHROME_UA = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     }
 }
 
