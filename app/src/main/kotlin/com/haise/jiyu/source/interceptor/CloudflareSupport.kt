@@ -63,10 +63,19 @@ object CloudflareUserAgent {
 internal const val CF_PAGE_STATE_JS = """
 (function() {
     try {
+        // Jazykove NEZAVISLE signaly prvni - titulek vyzvy se lokalizuje podle
+        // zarizeni (cesky telefon dostane "Okamzik...", ktery zadny titulkovy
+        // regex nikdy nepokryje uplne) a moderni managed challenge ma jine DOM
+        // markery nez stara. On-device regrese 2026-12: cesky titulek + nove
+        // challenge DOM = stranka se hlasila 'ok' a solver prijal nedoresenou
+        // vyzvu po dvou pollech (~1s). window._cf_chl_opt nastavuje challenge
+        // platforma vzdy, bez ohledu na jazyk nebo verzi markup.
+        if (typeof window._cf_chl_opt !== 'undefined') return 'wait';
         var title = (document.title || '').toLowerCase();
         if (/attention required|access denied/.test(title)) return 'error';
-        if (/just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk/.test(title)) return 'wait';
+        if (/just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk|okamžik|okamzik/.test(title)) return 'wait';
         if (document.readyState === 'loading') return 'wait';
+        if (document.querySelector('script[src*="challenges.cloudflare.com"], iframe[src*="challenges.cloudflare.com"]')) return 'wait';
         var markers = document.querySelectorAll(
             '#challenge-running, #challenge-stage, #cf-challenge-running, .cf-browser-verification, #cf-please-wait, #turnstile-wrapper'
         );
