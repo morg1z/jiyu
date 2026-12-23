@@ -197,7 +197,8 @@ class MangaHomeSourceTest {
         assertEquals("Ch.1 - The Beginning", chapters[1].name)
         assertEquals("/manga/ajax-series/c1/1.html", chapters[1].url)
         assertEquals(0.5f, chapters[2].chapterNumber)
-        assertEquals("/manga/ajax-series/v01/c0.5/1.html", chapters[2].url)
+        // svazkova cesta se prepise na plochy tvar - ctecka existuje jen pro nej
+        assertEquals("/manga/ajax-series/c0.5/1.html", chapters[2].url)
         assertTrue(chapters[0].dateUpload > 0)
     }
 

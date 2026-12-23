@@ -189,15 +189,22 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
             // Zalozka CHAPTER (list-1) ma jen hrst nejnovejsich plochych cisel
             // (namaikizakari: 17), zatimco zalozka VOL (list-2) nese kompletni
             // backlog organizovany do svazku (/v{N}/c{M}/1.html; 149 cisel).
-            // Ctecka prijme oba tvary cest (overeno zive), takze parsujeme OBa
-            // taby a dedupujeme podle cisla kapitoly - kryje se jen par extra
-            // cisel (000/043.5/067.5); prvni vyskyt (plochy tvar) vyhrava.
+            // Parsujeme OBa taby a dedupujeme podle cisla kapitoly (kryji se
+            // jen extra vydani 000/043.5/067.5; ploche tvary maji prednost).
+            // Svazkove cesty ale prepisujeme na plochy tvar /c{M}/1.html -
+            // mangahome ctecka existuje JEN pro plochy tvar (/v{}/c{} vraci
+            // genericky shell bez imagecount, overeno zive 2026-12-23), zatimco
+            // plochy tvar funguje i pro vol-only kapitoly (c137.8 -> 28 stran,
+            // c100 -> 39 stran) - jen nejstarsi cisla nekdy chybi (c1/c50 -
+            // stejne by ale nefungovala ani ve svazkovem tvaru).
             val items = doc.select("#list-1 ul.detail-main-list li") +
                 doc.select("#list-2 ul.detail-main-list li")
             val seenNumbers = mutableSetOf<Float>()
             items.mapIndexedNotNull { i, li ->
                 val a = li.selectFirst("a[href^=/manga/]") ?: return@mapIndexedNotNull null
-                val href = a.attr("href")
+                val href = a.attr("href").replace(
+                    Regex("""^(/manga/[^/]+/)v[\d.]+/c"""), "$1c"
+                )
                 val text = li.selectFirst("p.title3")?.text()?.trim()
                     ?: a.attr("title").trim()
                 val num = Regex("""/c(\d+(?:\.\d+)?)/""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
