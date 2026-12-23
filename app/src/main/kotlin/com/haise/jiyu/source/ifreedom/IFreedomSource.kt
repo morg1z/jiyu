@@ -51,6 +51,7 @@ class IFreedomSource(
     private val contentSelector: String = ".chapter-content",
     private val languageOverride: String = "ru",
     private val inGlobalSearch: Boolean = false,
+    private val brokenMark: String? = null,
 ) : MangaSource {
 
     private val root get() = baseUrl.trimEnd('/')
@@ -59,6 +60,8 @@ class IFreedomSource(
     override val homepageUrl get() = baseUrl
     override val language get() = languageOverride
     override val includeInGlobalSearch get() = inGlobalSearch
+    override val isBroken get() = brokenMark != null
+    override val brokenReason get() = brokenMark
     override val supportsTagFilter get() = true
     override val supportsSortOrder get() = false
 
