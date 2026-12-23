@@ -118,4 +118,20 @@ class HotlinkRefererInterceptorTest {
             server.takeRequest().getHeader("Referer"),
         )
     }
+
+    @Test
+    fun `matches linksaya suffix CDN and overrides stale komikindo live referer`() {
+        for (host in listOf("linksaya.com", "img8.linksaya.com")) {
+            val client = clientWithHostRewrite(host)
+            server.enqueue(MockResponse().setBody("ok"))
+            client.newCall(
+                Request.Builder()
+                    .url("https://$host/storage/drive/test.jpg")
+                    .header("Referer", "https://komikindo.live")
+                    .build()
+            ).execute().use { it.body?.string() }
+
+            assertEquals("host $host", "https://komikindo.blog/", server.takeRequest().getHeader("Referer"))
+        }
+    }
 }

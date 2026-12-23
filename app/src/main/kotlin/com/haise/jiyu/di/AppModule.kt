@@ -222,6 +222,10 @@ internal val hotlinkRefererSuffixes = mapOf(
     // vraci 403 bez Refereru na comick.art (overeno zive 2026-09-27: bez nej 403,
     // s nim 200). Suffix match pokryje vsechny cislovane subdomeny.
     "comicknew.pictures" to "https://comick.art/",
+    // Komikindo.live -> komikindo.blog: obrazky na linksaya.com / img8.linksaya.com
+    // vraci 403 bez Refereru i se starym komikindo.live, 200 s komikindo.blog
+    // (overeno zive 2026-12-23). Suffix match pokryje apex i cislovane subdomeny.
+    "linksaya.com" to "https://komikindo.blog/",
 )
 
 // MangaK servi obrazky na rx.{nahodne-slovo}.org - CELA druha uroven domeny

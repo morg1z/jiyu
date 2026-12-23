@@ -184,7 +184,13 @@ object CommunitySources {
             id = "ext:kombatch", name = "KomBatch (Kumapoi)", baseUrl = "https://kumapoi.cc",
             client = client, languageOverride = "id", isAdultOverride = true, inGlobalSearch = false,
         ),
-        t("ext:komikindo_live", "Komikindo.live", "https://komikindo.live", "id", adult = true, date = "MMMM d, yyyy"),
+        // Komikindo.live - presun domeny komikindo.live 301-> komikindo.blog (overeno zive
+        // 2026-12-23); obrazky na *.linksaya.com vraci 403 se starym komikindo.live a 200
+        // s Refererem https://komikindo.blog/. id zustava kvuli kontinuite knihovny.
+        t(
+            "ext:komikindo_live", "Komikindo.live", "https://komikindo.blog", "id", adult = true, date = "MMMM d, yyyy",
+            legacyHosts = setOf("komikindo.live", "www.komikindo.live"),
+        ),
         // KomikStation - WAF blokuje klasicke "?s=" (403), ale path search
         // "/search/{q}/" funguje (overeno zive, audit 2026-10).
         MangaThemesiaSource(
