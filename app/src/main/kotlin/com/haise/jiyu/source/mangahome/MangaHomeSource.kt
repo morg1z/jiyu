@@ -186,9 +186,15 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
         return try {
             val path = manga.url.trimEnd('/') + "/"
             val doc = Jsoup.parse(get("$fanfoxBase$path", referer = "$fanfoxBase/"))
-            // list-1 = zalozka CHAPTER (plochy seznam); list-2 je VOL zalozka
-            // se svazkovymi duplicitami, tu ignorujeme.
-            val items = doc.select("#list-1 ul.detail-main-list li")
+            // Zalozka CHAPTER (list-1) ma jen hrst nejnovejsich plochych cisel
+            // (namaikizakari: 17), zatimco zalozka VOL (list-2) nese kompletni
+            // backlog organizovany do svazku (/v{N}/c{M}/1.html; 149 cisel).
+            // Ctecka prijme oba tvary cest (overeno zive), takze parsujeme OBa
+            // taby a dedupujeme podle cisla kapitoly - kryje se jen par extra
+            // cisel (000/043.5/067.5); prvni vyskyt (plochy tvar) vyhrava.
+            val items = doc.select("#list-1 ul.detail-main-list li") +
+                doc.select("#list-2 ul.detail-main-list li")
+            val seenNumbers = mutableSetOf<Float>()
             items.mapIndexedNotNull { i, li ->
                 val a = li.selectFirst("a[href^=/manga/]") ?: return@mapIndexedNotNull null
                 val href = a.attr("href")
@@ -196,6 +202,7 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
                     ?: a.attr("title").trim()
                 val num = Regex("""/c(\d+(?:\.\d+)?)/""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
                     ?: (items.size - i).toFloat()
+                if (!seenNumbers.add(num)) return@mapIndexedNotNull null
                 val dateText = li.selectFirst("p.title2")?.text()?.trim()
                 val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
                 SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },

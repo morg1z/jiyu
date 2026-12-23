@@ -165,7 +165,8 @@ class MangaHomeSourceTest {
             </div>
             <div id="list-2">
             <ul class="detail-main-list">
-            <li><a href="/manga/ajax-series/v01/c000/1.html"><div class="detail-main-list-main"><p class="title3">Vol.1</p><p class="title2">Jan 01,2020</p></div></a></li>
+            <li><a href="/manga/ajax-series/v01/c1/1.html"><div class="detail-main-list-main"><p class="title3">Vol.1 Ch.1</p><p class="title2">Jan 01,2020</p></div></a></li>
+            <li><a href="/manga/ajax-series/v01/c0.5/1.html"><div class="detail-main-list-main"><p class="title3">Vol.1 Ch.0.5 - Prologue</p><p class="title2">Dec 01,2019</p></div></a></li>
             </ul>
             </div>
             </div>
@@ -187,11 +188,16 @@ class MangaHomeSourceTest {
 
         val manga = SManga(sourceId = "mangahome", url = "/manga/ajax-series", title = "Ajax Only Series", coverUrl = null)
         val chapters = source.getChapterList(manga)
-        assertEquals(2, chapters.size)
+        // list-1 (137.6, 1) + list-2 (v01/c1 = duplicita cisla 1 preskocena,
+        // v01/c0.5 unikatni) = 3 kapitoly; ploche tvary maji prednost
+        assertEquals(3, chapters.size)
         assertEquals(137.6f, chapters[0].chapterNumber)
         assertEquals("/manga/ajax-series/c137.6/1.html", chapters[0].url)
         assertEquals("Ch.137.6", chapters[0].name)
         assertEquals("Ch.1 - The Beginning", chapters[1].name)
+        assertEquals("/manga/ajax-series/c1/1.html", chapters[1].url)
+        assertEquals(0.5f, chapters[2].chapterNumber)
+        assertEquals("/manga/ajax-series/v01/c0.5/1.html", chapters[2].url)
         assertTrue(chapters[0].dateUpload > 0)
     }
 
