@@ -17,13 +17,17 @@ class HostedNovelSourceTest {
     private lateinit var server: MockWebServer
     private lateinit var source: HostedNovelSource
 
+    // Markup ziveho webu 2026-12-23: titul je prvni <p> UVNITR anchoru (za nim
+    // druhy <p> s poctem views), cover img nese rovnou src (lazy-loading web
+    // odstranil). Starsi markup mel <p> jako sourozence ZA anchorem.
     private val listHtml = """
         <html><body>
         <li>
-          <a href="https://hostednovel.com/novel/test-novel">
-            <img data-src="https://cdn.example.com/cover.jpg"/>
+          <a class="group block" href="https://hostednovel.com/novel/test-novel">
+            <div class="relative"><img src="https://cdn.example.com/cover.jpg" alt="Test Novel"/><span>120 ch</span></div>
+            <p class="mt-2 text-sm font-semibold">Test Novel</p>
+            <p class="mt-0.5 text-xs">44k views this month</p>
           </a>
-          <p class="mt-2 truncate">Test Novel</p>
         </li>
         </body></html>
     """.trimIndent()
