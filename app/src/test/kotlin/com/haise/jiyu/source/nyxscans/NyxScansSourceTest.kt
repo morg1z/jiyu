@@ -52,14 +52,19 @@ class NyxScansSourceTest {
 
     private val chaptersJson = """[{"slug":"chapter-1","number":1,"title":"Start","createdAt":"2026-01-01T00:00:00Z"}]"""
 
-    // Server-renderovane HTML ctecky (live tvar 2026-12-23): img tagy v ctenarskem
-    // poradi + opakovane url v JS payloadu (ty se ignoruji - nejsou v img tagu).
+    // Server-renderovane HTML ctecky (live tvar 2026-12-23 po CDN migraci):
+    // media.nyxscans.com//upload/series/{slug}/{hash}/N.webp s ciselnymi jmeny
+    // bez page- prefixu, v ctenarskem poradi, s duplicitami (mobile/desktop render)
+    // a sumem navic (avatar neni upload/series). Jedna legacy page- adresa overuje
+    // fallback unionu.
     private val chapterHtml = """
         <html><body>
-        <script>var x=[{url:"https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp",order:1},{url:"https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp",order:0}]</script>
-        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp" width="800" alt="Alpha Chapter 1 Page 1"/>
-        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp" width="800" alt="Alpha Chapter 1 Page 2"/>
-        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp" width="800" alt="dupe"/>
+        <img src="https://media.nyxscans.com/upload/2026/01/09/0db857a1-avatar.webp" alt="" class="h-10 w-10"/>
+        <script>var x=[{url:"https://media.nyxscans.com//upload/series/alpha/abc/2.webp",order:1}]</script>
+        <img src="https://media.nyxscans.com//upload/series/alpha/abc/1.webp" width="800" alt="Alpha Chapter 1 Page 1"/>
+        <img src="https://media.nyxscans.com//upload/series/alpha/abc/2.webp" width="800" alt="Alpha Chapter 1 Page 2"/>
+        <img src="https://media.nyxscans.com//upload/series/alpha/abc/1.webp" width="800" alt="dupe"/>
+        <img src="https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0003_01_y.webp" width="800" alt="legacy"/>
         </body></html>
     """.trimIndent()
 
@@ -145,9 +150,11 @@ class NyxScansSourceTest {
         val manga = source.getPopular(1).first()
         val chapter = source.getChapterList(manga).first()
         val pages = source.getPageList(chapter)
-        assertEquals(2, pages.size)
-        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0001_01_y.webp", pages[0].url)
-        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0002_01_x.webp", pages[1].url)
+        // 2 nove + 1 legacy (union, dedupe na duplicitni 1.webp)
+        assertEquals(3, pages.size)
+        assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/1.webp", pages[0].url)
+        assertEquals("https://media.nyxscans.com//upload/series/alpha/abc/2.webp", pages[1].url)
+        assertEquals("https://storage.nyxscans.com/public/upload/series/alpha/abc/page-0003_01_y.webp", pages[2].url)
     }
 
     @Test

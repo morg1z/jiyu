@@ -297,8 +297,14 @@ class VortexScansSource @Inject constructor(private val client: OkHttpClient) : 
             // poradi na storage.vortexscans.org.
             val url = "$base/series/$mangaSlug/$chapterSlug"
             val html = get(url)
-            val pageImgRegex = Regex("""<img[^>]+src="(https://storage\.vortexscans\.org/[^"]*page-[^"]+)"""")
-            val urls = pageImgRegex.findAll(html)
+            // Soubory stranek jsou /upload/series/{slug}/{hash}/NNN.webp (ciselne,
+            // zero-padded, BEZ page- prefixu - overeno zive 2026-12-23). Stary
+            // page- vzor zustava jako fallback.
+            val pageImgRegex = Regex(
+                """<img[^>]+src="(https://storage\.vortexscans\.org/+upload/series/[^"]+?/(?:page-)?\d+\.(?:webp|jpg|png))""""
+            )
+            val legacyImgRegex = Regex("""<img[^>]+src="(https://storage\.vortexscans\.org/[^"]*page-[^"]+)"""")
+            val urls = (pageImgRegex.findAll(html) + legacyImgRegex.findAll(html))
                 .map { it.groupValues[1].replace("&amp;", "&") }
                 .distinct()
                 .toList()
