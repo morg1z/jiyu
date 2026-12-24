@@ -6,8 +6,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -221,7 +223,9 @@ class LibraryScreenTest {
         composeRule.awaitText(classicLabel)
         awaitSelection(original)
         try {
-            composeRule.onNodeWithText(other).performScrollTo().performClick()
+            // Semantics OnClick misto koordinatoveho tapu - performScrollTo necha nizky
+            // radek na spodni hrane viewportu pod plovoucim dockem a tap trefi dock.
+            composeRule.onNodeWithText(other).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             // Vyber overit primarne pres persistovane nastaveni - selection semantika
             // na glass panel radcich se pri restrukturalizaci Vzhledu meni.
             composeRule.waitUntil(5_000) { runBlocking { settings.libraryLayoutMode.first() } != initial }
@@ -232,7 +236,7 @@ class LibraryScreenTest {
             composeRule.awaitText(appearance)
             composeRule.onNodeWithText(appearance).performClick()
             awaitSelection(other)
-            composeRule.onNodeWithText(original).performScrollTo().performClick()
+            composeRule.onNodeWithText(original).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
             composeRule.waitUntil(5_000) { runBlocking { settings.libraryLayoutMode.first() } == initial }
         } finally {
             runBlocking { settings.setLibraryLayoutMode(initial) }
