@@ -132,6 +132,39 @@ Hotovo (2026-12-23, druhá vlna - sanace zdrojů po live auditu):
   jazykově-nezávislá (window._cf_chl_opt), ne title-regex - telefon v češtině
   dostává "Okamžik…", které původní regex neznal. Titulková heuristika fetcheru
   musí být full-match (francouzské titulky obsahují "un instant" legitimně).
+- **CF interaktivní třída + XHR header-fidelity (2026-12-23, druhá vlna)**:
+  japscan challenge HTML obsahuje doslovně `cType: 'interactive'` - interaktivní
+  varianta NEPROJDE sama nikdy (strukturální, ne IP reputace), potřebuje trusted
+  user gesture na Turnstile checkboxu. Silent solver má proto auto-tap portovaný
+  z overlay solveru (PR #142): první tap až po 8s (neinteraktivní projde za 1-4s,
+  časný syntetický tap je bot-signal a zabíjí průchod), real MotionEvent na
+  souřadnice iframe checkboxu (CF_FIND_TURNSTILE_IFRAME_JS sdílené v
+  CloudflareSupport), max 3 pokusy. Otevřená device-otázka: zpracuje detached
+  (offscreen-layout) WebView dispatchTouchEvent jako trusted input v Chromium?
+  XHR/API header-fidelity: WAF na kencomics.com /api/* vrací CF 403 challenge
+  bez sec-ch-ua/Sec-Fetch-* hlaviček, s nimi čisté JSON - stejný princip jako
+  u withClearance replaye. Živé-weby triage poznatky: readhunters.xyz přešel
+  na members-only (302 /logar/), mangago.me + mangaraw.best ŽIJÍ (jen parser
+  drift - revival kandidáti), colorizedmangas.com audit-FAIL je false-positive
+  (single-page katalog by design, ld+json markup intaktní), dragontea.ink má
+  přejmenovaný Madara slug na "novel" (/novel/ archiv, novel-genre taxonomie -
+  PR #141). Kencomics rewrite (PR #143): Next.js veřejné JSON API
+  /api/v1/{manga,chapters} - offset paginace (page param ignoruje!), limit cap
+  50, podepsané image URLs v content poli, is_locked prémiové kapitoly bez stránek.
+- **UI titulky + per-page styly (2026-12-24)**: vsechny hlavni tab obrazovky
+  sdili titulkovou metriku pres `ScreenTitleRow` (ui/theme/GlassControls.kt) -
+  text zacina 12.dp pod stavovou listou, reference je Aktivita. NIKdy zpet
+  nezavadet fixni 48dp boxy ani top paddingy 16/22.dp na hlavickach - titulky
+  pri prepinani tabu vizualne skakaly (opakovane nahlaseno uzivatelem, drive
+  "opravovano" odhadem vzdy jen per-obrazovku). Per-page vizualni styl:
+  `StylePages` (library/mylist/updates/browse/catalog) + tužka v hlavicce +
+  radky ve Vzhledu zapisuji do stejnych `glass_page_<page>` DataStore klicu;
+  globalni prepinac stylu vsechny prepisy maze ("sjednotit vse"); rozliseni
+  v MainActivity (`effectiveGlassStyle`). Rozlozeni zdroju v Prochazet je
+  oddelene od vizualniho stylu pres `BrowseSourcesLayout` (auto/list/grid) -
+  auto zachovava legacy svazek (skleneny=list, puvodni=mrizka), vnucene rezimy
+  funguji v obou stylech; SourceCard interni layout (inline vs stacked) se ridi
+  efektivnim rozlozenim, vizualni chrome zustava style-driven.
 - **UI-driving metodika pro on-device verifikaci**: uiautomator dump +
   ElementTree parsing dává přesné souřadnice z textů (Compose nody nemají
   clickable=true, ale bounds stačí). Pozor na neviditelný SilentWebView overlay
