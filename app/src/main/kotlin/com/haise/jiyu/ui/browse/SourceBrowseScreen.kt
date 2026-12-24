@@ -492,28 +492,11 @@ private fun SourceBrowseHeader(
         // ── Popular / Latest toggle ───────────────────────────────────────────
         // U zdroje, který obě záložky neumí seřadit jinak, by přepínač jen ukazoval totéž (viz supportsSortOrder).
         if (query.isBlank() && showSortToggle) {
-            if (useGlassStyle) CatalogSegments(
-                showLatest, onSetShowLatest, Modifier.padding(top = 6.dp),
-            ) else Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(false to stringResource(R.string.source_browse_popular), true to stringResource(R.string.source_browse_latest)).forEach { (isLatest, label) ->
-                    val selected = showLatest == isLatest
-                    Button(
-                        onClick = { if (!selected) onSetShowLatest(isLatest) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                            contentColor = if (selected) Violet else TextSecondary,
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                        elevation = null,
-                    ) { Text(label, fontSize = 13.sp) }
-                }
-            }
+            // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
+            // velka Material Buttons ~48dp - 33%+ vyssi nez referencni prepinac).
+            CatalogSegments(
+                showLatest, onSetShowLatest, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp),
+            )
         }
     }
 }

@@ -139,7 +139,6 @@ fun AppearanceSettingsScreen(
                 GlassSegments(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
-                    compact = true, stretchCompact = true,
                 )
                 Text(
                     stringResource(R.string.app_style_per_page_hint),

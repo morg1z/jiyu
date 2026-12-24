@@ -284,8 +284,6 @@ fun BrowseScreen(
                             modifier = Modifier.padding(top = 6.dp),
                             firstIcon = TablerIcons.Book,
                             secondIcon = TablerIcons.Stack,
-                            compact = true,
-                            stretchCompact = true,
                         )
                     }
                 }
