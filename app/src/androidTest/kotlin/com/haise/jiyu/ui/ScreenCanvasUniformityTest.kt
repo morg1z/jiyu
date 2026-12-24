@@ -1,11 +1,8 @@
 package com.haise.jiyu.ui
 
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
@@ -65,7 +62,12 @@ class ScreenCanvasUniformityTest {
 
     /** Jas (součet RGB) margin sloupce v řádce - průměr přes několik sub-pixel vzorků. */
     private fun scan(tabLabel: String): ScanResult {
-        val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        // UiAutomation.takeScreenshot misto compose captureToImage: na emulatoru existuji
+        // dva root nody (jiná window struktura nez na telefonu) a captureToImage na onRoot()
+        // selže s "expected exactly 1 node". Framebuffer je navíc vernejsi tomu, co uzivatel
+        // skutecne vidi. API 30+, minSdk je 33.
+        val bitmap = androidx.test.platform.app.InstrumentationRegistry
+            .getInstrumentation().uiAutomation.takeScreenshot()
         val w = bitmap.width
         val h = bitmap.height
         val xs = listOf(
