@@ -46,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -62,9 +61,11 @@ import com.haise.jiyu.data.db.MangaChapterCount
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.settings.LibraryLayoutMode
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Search
@@ -196,10 +197,11 @@ internal fun LibraryContent(
     onRemove: (MangaEntity) -> Unit,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val canvas = LibraryGlass.canvas
-    val edge = if (canvas == Color.Black) canvas else lerp(canvas, LibraryGlass.surface, 0.24f)
+    // Jedine centralni platno pro celou appku (screenCanvas) - drivejsi vlastni gradient
+    // knihovny (LibraryGlass.canvas + edge lerp) se tonalne rozchazel se zbytkem tabu,
+    // takze pri prepinani obrazovek "blikal" jas pozadi, hlavne v zone statusove listy.
     Box(
-        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(edge, canvas, canvas)))
+        Modifier.fillMaxSize().screenCanvas()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .statusBarsPadding().imePadding(),
         contentAlignment = Alignment.TopCenter,
@@ -326,7 +328,7 @@ internal fun LibraryContent(
             // can scroll entirely above this fade, including its touch targets.
             Spacer(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(20.dp)
-                    .background(Brush.verticalGradient(0f to canvas.copy(alpha = 0f), 0.75f to canvas, 1f to canvas)),
+                    .background(Brush.verticalGradient(0f to DeepSpace.copy(alpha = 0f), 0.75f to DeepSpace, 1f to DeepSpace)),
             )
         }
     }
