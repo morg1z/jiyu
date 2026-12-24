@@ -4,6 +4,7 @@ import android.provider.Settings
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,8 +70,6 @@ internal fun GlassSegments(
     modifier: Modifier = Modifier,
     firstIcon: ImageVector? = null,
     secondIcon: ImageVector? = null,
-    compact: Boolean = false,
-    stretchCompact: Boolean = false,
 ) {
     val density = LocalDensity.current
     // Reduced-motion gate: animator_duration_scale == 0 znamena systemove vypnute animace.
@@ -80,17 +79,29 @@ internal fun GlassSegments(
     val motionScale = remember {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }
+    // Jednotna kompaktni geometrie pro OBA styly (prani uzivatele 2026-12): reference je
+    // maly Title/Source prepinac v Prochazet. Drive mely segmenty v nekompaktnim rezimu
+    // min-height 48.dp + track padding 4.dp (= 56.dp celkem, ~75% nad referenci) a v
+    // kompaktnim 42.dp; Classic vetve si navic kazda obrazovka improvizovala vlastni
+    // fallback (velka Buttons, slash-textove toggly, glass pilulky v klasickem stylu).
+    // Ted: jedna komponenta, jedna velikost, track/indikator se jen prebarvi podle stylu.
+    //   glass   = glassPanel track + liquid akcentova kapka (vizualni identita)
+    //   classic = NightBlue track + jemny border, indikator violet fill jako referencni chipy
+    val glass = useGlassStyle
+    val trackShape = RoundedCornerShape(12.dp)
+    val segmentShape = RoundedCornerShape(9.dp)
+    val classicTrack = Modifier
+        .clip(trackShape)
+        .background(NightBlue)
+        .border(1.dp, CardBorder, trackShape)
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        val iconsFit = maxWidth >= (if (compact) 260.dp else 310.dp) * density.fontScale
-        // stretchCompact: nizka 36 dp varianta, ale natazena pres celou sirku s rovnomernymi
-        // polovicemi - nastaveni Vzhledu, kde samostatne male segmenty pusobi odtrzene.
-        val trackShape = RoundedCornerShape(if (compact) 12.dp else 14.dp)
-        val trackWidth = if (compact && !stretchCompact) Modifier.width(IntrinsicSize.Max)
-            else Modifier.fillMaxWidth()
-        // Jediny spojeny track - zadne samostatne pilulky. Indikator je jedina "kapa",
-        // ktera se mezi segmenty preleva.
-        Box(trackWidth.glassPanel(trackShape).selectableGroup()) {
-            Box(Modifier.padding(if (compact) 3.dp else 4.dp)) {
+        val iconsFit = maxWidth >= 240.dp * density.fontScale
+        Box(
+            (if (glass) Modifier.glassPanel(trackShape) else classicTrack)
+                .fillMaxWidth()
+                .selectableGroup()
+        ) {
+            Box(Modifier.padding(3.dp)) {
                 // Pozice segmentu vuci tomuto boxu - Row je jedine dite na (0,0), takze
                 // positionInParent segmentu sedi na souradnice indikatoru.
                 var firstBounds by remember { mutableStateOf<Rect?>(null) }
@@ -117,12 +128,19 @@ internal fun GlassSegments(
                     val y = lerp(start.top, end.top, f)
                     val w = lerp(start.width, end.width, f)
                     val h = lerp(start.height, end.height, f)
-                    // Liquid squash-and-stretch z rychlosti pruziny: kapka se natahne ve
-                    // smeru letu a pri dosazeni cile (v -> 0) znovu sedne. Cte se uvnitr
-                    // bloku, ktery se kazdy snimek prepocte diky fraction.value.
+                    // Liquid squash-and-stretch z rychlosti pruziny - pouze glass identita;
+                    // classic zustava ciste klouzavy (prani uzivatele: klasika minimalna).
                     val velocity = kotlin.math.abs(fraction.velocity)
-                    val stretch = if (motionScale == 0f) 1f else 1f + minOf(velocity * JiyuMotion.liquidStretchPerVelocity, JiyuMotion.liquidMaxStretch)
-                    val indicatorShape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
+                    val stretch = if (!glass || motionScale == 0f) 1f
+                        else 1f + minOf(velocity * JiyuMotion.liquidStretchPerVelocity, JiyuMotion.liquidMaxStretch)
+                    val indicatorModifier = if (glass) {
+                        Modifier.glassPanel(segmentShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim)
+                    } else {
+                        Modifier
+                            .clip(segmentShape)
+                            .background(Violet.copy(alpha = 0.25f))
+                            .border(1.dp, Violet, segmentShape)
+                    }
                     Box(
                         Modifier
                             .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
@@ -132,7 +150,7 @@ internal fun GlassSegments(
                                 scaleX = stretch
                                 scaleY = 1f - (stretch - 1f) * 0.5f
                             }
-                            .glassPanel(indicatorShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim),
+                            .then(indicatorModifier),
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -140,29 +158,32 @@ internal fun GlassSegments(
                         val right = index == 1
                         val selected = right == secondSelected
                         val icon = if (right) secondIcon else firstIcon
-                        val tint = if (selected) Color.White else LibraryGlass.secondary
-                        val shape = RoundedCornerShape(if (compact) 9.dp else 10.dp)
+                        val tint = when {
+                            glass -> if (selected) Color.White else LibraryGlass.secondary
+                            else -> if (selected) Violet else TextSecondary
+                        }
                         Row(
-                            (if (compact && !stretchCompact) Modifier else Modifier.weight(1f))
+                            Modifier.weight(1f)
                                 .onGloballyPositioned { coords ->
                                     val rect = Rect(coords.positionInParent(), coords.size.toSize())
                                     if (right) secondBounds = rect else firstBounds = rect
                                 }
-                                .clip(shape)
+                                .clip(segmentShape)
                                 .selectable(selected, role = Role.Tab, onClick = { if (!selected) onSelect(right) })
-                                .heightIn(min = if (compact) 36.dp else 48.dp)
-                                .padding(horizontal = if (compact) 14.dp else 6.dp, vertical = 4.dp),
+                                .heightIn(min = 30.dp)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 7.dp, Alignment.CenterHorizontally),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
                         ) {
-                            if (iconsFit && icon != null) Icon(icon, null, Modifier.size(if (compact) 15.dp else 18.dp), tint)
+                            if (iconsFit && icon != null) Icon(icon, null, Modifier.size(14.dp), tint)
                             Text(
                                 text = if (right) second else first,
                                 color = tint,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontSize = if (compact) 13.sp else 14.sp,
-                                fontWeight = if (compact) FontWeight.SemiBold else if (selected) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                 textAlign = TextAlign.Center,
+                                maxLines = 1,
                             )
                         }
                     }
@@ -254,7 +275,6 @@ internal fun CatalogSegments(latest: Boolean, onSelect: (Boolean) -> Unit, modif
         stringResource(R.string.source_browse_popular),
         stringResource(R.string.source_browse_latest),
         latest, onSelect, modifier, TablerIcons.Flame, TablerIcons.Clock,
-        compact = true,
     )
 }
 

@@ -325,20 +325,12 @@ private fun SignedOutContent(
         )
         Spacer(Modifier.height(8.dp))
 
-        if (useGlassStyle) GlassSegments(
+        // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byl
+        // Material TabRow s vysokymi taby).
+        GlassSegments(
             "Google", stringResource(R.string.account_email), selectedTab == 1,
             { selectedTab = if (it) 1 else 0 }, Modifier.fillMaxWidth(.85f),
-        ) else SecondaryTabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = Violet,
-            modifier = Modifier.fillMaxWidth(0.85f),
-        ) {
-            Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 },
-                text = { Text("Google", fontSize = 13.sp) })
-            Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                text = { Text(stringResource(R.string.account_email), fontSize = 13.sp) })
-        }
+        )
 
         Spacer(Modifier.height(4.dp))
 

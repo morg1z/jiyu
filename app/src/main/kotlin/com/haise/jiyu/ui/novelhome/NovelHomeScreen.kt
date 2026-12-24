@@ -291,34 +291,12 @@ private fun NovelHomeHeader(
                 Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
             }
         }
-        if (useGlassStyle) GlassSegments(
+        // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
+        // velka Material Buttons - 33%+ vyssi nez referencni prepinac v Prochazet).
+        GlassSegments(
             stringResource(R.string.comick_home_tab_home), stringResource(R.string.novel_home_tab_catalog),
             catalogMode, onModeChange, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        ) else Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = { onModeChange(false) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (!catalogMode) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                    contentColor = if (!catalogMode) Violet else TextSecondary,
-                ),
-                border = BorderStroke(1.dp, if (!catalogMode) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                elevation = null,
-            ) { Text(stringResource(R.string.comick_home_tab_home), fontSize = 13.sp) }
-            Button(
-                onClick = { onModeChange(true) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (catalogMode) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                    contentColor = if (catalogMode) Violet else TextSecondary,
-                ),
-                border = BorderStroke(1.dp, if (catalogMode) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                elevation = null,
-            ) { Text(stringResource(R.string.novel_home_tab_catalog), fontSize = 13.sp) }
-        }
+        )
     }
 }
 

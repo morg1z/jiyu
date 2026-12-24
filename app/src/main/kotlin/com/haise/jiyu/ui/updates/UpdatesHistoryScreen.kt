@@ -80,50 +80,23 @@ fun UpdatesHistoryScreen(
                 segment == 1, { segment = if (it) 1 else 0 }, Modifier.padding(horizontal = 14.dp),
                 TablerIcons.Bell, TablerIcons.History,
             )
-        } else Box(Modifier.fillMaxWidth()) {
+        } else {
+            // Klasika: jednotne kompaktni segmenty (drive improvizovane sklenene
+            // pilulky uprostred - glass vizual v classic rezimu, nahlaseno uzivatelem).
+            // tuzka stylu zustava zarovnana vpravo na stejne radce.
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
             ) {
-            Row(
-                modifier = Modifier
-                    .glassPanel(CircleShape)
-                    .padding(3.dp)
-                    .selectableGroup(),
-            ) {
-                listOf(
+                GlassSegments(
                     stringResource(R.string.main_screen_tab_updates),
                     stringResource(R.string.main_screen_tab_history),
-                ).forEachIndexed { index, label ->
-                    val active = segment == index
-                    Box(
-                        modifier = Modifier
-                            .selectable(
-                                selected = active,
-                                onClick = { segment = index },
-                                role = Role.Tab,
-                            )
-                            .then(
-                                if (active) Modifier.glassPanel(CircleShape, LibraryGlass.accentFill(0.65f), LibraryGlass.accentRim)
-                                else Modifier
-                            )
-                            .padding(horizontal = 18.dp, vertical = 7.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = label,
-                            color = if (active) androidx.compose.ui.graphics.Color.White else LibraryGlass.secondary,
-                            fontSize = 13.sp,
-                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
-                }
+                    segment == 1, { segment = if (it) 1 else 0 },
+                    Modifier.weight(1f),
+                    TablerIcons.Bell, TablerIcons.History,
+                )
+                StyleTogglePencil(StylePages.UPDATES, tint = TextSecondary)
             }
-            }
-            StyleTogglePencil(StylePages.UPDATES, Modifier.align(Alignment.CenterEnd).padding(end = 4.dp), tint = TextSecondary)
         }
 
         savedState.SaveableStateProvider(segment) {
