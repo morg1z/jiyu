@@ -71,7 +71,9 @@ import java.util.Locale
 /** Klíč filtru "všechny typy" / "všechny jazyky" - stejná hodnota, jakou drží [BrowseViewModel]. */
 private const val ALL = "ALL"
 
-private val SheetContainer = Color(0xFF111B35)
+// Sheet je zvyseny povrch = tematicka NightBlue (drive hardcoded 0xFF111B35,
+// vyrazne jiny odstin modre nez zbytek appky - audit uzivatele).
+private val SheetContainer @Composable get() = NightBlue
 
 /**
  * Kompaktní filtry pod vyhledávacím polem na obrazovce Procházet: dvě rozbalovací tlačítka (typ obsahu, jazyk)
@@ -265,7 +267,7 @@ private fun ContentTypeBottomSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         containerColor = SheetContainer,
     ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 16.dp)) {
@@ -317,7 +319,7 @@ private fun LanguageBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false),
         containerColor = SheetContainer,
     ) {
         Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding()) {
