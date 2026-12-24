@@ -40,6 +40,8 @@ import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.FeatureTipSheet
 import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -222,7 +224,7 @@ private fun BrowseModeSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF111B35),
+        containerColor = NightBlue,
     ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             Text(
@@ -251,7 +253,7 @@ private fun BrowseModeSheet(
                     Spacer(Modifier.size(14.dp))
                     Text(
                         text = stringResource(row.labelRes),
-                        color = if (active) Violet else Color.White,
+                        color = if (active) Violet else TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.weight(1f),

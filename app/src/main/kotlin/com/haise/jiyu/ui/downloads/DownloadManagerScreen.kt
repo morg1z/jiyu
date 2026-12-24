@@ -155,15 +155,15 @@ fun DownloadManagerScreen(
         if (showDeleteReadConfirm) {
             AlertDialog(
                 onDismissRequest = { showDeleteReadConfirm = false },
-                containerColor = Color(0xFF111B35),
-                title = { Text(stringResource(R.string.downloads_manager_delete_read_confirm_title), color = Color.White, fontWeight = FontWeight.Bold) },
-                text = { Text(stringResource(R.string.downloads_manager_delete_read_confirm_body), color = Color(0xFFB0BEC5)) },
+                containerColor = NightBlue,
+                title = { Text(stringResource(R.string.downloads_manager_delete_read_confirm_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
+                text = { Text(stringResource(R.string.downloads_manager_delete_read_confirm_body), color = TextSecondary) },
                 confirmButton = {
                     TextButton(onClick = { viewModel.deleteReadChapters(); showDeleteReadConfirm = false }) {
                         Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                     }
                 },
-                dismissButton = { TextButton(onClick = { showDeleteReadConfirm = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+                dismissButton = { TextButton(onClick = { showDeleteReadConfirm = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
             )
         }
 
@@ -321,8 +321,8 @@ private fun DownloadGroupCard(
     if (showConfirm) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.downloads_manager_delete_group_confirm_title), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.downloads_manager_delete_group_confirm_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 val base = pluralStringResource(R.plurals.downloads_manager_delete_group_confirm_body, downloaded, downloaded, group.manga.title)
                 // Stejna detekce jako sama ochrana mazani: original je poznat i podle
@@ -335,14 +335,14 @@ private fun DownloadGroupCard(
                 val localImportWarning = if (hasLocalImport) {
                     "\n\n" + stringResource(R.string.downloads_manager_delete_group_local_import_warning)
                 } else ""
-                Text(base + localImportWarning, color = Color(0xFFB0BEC5))
+                Text(base + localImportWarning, color = TextSecondary)
             },
             confirmButton = {
                 TextButton(onClick = { onDeleteManga(); showConfirm = false }) {
                     Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+            dismissButton = { TextButton(onClick = { showConfirm = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
         )
     }
 }
@@ -444,8 +444,8 @@ private fun ChapterDownloadRow(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.common_delete), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.common_delete), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 val context = LocalContext.current
                 val isLocalImport = remember(chapter.id) {
@@ -456,14 +456,14 @@ private fun ChapterDownloadRow(
                 } else {
                     R.string.downloads_manager_delete_chapter_confirm_body
                 }
-                Text(stringResource(bodyRes, chapter.name), color = Color(0xFFB0BEC5))
+                Text(stringResource(bodyRes, chapter.name), color = TextSecondary)
             },
             confirmButton = {
                 TextButton(onClick = { onDelete(); showDeleteConfirm = false }) {
                     Text(stringResource(R.string.common_delete), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
         )
     }
 }

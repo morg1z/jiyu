@@ -407,7 +407,7 @@ internal fun FilterSortBottomSheet(
     androidx.compose.material3.ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111B35),
+        containerColor = NightBlue,
     ) {
         Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
             Text(stringResource(R.string.mylist_filter_and_sort), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)

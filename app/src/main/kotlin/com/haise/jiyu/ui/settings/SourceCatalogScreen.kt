@@ -73,6 +73,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.source.catalog.CatalogSource
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -189,7 +190,7 @@ fun SourceCatalogScreen(
                 viewModel.clearSourceTestState()
             },
             sheetState = sheetState,
-            containerColor = Color(0xFF111B35),
+            containerColor = NightBlue,
         ) {
             AddCustomSourceForm(
                 testState = sourceTestState,
