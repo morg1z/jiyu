@@ -58,7 +58,36 @@ class ScreenCanvasUniformityTest {
     private data class ScanResult(
         val jumps: List<Pair<Int, Int>>, // (y, delta) tvrdých švů v marginu
         val profile: Map<Double, Int>,   // relativní y (0-1) -> jas marginu
+        val asciiMap: String,            // luminanční mapa screenshotu pro diagnostiku
     )
+
+    /**
+     * Luminační mapa screenshotu jako hex-grid (0-F po 48/765 jasu, řádek = pás výšky).
+     * Souborová cesta pro screenshoty je na API 34 emulatoru strukturálně mrtvá
+     * (scoped storage schová i shellu), takže diagnostika cestuje přímo v textu
+     * assertionu - 24x36 buněk staci k identifikaci prekryvu/obsahu v marginach.
+     */
+    private fun asciiLumMap(bitmap: android.graphics.Bitmap): String {
+        val cols = 24; val rows = 36
+        val cw = bitmap.width / cols; val rh = bitmap.height / rows
+        val sb = StringBuilder()
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                var sum = 0; var n = 0
+                for (dy in 0 until rh step rh.coerceAtLeast(1) / 2 + 1) {
+                    for (dx in 0 until cw step cw.coerceAtLeast(1) / 2 + 1) {
+                        val p = bitmap.getPixel(c * cw + dx, r * rh + dy)
+                        sum += ((p shr 16) and 0xFF) + ((p shr 8) and 0xFF) + (p and 0xFF)
+                        n++
+                    }
+                }
+                val v = if (n > 0) sum / n else 0
+                sb.append("0123456789ABCDEF"[(v * 15 / 765).coerceIn(0, 15)])
+            }
+            sb.append('\n')
+        }
+        return sb.toString()
+    }
 
     /** Jas (součet RGB) margin sloupce v řádce - průměr přes několik sub-pixel vzorků. */
     private fun scan(tabLabel: String): ScanResult {
@@ -68,6 +97,7 @@ class ScreenCanvasUniformityTest {
         // skutecne vidi. API 30+, minSdk je 33.
         val bitmap = androidx.test.platform.app.InstrumentationRegistry
             .getInstrumentation().uiAutomation.takeScreenshot()
+
         val w = bitmap.width
         val h = bitmap.height
         val xs = listOf(
@@ -99,7 +129,7 @@ class ScreenCanvasUniformityTest {
         for (frac in listOf(0.02, 0.2, 0.5, 0.8)) {
             profile[frac] = marginLum((h * frac).toInt())
         }
-        return ScanResult(jumps, profile)
+        return ScanResult(jumps, profile, asciiLumMap(bitmap))
     }
 
     private fun openTab(labelRes: Int) {
@@ -121,9 +151,11 @@ class ScreenCanvasUniformityTest {
     @Test
     fun marginsHaveNoHorizontalSeamsOnMainTabs() {
         val failures = StringBuilder()
+        val maps = StringBuilder()
         for (tabRes in tabResolvers) {
             openTab(tabRes)
             val scan = scan(text(tabRes))
+            maps.append('\n').append(text(tabRes)).append(':').append('\n').append(scan.asciiMap)
             if (scan.jumps.isNotEmpty()) {
                 failures.append(text(tabRes)).append(": seams at ")
                     .append(scan.jumps.take(4).joinToString { "y=${it.first}(d${it.second})" })
@@ -131,7 +163,7 @@ class ScreenCanvasUniformityTest {
             }
         }
         assertTrue(
-            "horizontal seam artifacts in screen margins: $failures",
+            "horizontal seam artifacts in screen margins: $failures\n$maps",
             failures.isEmpty(),
         )
     }
@@ -139,9 +171,12 @@ class ScreenCanvasUniformityTest {
     @Test
     fun mainTabsShareUniformCanvasProfile() {
         val profiles = mutableMapOf<String, Map<Double, Int>>()
+        val maps = StringBuilder()
         for (tabRes in tabResolvers) {
             openTab(tabRes)
-            profiles[text(tabRes)] = scan(text(tabRes)).profile
+            val scan = scan(text(tabRes))
+            profiles[text(tabRes)] = scan.profile
+            maps.append('\n').append(text(tabRes)).append(':').append('\n').append(scan.asciiMap)
         }
         val failures = StringBuilder()
         for (frac in listOf(0.02, 0.2, 0.5, 0.8)) {
@@ -155,7 +190,7 @@ class ScreenCanvasUniformityTest {
             }
         }
         assertTrue(
-            "main tabs diverge in canvas background profile: $failures",
+            "main tabs diverge in canvas background profile: $failures\n$maps",
             failures.isEmpty(),
         )
     }
