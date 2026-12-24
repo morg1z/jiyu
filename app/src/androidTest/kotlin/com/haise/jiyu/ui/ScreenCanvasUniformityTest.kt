@@ -11,8 +11,10 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.haise.jiyu.MainActivity
 import com.haise.jiyu.R
+import com.haise.jiyu.data.db.AppDatabase
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import javax.inject.Inject
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -53,8 +55,21 @@ class ScreenCanvasUniformityTest {
     @get:Rule(order = 3)
     val composeRule = createAndroidComposeRule<MainActivity>()
 
+    @Inject
+    lateinit var db: AppDatabase
+
     @Before
-    fun setUp() = hiltRule.inject()
+    fun setUp() {
+        hiltRule.inject()
+        // Perf testy (LibraryPerfTest apod.) seeduji 1000+ titulu do sdilene jiyu.db a po
+        // sobe neuklidí - bez wipe je MyList zaplneny a jeho radky/covery zasahuji do
+        // mereneho margin pasu (reprodukovano lokalne: byte-identicka cisla s CI failure
+        // - List seams y=1048/1516, spread 127 v y=0.8). Canvas test proto meri prazdny
+        // stav: maximalne exponovane platno a nezavislost na poradi testu v suite.
+        // Zapis jde pres Hilt singleton = stejnou instanci jako appka, takze Room
+        // invalidace okamzite prekresli UI do empty stavu.
+        db.openHelper.writableDatabase.execSQL("UPDATE manga SET inLibrary = 0")
+    }
 
     private fun text(resId: Int): String = composeRule.activity.getString(resId)
 
