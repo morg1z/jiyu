@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -86,7 +87,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.aggregateSectionTitleStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -147,7 +148,7 @@ fun ComicHomeScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             if (searchActive) {
@@ -287,34 +288,12 @@ private fun ComicHomeHeader(
                 Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
             }
         }
-        if (useGlassStyle) GlassSegments(
+        // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
+        // velka Material Buttons).
+        GlassSegments(
             stringResource(R.string.comick_home_tab_home), stringResource(R.string.comic_home_tab_catalog),
             catalogMode, onModeChange, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        ) else Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = { onModeChange(false) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (!catalogMode) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                    contentColor = if (!catalogMode) Violet else TextSecondary,
-                ),
-                border = BorderStroke(1.dp, if (!catalogMode) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                elevation = null,
-            ) { Text(stringResource(R.string.comick_home_tab_home), fontSize = 13.sp) }
-            Button(
-                onClick = { onModeChange(true) },
-                modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (catalogMode) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                    contentColor = if (catalogMode) Violet else TextSecondary,
-                ),
-                border = BorderStroke(1.dp, if (catalogMode) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                elevation = null,
-            ) { Text(stringResource(R.string.comic_home_tab_catalog), fontSize = 13.sp) }
-        }
+        )
     }
 }
 
@@ -349,7 +328,7 @@ private fun ComicSearchHeader(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                 cursorBrush = SolidColor(Violet),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { onSubmit() }),

@@ -33,7 +33,7 @@ import com.haise.jiyu.source.interceptor.CloudflareInterceptor
 import com.haise.jiyu.ui.css.CustomCssViewModel
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 
 /**
  * Web zdroje zobrazený UVNITŘ appky (vlastní WebView, ne externí prohlížeč): přihlášení, souhlas nebo jednorázová
@@ -56,7 +56,7 @@ fun SourceWebScreen(
     val customCss by viewModel.customCss.collectAsStateWithLifecycle()
     val currentCss by rememberUpdatedState(customCss)
 
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient).statusBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas().statusBarsPadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -69,7 +69,7 @@ import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.accentSpecFor
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -125,7 +125,7 @@ fun AppearanceSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(com.haise.jiyu.R.string.settings_main_appearance_title), onBack = onBack)
@@ -142,9 +142,9 @@ fun AppearanceSettingsScreen(
                     useGlassStyle, viewModel::setGlassStyle,
                     // testTag: per-page stylove radky nize pouzivaji stejne stringy
                     // (Puvodni/Skleneny), takze instrumented testy musi cilit na
-                    // globalni prepinac pres tag, ne pres text.
+                    // globalni prepinac pres tag, ne pres text. compact/stretchCompact
+                    // parametry ve unified komponente zanikly.
                     Modifier.fillMaxWidth().testTag("global_style_picker"),
-                    compact = true, stretchCompact = true,
                 )
                 Text(
                     stringResource(R.string.app_style_per_page_hint),

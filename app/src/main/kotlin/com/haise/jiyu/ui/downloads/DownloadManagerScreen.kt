@@ -68,7 +68,7 @@ import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.util.ChapterStorage
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -85,15 +85,14 @@ fun DownloadManagerScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showDeleteReadConfirm by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas()) {
 
         // ── Header ───────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(NightBlue, NightBlue.copy(alpha = 0f))))
-                .statusBarsPadding()
+                                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
             IconButton(onClick = onBack) {

@@ -49,7 +49,7 @@ import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.util.report
 import java.io.File
 
@@ -66,7 +66,7 @@ fun MangaQrScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
+            .screenCanvas()
             .statusBarsPadding(),
     ) {
         Column(

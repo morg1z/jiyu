@@ -128,7 +128,7 @@ import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassCard
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
@@ -301,7 +301,7 @@ fun MangaDetailScreen(
             onRefresh = { viewModel.refreshChapters() },
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
             state = pullToRefreshState,
         ) {
@@ -1074,7 +1074,7 @@ fun MangaDetailScreen(
                                 value = chapterFilter,
                                 onValueChange = { viewModel.setChapterFilter(it) },
                                 singleLine = true,
-                                textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                                 decorationBox = { inner ->
                                     Box(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                                         if (chapterFilter.isEmpty()) Text(stringResource(R.string.detail_search_chapter_placeholder), color = TextSecondary, fontSize = 14.sp)

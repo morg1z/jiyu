@@ -104,7 +104,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.settings.StylePages
@@ -167,7 +167,7 @@ fun BrowseScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
+            .screenCanvas()
             .statusBarsPadding()
     ) {
         LazyVerticalGrid(
@@ -181,11 +181,10 @@ fun BrowseScreen(
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier
-                        // Gradient pozadi hlavicky sahá pres sirku obsahoveho sloupce
-                        // (tedy minus 12.dp container padding z kazde strany). Plnohodnotny
-                        // edge-to-edge bleed pres lazy grid constraints neni mozny -
-                        // kontejner meri polozky tesne a negativni padding Compose zakazuje.
-                        .background(Brush.verticalGradient(colors = listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
+                        // Emphasis hlavicky nese centralni ambient glow v screenCanvas -
+                        // per-screen band uvnitr lazy gridu vytvarel vertikalni pruhy po
+                        // stranach (container padding band urezal) a edge-to-edge bleed
+                        // pres lazy constraints nejde (viz komentar u screenCanvas).
                         // Horni padding zde zamerne NENI - nese ho ScreenTitleRow (12.dp pod
                         // stavovou listou, referencni vyska titulku jako Aktivita). Spodni 16.dp
                         // oddeluje hlavicku od mrizky zdroju.
@@ -261,7 +260,7 @@ fun BrowseScreen(
                                         value = sourceNameFilter,
                                         onValueChange = viewModel::setSourceNameFilter,
                                         singleLine = true,
-                                        textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 15.sp),
                                         cursorBrush = SolidColor(Violet),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                         modifier = Modifier.fillMaxWidth(),
@@ -284,8 +283,6 @@ fun BrowseScreen(
                             modifier = Modifier.padding(top = 6.dp),
                             firstIcon = TablerIcons.Book,
                             secondIcon = TablerIcons.Stack,
-                            compact = true,
-                            stretchCompact = true,
                         )
                     }
                 }

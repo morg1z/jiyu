@@ -239,7 +239,9 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
                     keyboardActions = KeyboardActions(onDone = {
                         if (newName.isNotBlank()) { viewModel.createCategory(newName, viewModel.nextColor(categories)); newName = ""; focusManager.clearFocus() }
                     }),
-                    textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                    // Kombinace obou stran merge: typography z centralizovaneho systému (#147)
+                    // a theme-aware barva textu (#155) - v light modu citelna, v dark neutrální.
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GlowViolet, unfocusedBorderColor = GlowViolet.copy(alpha = 0.3f), cursorColor = CyanLight),
                     modifier = Modifier.fillMaxWidth(),
                 )
