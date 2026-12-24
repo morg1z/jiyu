@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -139,6 +140,11 @@ fun AppearanceSettingsScreen(
                 GlassSegments(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
+                    // testTag: per-page stylove radky nize pouzivaji stejne stringy
+                    // (Puvodni/Skleneny), takze instrumented testy musi cilit na
+                    // globalni prepinac pres tag, ne pres text. compact/stretchCompact
+                    // parametry ve unified komponente zanikly.
+                    Modifier.fillMaxWidth().testTag("global_style_picker"),
                 )
                 Text(
                     stringResource(R.string.app_style_per_page_hint),
