@@ -261,7 +261,7 @@ fun BrowseScreen(
                                         value = sourceNameFilter,
                                         onValueChange = viewModel::setSourceNameFilter,
                                         singleLine = true,
-                                        textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 15.sp),
                                         cursorBrush = SolidColor(Violet),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                         modifier = Modifier.fillMaxWidth(),

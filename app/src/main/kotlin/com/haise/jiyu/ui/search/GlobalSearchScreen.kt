@@ -148,7 +148,7 @@ fun GlobalSearchScreen(
                 focusManager.clearFocus()
             }),
             leadingIcon = { Icon(TablerIcons.Search, contentDescription = null, tint = TextSecondary) },
-            textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 15.sp),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = NightBlue,
                 unfocusedContainerColor = NightBlue.copy(alpha = 0.7f),

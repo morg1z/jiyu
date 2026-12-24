@@ -482,7 +482,7 @@ private fun ComicKHomeHeader(
                         value = searchQuery,
                         onValueChange = onQueryChange,
                         singleLine = true,
-                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
                         decorationBox = { inner ->
