@@ -89,7 +89,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.TrendingTitleStyle
 import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -171,7 +171,7 @@ fun ComicKHomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(
-            modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding),
+            modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding),
         ) {
             if (searchActive) {
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

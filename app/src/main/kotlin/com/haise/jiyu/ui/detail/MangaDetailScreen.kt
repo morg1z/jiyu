@@ -128,7 +128,7 @@ import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassCard
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
@@ -301,7 +301,7 @@ fun MangaDetailScreen(
             onRefresh = { viewModel.refreshChapters() },
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
             state = pullToRefreshState,
         ) {

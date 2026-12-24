@@ -101,7 +101,7 @@ import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -199,7 +199,7 @@ fun SourceBrowseScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-    Box(modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding)) {
+    Box(modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding)) {
         // ── Results area ─────────────────────────────────────────────────────
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -427,7 +427,7 @@ private fun SourceBrowseHeader(
     onSetShowLatest: (Boolean) -> Unit,
     showSortToggle: Boolean = true,
 ) {
-    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.background(screenGradient))) {
+    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.screenCanvas())) {
         // ── Top bar ─────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,

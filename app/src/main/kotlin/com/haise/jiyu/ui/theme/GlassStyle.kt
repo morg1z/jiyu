@@ -1,6 +1,10 @@
 package com.haise.jiyu.ui.theme
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -53,6 +57,48 @@ val screenGradient get() = Brush.verticalGradient(
         DeepSpace,
     ),
 )
+
+/**
+ * Centralni platno pozadi obrazovky - screenGradient + pevna ambientni svetla
+ * zona v hornim okraji (za status bar), ktera NAHRAZUJE drivejsi per-screen
+ * gradientni bandy hlavicek (NightBlue -> transparent).
+ *
+ * Proc (audit uzivatele 2026-12 - "dark bars / seams / abrupt transitions"):
+ * bandy vykreslovane uvnitr scrollovaneho obsahu vykazovaly tri nechtene artefakty:
+ *  1. VERTIKALNI PRUHY po stranach - lazy kontejnery meri polozky tesnymi
+ *     constraints a horizontalni contentPadding (12.dp) band urezal, takze po
+ *     stranach prosvitalo jine pozadi (napr. Prochazet).
+ *  2. HORIZONTALNI PRUH nahore - zona status baru se malovala screenGradient
+ *     topem (ScreenGradientTop), zatimco band zacinal az pod nim v NightBlue;
+ *     na jejich rozhrani vznikla tvrda hrana (napr. My List).
+ *  3. BAND JAKO CELEK vypadal jako cizi tmavy pruh nad obsahem.
+ * Negativni bleed pres layout() lazy kontejner orizne zpet a negativni padding
+ * Compose zakazuje - plnohodnotny edge-to-edge band uvnitr scrollu NEJDE udelat.
+ *
+ * Reseni: emphasis hlavicky prenesen do PEVNEHO pozadi - svetla zona je soucast
+ * platna obrazovky, sahá od kraje ke kraji a od horni hrany displeje, takze zadne
+ * okraje nemaji cim vytvaret pruhy. Pri scrollu zustava jako ambientni osvetleni,
+ * coz je standardni chovani gradientovych pozadi. Per-screen bandy se smazaly.
+ */
+@androidx.compose.runtime.Composable
+fun Modifier.screenCanvas(): Modifier {
+    val topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val glowColor = NightBlue
+    val bg = screenGradient
+    return this
+        .background(bg)
+        .drawBehind {
+            val glowHeight = topInset.toPx() + 96.dp.toPx()
+            drawRect(
+                brush = Brush.verticalGradient(
+                    colors = listOf(glowColor, glowColor.copy(alpha = 0f)),
+                    startY = 0f,
+                    endY = glowHeight,
+                ),
+                size = androidx.compose.ui.geometry.Size(size.width, glowHeight),
+            )
+        }
+}
 
 /** Plné pozadí karty (dřív "glass" gradient) */
 val glassGradient get() = if (useGlassStyle) LibraryGlass.panel else Brush.linearGradient(

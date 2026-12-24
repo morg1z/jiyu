@@ -42,7 +42,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 
@@ -84,7 +84,7 @@ fun ComicKSectionScreen(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding)) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             when {
                 loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { JiyuLoadingIndicator() }

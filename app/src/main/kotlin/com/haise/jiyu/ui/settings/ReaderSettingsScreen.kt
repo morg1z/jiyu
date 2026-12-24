@@ -45,7 +45,7 @@ import com.haise.jiyu.translate.SfxTranslationMode
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 
 private val TRANSLATE_LANGUAGES = listOf(
     "Czech"   to "Čeština",
@@ -104,7 +104,7 @@ fun ReaderSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(R.string.settings_main_reader_title), onBack = onBack)

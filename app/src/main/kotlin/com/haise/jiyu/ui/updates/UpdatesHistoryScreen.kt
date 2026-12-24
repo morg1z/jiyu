@@ -37,7 +37,7 @@ import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.settings.StylePages
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Bell
@@ -63,7 +63,7 @@ fun UpdatesHistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
+            .screenCanvas()
             .statusBarsPadding(),
     ) {
         if (useGlassStyle) {
