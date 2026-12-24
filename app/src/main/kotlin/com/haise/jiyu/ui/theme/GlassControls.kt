@@ -280,6 +280,38 @@ internal fun GlassHeading(text: String, modifier: Modifier = Modifier, page: Boo
     }
 }
 
+/**
+ * Jednotny radek titulku obrazovky - referencni metrika je obrazovka Aktivita
+ * (prani uzivatele 2026-12: vsechny nadpisy stranek ve STEJNE vysce jako Aktivita).
+ * Text zacina 12.dp pod spodkem stavove listy v obou stylech; radek nema fixni
+ * vysku, vertikalni padding nese sam titulek, takze se ikony v trailing centrovi
+ * prirozene zarovnaji. Horizontalni odsazeni si drzi volajici (obsahove sloupce
+ * obrazovek se lisi) - sjednocena je pouze vertikala + typografie (24.sp ExtraBold,
+ * glass = GlassHeading/page, klasika = gradient screenTitleStyle). Drive kazda
+ * obrazovka skladala hlavicku rucne (48dp boxy, top paddingy 16/22.dp, offset
+ * hacky) a titulky se pri prepinani tabu viditelne posouvaly.
+ */
+@Composable
+fun ScreenTitleRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (useGlassStyle) {
+            GlassHeading(title, Modifier.weight(1f).padding(vertical = 12.dp), page = true)
+        } else {
+            Text(
+                text = title,
+                style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
+                maxLines = 1,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+            )
+        }
+        trailing()
+    }
+}
+
 internal fun Modifier.glassCard() = if (useGlassStyle) {
     padding(horizontal = 14.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp))
 } else this

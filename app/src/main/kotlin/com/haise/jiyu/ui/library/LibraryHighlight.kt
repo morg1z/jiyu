@@ -93,7 +93,9 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     val active = focused || query.isNotEmpty()
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 22.dp)) {
+    // Jednotna vyska titulku napric appkou (reference Aktivita = 12.dp pod stavovou
+    // listou) - drive 22.dp, takze brand radek sedel viditelne niz nez titulky ostatnich tabu.
+    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 "JIYU",

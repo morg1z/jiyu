@@ -239,10 +239,10 @@ fun MyListScreen(
                 .fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
                 .padding(horizontal = 12.dp)
-                // top = 16.dp - stejne jako HistoryScreen/BrowseScreen hlavicka, drivejsich
-                // 10.dp delalo nadpis viditelne jinak vysoko nez na ostatnich obrazovkach
-                // (nahlaseno uzivatelem).
-                .padding(top = 16.dp, bottom = 8.dp),
+                // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
+                // stavovou listou, jednotna referencni vyska jako Aktivita pres stejne
+                // metriky jako ScreenTitleRow).
+                .padding(bottom = 8.dp),
         ) {
             if (selectionMode) {
                 Row(
@@ -266,17 +266,15 @@ fun MyListScreen(
                     }
                 }
             } else {
-                // Title row
+                // Title row - jednotna vyska titulku napric appkou (reference Aktivita,
+                // sdilena metrika ScreenTitleRow: text zacina 12.dp pod stavovou listou).
+                // Drivejsi offset(y=8) hack zarovnival STRED nadpisu, coz pri jine vysce
+                // radku nikdy nemohlo sedet na zacatek textu - proto titulky pri prepinani
+                // tabu vizualne skakaly.
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    // offset 8 dp: střed nadpisu ve stejné výšce jako u Historie/Aktualizace/Procházet (ty mají
-                    // nadpis vystředěný v 48dp řádku, tady je nad podnadpisem).
                     if (useGlassStyle) GlassHeading(
-                        stringResource(R.string.mylist_title), Modifier.weight(1f).padding(start = 6.dp), page = true,
-                    ) else Column(modifier = Modifier.weight(1f).padding(start = 8.dp).offset(y = 8.dp)) {
-                        // Stejny styl jako HistoryScreen/UpdatesScreen/BrowseScreen titulek
-                        // (titleGradient, 24.sp, letterSpacing 2.sp) - drivejsi 26.sp/plna
-                        // barva bez gradientu delalo nadpis viditelne jinak velky/jinak
-                        // vypadajici nez na ostatnich obrazovkach (nahlaseno uzivatelem).
+                        stringResource(R.string.mylist_title), Modifier.weight(1f).padding(start = 6.dp).padding(vertical = 12.dp), page = true,
+                    ) else Column(modifier = Modifier.weight(1f).padding(start = 8.dp).padding(vertical = 12.dp)) {
                         Text(
                             text = stringResource(R.string.mylist_title),
                             style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
