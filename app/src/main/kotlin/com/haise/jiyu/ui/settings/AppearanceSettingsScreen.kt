@@ -185,6 +185,42 @@ fun AppearanceSettingsScreen(
                 )
                 Spacer(Modifier.height(16.dp))
 
+                // ── Styl spodniho docku (auto/classic/pill, nezavisle na stylu aplikace) ──
+                val dockStyle by viewModel.dockStyle.collectAsStateWithLifecycle()
+                GlassHeading(stringResource(R.string.dock_style_title), Modifier.padding(bottom = 8.dp))
+                Row(
+                    Modifier.fillMaxWidth().selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    listOf(
+                        com.haise.jiyu.settings.DockStyle.AUTO to R.string.dock_style_auto,
+                        com.haise.jiyu.settings.DockStyle.CLASSIC to R.string.dock_style_classic,
+                        com.haise.jiyu.settings.DockStyle.PILL to R.string.dock_style_pill,
+                    ).forEach { (mode, labelRes) ->
+                        val selected = dockStyle == mode
+                        val shape = RoundedCornerShape(12.dp)
+                        Box(
+                            Modifier.weight(1f).glassPanel(shape)
+                                .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setDockStyle(mode) })
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                stringResource(labelRes), color = TextPrimary,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                Text(
+                    stringResource(R.string.dock_style_hint),
+                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+
                 // ── Rozložení zdrojů v Procházet (list/mřížka nezávisle na stylu) ──
                 val browseSourcesLayout by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
                 GlassHeading(stringResource(R.string.browse_layout_title), Modifier.padding(bottom = 8.dp))

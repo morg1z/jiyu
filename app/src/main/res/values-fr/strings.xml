@@ -138,6 +138,11 @@
     <string name="app_style_original">Original</string>
     <string name="app_style_glass">Verre</string>
     <string name="app_style_per_page_hint">Style global par défaut. Le crayon dans l’en-tête d’une page ne change que cette page – modifier ceci unifie tout à nouveau.</string>
+    <string name="dock_style_title">Style du dock</string>
+    <string name="dock_style_auto">Auto (selon le style de l'app)</string>
+    <string name="dock_style_classic">Barre classique</string>
+    <string name="dock_style_pill">Pilule flottante</string>
+    <string name="dock_style_hint">Indépendant du style de l\'app – la pilule fonctionne dans le style d\'origine et la barre classique dans le style verre.</string>
     <string name="app_style_toggle">Changer le style de l’application</string>
     <string name="app_style_pages_title">Style par page</string>
     <string name="app_style_pages_hint">Auto = la page suit le style global. Original/Verre remplace le style de cette page seulement.</string>

@@ -148,6 +148,11 @@
     <string name="app_style_original">Původní</string>
     <string name="app_style_glass">Skleněný</string>
     <string name="app_style_per_page_hint">Globální výchozí styl. Tužka v hlavičce stránky přepíná styl jen té dané stránky – změna zdejší volby vše zase sjednotí.</string>
+    <string name="dock_style_title">Styl docku</string>
+    <string name="dock_style_auto">Auto (podle stylu aplikace)</string>
+    <string name="dock_style_classic">Klasická lišta</string>
+    <string name="dock_style_pill">Plovoucí pilulka</string>
+    <string name="dock_style_hint">Nezávisle na stylu aplikace – pilulka jde i do původního stylu a klasická lišta do skleněného.</string>
     <string name="app_style_toggle">Přepnout styl aplikace</string>
     <string name="app_style_pages_title">Styl jednotlivých stránek</string>
     <string name="app_style_pages_hint">Auto = stránka následuje globální výchozí styl. Původní/Skleněný přepíše styl jen pro danou stránku.</string>
