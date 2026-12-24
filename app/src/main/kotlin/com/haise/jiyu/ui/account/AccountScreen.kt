@@ -85,7 +85,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
@@ -159,7 +159,7 @@ fun AccountScreen(
         )
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Box(modifier = Modifier.fillMaxSize().screenCanvas()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -83,7 +83,7 @@ import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import kotlin.math.roundToInt
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -169,7 +169,7 @@ fun MangaDetailInfoScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {

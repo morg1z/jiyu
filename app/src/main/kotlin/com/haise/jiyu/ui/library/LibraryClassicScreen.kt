@@ -92,7 +92,7 @@ import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.settings.StylePages
@@ -141,7 +141,7 @@ internal fun LibraryClassicContent(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
+            .screenCanvas()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .statusBarsPadding()
             .imePadding(),
@@ -345,7 +345,6 @@ private fun ClassicLibraryHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
             .padding(horizontal = 12.dp)
             // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
             // stavovou listou, jednotna reference Aktivita).

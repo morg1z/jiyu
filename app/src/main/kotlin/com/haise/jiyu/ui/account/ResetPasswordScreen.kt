@@ -55,7 +55,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Eye
@@ -98,7 +98,7 @@ fun ResetPasswordScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Box(modifier = Modifier.fillMaxSize().screenCanvas()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
