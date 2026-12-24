@@ -101,6 +101,11 @@ fun MainScreen(
     // uz vzajemne nevylucuji - viz SettingsKeys.AGGREGATED_MODES). Radek
     // "Zdroje jednotlive" je vzdy dostupny jako navrat ke klasickemu rezimu.
     val aggregatedModes by viewModel.aggregatedModes.collectAsStateWithLifecycle()
+    // Styl docku: auto sleduje GLOBALNI vizualni styl (ne per-page prepisy - dock je
+    // sdileny chrome napric zalozkami a jeho morfovani pri prepinani tabu uzivatel
+    // vnimaval jako bug). classic/pill vynucuje variantu nezavisle na stylu.
+    val dockStyleSetting by viewModel.dockStyle.collectAsStateWithLifecycle()
+    val glassStyleGlobal by viewModel.glassStyleGlobal.collectAsStateWithLifecycle()
     val browseModeRows = listOf(
         BrowseModeRow(AppMode.SOURCES, R.string.settings_sources_mode_sources_title, TablerIcons.World),
     ) + listOf(
@@ -154,41 +159,38 @@ fun MainScreen(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                         .onGloballyPositioned { dockHeightPx = it.size.height },
                 ) {
-                    // Styl docku sleduje styl stranky: glass = redesignovou plovouci pilulku,
-                    // puvodni styl = material NavigationBar jako pred redesignem.
-                    if (!useGlassStyle) ClassicDock(
+                    // Varianta docku: auto = podle GLOBALNIHO stylu aplikace (konstantni
+                    // napric zalozkami), explicitni volba z Vzhledu vzdy vyhraje. Tim je
+                    // pilulka dostupna i v puvodnim stylu a listina i ve sklenenem.
+                    val usePillDock = when (dockStyleSetting) {
+                        com.haise.jiyu.settings.DockStyle.PILL -> true
+                        com.haise.jiyu.settings.DockStyle.CLASSIC -> false
+                        else -> glassStyleGlobal
+                    }
+                    val onDockSelect: (String) -> Unit = { route ->
+                        // A short detour to another tab should not discard an open detail.
+                        val now = System.currentTimeMillis()
+                        if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                        val leftAt = tabLeftAt[route]
+                        activeTabRoute = route
+                        navController.navigate(route) {
+                            popUpTo(Routes.LIBRARY) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                        }
+                    }
+                    if (!usePillDock) ClassicDock(
                         tabs = tabs,
                         selectedRoute = currentTab ?: activeTabRoute,
                         newChaptersCount = newChaptersCount,
                         onBrowseLongClick = { showModeSheet = true },
-                        onSelect = { route ->
-                            val now = System.currentTimeMillis()
-                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
-                            val leftAt = tabLeftAt[route]
-                            activeTabRoute = route
-                            navController.navigate(route) {
-                                popUpTo(Routes.LIBRARY) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
-                            }
-                        },
+                        onSelect = onDockSelect,
                     ) else MainDock(
                         tabs = tabs,
                         selectedRoute = currentTab ?: activeTabRoute,
                         newChaptersCount = newChaptersCount,
                         onBrowseLongClick = { showModeSheet = true },
-                        onSelect = { route ->
-                            // A short detour to another tab should not discard an open detail.
-                            val now = System.currentTimeMillis()
-                            if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
-                            val leftAt = tabLeftAt[route]
-                            activeTabRoute = route
-                            navController.navigate(route) {
-                                popUpTo(Routes.LIBRARY) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
-                            }
-                        },
+                        onSelect = onDockSelect,
                     )
                 }
             }
