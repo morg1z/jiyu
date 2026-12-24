@@ -95,4 +95,61 @@ class AdultSourcesTest {
         assertTrue("věk zůstává potvrzený", settings.isAdult.first())
         assertFalse("ale zdroje jsou schované", settings.showAdultSources.first())
     }
+
+    // ── Tri-state režim (hide/mix/only) ──────────────────────────────────────
+
+    @Test
+    fun `mode defaults to hide on a fresh install`() = runTest {
+        val settings = repository()
+
+        org.junit.Assert.assertEquals(AdultSourceMode.HIDE, settings.adultSourceMode.first())
+    }
+
+    @Test
+    fun `legacy boolean true maps to mix mode`() = runTest {
+        // Instalace z doby před mode klíčem: explicitní true v boolean přepínači = mix.
+        val settings = repository()
+        settings.setShowAdultSources(true)
+        assertTrue(settings.showAdultSources.first())
+        org.junit.Assert.assertEquals(AdultSourceMode.MIX, settings.adultSourceMode.first())
+    }
+
+    @Test
+    fun `explicit only mode is visible in showAdultSources too`() = runTest {
+        // Kompatibilni boolean pohled: ONLY znamena "adult obsah videt" stejne jako MIX
+        // (konzumenti typu ComicK mature filtering se nemusi o rezim starat).
+        val settings = repository()
+
+        settings.setAdultSourceMode(AdultSourceMode.ONLY)
+
+        assertTrue(settings.showAdultSources.first())
+        org.junit.Assert.assertEquals(AdultSourceMode.ONLY, settings.adultSourceMode.first())
+    }
+
+    @Test
+    fun `revoking age confirmation beats an explicit only mode`() = runTest {
+        // Hrana odvozovani: mode klic ma prednost pred booleanem, takze kdyby
+        // setAdultConfirmed nepsal i mode, odvolani veku by pri ONLY rezimu
+        // nechalo adult zdroje viditelne.
+        val settings = repository()
+        settings.setAdultSourceMode(AdultSourceMode.ONLY)
+
+        settings.setAdultConfirmed(false)
+
+        assertFalse(settings.showAdultSources.first())
+        org.junit.Assert.assertEquals(AdultSourceMode.HIDE, settings.adultSourceMode.first())
+    }
+
+    @Test
+    fun `legacy boolean writes map onto the mode`() = runTest {
+        // Stary zapisovy kanal (prepinace na jinych obrazovkach) se preklada na rezim,
+        // aby se UI nemohlo rozsynchronizovat.
+        val settings = repository()
+
+        settings.setShowAdultSources(true)
+        org.junit.Assert.assertEquals(AdultSourceMode.MIX, settings.adultSourceMode.first())
+
+        settings.setShowAdultSources(false)
+        org.junit.Assert.assertEquals(AdultSourceMode.HIDE, settings.adultSourceMode.first())
+    }
 }

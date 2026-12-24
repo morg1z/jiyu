@@ -187,8 +187,12 @@
     <string name="settings_sources_mangadex_lang_title">MangaDex – jazyk kapitol</string>
     <string name="settings_sources_mangadex_lang_desc">Ve kterém jazyce MangaDex vypisuje přeložené kapitoly. Nesouvisí se zdrojovým jazykem OCR překladu.</string>
     <string name="settings_sources_adult_section_title">Zdroje 18+</string>
-    <string name="settings_sources_adult_toggle_title">Zobrazovat adult zdroje</string>
-    <string name="settings_sources_adult_toggle_desc">Vypnutím zmizí zdroje s 18+ obsahem z Procházet a hledání (už přidaná manga z nich zůstane čitelná)</string>
+    <string name="settings_sources_adult_mode_hide">Skrýt 18+ zdroje</string>
+    <string name="settings_sources_adult_mode_hide_desc">Zdroje s 18+ obsahem zmizí z Procházet a hledání (už přidaná manga zůstane čitelná)</string>
+    <string name="settings_sources_adult_mode_mix">Zobrazovat i 18+ zdroje</string>
+    <string name="settings_sources_adult_mode_mix_desc">Zdroje 18+ jsou zamíchané mezi ostatními v Procházet a hledání</string>
+    <string name="settings_sources_adult_mode_only">Pouze 18+ zdroje</string>
+    <string name="settings_sources_adult_mode_only_desc">Procházet a hledání zobrazí jen zdroje s 18+ obsahem</string>
     <string name="settings_sources_mode_section_title">Režim appky</string>
     <string name="settings_sources_mode_toggle_title">ComicK agregovaný režim</string>
     <string name="settings_sources_mode_toggle_desc">Místo výběru ze všech zdrojů appka nabídne jen ComicK jako katalog - u titulu i kapitol uvidíš překladatelské skupiny přesně jako na ComicK. Čtení kapitol přes tenhle režim zatím nefunguje, přidává se postupně.</string>
