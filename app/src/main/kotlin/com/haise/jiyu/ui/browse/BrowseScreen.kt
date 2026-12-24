@@ -512,8 +512,18 @@ private fun SourceIcon(source: MangaSource, size: Dp, cornerRadius: Dp, fontSize
             Text(text = initials.ifBlank { "?" }, color = accent, fontSize = fontSize, fontWeight = FontWeight.Bold)
         }
         if (homepage != null && attempt < 2) {
+            // AlphaTrim: favicony webu byvaji exporty loga s obsahem jen v casti
+            // canvasu (cocomic) - bez oriznuti pruhlednych okraju nesedi v ikone
+            // na stred (uzivatelsky nalez).
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val request = remember(attempt, homepage) {
+                coil.request.ImageRequest.Builder(context)
+                    .data(if (attempt == 0) faviconUrlFor(homepage) else faviconFallbackUrlFor(homepage))
+                    .transformations(com.haise.jiyu.ui.components.AlphaTrimTransformation())
+                    .build()
+            }
             AsyncImage(
-                model = if (attempt == 0) faviconUrlFor(homepage) else faviconFallbackUrlFor(homepage),
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
