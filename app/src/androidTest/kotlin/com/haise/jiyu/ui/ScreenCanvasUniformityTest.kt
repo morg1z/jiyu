@@ -1,0 +1,160 @@
+package com.haise.jiyu.ui
+
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
+import com.haise.jiyu.MainActivity
+import com.haise.jiyu.R
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Regresní stráž pozadí obrazovek ("black bars / seams" se uživately vracely 3x).
+ *
+ * Co hlídá a proč:
+ *  1. ŽÁDNÉ HORIZONTÁLNÍ ŠVY v margin zónách. Karty/obsah mají horizontální odsazení,
+ *     takže úzký sloupec u levého okraje (x < 2 % šířky) obsah NIKDY nevyplní - je tam
+ *     čisté platno. Jakýkoli per-screen band/scrim/gradient sahající od kraje ke kraji
+ *     se v něm projeví jako skok jasu mezi sousedními řádky. Plynulý vertikální gradient
+ *     screenCanvas skoky nedělá (drift ~1/765 na řádek), tvrdý šev ano.
+ *  2. JEDNOTNÉ PLÁTNO NAPŘÍČ TABY. Všechny hlavní taby musí sdílet stejný canvas
+ *     profil - když si některá obrazovka začne malovat vlastní pozadí (stalo se:
+ *     LibraryScreen měl vlastní LibraryGlass gradient), jas marginů se při přepnutí
+ *     tabu změní a uživatel to vnímá jako "pruh se vrátil".
+ *
+ * Dock zóna (spodních ~13 % výšky) se z měření vynechává - plovoucí dock je legitimní
+ * prvek sahající do marginů. Reader a onboarding se záměrně netestují (jiný režim pozadí).
+ */
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+class ScreenCanvasUniformityTest {
+
+    @get:Rule(order = 0)
+    val permissionRule: GrantPermissionRule =
+        GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+
+    @get:Rule(order = 1)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 2)
+    val onboardingRule = OnboardingCompletedRule()
+
+    @get:Rule(order = 3)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun setUp() = hiltRule.inject()
+
+    private fun text(resId: Int): String = composeRule.activity.getString(resId)
+
+    private data class ScanResult(
+        val jumps: List<Pair<Int, Int>>, // (y, delta) tvrdých švů v marginu
+        val profile: Map<Double, Int>,   // relativní y (0-1) -> jas marginu
+    )
+
+    /** Jas (součet RGB) margin sloupce v řádce - průměr přes několik sub-pixel vzorků. */
+    private fun scan(tabLabel: String): ScanResult {
+        val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+        val w = bitmap.width
+        val h = bitmap.height
+        val xs = listOf(
+            (w * 0.004f).toInt().coerceAtLeast(1),
+            (w * 0.010f).toInt().coerceAtLeast(2),
+            (w * 0.016f).toInt().coerceAtLeast(3),
+        )
+        fun marginLum(y: Int): Int {
+            var sum = 0
+            for (x in xs) {
+                val c = bitmap.getPixel(x, y)
+                sum += ((c shr 16) and 0xFF) + ((c shr 8) and 0xFF) + (c and 0xFF)
+            }
+            return sum / xs.size
+        }
+        val dockZoneStart = (h * 0.87f).toInt()
+        val jumps = mutableListOf<Pair<Int, Int>>()
+        var prev = marginLum(0)
+        var y = 2
+        while (y < dockZoneStart) {
+            val v = marginLum(y)
+            if (kotlin.math.abs(v - prev) > 18) {
+                jumps.add(y to v - prev)
+            }
+            prev = v
+            y += 2
+        }
+        val profile = linkedMapOf<Double, Int>()
+        for (frac in listOf(0.02, 0.2, 0.5, 0.8)) {
+            profile[frac] = marginLum((h * frac).toInt())
+        }
+        return ScanResult(jumps, profile)
+    }
+
+    private fun openTab(labelRes: Int) {
+        composeRule.onNodeWithText(text(labelRes)).performClick()
+        composeRule.waitForIdle()
+        // animace přechodu + případný doscroll - počkat na ustálení
+        Thread.sleep(700)
+        composeRule.waitForIdle()
+    }
+
+    private val tabResolvers = listOf(
+        R.string.main_screen_tab_library,
+        R.string.main_screen_tab_list,
+        R.string.main_screen_tab_browse,
+        R.string.main_screen_tab_updates,
+        R.string.main_screen_tab_settings,
+    )
+
+    @Test
+    fun marginsHaveNoHorizontalSeamsOnMainTabs() {
+        val failures = StringBuilder()
+        for (tabRes in tabResolvers) {
+            openTab(tabRes)
+            val scan = scan(text(tabRes))
+            if (scan.jumps.isNotEmpty()) {
+                failures.append(text(tabRes)).append(": seams at ")
+                    .append(scan.jumps.take(4).joinToString { "y=${it.first}(d${it.second})" })
+                    .append("; ")
+            }
+        }
+        assertTrue(
+            "horizontal seam artifacts in screen margins: $failures",
+            failures.isEmpty(),
+        )
+    }
+
+    @Test
+    fun mainTabsShareUniformCanvasProfile() {
+        val profiles = mutableMapOf<String, Map<Double, Int>>()
+        for (tabRes in tabResolvers) {
+            openTab(tabRes)
+            profiles[text(tabRes)] = scan(text(tabRes)).profile
+        }
+        val failures = StringBuilder()
+        for (frac in listOf(0.02, 0.2, 0.5, 0.8)) {
+            val values = profiles.map { it.key to (it.value[frac] ?: 0) }
+            val min = values.minOf { it.second }
+            val max = values.maxOf { it.second }
+            if (max - min > 10) {
+                failures.append("y=$frac spread ${max - min} (")
+                    .append(values.joinToString { "${it.first}=${it.second}" })
+                    .append("); ")
+            }
+        }
+        assertTrue(
+            "main tabs diverge in canvas background profile: $failures",
+            failures.isEmpty(),
+        )
+    }
+}

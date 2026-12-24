@@ -80,11 +80,14 @@ import android.net.Uri
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -125,6 +128,7 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
+import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassCard
@@ -312,18 +316,31 @@ fun MangaDetailScreen(
             val altTitles = remember(manga?.alternateTitles) { deserializeAltTitles(manga?.alternateTitles) }
             val scroll = rememberLazyListState()
             if (useGlassStyle && !manga?.coverUrl.isNullOrBlank()) {
+                // Alpha-maska misto barevneho scrimu: cely backdrop (obrazek i dimming) se
+                // ke spodni hrane progresivne rusi (DstIn), takze prechazi do platna pod
+                // sebou bez ohledu na jeho barvu. Drivejsi scrim koncici plnou barvou
+                // LibraryGlass.canvas vytvarel v 240.dp tonalni hranu, protoze se barva
+                // neslysala s lokalni barvou screenGradient/glow v te vysce (hlavne v
+                // classic rezimu, kde se canvas tonalne lisi od LibraryGlass).
                 Box(Modifier.fillMaxWidth().height(240.dp).graphicsLayer {
                     alpha = if (scroll.firstVisibleItemIndex > 0) 0f
                     else (1f - scroll.firstVisibleItemScrollOffset / 80.dp.toPx()).coerceIn(0f, 1f)
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }.drawWithContent {
+                    drawContent()
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            0f to Color.Black, 0.62f to Color.Black, 1f to Color.Transparent,
+                        ),
+                        blendMode = BlendMode.DstIn,
+                    )
                 }) {
                     AsyncImage(
                         model = manga?.coverUrl, contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().blur(28.dp),
                     )
-                    Spacer(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                        listOf(LibraryGlass.canvas.copy(.65f), LibraryGlass.canvas),
-                    )))
+                    Spacer(Modifier.fillMaxSize().background(DeepSpace.copy(alpha = 0.65f)))
                 }
             }
             LazyColumn(
