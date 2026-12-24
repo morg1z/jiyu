@@ -58,7 +58,7 @@ import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Plus
 import compose.icons.tablericons.Trash
@@ -80,7 +80,7 @@ fun SourcesSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(R.string.settings_main_sources_title), onBack = onBack)

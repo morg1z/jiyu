@@ -48,7 +48,7 @@ import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.ChevronRight
@@ -109,7 +109,7 @@ fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding)
                 // Hlavicka je uvnitr scrollu, takze odsazeni stavove listy musi drzet obal -
                 // jinak s ni odscroluje pryc a obsah vjede pod listu.

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -86,7 +87,7 @@ import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.choiceShape
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
@@ -174,7 +175,7 @@ fun ComicKBrowseScreen(
                         value = query,
                         onValueChange = { viewModel.setQuery(it) },
                         singleLine = true,
-                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             viewModel.search()
@@ -217,7 +218,7 @@ fun ComicKBrowseScreen(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding)) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             when {
                 showHistory -> LazyColumn(
@@ -628,7 +629,7 @@ private fun SheetNumberField(value: String, onValueChange: (String) -> Unit, mod
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
         )

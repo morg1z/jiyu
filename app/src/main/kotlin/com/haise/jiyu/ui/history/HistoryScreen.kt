@@ -64,7 +64,7 @@ import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import androidx.compose.foundation.layout.navigationBarsPadding
 import java.text.SimpleDateFormat
@@ -88,7 +88,7 @@ fun HistoryScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (embedded) Modifier else Modifier.background(screenGradient).statusBarsPadding()),
+            .then(if (embedded) Modifier else Modifier.screenCanvas().statusBarsPadding()),
     ) {
         // Hlavicka je lambda, protoze se vklada DOVNITR scrollovaneho obsahu - jinak zustava
         // viset nahore a obsah jezdi pod ni. statusBarsPadding je proto na obalu vys: na
@@ -98,9 +98,6 @@ fun HistoryScreen(
         if (!useGlassStyle || !embedded) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(
-                    Brush.verticalGradient(listOf(NightBlue, Color.Transparent))
-                )
                 .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -135,7 +132,7 @@ fun HistoryScreen(
                 onValueChange = { viewModel.setSearchQuery(it) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                 cursorBrush = SolidColor(Violet),
                 decorationBox = { inner ->
                     if (searchQuery.isEmpty()) Text(stringResource(R.string.history_search_placeholder), color = TextSecondary, fontSize = 14.sp)
