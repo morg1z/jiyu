@@ -138,6 +138,11 @@
     <string name="app_style_original">Original</string>
     <string name="app_style_glass">Cristal</string>
     <string name="app_style_per_page_hint">Estilo global predeterminado. El lápiz en el encabezado de una página cambia solo esa página – cambiar esto lo unifica todo de nuevo.</string>
+    <string name="dock_style_title">Estilo del dock</string>
+    <string name="dock_style_auto">Auto (según el estilo de la app)</string>
+    <string name="dock_style_classic">Barra clásica</string>
+    <string name="dock_style_pill">Píldora flotante</string>
+    <string name="dock_style_hint">Independiente del estilo de la app: la píldora funciona en el estilo original y la barra clásica en glass.</string>
     <string name="app_style_toggle">Cambiar estilo de la aplicación</string>
     <string name="app_style_pages_title">Estilo de cada página</string>
     <string name="app_style_pages_hint">Auto = la página sigue el estilo global. Original/Cristal anula el estilo solo de esa página.</string>

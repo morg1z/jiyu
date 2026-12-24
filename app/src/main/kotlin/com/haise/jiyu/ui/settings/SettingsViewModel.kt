@@ -903,6 +903,12 @@ class SettingsViewModel @Inject constructor(
 
     fun setGlassStyle(enabled: Boolean) = viewModelScope.launch { settings.setGlassStyle(enabled) }
 
+    // ── Styl spodniho docku (auto/classic/pill) ──────────────────────────────
+    val dockStyle: StateFlow<String> = settings.dockStyle
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.DockStyle.AUTO)
+
+    fun setDockStyle(style: String) = viewModelScope.launch { settings.setDockStyle(style) }
+
     // ── Per-page přepisy vizuálního stylu (Styl stránek ve Vzhledu) ─────────
     val glassPageOverrides: StateFlow<Map<String, Boolean>> = settings.glassPageOverrides
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())

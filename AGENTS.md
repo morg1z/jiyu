@@ -644,3 +644,21 @@ s `thought_level: "xhigh"` (extra effort).
   bez session nedalo rozklíčovat).
 - adb pull kazí mtime — capture soubory řadit podle timestampu v názvu.
 - Test kapitola: Chainsaw Man ch.5 "The Way to Feel Breasts" (20 str., různorodé).
+- **connectedAndroidTest ODINSTALUJE appku včetně dat** (zažito 2026-12-24 — ztráta
+  daily-driver debug buildu na telefonu): po doběhnutí instrumented testů Gradle
+  odinstaluje application i test APK. Před spuštěním testů na telefonu, který user
+  reálně používá, buď zálohovat (Zálohovat a obnovit → JSON do /sdcard/Documents),
+  nebo hned po testech `./gradlew installDebug` + případný restore. Alternativa:
+  testovat na emulátoru.
+- **CF interaktivní pipeline po opravě (2026-12-24, device-verified)**: u
+  `cType: 'interactive'` Turnstile výzvy `onPageFinished` často NIKDY nenastane
+  (challenge stránka drží nedokončené subresourcy), proto poll smyčky ve VŠECH
+  solverech (silent, dialog auto-tap, viditelný dialog) běží časově od loadUrl,
+  ne z pageFinished. Auto-tap kotva = první spatření turnstile iframu v DOM.
+  Viditelný fallback dialog se ukáže až po nezdařeném auto-tapu a dokončuje se
+  dvěma signály: cf_clearance cookie, nebo stabilní stav stránky "ok" (reálný
+  obsah — japscan servíruje výzvu jen probabilisticky, přímá WebView navigace
+  často projde). Bridge timeout je 90s (user-paced manuální fáze; 25s z éry
+  auto-only řešení utlumovalo dialog ~7s po zobrazení). Zbylá limitace: stuck
+  45KB "Okamžik…" varianta (degradovaná IP reputace po hammeringu) nejde vyřešit
+  ani manuálně — checkbox se nerenderuje responsivně; workaround je jiná síť/čas.

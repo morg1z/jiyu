@@ -26,6 +26,15 @@ class MainViewModel @Inject constructor(
     val appMode: StateFlow<String> = settings.appMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppMode.SOURCES)
 
+    /** Styl spodniho docku (auto/classic/pill) - nezavisly na vizualnim stylu stranek. */
+    val dockStyle: StateFlow<String> = settings.dockStyle
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.haise.jiyu.settings.DockStyle.AUTO)
+
+    /** Globalni vizualni styl - dock ho sleduje v rezimu auto (ne per-page prepisy,
+     * dock je sdileny chrome a nema se pri prepinani zalozek morfovat). */
+    val glassStyleGlobal: StateFlow<Boolean> = settings.glassStyle
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
+
     /** Povolene agregovane rezimy - long-press sheet nabizi jen z nich (+ Zdroje). */
     val aggregatedModes: StateFlow<Set<String>> = settings.aggregatedModes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())

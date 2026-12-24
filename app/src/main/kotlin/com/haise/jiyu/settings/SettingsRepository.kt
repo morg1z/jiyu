@@ -112,6 +112,10 @@ object SettingsKeys {
     val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
     val BROWSE_SOURCES_LAYOUT  = stringPreferencesKey("browse_sources_layout")
     val GLASS_STYLE            = booleanPreferencesKey("glass_style")
+    /** Styl spodniho docku: "auto" (sleduje styl stranky - vychozi), "classic" (vzdy
+     * material lista), "pill" (vzdy plovouci pilulka) - volba je nezavisla na vizualnim
+     * stylu stranek, uzivatel muze kombinovat (napr. pill dock v puvodnim stylu). */
+    val DOCK_STYLE             = stringPreferencesKey("dock_style")
     /** Per-page prepis stylu stranky (tužka v hlavičce) - klic "glass_page_<page>", viz StylePages. */
     fun glassPageKey(page: String) = booleanPreferencesKey("glass_page_$page")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
@@ -454,6 +458,12 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
 
     val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
+
+    /** Styl docku - viz SettingsKeys.DOCK_STYLE. Vychozi "auto" = sleduje styl stranky. */
+    val dockStyle: Flow<String> = dataStore.data.map { it[SettingsKeys.DOCK_STYLE] ?: DockStyle.AUTO }
+
+    suspend fun setDockStyle(style: String) =
+        dataStore.edit { it[SettingsKeys.DOCK_STYLE] = style }
 
     /**
      * Globální výchozí styl aplikace. Zápis je zároveň "sjednotit vše" - ruší per-page
@@ -1288,4 +1298,14 @@ object AdultSourceMode {
     const val MIX = "mix"
     /** Zobrazuji se POUZE adult zdroje. */
     const val ONLY = "only"
+}
+
+/** Hodnoty stylu spodniho docku - viz SettingsKeys.DOCK_STYLE. */
+object DockStyle {
+    /** Sleduje vizualni styl stranky (glass = pill, puvodni = classic) - dosavadni chovani. */
+    const val AUTO = "auto"
+    /** Vzdy material lista bez ohledu na styl stranky. */
+    const val CLASSIC = "classic"
+    /** Vzdy plovouci pilulka bez ohledu na styl stranky. */
+    const val PILL = "pill"
 }

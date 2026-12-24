@@ -141,6 +141,11 @@
     <string name="app_style_original">Original</string>
     <string name="app_style_glass">Glass</string>
     <string name="app_style_per_page_hint">Global default style. The pencil in a page header restyles just that page – changing this unifies everything again.</string>
+    <string name="dock_style_title">Dock style</string>
+    <string name="dock_style_auto">Auto (follows app style)</string>
+    <string name="dock_style_classic">Classic bar</string>
+    <string name="dock_style_pill">Floating pill</string>
+    <string name="dock_style_hint">Independent of the app style – the pill works in the original style and the classic bar in glass.</string>
     <string name="app_style_toggle">Switch app style</string>
     <string name="app_style_pages_title">Per-page style</string>
     <string name="app_style_pages_hint">Auto = the page follows the global default. Original/Glass overrides the style of just that page.</string>
