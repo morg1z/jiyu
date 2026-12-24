@@ -105,6 +105,11 @@ class NhentaiSource @Inject constructor(
         else JSONObject(body)
     }
 
+    /** nhentai query syntax `artist:"..."` - stejny jako tag:slug, jen jiny namespace.
+     * Uvozovky kvuli vice-slovnym jmenum ("laliberte" x "shiba x inu"). */
+    override fun authorSearchQuery(author: String): String =
+        "artist:\"${author.trim().replace("\"", "")}\""
+
     /** Listing (popular/search) - jen ploche pole, bez plnych tag objektu. */
     private fun listItemToSManga(obj: JSONObject): SManga {
         val thumb = obj.optString("thumbnail").ifBlank { null }

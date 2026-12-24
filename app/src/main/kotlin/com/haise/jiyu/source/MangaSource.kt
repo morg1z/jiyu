@@ -236,6 +236,14 @@ interface MangaSource {
      * ne automaticky při načtení zdroje. Výchozí = prázdný seznam. */
     suspend fun getAvailableTags(): List<FilterTag> = emptyList()
 
+    /**
+     * Dotaz, kterým zdroj vyhledá všechny tituly daného autora (Kotatsu-style
+     * klikací autor v detailu). `null` = zdroj hledání podle autora neumí a
+     * autor v detailu zůstane neklikací plain text. Implementace typicky vrací
+     * query-string pro [search] ve zdrojovém syntaxu (nhentai: `artist:"..."`).
+     */
+    open fun authorSearchQuery(author: String): String? = null
+
     /** Fulltextové hledání podle názvu. */
     suspend fun search(query: String, page: Int = 1, filter: MangaFilter = MangaFilter()): List<SManga>
 

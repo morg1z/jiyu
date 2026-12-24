@@ -166,4 +166,44 @@ class NhentaiSourceTest {
 
         assertTrue(failingSource.getPopular(1).isEmpty())
     }
+
+    // ── Kotatsu-style klikací autor / tag deeplinking ───────────────────────
+
+    @Test
+    fun `author search query uses nhentai artist syntax with quotes`() {
+        // Detail klik předává autorovo jméno; zdroj ho překládá do vlastního
+        // query syntaxu. Uvozovky jsou povinné u víceslovných jmen.
+        assertEquals("artist:\"laliberte\"", source.authorSearchQuery("laliberte"))
+        assertEquals("artist:\"shiba x inu\"", source.authorSearchQuery(" shiba x inu "))
+    }
+
+    @Test
+    fun `author query reaches the api as artist search`() = runTest {
+        // End-to-end kontrakt: search s authorSearchQuery dotazem musí na API
+        // poslat artist: syntaxi (enkódovanou), ne holé jméno.
+        val query = source.authorSearchQuery("laliberte")!!
+        source.search(query)
+
+        val recorded = server.takeRequest()
+        val path = recorded.path.orEmpty()
+        assertTrue("hledání jde na /api/v2/search, bylo: $path", path.startsWith("/api/v2/search"))
+        assertTrue(
+            "query nese artist: token (enkódovaný), bylo: $path",
+            path.contains("artist%3A%22laliberte%22") || path.contains("artist%3A%2522laliberte%2522"),
+        )
+    }
+
+    @Test
+    fun `tag taxonomy labels match detail genre labels`() = runTest {
+        // Kontrakt, na kterém stojí tag deeplinking z detailu: getAvailableTags()
+        // label je display name ("big breasts") - přesně ten, co detail parsuje
+        // z tag objektů. Kdyby se formát labelu změnil (prefixy, slugy), klik
+        // na tag v detailu přestane taxonomii trefovat a tenhle test chytí drift.
+        val tags = source.getAvailableTags()
+        val bigBreasts = tags.firstOrNull { it.id == "tag:big-breasts" }
+        assertTrue("tag:big-breasts chybí v taxonomii", bigBreasts != null)
+        assertEquals("big breasts", bigBreasts!!.label)
+        // id je zároveň hotový query token - filtr ho slepuje přímo do query
+        assertTrue(bigBreasts.id.startsWith("tag:"))
+    }
 }

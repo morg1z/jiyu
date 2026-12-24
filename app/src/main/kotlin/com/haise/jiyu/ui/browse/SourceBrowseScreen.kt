@@ -145,6 +145,12 @@ fun SourceBrowseScreen(
     var knownTags by remember(source?.id) { mutableStateOf<List<FilterTag>?>(null) }
     // rememberSaveable - rotace by jinak smazala rozpsany dotaz (audit).
     var query by rememberSaveable { mutableStateOf("") }
+    // Deeplink z detailu (autor/tag fallback) - dotaz dorazi az z korutiny viewmodelu,
+    // proto stateflow + sync do pole, kdyz je pole zatim prazdne.
+    val prefilledQuery by viewModel.prefilledQuery.collectAsStateWithLifecycle()
+    LaunchedEffect(prefilledQuery) {
+        if (!prefilledQuery.isNullOrBlank() && query.isBlank()) query = prefilledQuery!!
+    }
     val listState = rememberLazyGridState()
     var showFilterSheet by remember { mutableStateOf(false) }
     // Picker otevreny primo z horizontalni tag listy (ne z filter sheetu) - Apply

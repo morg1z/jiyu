@@ -118,9 +118,12 @@ private fun DetailSubScreenHeader(title: String, onBack: () -> Unit) {
 fun MangaDetailInfoScreen(
     onBack: () -> Unit,
     onOpenManga: (String) -> Unit = {},
+    onOpenTag: (sourceId: String, tag: String) -> Unit = { _, _ -> },
+    onOpenAuthor: (sourceId: String, author: String) -> Unit = { _, _ -> },
     viewModel: MangaDetailViewModel = hiltViewModel(),
 ) {
     val manga            by viewModel.manga.collectAsStateWithLifecycle()
+    val authorBrowseSupported by viewModel.authorBrowseSupported.collectAsStateWithLifecycle()
     val relatedManga     by viewModel.relatedManga.collectAsStateWithLifecycle()
     val allCategories    by viewModel.allCategories.collectAsStateWithLifecycle()
     val categoryIds      by viewModel.mangaCategoryIds.collectAsStateWithLifecycle()
@@ -190,7 +193,15 @@ fun MangaDetailInfoScreen(
                                 if (m.author != null) {
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 4.dp)) {
                                         Text(stringResource(R.string.detail_info_author_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.width(56.dp))
-                                        Text(m.author, color = TextPrimary, fontSize = 13.sp)
+                                        // Kotatsu-style klikací autor - jen když zdroj umí author
+                                        // search (viz MangaSource.authorSearchQuery).
+                                        val authorClickable = authorBrowseSupported
+                                        Text(
+                                            m.author,
+                                            color = if (authorClickable) Violet else TextPrimary,
+                                            fontSize = 13.sp,
+                                            modifier = Modifier.then(if (authorClickable) Modifier.clickable { onOpenAuthor(m.sourceId, m.author) } else Modifier),
+                                        )
                                     }
                                 }
                                 if (m.artist != null && m.artist != m.author) {
@@ -216,6 +227,7 @@ fun MangaDetailInfoScreen(
                                                         .clip(RoundedCornerShape(50))
                                                         .background(Violet.copy(alpha = 0.15f))
                                                         .border(1.dp, Violet.copy(alpha = 0.4f), RoundedCornerShape(50))
+                                                        .clickable { onOpenTag(m.sourceId, genre.trim()) }
                                                         .padding(horizontal = 10.dp, vertical = 3.dp),
                                                 ) {
                                                     Text(genre.trim(), color = Violet, fontSize = 11.sp)

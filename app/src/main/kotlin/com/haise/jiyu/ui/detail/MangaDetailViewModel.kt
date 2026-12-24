@@ -231,6 +231,15 @@ class MangaDetailViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     /** Čitelný název libovolného zdroje - pro řádky alternativních vydání. */
+    /** Umí zdroj aktualni mangy server-side vyhledat tituly autora? Rizid klikatelnost
+     * autora v detailu/info sheetu - bez capability by klik dal jen zmateny fulltext. */
+    val authorBrowseSupported: StateFlow<Boolean> = manga
+        .map { m ->
+            val author = m?.author?.takeIf { it.isNotBlank() } ?: return@map false
+            sourceManager.getByIdSync(m!!.sourceId)?.authorSearchQuery(author) != null
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun sourceDisplayName(sourceId: String): String = sourceManager.getByIdSync(sourceId)?.name ?: sourceId
 
     // Galerie vsech historickych obalek - jen ComicK (viz ComicKSource.getCoverGallery
