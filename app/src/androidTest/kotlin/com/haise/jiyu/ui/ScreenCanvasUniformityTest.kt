@@ -1,6 +1,9 @@
 package com.haise.jiyu.ui
 
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -91,12 +94,24 @@ class ScreenCanvasUniformityTest {
 
     /** Jas (součet RGB) margin sloupce v řádce - průměr přes několik sub-pixel vzorků. */
     private fun scan(tabLabel: String): ScanResult {
-        // UiAutomation.takeScreenshot misto compose captureToImage: na emulatoru existuji
-        // dva root nody (jiná window struktura nez na telefonu) a captureToImage na onRoot()
-        // selže s "expected exactly 1 node". Framebuffer je navíc vernejsi tomu, co uzivatel
-        // skutecne vidi. API 30+, minSdk je 33.
-        val bitmap = androidx.test.platform.app.InstrumentationRegistry
-            .getInstrumentation().uiAutomation.takeScreenshot()
+        // Capture hlavniho compose okna (ne framebufferu!): framebuffer systemoveho
+        // screenshotu obsahuje SYSTEM overlaye (immersive-mode "Got it" hint na cerstvych
+        // zarizenich, status bar glyphs) i app dialogy (CF challenge) - vsechno cizi pixely
+        // nezavisle na canvasu, ktere test znehodnoti. Compose Popup/Dialog okna jsou
+        // separatni windowy, takze capture hlavniho okna je cisty: jen app canvas.
+        // Rootu je typicky vic (popup windowy) - vybere se nejvetsi (fullscreen hlavni).
+        val interactions = composeRule.onAllNodes(isRoot())
+        val nodes = interactions.fetchSemanticsNodes()
+        var bestIdx = 0
+        var bestArea = 0f
+        nodes.forEachIndexed { i, n ->
+            val area = n.boundsInRoot.width * n.boundsInRoot.height
+            if (area > bestArea) {
+                bestArea = area
+                bestIdx = i
+            }
+        }
+        val bitmap = interactions[bestIdx].captureToImage().asAndroidBitmap()
 
         val w = bitmap.width
         val h = bitmap.height
