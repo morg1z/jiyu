@@ -18,6 +18,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -27,6 +29,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.haise.jiyu.ui.theme.LocalDockClearance
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -132,12 +137,23 @@ fun MainScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+            // Vyska docku se meri na jeho overlay obalu a publikuje pres LocalDockClearance -
+            // scrollovaci kontejnery tak misto hardcoded "96dp + navBottom" kopii pouzivaji
+            // skutecnou vysku prave viditelne varianty docku (viz DockAware.kt).
+            var dockHeightPx by remember { mutableIntStateOf(0) }
+            val dockClearance = with(LocalDensity.current) {
+                if (showNavBar) dockHeightPx.toDp() else 0.dp
+            }
+            CompositionLocalProvider(LocalDockClearance provides dockClearance) {
+                JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+            }
             // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
             // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
-            // Scrollovaci seznamy si proto same drzi spodni contentPadding (96dp + navBottom).
             if (showNavBar) {
-                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .onGloballyPositioned { dockHeightPx = it.size.height },
+                ) {
                     // Styl docku sleduje styl stranky: glass = redesignovou plovouci pilulku,
                     // puvodni styl = material NavigationBar jako pred redesignem.
                     if (!useGlassStyle) ClassicDock(

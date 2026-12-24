@@ -77,6 +77,7 @@ import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
@@ -177,7 +178,7 @@ fun MangaDetailInfoScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = navBottom + 24.dp),
+                    contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
                 ) {
 
                     // ── INFO ──────────────────────────────────────────────────

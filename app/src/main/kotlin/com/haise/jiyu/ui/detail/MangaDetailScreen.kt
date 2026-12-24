@@ -116,6 +116,7 @@ import kotlin.math.roundToInt
 import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.comick.ComicKComment
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
@@ -325,7 +326,7 @@ fun MangaDetailScreen(
             LazyColumn(
                 state = scroll,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 96.dp + navBottom),
+                contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
             ) {
 
                 // ── Top bar (zpět, detaily, sdílet, QR, knihovna) ──────────────

@@ -86,6 +86,7 @@ import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
@@ -172,7 +173,7 @@ fun BrowseScreen(
     ) {
         LazyVerticalGrid(
             columns = if (effectiveListLayout) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),

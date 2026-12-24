@@ -7,6 +7,8 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -76,6 +78,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -96,9 +99,11 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
@@ -210,7 +215,7 @@ fun SourceBrowseScreen(
         // cimz ztratil fokus a klavesnice se zavrela uprostred psani (hlaseny bug).
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 110.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
@@ -232,7 +237,9 @@ fun SourceBrowseScreen(
                 ) {
                     Column {
                         headerContent()
-                        if (useGlassStyle && source?.supportsTagFilter == true && query.isBlank()) {
+                        // Tag/žánrová lišta je dostupná v OBOU stylech (audit uživatele:
+                        // classic ji neměl vůbec, přestože jde o funkcionalitu, ne vizuál).
+                        if (source?.supportsTagFilter == true && query.isBlank()) {
                             GenreBar(
                                 source = source ?: return@Column,
                                 tags = knownTags, filter = activeFilter,
@@ -345,7 +352,10 @@ fun SourceBrowseScreen(
 
     // ── Filter bottom sheet ──────────────────────────────────────────────────
     if (showFilterSheet) {
-        val filterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        // Partial expansion (ne fullscreen): sheet se otevre jako spodni panel nad
+        // castecne viditelnou obrazovkou zdroje a tazenim jde roztahnout - audit
+        // uzivatele, referencni chovani Kotatsu.
+        val filterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         BrowseFilterSheet(
             current = activeFilter,
             source = source,
@@ -655,16 +665,23 @@ private fun BrowseFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111B35),
+        // Tematicka NightBlue misto hardcoded 0xFF111B35 (audit: sheet mel vyrazne
+        // jiny odstin nez zbytek appky). Scrollovatelny obsah - pri partial vysce
+        // sheetu se jinak presecny obsah orizl bez moznosti dojet na Apply.
+        containerColor = NightBlue,
     ) {
+        // Akcni tlacitka (Reset/Apply) jsou připnuta na spodku sheetu MIMO scroll
+        // oblast - pri dlouhem obsahu je uzivatel nemusi hledat scrollem (audit).
+        Column(modifier = Modifier.padding(bottom = 16.dp)) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp),
+                .weight(1f, fill = false)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
         ) {
             Text(
                 stringResource(R.string.source_browse_filters),
-                style = MaterialTheme.typography.titleLarge.copy(color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
+                style = MaterialTheme.typography.titleLarge.copy(color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
                 modifier = Modifier.padding(bottom = 16.dp),
             )
 
@@ -672,14 +689,14 @@ private fun BrowseFilterSheet(
             // aplikuje (server-side) - jinde by chipy nic nedělaly (hlášený
             // bug: filtry zobrazují možnosti, které zdroj ignoruje).
             if (source?.supportsStatusFilter == true) {
-                Text(stringResource(R.string.source_browse_status_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_status_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     statuses.forEach { (value, label) ->
                         val selected = selectedStatus == value
                         androidx.compose.material3.FilterChip(
                             selected = selected,
                             onClick = { selectedStatus = value },
-                            label = { Text(label, fontSize = 12.sp, color = if (selected) Violet else Color(0xFFB0BEC5)) },
+                            label = { Text(label, fontSize = 12.sp, color = if (selected) Violet else TextSecondary) },
                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                                 containerColor = Color.Transparent,
                                 selectedContainerColor = Violet.copy(alpha = 0.3f),
@@ -692,7 +709,7 @@ private fun BrowseFilterSheet(
             }
 
             if (source?.supportsTagFilter == true) {
-                Text(stringResource(R.string.source_browse_tags_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_tags_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 OutlinedButton(
                     onClick = { showTagPicker = true },
                     border = androidx.compose.foundation.BorderStroke(1.dp, Violet.copy(alpha = 0.5f)),
@@ -711,7 +728,7 @@ private fun BrowseFilterSheet(
             // Demografická skupina - jen zdroje s availableDemographics (ComicKArt).
             if (demographics.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_browse_demographic_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_demographic_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     demographics.forEach { tag ->
                         val selected = tag.id in selectedDemographic
@@ -726,7 +743,7 @@ private fun BrowseFilterSheet(
                                     else -> listOf(tag.id)
                                 }
                             },
-                            label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else Color(0xFFB0BEC5)) },
+                            label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else TextSecondary) },
                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                                 containerColor = Color.Transparent,
                                 selectedContainerColor = Violet.copy(alpha = 0.3f),
@@ -740,7 +757,7 @@ private fun BrowseFilterSheet(
             // Typ komiksu (země původu) - jen zdroje s availableComicTypes.
             if (comicTypes.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_browse_type_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_type_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     comicTypes.forEach { tag ->
                         val selected = tag.id in selectedTypes
@@ -753,7 +770,7 @@ private fun BrowseFilterSheet(
                                     else -> listOf(tag.id)
                                 }
                             },
-                            label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else Color(0xFFB0BEC5)) },
+                            label = { Text(tag.label, fontSize = 12.sp, color = if (selected) Violet else TextSecondary) },
                             colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
                                 containerColor = Color.Transparent,
                                 selectedContainerColor = Violet.copy(alpha = 0.3f),
@@ -767,16 +784,16 @@ private fun BrowseFilterSheet(
             // Minimální počet kapitol - jen zdroje s supportsMinChaptersFilter.
             if (source?.supportsMinChaptersFilter == true) {
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_browse_min_chapters_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_min_chapters_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 OutlinedTextField(
                     value = minChaptersText,
                     onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) minChaptersText = it },
-                    placeholder = { Text(stringResource(R.string.source_browse_min_chapters_placeholder), color = Color(0xFFB0BEC5)) },
+                    placeholder = { Text(stringResource(R.string.source_browse_min_chapters_placeholder), color = TextSecondary) },
                     singleLine = true,
                     modifier = Modifier.width(140.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Violet,
-                        unfocusedBorderColor = Color(0xFFB0BEC5).copy(alpha = 0.3f),
+                        unfocusedBorderColor = TextSecondary.copy(alpha = 0.3f),
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         cursorColor = Violet,
@@ -787,7 +804,7 @@ private fun BrowseFilterSheet(
             // "Přidáno před X dny" - jen zdroje s availableCreatedRanges.
             if (createdRanges.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_browse_created_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_created_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Box {
                     OutlinedButton(
                         onClick = { createdRangeExpanded = true },
@@ -819,16 +836,16 @@ private fun BrowseFilterSheet(
 
             if (source?.supportsYearFilter == true) {
                 Spacer(Modifier.height(16.dp))
-                Text(stringResource(R.string.source_browse_year_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_year_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 OutlinedTextField(
                     value = yearText,
                     onValueChange = { if (it.length <= 4 && it.all { c -> c.isDigit() }) yearText = it },
-                    placeholder = { Text(stringResource(R.string.source_browse_year_placeholder), color = Color(0xFFB0BEC5)) },
+                    placeholder = { Text(stringResource(R.string.source_browse_year_placeholder), color = TextSecondary) },
                     singleLine = true,
                     modifier = Modifier.width(140.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = Violet,
-                        unfocusedBorderColor = Color(0xFFB0BEC5).copy(alpha = 0.3f),
+                        unfocusedBorderColor = TextSecondary.copy(alpha = 0.3f),
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
                         cursorColor = Violet,
@@ -838,7 +855,7 @@ private fun BrowseFilterSheet(
 
             Spacer(Modifier.height(16.dp))
             if (sorts.size > 1) {
-                Text(stringResource(R.string.source_browse_sort_label), color = Color(0xFFB0BEC5), fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                Text(stringResource(R.string.source_browse_sort_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box {
                         OutlinedButton(
@@ -875,17 +892,18 @@ private fun BrowseFilterSheet(
                 }
             }
 
-            Spacer(Modifier.height(24.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
                 OutlinedButton(
                     onClick = { onApply(MangaFilter()) },
                     modifier = Modifier.weight(1f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB0BEC5).copy(alpha = 0.4f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, TextSecondary.copy(alpha = 0.4f)),
                 ) {
-                    Text(stringResource(R.string.source_browse_reset), color = Color(0xFFB0BEC5))
+                    Text(stringResource(R.string.source_browse_reset), color = TextSecondary)
                 }
                 Button(
                     onClick = {
@@ -909,12 +927,12 @@ private fun BrowseFilterSheet(
                 ) {
                     Text(stringResource(R.string.source_browse_apply))
                 }
-            }
+        }
         }
     }
 
     if (showTagPicker && source != null) {
-        val tagSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        val tagSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         TagPickerSheet(
             source = source,
             cachedTags = cachedTags,
@@ -1012,18 +1030,26 @@ private fun TagPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111B35),
+        // Tematicka barva misto hardcoded 0xFF111B35 (audit uzivatele - sheet byl
+        // vyrazne jiny odstin modre nez zbytek appky). Sheet je zvyseny povrch =
+        // NightBlue, stejne jako tracker/backup sheety.
+        containerColor = NightBlue,
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+        // POZOR: zadne fillMaxSize - tim byl sheet nucene fullscreen i s malo obsahem
+        // a skipPartiallyExpanded se nedalo pouzit. Vyska je omezena na ~78% obrazovky
+        // (audit uzivatele: 75-80% jako Kotatsu, nad ni zustava videt obrazovka zdroje);
+        // pri malo tagach se sheet smrskne na obsah.
+        val pickerMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.78f
+        Column(modifier = Modifier.fillMaxWidth().heightIn(max = pickerMaxHeight).padding(horizontal = 20.dp)) {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text(stringResource(R.string.source_browse_tags_search_placeholder), color = Color(0xFFB0BEC5)) },
+                placeholder = { Text(stringResource(R.string.source_browse_tags_search_placeholder), color = TextSecondary) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = Violet,
-                    unfocusedBorderColor = Color(0xFFB0BEC5).copy(alpha = 0.3f),
+                    unfocusedBorderColor = TextSecondary.copy(alpha = 0.3f),
                     focusedTextColor = Color.White,
                     unfocusedTextColor = Color.White,
                     cursorColor = Violet,
@@ -1032,7 +1058,7 @@ private fun TagPickerSheet(
             if (canExclude) {
                 Text(
                     stringResource(R.string.source_browse_tags_exclude_hint),
-                    color = Color(0xFFB0BEC5), fontSize = 11.sp,
+                    color = TextSecondary, fontSize = 11.sp,
                     modifier = Modifier.padding(bottom = 8.dp),
                 )
             }
@@ -1046,7 +1072,7 @@ private fun TagPickerSheet(
                 loadFailed || allTags?.isEmpty() == true -> {
                     Text(
                         if (loadFailed) stringResource(R.string.source_browse_tags_load_failed) else stringResource(R.string.source_browse_tags_empty),
-                        color = Color(0xFFB0BEC5),
+                        color = TextSecondary,
                         modifier = Modifier.padding(32.dp),
                     )
                 }
@@ -1064,11 +1090,14 @@ private fun TagPickerSheet(
                         )
                         selected = sel; excluded = exc
                     }
-                    LazyColumn(modifier = Modifier.weight(1f)) {
+                    // fill=false je zasadni: weight s defaultnim fill=true by seznam nafoukl
+                    // na celou dostupnou vysku a sheet by byl zase fullscreen i s malo
+                    // tagy. Takhle se sheet drzi na obsahu a roztahne az pri potrebe.
+                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
                         if (genreTags.isNotEmpty() && freeTags.isNotEmpty()) {
                             item(key = "hdr_genres") {
                                 Text(stringResource(R.string.source_browse_section_genres),
-                                    color = Color(0xFFB0BEC5), fontSize = 12.sp,
+                                    color = TextSecondary, fontSize = 12.sp,
                                     modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
                             }
                         }
@@ -1079,7 +1108,7 @@ private fun TagPickerSheet(
                             if (genreTags.isNotEmpty()) {
                                 item(key = "hdr_tags") {
                                     Text(stringResource(R.string.source_browse_section_tags),
-                                        color = Color(0xFFB0BEC5), fontSize = 12.sp,
+                                        color = TextSecondary, fontSize = 12.sp,
                                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                                 }
                             }
@@ -1099,9 +1128,9 @@ private fun TagPickerSheet(
                 OutlinedButton(
                     onClick = { selected = emptySet(); excluded = emptySet() },
                     modifier = Modifier.weight(1f),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB0BEC5).copy(alpha = 0.4f)),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, TextSecondary.copy(alpha = 0.4f)),
                 ) {
-                    Text(stringResource(R.string.source_browse_reset), color = Color(0xFFB0BEC5))
+                    Text(stringResource(R.string.source_browse_reset), color = TextSecondary)
                 }
                 Button(
                     onClick = {
