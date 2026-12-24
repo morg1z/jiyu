@@ -134,7 +134,7 @@ fun HistoryScreen(
                 onValueChange = { viewModel.setSearchQuery(it) },
                 modifier = Modifier.weight(1f),
                 singleLine = true,
-                textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                 cursorBrush = SolidColor(Violet),
                 decorationBox = { inner ->
                     if (searchQuery.isEmpty()) Text(stringResource(R.string.history_search_placeholder), color = TextSecondary, fontSize = 14.sp)

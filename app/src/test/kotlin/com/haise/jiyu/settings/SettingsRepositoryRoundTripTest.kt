@@ -125,7 +125,10 @@ class SettingsRepositoryRoundTripTest {
         val store = FakeDataStore()
         val s = SettingsRepository(store)
         assertTrue(s.glassStyle.first())
-        assertEquals("doto", s.headingFont.first())
+        // Vychozi heading font je SYSTEM (sdili UI font) v obou stylech - drivejsi
+        // glass->doto default znamenal, ze globalni font neplatil pro nadpisy (bug
+        // nahlaseny uzivatelem). Nezavisla volba zustava jako explicitni opt-in.
+        assertEquals("system", s.headingFont.first())
         s.setLibraryLayoutMode(LibraryLayoutMode.CLASSIC)
         s.setThemeAccent("h:180")
         s.setGlassStyle(false)

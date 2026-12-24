@@ -239,7 +239,7 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
                     keyboardActions = KeyboardActions(onDone = {
                         if (newName.isNotBlank()) { viewModel.createCategory(newName, viewModel.nextColor(categories)); newName = ""; focusManager.clearFocus() }
                     }),
-                    textStyle = TextStyle(color = Color.White, fontSize = 14.sp),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontSize = 14.sp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GlowViolet, unfocusedBorderColor = GlowViolet.copy(alpha = 0.3f), cursorColor = CyanLight),
                     modifier = Modifier.fillMaxWidth(),
                 )
