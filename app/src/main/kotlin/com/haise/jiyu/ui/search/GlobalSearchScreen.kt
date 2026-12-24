@@ -71,6 +71,7 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -219,7 +220,7 @@ fun GlobalSearchScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
+                    bottom = dockContentBottomPadding()
                 ),
             ) {
                 items(results, key = { it.source.id }) { sourceResult ->

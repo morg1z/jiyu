@@ -42,6 +42,7 @@ import com.haise.jiyu.settings.ComickSyncMode
 import com.haise.jiyu.ui.comick.ComickImportSheet
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
@@ -386,7 +387,7 @@ fun ServicesSettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(40.dp + navBottom))
+                Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
     }

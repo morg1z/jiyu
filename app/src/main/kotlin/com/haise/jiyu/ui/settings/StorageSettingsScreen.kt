@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Trash
@@ -114,7 +115,7 @@ fun StorageSettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(40.dp + navBottom))
+                Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
     }

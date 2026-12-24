@@ -82,6 +82,7 @@ import com.haise.jiyu.source.comick.ComicKGenreOption
 import com.haise.jiyu.source.comick.ComicKSearchFilters
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -221,7 +222,7 @@ fun ComicKBrowseScreen(
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             when {
                 showHistory -> LazyColumn(
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item {
@@ -276,7 +277,7 @@ fun ComicKBrowseScreen(
                 // popisku, co ma jejich verze navic) - viz ComicKSearchResultRow nize.
                 else -> LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(results, key = { it.sourceId + it.url }) { manga ->

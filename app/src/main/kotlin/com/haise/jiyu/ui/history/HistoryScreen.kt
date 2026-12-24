@@ -55,6 +55,7 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.ReadHistoryEntity
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
@@ -231,7 +232,7 @@ fun HistoryScreen(
                         }
                     }
                 }
-                item { Spacer(Modifier.height(96.dp).navigationBarsPadding()) }
+                item { Spacer(Modifier.height(dockContentBottomPadding())) }
             }
         }
     }

@@ -63,6 +63,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.settings.LibraryLayoutMode
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.glassPanel
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
@@ -212,7 +213,7 @@ internal fun LibraryContent(
             // keystroke, zero matches and clearing the query.
             LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
-                contentPadding = PaddingValues(bottom = 96.dp + navBottom),
+                contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 fullRow("header") { LibraryHeader(query, onQuery) }
