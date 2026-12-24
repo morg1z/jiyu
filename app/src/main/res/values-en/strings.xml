@@ -928,6 +928,7 @@
     <string name="source_browse_tags_label">Tags</string>
     <string name="source_browse_tags_none">None</string>
     <string name="source_browse_tags_pick">Pick tags…</string>
+    <string name="source_browse_tags_picker_open">Genres/Tags</string>
     <string name="source_browse_tags_selected_count">Selected: %1$d</string>
     <string name="source_browse_tags_search_placeholder">Start typing a genre name</string>
     <string name="source_browse_tags_empty">This source offers no tags</string>

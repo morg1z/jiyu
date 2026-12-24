@@ -1009,6 +1009,7 @@
     <string name="source_browse_tags_label">Tagy</string>
     <string name="source_browse_tags_none">Žádné</string>
     <string name="source_browse_tags_pick">Vybrat tagy…</string>
+    <string name="source_browse_tags_picker_open">Žánry/Tagy</string>
     <string name="source_browse_tags_selected_count">Vybráno: %1$d</string>
     <string name="source_browse_tags_search_placeholder">Začněte psát název žánru</string>
     <string name="source_browse_tags_empty">Zdroj žádné tagy nenabízí</string>
