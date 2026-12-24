@@ -347,7 +347,9 @@ private fun ClassicLibraryHeader(
             .fillMaxWidth()
             .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
             .padding(horizontal = 12.dp)
-            .padding(top = 16.dp, bottom = 8.dp),
+            // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
+            // stavovou listou, jednotna reference Aktivita).
+            .padding(bottom = 8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -357,6 +359,7 @@ private fun ClassicLibraryHeader(
                 modifier = Modifier
                     .weight(1f)
                     .padding(start = 8.dp)
+                    .padding(vertical = 12.dp)
                     .semantics { heading() },
             )
             StyleTogglePencil(StylePages.LIBRARY, tint = TextSecondary)

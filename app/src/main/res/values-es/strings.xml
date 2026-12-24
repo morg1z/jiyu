@@ -139,6 +139,22 @@
     <string name="app_style_glass">Cristal</string>
     <string name="app_style_per_page_hint">Estilo global predeterminado. El lápiz en el encabezado de una página cambia solo esa página – cambiar esto lo unifica todo de nuevo.</string>
     <string name="app_style_toggle">Cambiar estilo de la aplicación</string>
+    <string name="app_style_pages_title">Estilo de cada página</string>
+    <string name="app_style_pages_hint">Auto = la página sigue el estilo global. Original/Cristal anula el estilo solo de esa página.</string>
+    <string name="app_style_page_auto">Auto</string>
+    <string name="app_style_page_auto_inherit">Auto (%1$s)</string>
+    <string name="app_style_page_library">Biblioteca</string>
+    <string name="app_style_page_mylist">Mi lista</string>
+    <string name="app_style_page_updates">Actividad</string>
+    <string name="app_style_page_browse">Explorar</string>
+    <string name="app_style_page_catalog">Catálogo de fuente</string>
+    <string name="settings_appearance_library_mode_advanced">Avanzado – diseño del contenido de la biblioteca (funciona en ambos estilos)</string>
+    <string name="browse_layout_title">Diseño de fuentes en Explorar</string>
+    <string name="browse_layout_auto">Auto</string>
+    <string name="browse_layout_list">Lista</string>
+    <string name="browse_layout_grid">Cuadrícula</string>
+    <string name="browse_layout_hint">Auto = el estilo cristal muestra lista, el original cuadrícula. Elegir Lista/Cuadrícula se aplica en ambos estilos.</string>
+    <string name="browse_layout_toggle">Cambiar diseño de fuentes</string>
     <string name="settings_environment">Interfaz</string>
     <string name="settings_library_data">Biblioteca y datos</string>
     <string name="settings_more_group">Más</string>

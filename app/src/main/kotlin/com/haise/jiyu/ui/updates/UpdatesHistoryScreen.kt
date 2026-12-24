@@ -33,6 +33,7 @@ import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
@@ -66,11 +67,12 @@ fun UpdatesHistoryScreen(
             .statusBarsPadding(),
     ) {
         if (useGlassStyle) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                GlassHeading(
-                    stringResource(R.string.activity_heading), Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 12.dp),
-                    page = true,
-                )
+            // Referencni umisteni titulku pro celou appku - sdilene pres ScreenTitleRow
+            // (text zacina 12.dp pod stavovou listou). Horizontalni 18.dp zustava.
+            ScreenTitleRow(
+                stringResource(R.string.activity_heading),
+                Modifier.padding(start = 18.dp),
+            ) {
                 StyleTogglePencil(StylePages.UPDATES, Modifier.padding(end = 6.dp))
             }
             GlassSegments(

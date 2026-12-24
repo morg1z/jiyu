@@ -897,6 +897,27 @@ class SettingsViewModel @Inject constructor(
 
     fun setGlassStyle(enabled: Boolean) = viewModelScope.launch { settings.setGlassStyle(enabled) }
 
+    // ── Per-page přepisy vizuálního stylu (Styl stránek ve Vzhledu) ─────────
+    val glassPageOverrides: StateFlow<Map<String, Boolean>> = settings.glassPageOverrides
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    /** Globální výchozí styl - potřebný pro zobrazení efektivního stavu stránek bez přepisu. */
+    val glassStyleGlobal: StateFlow<Boolean> = settings.glassStyle
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    fun setGlassPageOverride(page: String, glass: Boolean) =
+        viewModelScope.launch { settings.setGlassPageOverride(page, glass) }
+
+    fun clearGlassPageOverride(page: String) =
+        viewModelScope.launch { settings.clearGlassPageOverride(page) }
+
+    // ── Rozložení zdrojů v Procházet (list/mřížka/auto) ─────────────────────
+    val browseSourcesLayout: StateFlow<String> = settings.browseSourcesLayout
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.BrowseSourcesLayout.AUTO)
+
+    fun setBrowseSourcesLayout(mode: String) =
+        viewModelScope.launch { settings.setBrowseSourcesLayout(mode) }
+
     // ── Mřížka knihovny — počet sloupců ──────────────────────────────────────
     val libraryGridColumns: StateFlow<Int> = settings.libraryGridColumns
         .stateIn(viewModelScope, SharingStarted.Eagerly, 3)

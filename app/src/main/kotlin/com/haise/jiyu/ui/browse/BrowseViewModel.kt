@@ -75,6 +75,14 @@ class BrowseViewModel @Inject constructor(
         viewModelScope.launch { settings.toggleFavoriteSource(sourceId) }
     }
 
+    // ── Rozložení mřížky zdrojů (list/mřížka/auto) ────────────────────────────
+    val browseSourcesLayout: StateFlow<String> = settings.browseSourcesLayout
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.haise.jiyu.settings.BrowseSourcesLayout.AUTO)
+
+    fun setBrowseSourcesLayout(mode: String) {
+        viewModelScope.launch { settings.setBrowseSourcesLayout(mode) }
+    }
+
     private fun matchesContentType(sourceType: String, filter: String): Boolean = when (filter) {
         "ALL" -> true
         // "Manga" tag v UI zahrnuje manga/manhwa/manhua dohromady - jde jen o

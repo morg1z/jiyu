@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.GlassHeading
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -167,9 +168,10 @@ private fun GlassSettings(categories: List<SettingsCategory>) {
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     val term = query.orEmpty().trim()
     val visible = categories.filter { it.title.contains(term, true) || it.subtitle.contains(term, true) }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            GlassHeading(stringResource(R.string.settings_title), Modifier.weight(1f), page = true)
+    // Titulek pres sdilenou ScreenTitleRow - jednotna vyska 12.dp pod stavovou listou
+    // (reference Aktivita); horni padding proto zde z sloupce zmizel, spodni zustava.
+    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+        ScreenTitleRow(stringResource(R.string.settings_title)) {
             IconButton(onClick = { query = if (query == null) "" else null }) {
                 if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search))
                 else Icon(TablerIcons.X, stringResource(R.string.common_clear))

@@ -149,6 +149,22 @@
     <string name="app_style_glass">Skleněný</string>
     <string name="app_style_per_page_hint">Globální výchozí styl. Tužka v hlavičce stránky přepíná styl jen té dané stránky – změna zdejší volby vše zase sjednotí.</string>
     <string name="app_style_toggle">Přepnout styl aplikace</string>
+    <string name="app_style_pages_title">Styl jednotlivých stránek</string>
+    <string name="app_style_pages_hint">Auto = stránka následuje globální výchozí styl. Původní/Skleněný přepíše styl jen pro danou stránku.</string>
+    <string name="app_style_page_auto">Auto</string>
+    <string name="app_style_page_auto_inherit">Auto (%1$s)</string>
+    <string name="app_style_page_library">Knihovna</string>
+    <string name="app_style_page_mylist">Můj seznam</string>
+    <string name="app_style_page_updates">Aktivita</string>
+    <string name="app_style_page_browse">Procházet</string>
+    <string name="app_style_page_catalog">Katalog zdroje</string>
+    <string name="settings_appearance_library_mode_advanced">Pokročilé – rozložení obsahu knihovny (funguje v obou stylech)</string>
+    <string name="browse_layout_title">Rozložení zdrojů v Procházet</string>
+    <string name="browse_layout_auto">Auto</string>
+    <string name="browse_layout_list">Seznam</string>
+    <string name="browse_layout_grid">Mřížka</string>
+    <string name="browse_layout_hint">Auto = skleněný styl zobrazuje seznam, původní mřížku. Volba Seznam/Mřížka platí v obou stylech.</string>
+    <string name="browse_layout_toggle">Přepnout rozložení zdrojů</string>
     <string name="settings_environment">Prostředí</string>
     <string name="settings_library_data">Knihovna a data</string>
     <string name="settings_more_group">Další</string>
