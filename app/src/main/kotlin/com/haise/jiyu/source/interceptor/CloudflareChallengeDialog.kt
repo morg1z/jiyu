@@ -7,13 +7,25 @@ import android.webkit.CookieManager
 import androidx.core.view.doOnLayout
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
@@ -45,11 +57,117 @@ fun CloudflareChallengeHost() {
  */
 @Composable
 private fun CloudflareChallengeAttempt(challenge: PendingChallenge, onDone: (String?) -> Unit) {
-    InvisibleAutoTapAttempt(
-        challenge = challenge,
-        onSolved = onDone,
-        onGiveUp = { onDone(null) },
-    )
+    // Dvoufazovy tok: nejdriv neviditelny auto-tap (uzivatel nic nevnima), teprve kdyz
+    // nevyjde (interaktivni vyzva ve stuck variante, widget se nikdy nerenderuje -
+    // japscan 2026-12), padne zpatky na viditelny dialog, kde checkbox odklepne clovek
+    // jednim tahem. Bez teto faze byly interaktivni zdroje po selhani auto-tapu mrtve
+    // bez jakekoli zachrany (device-verifikovano: "Nacteni selhalo" bez alternativy).
+    var visiblePhase by remember(challenge) { androidx.compose.runtime.mutableStateOf(false) }
+    if (!visiblePhase) {
+        InvisibleAutoTapAttempt(
+            challenge = challenge,
+            onSolved = onDone,
+            onGiveUp = {
+                android.util.Log.i("CfSolve", "${challenge.host}: autotap gave up - visible dialog")
+                visiblePhase = true
+            },
+        )
+    } else {
+        VisibleSolveDialog(challenge = challenge, onDone = onDone)
+    }
+}
+
+/**
+ * Viditelny fallback dialog po nezdaru neviditelneho auto-tapu: plny WebView s vyzvou,
+ * uzivatel odklepne Turnstile checkbox sam. Poll na cf_clearance bezi casove (NE z
+ * onPageFinished - u interaktivni vyzvy nemusi nikdy nastat, stejna lekcie jako u
+ * silent/dialog auto-tap solveru).
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun VisibleSolveDialog(challenge: PendingChallenge, onDone: (String?) -> Unit) {
+    val stopped = remember(challenge) { booleanArrayOf(false) }
+    DisposableEffect(challenge) { onDispose { stopped[0] = true } }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { onDone(null) },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        androidx.compose.material3.Surface(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.92f),
+        ) {
+            Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "Web ${challenge.host} vyžaduje jedno ověření, že nejsi robot. Vyřeš prosím výzvu níže.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    )
+                    androidx.compose.material3.TextButton(onClick = { onDone(null) }) {
+                        Text("Zavřít")
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.userAgentString = CloudflareUserAgent.value(ctx)
+                            webViewClient = object : WebViewClient() {}
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                            // Casovy poll od loadUrl: zaskrtnuti checkboxu casto clearance vyda
+                            // bez dalsiho plneho nacteni stranky, takze onPageFinished neni
+                            // spolehlivy trigger (historicka chyba - uzivatel vyresil, ale
+                            // appka to nepoznala a zavreni dialogu se bralo jako selhani).
+                            //
+                            // Druhy dokoncovaci signal: stranka prejde do stabilniho stavu "ok"
+                            // (skutecny obsah, ne vyzva) i bez cf_clearance - japscan 2026-12
+                            // serviruje vyzvu jen PROBABILISTICKY a prima WebView navigace casto
+                            // projde primo na obsah; vyzva sama (window._cf_chl_opt) se v
+                            // CF_PAGE_STATE_JS hlasi jako "wait", takze "ok" = vyzva tu neni
+                            // nebo uz je vyresena. Interceptor pak muze klasifikovat host
+                            // browser_trusted a obslouzit ho WebView tierem.
+                            var stableOkCount = 0
+                            val poll = object : Runnable {
+                                override fun run() {
+                                    if (stopped[0]) return
+                                    val cookies = CookieManager.getInstance().getCookie(challenge.url)
+                                    if (cookies?.contains("cf_clearance") == true) {
+                                        android.util.Log.i("CfSolve", "${challenge.host}: visible dialog SOLVED clearance")
+                                        onDone(cookies)
+                                        return
+                                    }
+                                    evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
+                                        if (stopped[0]) return@evaluateJavascript
+                                        val state = com.haise.jiyu.util.decodeJsResult(raw)
+                                        if (state == "ok") {
+                                            stableOkCount++
+                                            if (stableOkCount >= 3) {
+                                                android.util.Log.i("CfSolve", "${challenge.host}: visible dialog SOLVED real-content state")
+                                                onDone(cookies.orEmpty().ifBlank { "state_ok=1" })
+                                                return@evaluateJavascript
+                                            }
+                                        } else {
+                                            stableOkCount = 0
+                                        }
+                                        postDelayed(this, 500L)
+                                    }
+                                }
+                            }
+                            postDelayed(poll, 500L)
+                            loadUrl(challenge.url)
+                        }
+                    },
+                )
+            }
+        }
+    }
 }
 
 /**
@@ -122,53 +240,71 @@ private fun InvisibleAutoTapAttempt(
                 settings.userAgentString = CloudflareUserAgent.value(ctx)
                 var tapsUsed = 0
                 var lastTapAt = 0L
-                var firstFinishedAt = 0L
+                var iframeFirstSeenAt = 0L
                 var gaveUp = false
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, url: String) {
-                        if (firstFinishedAt == 0L) firstFinishedAt = SystemClock.uptimeMillis()
-                        val tracker = SolveTracker()
-                        postDelayed(object : Runnable {
-                            override fun run() {
-                                if (stopped[0] || gaveUp) return
-                                val cookies = CookieManager.getInstance().getCookie(url)
-                                if (cookies?.contains("cf_clearance") == true) {
-                                    // Cookie sama nestačí - hotovo je až když se stránka opakovaně ohlásí jako
-                                    // skutečná (cf_clearance se může změnit, zatímco mezistránka ještě běží).
-                                    view.evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
-                                        if (stopped[0] || gaveUp) return@evaluateJavascript
-                                        if (tracker.onPoll(true, com.haise.jiyu.util.decodeJsResult(raw))) {
-                                            onSolved(cookies)
-                                        } else {
-                                            view.postDelayed(this, AUTO_TAP_POLL_MS)
-                                        }
-                                    }
-                                    return
-                                }
-                                tracker.onPoll(false, null)
-                                // Az MAX_TAP_ATTEMPTS pokusu, ne jeden - prvni odhad souradnic
-                                // muze minout (jina velikost/pozice widgetu, nez appka cekala),
-                                // nebo prvni klik jen otevre/prehraje animaci checkboxu bez
-                                // efektu. Kazdy dalsi pokus znovu preplocuje iframe (pozice se
-                                // muze behem nacitani stranky jeste posunout).
-                                val now = SystemClock.uptimeMillis()
-                                if (tapsUsed < MAX_TAP_ATTEMPTS && now - lastTapAt >= AUTO_TAP_RETRY_INTERVAL_MS &&
-                                    now - firstFinishedAt >= AUTO_TAP_FIRST_TAP_DELAY_MS
-                                ) {
-                                    view.evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { raw ->
-                                        if (stopped[0] || gaveUp) return@evaluateJavascript
-                                        val point = parseTapPoint(raw, view.resources.displayMetrics.density)
-                                        if (point != null) {
-                                            tapsUsed++
-                                            lastTapAt = SystemClock.uptimeMillis()
-                                            (view as? SilentWebView)?.let { dispatchTap(it, point.first, point.second, tapsUsed) }
-                                        }
-                                    }
-                                }
-                                view.postDelayed(this, AUTO_TAP_POLL_MS)
-                            }
-                        }, AUTO_TAP_POLL_MS)
+                        android.util.Log.i("CfSolve", "dialog pageFinished url=${url.take(60)}")
+                        // Poll smycka se NESPOUSTI odsud - u interaktivni vyzvy (japscan
+                        // 2026-12) pageFinished nikdy nenastane, protoze challenge dokument
+                        // drzi nedokoncene subresourcy. Bezi casove od loadUrl (viz nize).
                     }
+                }
+                // Poll+auto-tap casovany od loadUrl. Kotva prvniho tapu je PRVNI SPATRENI
+                // turnstile iframu (jediny spolehlivy render-signal, kdyz pageFinished chybi):
+                // neinteraktivni vyzva projde sama za 1-4s a ziska cf_clearance driv, nez
+                // tap prijde na radu, takze jeji auto-pass nerusime.
+                run pollSetup@{
+                    val tracker = SolveTracker()
+                    val poll = object : Runnable {
+                        override fun run() {
+                            if (stopped[0] || gaveUp) return
+                            val currentUrl = url ?: challenge.url
+                            val cookies = CookieManager.getInstance().getCookie(currentUrl)
+                                ?: CookieManager.getInstance().getCookie(challenge.url)
+                            if (cookies?.contains("cf_clearance") == true) {
+                                // Cookie sama nestačí - hotovo je až když se stránka opakovaně ohlásí jako
+                                // skutečná (cf_clearance se může změnit, zatímco mezistránka ještě běží).
+                                evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
+                                    if (stopped[0] || gaveUp) return@evaluateJavascript
+                                    if (tracker.onPoll(true, com.haise.jiyu.util.decodeJsResult(raw))) {
+                                        android.util.Log.i("CfSolve", "dialog ACCEPT state")
+                                        onSolved(cookies)
+                                    } else {
+                                        postDelayed(this, AUTO_TAP_POLL_MS)
+                                    }
+                                }
+                                return
+                            }
+                            tracker.onPoll(false, null)
+                            // Az MAX_TAP_ATTEMPTS pokusu, ne jeden - prvni odhad souradnic
+                            // muze minout (jina velikost/pozice widgetu, nez appka cekala),
+                            // nebo prvni klik jen otevre/prehraje animaci checkboxu bez
+                            // efektu. Kazdy dalsi pokus znovu preplocuje iframe (pozice se
+                            // muze behem nacitani stranky jeste posunout).
+                            val now = SystemClock.uptimeMillis()
+                            if (tapsUsed < MAX_TAP_ATTEMPTS && now - lastTapAt >= AUTO_TAP_RETRY_INTERVAL_MS) {
+                                evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { raw ->
+                                    if (stopped[0] || gaveUp) return@evaluateJavascript
+                                    val point = parseTapPoint(raw, resources.displayMetrics.density)
+                                    if (point != null) {
+                                        val nowCb = SystemClock.uptimeMillis()
+                                        if (iframeFirstSeenAt == 0L) {
+                                            iframeFirstSeenAt = nowCb
+                                            android.util.Log.i("CfSolve", "dialog autotap iframe first seen")
+                                        } else if (nowCb - iframeFirstSeenAt >= AUTO_TAP_FIRST_TAP_DELAY_MS) {
+                                            tapsUsed++
+                                            lastTapAt = nowCb
+                                            android.util.Log.i("CfSolve", "dialog autotap #$tapsUsed x=${point.first.toInt()} y=${point.second.toInt()}")
+                                            (this@apply as? SilentWebView)?.let { dispatchTap(it, point.first, point.second, tapsUsed) }
+                                        }
+                                    }
+                                }
+                            }
+                            postDelayed(this, AUTO_TAP_POLL_MS)
+                        }
+                    }
+                    postDelayed(poll, AUTO_TAP_POLL_MS)
                 }
                 CookieManager.getInstance().setAcceptCookie(true)
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
