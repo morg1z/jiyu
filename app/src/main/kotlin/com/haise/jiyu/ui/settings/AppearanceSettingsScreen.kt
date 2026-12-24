@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -60,6 +61,7 @@ import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.ui.theme.ACCENT_HUE_PREFIX
 import com.haise.jiyu.ui.theme.ACCENT_OPTIONS
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.LibraryGlass
@@ -68,7 +70,7 @@ import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.accentSpecFor
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -124,7 +126,7 @@ fun AppearanceSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(com.haise.jiyu.R.string.settings_main_appearance_title), onBack = onBack)
@@ -139,7 +141,11 @@ fun AppearanceSettingsScreen(
                 GlassSegments(
                     stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
                     useGlassStyle, viewModel::setGlassStyle,
-                    compact = true, stretchCompact = true,
+                    // testTag: per-page stylove radky nize pouzivaji stejne stringy
+                    // (Puvodni/Skleneny), takze instrumented testy musi cilit na
+                    // globalni prepinac pres tag, ne pres text. compact/stretchCompact
+                    // parametry ve unified komponente zanikly.
+                    Modifier.fillMaxWidth().testTag("global_style_picker"),
                 )
                 Text(
                     stringResource(R.string.app_style_per_page_hint),
@@ -553,7 +559,7 @@ fun AppearanceSettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(40.dp + navBottom))
+                Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
     }

@@ -39,9 +39,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Trash
 
@@ -63,7 +64,7 @@ fun DownloadsSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(com.haise.jiyu.R.string.settings_main_downloads_title), onBack = onBack)
@@ -223,7 +224,7 @@ fun DownloadsSettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(40.dp + navBottom))
+                Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
     }

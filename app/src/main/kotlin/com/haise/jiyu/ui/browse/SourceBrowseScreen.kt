@@ -100,13 +100,14 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -208,7 +209,7 @@ fun SourceBrowseScreen(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-    Box(modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding)) {
+    Box(modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding)) {
         // ── Results area ─────────────────────────────────────────────────────
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
@@ -219,7 +220,7 @@ fun SourceBrowseScreen(
         // cimz ztratil fokus a klavesnice se zavrela uprostred psani (hlaseny bug).
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 110.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),
@@ -504,7 +505,7 @@ private fun SourceBrowseHeader(
     onSetShowLatest: (Boolean) -> Unit,
     showSortToggle: Boolean = true,
 ) {
-    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.background(screenGradient))) {
+    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.screenCanvas())) {
         // ── Top bar ─────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -569,28 +570,11 @@ private fun SourceBrowseHeader(
         // ── Popular / Latest toggle ───────────────────────────────────────────
         // U zdroje, který obě záložky neumí seřadit jinak, by přepínač jen ukazoval totéž (viz supportsSortOrder).
         if (query.isBlank() && showSortToggle) {
-            if (useGlassStyle) CatalogSegments(
-                showLatest, onSetShowLatest, Modifier.padding(top = 6.dp),
-            ) else Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(false to stringResource(R.string.source_browse_popular), true to stringResource(R.string.source_browse_latest)).forEach { (isLatest, label) ->
-                    val selected = showLatest == isLatest
-                    Button(
-                        onClick = { if (!selected) onSetShowLatest(isLatest) },
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (selected) Violet.copy(alpha = 0.2f) else Color.Transparent,
-                            contentColor = if (selected) Violet else TextSecondary,
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) Violet.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f)),
-                        elevation = null,
-                    ) { Text(label, fontSize = 13.sp) }
-                }
-            }
+            // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
+            // velka Material Buttons ~48dp - 33%+ vyssi nez referencni prepinac).
+            CatalogSegments(
+                showLatest, onSetShowLatest, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp),
+            )
         }
     }
 }

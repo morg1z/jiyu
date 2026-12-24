@@ -43,9 +43,10 @@ import com.haise.jiyu.settings.ReadingMode
 import com.haise.jiyu.translate.ArtTextTranslationMode
 import com.haise.jiyu.translate.SfxTranslationMode
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 
 private val TRANSLATE_LANGUAGES = listOf(
     "Czech"   to "Čeština",
@@ -104,7 +105,7 @@ fun ReaderSettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             SettingsSubScreenHeader(title = stringResource(R.string.settings_main_reader_title), onBack = onBack)
@@ -492,7 +493,7 @@ fun ReaderSettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Spacer(Modifier.height(40.dp + navBottom))
+                Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
     }

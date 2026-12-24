@@ -59,6 +59,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -68,7 +69,7 @@ import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.util.ChapterStorage
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -85,15 +86,14 @@ fun DownloadManagerScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var showDeleteReadConfirm by remember { mutableStateOf(false) }
 
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas()) {
 
         // ── Header ───────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(NightBlue, NightBlue.copy(alpha = 0f))))
-                .statusBarsPadding()
+                                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
             IconButton(onClick = onBack) {
@@ -199,7 +199,7 @@ fun DownloadManagerScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + navBottom,
+                    start = 16.dp, end = 16.dp, top = 8.dp, bottom = dockContentBottomPadding(),
                 ),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {

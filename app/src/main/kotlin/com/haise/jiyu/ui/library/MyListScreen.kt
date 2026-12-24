@@ -113,6 +113,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.CyanLight
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassIconSegments
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Danger
@@ -125,7 +126,7 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.VioletLight
 import com.haise.jiyu.ui.theme.glassBorder
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -210,7 +211,7 @@ fun MyListScreen(
     BackHandler(enabled = selectionMode) { viewModel.clearSelection() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient).statusBarsPadding()) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas().statusBarsPadding()) {
 
         // ── Header ───────────────────────────────────────────────────────────
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -237,7 +238,6 @@ fun MyListScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
                 .padding(horizontal = 12.dp)
                 // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
                 // stavovou listou, jednotna referencni vyska jako Aktivita pres stejne
@@ -350,7 +350,7 @@ fun MyListScreen(
                             value = searchQuery,
                             onValueChange = { viewModel.setSearchQuery(it) },
                             singleLine = true,
-                            textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {}),
                             decorationBox = { inner ->
@@ -493,7 +493,7 @@ fun MyListScreen(
             } else if (gridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -546,7 +546,7 @@ fun MyListScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { header() }

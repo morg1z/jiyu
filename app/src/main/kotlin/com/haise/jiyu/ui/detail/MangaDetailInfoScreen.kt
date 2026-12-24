@@ -77,13 +77,14 @@ import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import kotlin.math.roundToInt
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -169,7 +170,7 @@ fun MangaDetailInfoScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(screenGradient)
+                .screenCanvas()
                 .padding(innerPadding),
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
@@ -177,7 +178,7 @@ fun MangaDetailInfoScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = navBottom + 24.dp),
+                    contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
                 ) {
 
                     // ── INFO ──────────────────────────────────────────────────
@@ -719,7 +720,7 @@ fun MangaDetailInfoScreen(
                                         value = addTagText,
                                         onValueChange = { addTagText = it },
                                         singleLine = true,
-                                        textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 13.sp),
                                         decorationBox = { inner ->
                                             Box(
                                                 modifier = Modifier
@@ -821,7 +822,7 @@ fun MangaDetailInfoScreen(
                                             value = glossarySourceText,
                                             onValueChange = { glossarySourceText = it },
                                             singleLine = true,
-                                            textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 13.sp),
                                             decorationBox = { inner ->
                                                 Box(
                                                     modifier = Modifier
@@ -841,7 +842,7 @@ fun MangaDetailInfoScreen(
                                             value = glossaryTargetText,
                                             onValueChange = { glossaryTargetText = it },
                                             singleLine = true,
-                                            textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 13.sp),
                                             decorationBox = { inner ->
                                                 Box(
                                                     modifier = Modifier
@@ -938,7 +939,7 @@ fun MangaDetailInfoScreen(
                             BasicTextField(
                                 value = contextNoteText,
                                 onValueChange = { contextNoteText = it },
-                                textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 13.sp),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier
@@ -970,7 +971,7 @@ fun MangaDetailInfoScreen(
                             BasicTextField(
                                 value = noteText,
                                 onValueChange = { noteText = it },
-                                textStyle = androidx.compose.ui.text.TextStyle(color = TextPrimary, fontSize = 13.sp),
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 13.sp),
                                 decorationBox = { inner ->
                                     Box(
                                         modifier = Modifier

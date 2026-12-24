@@ -484,10 +484,12 @@ class SettingsRepository @Inject constructor(
     /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
     val headingFont: Flow<String> =
         dataStore.data.map { prefs ->
-            // A selected font (including explicit inheritance) always wins over the style default.
-            prefs[SettingsKeys.HEADING_FONT] ?: if (prefs[SettingsKeys.GLASS_STYLE] != false) {
-                com.haise.jiyu.ui.theme.UiFont.DOTO.key
-            } else com.haise.jiyu.ui.theme.UiFont.SYSTEM.key
+            // Vychozi je vzdy SYSTEM = sdilen UI font. Drivejsi default podmineny glass
+            // stylem (glass -> Doto) znamenal, ze prepnuti globalniho fontu nadpisy
+            // nepreplo - uzivatel hlasil jako bug ("prepnu z Dota na System a titulky/
+            // headings zustanou v Dotu"). Nezavisly font nadpisu zustava jako explicitni
+            // opt-in volba v nastaveni; implicitne musi globalni font platit pro cele UI.
+            prefs[SettingsKeys.HEADING_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key
         }
 
     suspend fun setHeadingFont(fontKey: String) =

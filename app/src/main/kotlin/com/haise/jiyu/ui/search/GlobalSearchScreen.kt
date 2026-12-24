@@ -71,13 +71,14 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassBorder
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
@@ -105,13 +106,12 @@ fun GlobalSearchScreen(
     var inputText by rememberSaveable { mutableStateOf(initialQuery) }
     val focusManager = LocalFocusManager.current
 
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(NightBlue, NightBlue.copy(alpha = 0f))))
-                .statusBarsPadding()
+                                .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
             IconButton(onClick = onBack) {
@@ -148,7 +148,7 @@ fun GlobalSearchScreen(
                 focusManager.clearFocus()
             }),
             leadingIcon = { Icon(TablerIcons.Search, contentDescription = null, tint = TextSecondary) },
-            textStyle = TextStyle(color = TextPrimary, fontSize = 15.sp),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 15.sp),
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = NightBlue,
                 unfocusedContainerColor = NightBlue.copy(alpha = 0.7f),
@@ -220,7 +220,7 @@ fun GlobalSearchScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
+                    bottom = dockContentBottomPadding()
                 ),
             ) {
                 items(results, key = { it.source.id }) { sourceResult ->

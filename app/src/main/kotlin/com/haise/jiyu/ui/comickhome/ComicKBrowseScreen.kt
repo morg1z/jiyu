@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -81,11 +82,12 @@ import com.haise.jiyu.source.comick.ComicKGenreOption
 import com.haise.jiyu.source.comick.ComicKSearchFilters
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.choiceShape
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
@@ -173,7 +175,7 @@ fun ComicKBrowseScreen(
                         value = query,
                         onValueChange = { viewModel.setQuery(it) },
                         singleLine = true,
-                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = {
                             viewModel.search()
@@ -216,11 +218,11 @@ fun ComicKBrowseScreen(
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding)) {
             val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             when {
                 showHistory -> LazyColumn(
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item {
@@ -275,7 +277,7 @@ fun ComicKBrowseScreen(
                 // popisku, co ma jejich verze navic) - viz ComicKSearchResultRow nize.
                 else -> LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(results, key = { it.sourceId + it.url }) { manga ->
@@ -627,7 +629,7 @@ private fun SheetNumberField(value: String, onValueChange: (String) -> Unit, mod
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             modifier = Modifier.fillMaxWidth(),
         )

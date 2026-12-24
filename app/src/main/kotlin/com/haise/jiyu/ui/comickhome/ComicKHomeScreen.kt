@@ -79,6 +79,7 @@ import com.haise.jiyu.source.comick.TopFeed
 import com.haise.jiyu.ui.components.FeatureTipSheet
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CompletedTitleStyle
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.LatestTitleStyle
 import com.haise.jiyu.ui.theme.PopularTitleStyle
@@ -89,7 +90,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.TrendingTitleStyle
 import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -171,7 +172,7 @@ fun ComicKHomeScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
         Box(
-            modifier = Modifier.fillMaxSize().background(screenGradient).padding(innerPadding),
+            modifier = Modifier.fillMaxSize().screenCanvas().padding(innerPadding),
         ) {
             if (searchActive) {
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -200,7 +201,7 @@ fun ComicKHomeScreen(
                 // jako to dela vyhledavaci napoveda primo na comick.io.
                 LazyColumn(
                     state = searchListState,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { headerContent() }
@@ -298,7 +299,7 @@ fun ComicKHomeScreen(
                             if (shouldLoadMoreUpdates && !updatesLoading) viewModel.loadMoreUpdates()
                         }
 
-                        LazyColumn(state = homeListState, contentPadding = PaddingValues(bottom = 16.dp + navBottom)) {
+                        LazyColumn(state = homeListState, contentPadding = PaddingValues(bottom = dockContentBottomPadding())) {
                             item { headerContent() }
                             item {
                                 val recentlyAddedLabel = stringResource(R.string.comick_home_recently_added)
@@ -482,7 +483,7 @@ private fun ComicKHomeHeader(
                         value = searchQuery,
                         onValueChange = onQueryChange,
                         singleLine = true,
-                        textStyle = TextStyle(color = TextPrimary, fontSize = 14.sp),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { onSearchSubmit() }),
                         decorationBox = { inner ->
@@ -520,38 +521,12 @@ private fun ComicKHomeHeader(
                     Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
                 }
             }
-            if (useGlassStyle) GlassSegments(
+            // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
+            // velka Material Buttons - 33%+ vyssi nez referencni prepinac).
+            GlassSegments(
                 stringResource(R.string.comick_home_tab_home), stringResource(R.string.main_screen_tab_browse),
                 false, { if (it) onOpenBrowse() }, Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            ) else Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                // "Domu" uz neni prepinatelna zalozka (Aktualizace je od teď rovnou
-                // soucasti Domu, viz uzivatelsky pozadavek) - zustava jako vizualni
-                // "jsi tady" indikator. Misto Aktualizace je tlacitko na Prochazet
-                // (search+filtry obrazovka, viz ComicKBrowseScreen).
-                Button(
-                    onClick = {},
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Violet.copy(alpha = 0.2f),
-                        contentColor = Violet,
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Violet.copy(alpha = 0.5f)),
-                    elevation = null,
-                ) { Text(stringResource(R.string.comick_home_tab_home), fontSize = 13.sp) }
-                Button(
-                    onClick = onOpenBrowse,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.Transparent,
-                        contentColor = TextSecondary,
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, TextSecondary.copy(alpha = 0.15f)),
-                    elevation = null,
-                ) { Text(stringResource(R.string.main_screen_tab_browse), fontSize = 13.sp) }
-            }
+            )
         }
     }
 }

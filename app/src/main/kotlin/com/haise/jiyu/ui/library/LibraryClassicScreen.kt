@@ -81,6 +81,7 @@ import com.haise.jiyu.data.db.MangaChapterCount
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
@@ -92,7 +93,7 @@ import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.settings.StylePages
@@ -141,7 +142,7 @@ internal fun LibraryClassicContent(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .background(screenGradient)
+            .screenCanvas()
             .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .statusBarsPadding()
             .imePadding(),
@@ -153,7 +154,7 @@ internal fun LibraryClassicContent(
         // prázdným hledáním a výsledky — BasicTextField se nerozpojí a nezavře klávesnici.
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
             modifier = Modifier.fillMaxSize(),
         ) {
             classicFullRow("classic_header") {
@@ -345,7 +346,6 @@ private fun ClassicLibraryHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
             .padding(horizontal = 12.dp)
             // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
             // stavovou listou, jednotna reference Aktivita).

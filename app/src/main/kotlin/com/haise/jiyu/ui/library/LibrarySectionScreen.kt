@@ -42,7 +42,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.screenGradient
+import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.util.relativeTimeLabel
 import compose.icons.TablerIcons
@@ -95,12 +95,11 @@ fun LibrarySectionScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(screenGradient)) {
+    Column(modifier = Modifier.fillMaxSize().screenCanvas()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(NightBlue, NightBlue.copy(alpha = 0f))))
                 .statusBarsPadding()
                 .padding(horizontal = 8.dp, vertical = 8.dp),
         ) {
