@@ -6,6 +6,10 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -164,8 +168,11 @@ class LibraryScreenTest {
         composeRule.onNodeWithText(text(R.string.settings_main_appearance_title)).performClick()
         composeRule.awaitText(text(R.string.app_style_glass))
         val wasGlass = composeRule.runOnIdle { useGlassStyle }
-        val old = composeRule.onNodeWithText(text(R.string.app_style_original))
-        val glass = composeRule.onNodeWithText(text(R.string.app_style_glass))
+        // Per-page stylove radky pouzivaji stejne "Puvodni/Skleneny" stringy jako
+        // globalni prepinac (6+ shodnych uzlu) - cilovat je treba pres testTag rodice.
+        val inGlobalPicker = hasAnyAncestor(hasTestTag("global_style_picker"))
+        val old = composeRule.onNode(inGlobalPicker and hasText(text(R.string.app_style_original)))
+        val glass = composeRule.onNode(inGlobalPicker and hasText(text(R.string.app_style_glass)))
         val originalChoice = if (wasGlass) glass else old
         val otherChoice = if (wasGlass) old else glass
         val layout = runBlocking { activity.settings.libraryLayoutMode.first() }
@@ -216,8 +223,12 @@ class LibraryScreenTest {
         composeRule.awaitText(classicLabel)
         awaitSelection(original)
         try {
-            composeRule.onNodeWithText(other).performScrollTo().performClick()
-            awaitSelection(other)
+            // Semantics OnClick misto koordinatoveho tapu - performScrollTo necha nizky
+            // radek na spodni hrane viewportu pod plovoucim dockem a tap trefi dock.
+            composeRule.onNodeWithText(other).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            // Vyber overit primarne pres persistovane nastaveni - selection semantika
+            // na glass panel radcich se pri restrukturalizaci Vzhledu meni.
+            composeRule.waitUntil(5_000) { runBlocking { settings.libraryLayoutMode.first() } != initial }
             composeRule.onNode(hasText(text(R.string.main_screen_tab_library)) and hasClickAction()).performClick()
             composeRule.awaitText(search)
             composeRule.onNodeWithText(search).assertIsDisplayed()
@@ -225,8 +236,8 @@ class LibraryScreenTest {
             composeRule.awaitText(appearance)
             composeRule.onNodeWithText(appearance).performClick()
             awaitSelection(other)
-            composeRule.onNodeWithText(original).performScrollTo().performClick()
-            awaitSelection(original)
+            composeRule.onNodeWithText(original).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+            composeRule.waitUntil(5_000) { runBlocking { settings.libraryLayoutMode.first() } == initial }
         } finally {
             runBlocking { settings.setLibraryLayoutMode(initial) }
         }
