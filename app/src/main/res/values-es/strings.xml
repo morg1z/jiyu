@@ -918,6 +918,7 @@
     <string name="source_browse_tags_label">Etiquetas</string>
     <string name="source_browse_tags_none">Ninguna</string>
     <string name="source_browse_tags_pick">Elegir etiquetas…</string>
+    <string name="source_browse_tags_picker_open">Géneros/Etiquetas</string>
     <string name="source_browse_tags_selected_count">Seleccionadas: %1$d</string>
     <string name="source_browse_tags_search_placeholder">Empieza a escribir el nombre de un género</string>
     <string name="source_browse_tags_empty">Esta fuente no ofrece etiquetas</string>
