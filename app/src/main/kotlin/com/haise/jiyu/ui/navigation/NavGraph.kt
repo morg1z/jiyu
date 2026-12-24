@@ -60,7 +60,7 @@ internal object Routes {
     const val MY_LIST       = "my_list"
     const val UPDATES       = "updates"
     const val BROWSE        = "browse"
-    const val SOURCE_BROWSE = "source_browse/{sourceId}"
+    const val SOURCE_BROWSE = "source_browse/{sourceId}?tag={tag}&author={author}"
     const val SOURCE_WEB    = "source_web?url={url}"
     const val DETAIL        = "detail/{mangaId}"
     const val DETAIL_INFO   = "detail_info/{mangaId}"
@@ -104,7 +104,14 @@ internal object Routes {
 
     fun detail(mangaId: String) = "detail/${android.net.Uri.encode(mangaId)}"
     fun detailInfo(mangaId: String) = "detail_info/${android.net.Uri.encode(mangaId)}"
-    fun sourceBrowse(sourceId: String) = "source_browse/${android.net.Uri.encode(sourceId)}"
+    fun sourceBrowse(sourceId: String, tag: String? = null, author: String? = null): String {
+        val base = "source_browse/${android.net.Uri.encode(sourceId)}"
+        val params = buildList {
+            if (tag != null) add("tag=${android.net.Uri.encode(tag)}")
+            if (author != null) add("author=${android.net.Uri.encode(author)}")
+        }
+        return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
+    }
     fun sourceWeb(url: String) = "source_web?url=${android.net.Uri.encode(url)}"
 
     /**
@@ -228,7 +235,11 @@ fun JiyuNavGraph(
 
         composable(
             route = Routes.SOURCE_BROWSE,
-            arguments = listOf(navArgument("sourceId") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("sourceId") { type = NavType.StringType },
+                navArgument("tag") { type = NavType.StringType; nullable = true; defaultValue = null },
+                navArgument("author") { type = NavType.StringType; nullable = true; defaultValue = null },
+            ),
         ) {
             SourceBrowseScreen(
                 onBack = { navController.popBackStack() },
@@ -262,6 +273,8 @@ fun JiyuNavGraph(
                 onResolveChapter = { chapterId, incognito -> navController.navigate(Routes.sourceResolver(chapterId, incognito)) },
                 onOpenGroup = { slug, title -> navController.navigate(Routes.group(slug, title)) },
                 onOpenManga = { id -> navController.navigate(Routes.detail(id)) },
+                onOpenTag = { sourceId, tag -> navController.navigate(Routes.sourceBrowse(sourceId, tag = tag)) },
+                onOpenAuthor = { sourceId, author -> navController.navigate(Routes.sourceBrowse(sourceId, author = author)) },
             )
         }
 
@@ -272,6 +285,8 @@ fun JiyuNavGraph(
             MangaDetailInfoScreen(
                 onBack = { navController.popBackStack() },
                 onOpenManga = { mangaId -> navController.navigate(Routes.detail(mangaId)) },
+                onOpenTag = { sourceId, tag -> navController.navigate(Routes.sourceBrowse(sourceId, tag = tag)) },
+                onOpenAuthor = { sourceId, author -> navController.navigate(Routes.sourceBrowse(sourceId, author = author)) },
             )
         }
 

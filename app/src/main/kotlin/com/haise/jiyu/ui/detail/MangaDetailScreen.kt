@@ -144,6 +144,8 @@ fun MangaDetailScreen(
     onResolveChapter: (chapterId: String, incognito: Boolean) -> Unit = { _, _ -> },
     onOpenGroup: (slug: String, title: String) -> Unit = { _, _ -> },
     onOpenManga: (String) -> Unit = {},
+    onOpenTag: (sourceId: String, tag: String) -> Unit = { _, _ -> },
+    onOpenAuthor: (sourceId: String, author: String) -> Unit = { _, _ -> },
     viewModel: MangaDetailViewModel = hiltViewModel(),
 ) {
     val manga            by viewModel.manga.collectAsStateWithLifecycle()
@@ -173,6 +175,7 @@ fun MangaDetailScreen(
     val selectedScanlator   by viewModel.selectedScanlator.collectAsStateWithLifecycle()
     val availableScanlators by viewModel.availableScanlators.collectAsStateWithLifecycle()
     val sourceName         by viewModel.sourceName.collectAsStateWithLifecycle()
+    val authorBrowseSupported by viewModel.authorBrowseSupported.collectAsStateWithLifecycle()
     val chapterAnalysis    by viewModel.chapterAnalysis.collectAsStateWithLifecycle()
     val otherEditions      by viewModel.otherEditions.collectAsStateWithLifecycle()
     val duplicateVerifications by viewModel.duplicateVerifications.collectAsStateWithLifecycle()
@@ -585,7 +588,20 @@ fun MangaDetailScreen(
                         }
                         Column(modifier = Modifier.weight(1f).padding(start = 14.dp)) {
                             manga?.author?.let { author ->
-                                Text(text = author, color = TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+                                // Klikatelny autor (Kotatsu-style) jen kdyz zdroj umi author
+                                // search - jinak plain text jako drive. Vizualni affordance
+                                // = violet ton stejny jako ostatni interaktivni prvky.
+                                val clickable = authorBrowseSupported && manga?.sourceId != null
+                                Text(
+                                    text = author,
+                                    color = if (clickable) Violet else TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .padding(top = 3.dp)
+                                        .then(if (clickable) Modifier.clickable { onOpenAuthor(manga!!.sourceId, author) } else Modifier),
+                                )
                             }
                             val allGenres = manga?.genres?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() && it.length <= 30 } ?: emptyList()
                             val demographicGenre = allGenres.firstOrNull { it.lowercase() in DEMOGRAPHIC_TAGS }
@@ -912,6 +928,37 @@ fun MangaDetailScreen(
                                         tint = GlowCyan,
                                         modifier = Modifier.size(16.dp).padding(start = 4.dp),
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ── Tagy/zanry jako klikacni chips (Kotatsu-style) - klik otevre katalog
+                // zdroje s timto tagem jako filtr. Vsechny tagy (info sloupec nahore je
+                // z duvodrhu mista zkraceny na 4), interaktivni cela sada.
+                run {
+                    val tagList = manga?.genres?.split(",")?.map { it.trim() }
+                        ?.filter { it.isNotBlank() && it.length <= 30 }?.distinct().orEmpty()
+                    if (tagList.isNotEmpty() && manga?.sourceId != null) {
+                        item {
+                            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    tagList.forEach { tag ->
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(Violet.copy(alpha = 0.12f))
+                                                .border(1.dp, Violet.copy(alpha = 0.35f), RoundedCornerShape(50))
+                                                .clickable { onOpenTag(manga!!.sourceId, tag) }
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                        ) {
+                                            Text(tag, color = Violet, fontSize = 11.sp)
+                                        }
+                                    }
                                 }
                             }
                         }

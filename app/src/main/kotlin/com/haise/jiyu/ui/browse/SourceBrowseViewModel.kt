@@ -12,6 +12,7 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.util.NetworkMonitor
 import com.haise.jiyu.util.report
+import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.util.toErrorAction
 import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -38,6 +39,13 @@ class SourceBrowseViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val sourceId: String = checkNotNull(savedStateHandle["sourceId"])
+
+    // Kotatsu-style deeplink z detailu titulu: klik na tag/autora otevre katalog zdroje
+    // s predvyplnenym filtrem (viz MangaDetailScreen). Tag prichazi jako LABEL - id se
+    // doresolvuje az z taxonomie zdroje; autor jako jmeno, zdroj ho prelozi na svuj
+    // query syntax pres authorSearchQuery().
+    private val initialTag: String? = savedStateHandle["tag"]
+    private val initialAuthor: String? = savedStateHandle["author"]
 
     private val _source = MutableStateFlow<MangaSource?>(null)
     val source: StateFlow<MangaSource?> = _source.asStateFlow()
@@ -88,10 +96,36 @@ class SourceBrowseViewModel @Inject constructor(
     private var currentPage = 1
     private var lastQuery: String? = null
 
+    /** Dotaz predvyplneny deeplinkem (autor/tag fallback) - obrazovka ho prevezme do
+     * search boxu, at je videt, PROC je vypis filtrovany (a jde jednoduse smazat).
+     * StateFlow, protoze se plni az v korutine po synchronni prvni kompozici. */
+    private val _prefilledQuery = MutableStateFlow<String?>(null)
+    val prefilledQuery: StateFlow<String?> = _prefilledQuery.asStateFlow()
+
     init {
         viewModelScope.launch {
-            _source.value = sourceManager.getById(sourceId)
-            loadPopular(_activeFilter.value)
+            val src = sourceManager.getById(sourceId)
+            _source.value = src
+
+            // Autor ma prednost pred tagem (klik na autora je explicitnejsi akce);
+            // obe vetve samy startuji listing, takze se po nich z bloku odchazi.
+            if (src != null && !initialAuthor.isNullOrBlank()) {
+                val query = src.authorSearchQuery(initialAuthor) ?: initialAuthor
+                _prefilledQuery.value = query
+                search(query)
+            } else if (src != null && !initialTag.isNullOrBlank()) {
+                if (resolveInitialTag(src, initialTag)) {
+                    loadPopular(_activeFilter.value)
+                } else {
+                    // Taxonomie tag nezna - fallback na fulltext je lepsi nez ticha
+                    // ignorace (uzivatel by jinak koukal na nefiltrovany katalog
+                    // a nechapal, proc kliknuti nic neudelalo).
+                    _prefilledQuery.value = initialTag
+                    search(initialTag)
+                }
+            } else {
+                loadPopular(_activeFilter.value)
+            }
         }
         // Auto-retry when connectivity is restored after an error
         viewModelScope.launch {
@@ -99,6 +133,17 @@ class SourceBrowseViewModel @Inject constructor(
                 if (online && _error.value != null && !_loading.value) retry()
             }
         }
+    }
+
+    /** Label z detailu -> id v taxonomii zdroje. true = filtr aplikovan. */
+    private suspend fun resolveInitialTag(src: MangaSource, label: String): Boolean {
+        val tags = try { src.getAvailableTags() } catch (e: Exception) { e.rethrowIfControl(); return false }
+        val match = tags.firstOrNull { it.label.equals(label.trim(), ignoreCase = true) } ?: return false
+        _activeFilter.value = if (match.kind == "tag")
+            _activeFilter.value.copy(tags = listOf(match.id))
+        else
+            _activeFilter.value.copy(genres = listOf(match.id))
+        return true
     }
 
     // "hasMore" se dřív rozhodovalo podle `page.size >= 20` - domněnka, že plná
