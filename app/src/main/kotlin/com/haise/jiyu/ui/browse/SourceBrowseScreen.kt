@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
@@ -145,6 +146,10 @@ fun SourceBrowseScreen(
     var query by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyGridState()
     var showFilterSheet by remember { mutableStateOf(false) }
+    // Picker otevreny primo z horizontalni tag listy (ne z filter sheetu) - Apply
+    // se aplikuje OKAMZITE pres setFilters, protoze zadny pending kontext sheetu
+    // nad tim nestoji (audit item 7: lista i picker sdili synchronizovany stav).
+    var showTagPickerDirect by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
 
@@ -244,6 +249,7 @@ fun SourceBrowseScreen(
                                 tags = knownTags, filter = activeFilter,
                                 onLoaded = { knownTags = it },
                                 onChange = viewModel::setFilters,
+                                onOpenPicker = { showTagPickerDirect = true },
                             )
                         }
                     }
@@ -368,6 +374,28 @@ fun SourceBrowseScreen(
             },
         )
     }
+
+    // Picker z horizontalni listy - okamzita aplikace (zadny pending kontext).
+    if (showTagPickerDirect && source != null) {
+        val directSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+        TagPickerSheet(
+            source = source!!,
+            cachedTags = knownTags,
+            onTagsLoaded = { knownTags = it },
+            selectedIds = activeFilter.genres + activeFilter.tags,
+            excludedIds = activeFilter.excludeGenres + activeFilter.excludeTags,
+            knownLabels = emptyMap(),
+            sheetState = directSheetState,
+            onDismiss = { showTagPickerDirect = false },
+            onApply = { genres, exclGenres, tags, exclTags, _ ->
+                viewModel.setFilters(activeFilter.copy(
+                    genres = genres, excludeGenres = exclGenres,
+                    tags = tags, excludeTags = exclTags,
+                ))
+                showTagPickerDirect = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -377,10 +405,14 @@ private fun GenreBar(
     filter: MangaFilter,
     onLoaded: (List<FilterTag>) -> Unit,
     onChange: (MangaFilter) -> Unit,
+    onOpenPicker: () -> Unit,
 ) {
     // Keep expensive taxonomies off the initial listing path. The picker shares this result.
+    // Vyjmka: kdyz uz jsou nejake tagy/zanry APLIKOVANE, taxonomii nacteme hned -
+    // horizontalni lista je musi podle auditu zobrazit jako prvni se zaskrtavanim.
     var requested by remember(source.id) { mutableStateOf(false) }
-    if (requested && tags == null) {
+    val hasSelection = filter.genres.isNotEmpty() || filter.tags.isNotEmpty()
+    if ((requested || hasSelection) && tags == null) {
         LaunchedEffect(source.id) {
             try {
                 onLoaded(source.getAvailableTags())
@@ -392,10 +424,33 @@ private fun GenreBar(
         }
     }
     val genres = remember(tags) { tags.orEmpty().filter { it.kind != "tag" }.distinctBy { it.id } }
-    if (tags != null && genres.isEmpty()) return
+    // Pozadavek na zobrazeni listy nesmi skryt tlacitko pro otevreni pickeru - zdroj
+    // muze mit jen tagy bez zanru a picker je jedina cesta k nim. Lista se proto
+    // vykresluje vzdy (obsahuje aspon picker-open chip).
+
+    // Synchronizovany stav (audit item 7): vybrane tagy/zanry jsou v liste PRVNI,
+    // vizualne odlisene a se zaskrtavanim; klepnutim se rovnou odeberou. Vyber sdili
+    // stejny aplikovany stav jako sheet - lista ukazuje vzdy APLIKOVANE filtry,
+    // ne pending vybery ze sheetu (ktere zatim nic nefiltruji).
+    val selectedIds = (filter.genres + filter.tags).toSet()
+    val byId = remember(tags) { tags.orEmpty().associateBy { it.id } }
+    val selectedTags = remember(tags, selectedIds) {
+        selectedIds.mapNotNull { byId[it] }.distinctBy { it.id }
+    }
+    val unselectedGenres = remember(genres, selectedIds) { genres.filter { it.id !in selectedIds } }
+
     LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // Tlacitko Žánry/Tagy na zacatku - rovnou otevre kompletni vyber (audit).
+        item(key = "__open_picker") {
+            androidx.compose.material3.FilterChip(
+                selected = false,
+                onClick = onOpenPicker,
+                label = { Text(stringResource(R.string.source_browse_tags_picker_open)) },
+                leadingIcon = { Icon(TablerIcons.Filter, null, modifier = Modifier.size(14.dp)) },
+            )
+        }
         if (tags == null) {
-            item {
+            item(key = "__load") {
                 androidx.compose.material3.FilterChip(
                     selected = requested, onClick = { requested = true },
                     label = { Text(stringResource(R.string.source_browse_section_genres)) },
@@ -403,16 +458,29 @@ private fun GenreBar(
                 )
             }
         } else {
-            items(genres, key = { it.id }) { genre ->
-                val active = genre.id in filter.genres
+            // Nejprve vybrane (libovolneho kindu - tagy i zanry) se zaskrtavanim.
+            items(selectedTags, key = { "sel:${it.id}" }) { tag ->
                 androidx.compose.material3.FilterChip(
-                    selected = active,
+                    selected = true,
                     onClick = {
-                        val selected = when {
-                            active -> filter.genres - genre.id
-                            source.supportsMultiSelectFilters -> filter.genres + genre.id
-                            else -> listOf(genre.id)
-                        }
+                        // Odstraneni primo z listy - aplikuje se okamzite (chipy nemaji
+                        // pending stav, na rozdil od sheet workflow).
+                        onChange(filter.copy(
+                            genres = filter.genres - tag.id,
+                            tags = filter.tags - tag.id,
+                            excludeGenres = filter.excludeGenres - tag.id,
+                            excludeTags = filter.excludeTags - tag.id,
+                        ))
+                    },
+                    label = { Text(tag.label) },
+                    leadingIcon = { Icon(TablerIcons.Check, null, modifier = Modifier.size(14.dp)) },
+                )
+            }
+            items(unselectedGenres, key = { it.id }) { genre ->
+                androidx.compose.material3.FilterChip(
+                    selected = false,
+                    onClick = {
+                        val selected = if (source.supportsMultiSelectFilters) filter.genres + genre.id else listOf(genre.id)
                         onChange(filter.copy(genres = selected, excludeGenres = filter.excludeGenres - genre.id))
                     },
                     label = { Text(genre.label) },
@@ -1179,31 +1247,43 @@ private fun TagPickerRow(
     isExcluded: Boolean,
     onTap: () -> Unit,
 ) {
+    // Audit uzivatele (item 7, reference Kotatsu): vybrany radek ma zvyraznene CELE
+    // pozadi a zaskrtavaci ikonu VLEVO v akcentove barve (drive jen obarveny text a
+    // tenka carecka vpravo, kterou si uzivatel s vyberem nespojil). Vyloucene tagy
+    // zachovavaji cervenou strikethrough semantiku.
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(tag.id) { detectTapGestures { onTap() } }
-            .padding(vertical = 14.dp),
+            .clip(shape)
+            .background(
+                when {
+                    isSelected -> Violet.copy(alpha = 0.18f)
+                    isExcluded -> Color(0xFFFF5252).copy(alpha = 0.10f)
+                    else -> Color.Transparent
+                },
+            )
+            .clickable(onClick = onTap)
+            .padding(horizontal = 10.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Fixni slot pro zaskrtavani - text neskače pri zmene vyberu.
+        Box(modifier = Modifier.width(26.dp), contentAlignment = Alignment.CenterStart) {
+            when {
+                isSelected -> Icon(TablerIcons.Check, contentDescription = null, tint = Violet, modifier = Modifier.size(18.dp))
+                isExcluded -> Icon(TablerIcons.X, contentDescription = null, tint = Color(0xFFFF5252), modifier = Modifier.size(18.dp))
+            }
+        }
         Text(
             tag.label,
             color = when {
                 isSelected -> Violet
                 isExcluded -> Color(0xFFFF5252)
-                else -> Color.White
+                else -> TextPrimary
             },
             fontWeight = if (isSelected || isExcluded) FontWeight.Bold else FontWeight.Normal,
             textDecoration = if (isExcluded) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
             modifier = Modifier.weight(1f),
         )
-        if (isSelected || isExcluded) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(20.dp)
-                    .background(if (isSelected) Violet else Color(0xFFFF5252), RoundedCornerShape(2.dp)),
-            )
-        }
     }
 }
