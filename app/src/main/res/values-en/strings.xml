@@ -142,6 +142,22 @@
     <string name="app_style_glass">Glass</string>
     <string name="app_style_per_page_hint">Global default style. The pencil in a page header restyles just that page – changing this unifies everything again.</string>
     <string name="app_style_toggle">Switch app style</string>
+    <string name="app_style_pages_title">Per-page style</string>
+    <string name="app_style_pages_hint">Auto = the page follows the global default. Original/Glass overrides the style of just that page.</string>
+    <string name="app_style_page_auto">Auto</string>
+    <string name="app_style_page_auto_inherit">Auto (%1$s)</string>
+    <string name="app_style_page_library">Library</string>
+    <string name="app_style_page_mylist">My list</string>
+    <string name="app_style_page_updates">Updates</string>
+    <string name="app_style_page_browse">Browse</string>
+    <string name="app_style_page_catalog">Source catalog</string>
+    <string name="settings_appearance_library_mode_advanced">Advanced – library content layout (works in both styles)</string>
+    <string name="browse_layout_title">Source layout in Browse</string>
+    <string name="browse_layout_auto">Auto</string>
+    <string name="browse_layout_list">List</string>
+    <string name="browse_layout_grid">Grid</string>
+    <string name="browse_layout_hint">Auto = glass style shows a list, original a grid. Choosing List/Grid applies in both styles.</string>
+    <string name="browse_layout_toggle">Toggle source layout</string>
     <string name="settings_environment">Interface</string>
     <string name="settings_library_data">Library and data</string>
     <string name="settings_more_group">More</string>

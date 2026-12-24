@@ -147,28 +147,68 @@ fun AppearanceSettingsScreen(
                     modifier = Modifier.padding(top = 6.dp),
                 )
                 Spacer(Modifier.height(16.dp))
-                GlassHeading(stringResource(R.string.settings_appearance_library_mode_title), Modifier.padding(bottom = 8.dp))
+
+                // ── Styl jednotlivých stránek (per-page přepisy) ────────────────
+                // Prominentni varianta tuzky v hlavicce - kazda stranka zvlast
+                // Auto (dedi globalni) / Původní / Skleněný. Zapisuje do stejnych
+                // klicu jako tuzka, takze se obe UI vzajemne doplnuji.
+                val pageOverrides by viewModel.glassPageOverrides.collectAsStateWithLifecycle()
+                val glassGlobal by viewModel.glassStyleGlobal.collectAsStateWithLifecycle()
+                GlassHeading(stringResource(R.string.app_style_pages_title), Modifier.padding(bottom = 8.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        com.haise.jiyu.settings.StylePages.LIBRARY to R.string.app_style_page_library,
+                        com.haise.jiyu.settings.StylePages.MY_LIST to R.string.app_style_page_mylist,
+                        com.haise.jiyu.settings.StylePages.UPDATES to R.string.app_style_page_updates,
+                        com.haise.jiyu.settings.StylePages.BROWSE to R.string.app_style_page_browse,
+                        com.haise.jiyu.settings.StylePages.CATALOG to R.string.app_style_page_catalog,
+                    ).forEach { (page, labelRes) ->
+                        PageStyleRow(
+                            label = stringResource(labelRes),
+                            styleOverride = pageOverrides[page],
+                            globalGlass = glassGlobal,
+                            onSelect = { glass -> viewModel.setGlassPageOverride(page, glass) },
+                            onAuto = { viewModel.clearGlassPageOverride(page) },
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.app_style_pages_hint),
+                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+                Spacer(Modifier.height(16.dp))
+
+                // ── Rozložení zdrojů v Procházet (list/mřížka nezávisle na stylu) ──
+                val browseSourcesLayout by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
+                GlassHeading(stringResource(R.string.browse_layout_title), Modifier.padding(bottom = 8.dp))
                 Row(
                     Modifier.fillMaxWidth().selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     listOf(
-                        LibraryLayoutMode.MODERN to R.string.settings_appearance_library_mode_modern,
-                        LibraryLayoutMode.CLASSIC to R.string.settings_appearance_library_mode_classic,
-                    ).forEach { (mode, label) ->
-                        val selected = libraryLayoutMode == mode
-                        val shape = RoundedCornerShape(14.dp)
-                        Column(
+                        com.haise.jiyu.settings.BrowseSourcesLayout.AUTO to R.string.browse_layout_auto,
+                        com.haise.jiyu.settings.BrowseSourcesLayout.LIST to R.string.browse_layout_list,
+                        com.haise.jiyu.settings.BrowseSourcesLayout.GRID to R.string.browse_layout_grid,
+                    ).forEach { (mode, labelRes) ->
+                        val selected = browseSourcesLayout == mode
+                        val shape = RoundedCornerShape(12.dp)
+                        Box(
                             Modifier.weight(1f).glassPanel(shape)
                                 .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
-                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setLibraryLayoutMode(mode) })
-                                .padding(8.dp),
+                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setBrowseSourcesLayout(mode) })
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            LayoutPreview(modern = mode == LibraryLayoutMode.MODERN)
-                            Text(stringResource(label), color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(labelRes), color = TextPrimary, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
+                Text(
+                    stringResource(R.string.browse_layout_hint),
+                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
                 Spacer(Modifier.height(16.dp))
 
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_language)) {
@@ -436,6 +476,41 @@ fun AppearanceSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_library_title)) {
+                    // Rezim knihovny (rozlozeni obsahu) - presunut z pozice hned pod stylem
+                    // aplikace: je to pokrocila volba rozlozeni, ne vizualni styl, a v obou
+                    // stylech funguje stejne (zamenovano za duplicitu nahlasenou uzivatelem).
+                    androidx.compose.material3.Text(
+                        text = stringResource(com.haise.jiyu.R.string.settings_appearance_library_mode_title),
+                        color = com.haise.jiyu.ui.theme.TextSecondary,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 2.dp),
+                    )
+                    Row(
+                        Modifier.fillMaxWidth().selectableGroup().padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        listOf(
+                            LibraryLayoutMode.MODERN to R.string.settings_appearance_library_mode_modern,
+                            LibraryLayoutMode.CLASSIC to R.string.settings_appearance_library_mode_classic,
+                        ).forEach { (mode, label) ->
+                            val selected = libraryLayoutMode == mode
+                            val shape = RoundedCornerShape(14.dp)
+                            Column(
+                                Modifier.weight(1f).glassPanel(shape)
+                                    .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                                    .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setLibraryLayoutMode(mode) })
+                                    .padding(8.dp),
+                            ) {
+                                LayoutPreview(modern = mode == LibraryLayoutMode.MODERN)
+                                Text(stringResource(label), color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.settings_appearance_library_mode_advanced),
+                        color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
                     androidx.compose.material3.Text(
                         text = stringResource(com.haise.jiyu.R.string.settings_appearance_grid_columns_title),
                         color = com.haise.jiyu.ui.theme.TextSecondary,
@@ -676,6 +751,77 @@ private fun FontPickerDialog(
             }
         },
     )
+}
+
+
+/**
+ * Jeden radek per-page prepisu stylu: nazev stranky + tri kompaktni volby
+ * Auto (dedi globalni) / Původní / Skleněný. Auto je vybrane, kdyz stranka
+ * nema prepis; Původní/Skleněný zapisuji override do stejnych klicu jako
+ * tuzka v hlavicce stranky.
+ */
+@Composable
+private fun PageStyleRow(
+    label: String,
+    styleOverride: Boolean?,
+    globalGlass: Boolean,
+    onSelect: (Boolean) -> Unit,
+    onAuto: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            color = TextPrimary,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            // selection: 0 = auto (null override), 1 = původní, 2 = skleněný
+            val selectedIndex = when (styleOverride) {
+                null -> 0
+                false -> 1
+                true -> 2
+            }
+            val autoLabel = stringResource(
+                R.string.app_style_page_auto_inherit,
+                stringResource(if (globalGlass) R.string.app_style_glass else R.string.app_style_original),
+            )
+            listOf(
+                autoLabel to 0,
+                stringResource(R.string.app_style_original) to 1,
+                stringResource(R.string.app_style_glass) to 2,
+            ).forEach { (chipLabel, index) ->
+                val selected = selectedIndex == index
+                val shape = RoundedCornerShape(8.dp)
+                Box(
+                    modifier = Modifier
+                        .glassPanel(shape)
+                        .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                        .selectable(
+                            selected = selected,
+                            role = Role.RadioButton,
+                            onClick = {
+                                when (index) {
+                                    0 -> onAuto()
+                                    1 -> onSelect(false)
+                                    else -> onSelect(true)
+                                }
+                            },
+                        )
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = chipLabel,
+                        color = if (selected) TextPrimary else TextSecondary,
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @androidx.compose.runtime.Composable

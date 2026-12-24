@@ -139,6 +139,22 @@
     <string name="app_style_glass">Verre</string>
     <string name="app_style_per_page_hint">Style global par défaut. Le crayon dans l’en-tête d’une page ne change que cette page – modifier ceci unifie tout à nouveau.</string>
     <string name="app_style_toggle">Changer le style de l’application</string>
+    <string name="app_style_pages_title">Style par page</string>
+    <string name="app_style_pages_hint">Auto = la page suit le style global. Original/Verre remplace le style de cette page seulement.</string>
+    <string name="app_style_page_auto">Auto</string>
+    <string name="app_style_page_auto_inherit">Auto (%1$s)</string>
+    <string name="app_style_page_library">Bibliothèque</string>
+    <string name="app_style_page_mylist">Ma liste</string>
+    <string name="app_style_page_updates">Activité</string>
+    <string name="app_style_page_browse">Parcourir</string>
+    <string name="app_style_page_catalog">Catalogue de source</string>
+    <string name="settings_appearance_library_mode_advanced">Avancé – disposition du contenu de la bibliothèque (fonctionne dans les deux styles)</string>
+    <string name="browse_layout_title">Disposition des sources dans Parcourir</string>
+    <string name="browse_layout_auto">Auto</string>
+    <string name="browse_layout_list">Liste</string>
+    <string name="browse_layout_grid">Grille</string>
+    <string name="browse_layout_hint">Auto = le style verre affiche une liste, l’original une grille. Choisir Liste/Grille s’applique dans les deux styles.</string>
+    <string name="browse_layout_toggle">Changer la disposition des sources</string>
     <string name="settings_environment">Interface</string>
     <string name="settings_library_data">Bibliothèque et données</string>
     <string name="settings_more_group">Autres</string>

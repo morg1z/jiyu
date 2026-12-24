@@ -107,6 +107,7 @@ object SettingsKeys {
     val LIBRARY_GRID_MODE      = booleanPreferencesKey("library_grid_mode")
     /** Režim rozložení hlavní obrazovky Knihovny — viz [LibraryLayoutMode] (výchozí nový). */
     val LIBRARY_LAYOUT_MODE    = stringPreferencesKey("library_layout_mode")
+    val BROWSE_SOURCES_LAYOUT  = stringPreferencesKey("browse_sources_layout")
     val GLASS_STYLE            = booleanPreferencesKey("glass_style")
     /** Per-page prepis stylu stranky (tužka v hlavičce) - klic "glass_page_<page>", viz StylePages. */
     fun glassPageKey(page: String) = booleanPreferencesKey("glass_page_$page")
@@ -209,6 +210,18 @@ object ThemeOption {
 object LibraryLayoutMode {
     const val MODERN  = "modern"   // výchozí
     const val CLASSIC = "classic"
+}
+
+/**
+ * Rozložení mřížky zdrojů v Procházet - dřív pevně svázané se stylem aplikace
+ * (skleněný = široké řádky/list, původní = 3sloupcová mřížka boxů). AUTO zachovává
+ * tohle výchozí chování; LIST/GRID vynutí rozložení v obou stylech (přání uživatele
+ * 2026-12-23).
+ */
+object BrowseSourcesLayout {
+    const val AUTO = "auto"   // výchozí - podle stylu aplikace
+    const val LIST = "list"
+    const val GRID = "grid"
 }
 
 /**
@@ -463,6 +476,10 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setGlassPageOverride(page: String, glass: Boolean) =
         dataStore.edit { it[SettingsKeys.glassPageKey(page)] = glass }
+
+    /** Zruší per-page přepis - stránka se vrátí k následování globálního výchozího. */
+    suspend fun clearGlassPageOverride(page: String) =
+        dataStore.edit { it.remove(SettingsKeys.glassPageKey(page)) }
 
     /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
     val headingFont: Flow<String> =
@@ -1041,6 +1058,25 @@ class SettingsRepository @Inject constructor(
         dataStore.edit {
             it[SettingsKeys.LIBRARY_LAYOUT_MODE] =
                 if (mode == LibraryLayoutMode.CLASSIC) LibraryLayoutMode.CLASSIC else LibraryLayoutMode.MODERN
+        }
+
+    /** Rozložení zdrojů v Procházet ([BrowseSourcesLayout.AUTO] výchozí, neznámá hodnota padá na výchozí). */
+    val browseSourcesLayout: Flow<String> =
+        dataStore.data.map { prefs ->
+            when (prefs[SettingsKeys.BROWSE_SOURCES_LAYOUT]) {
+                BrowseSourcesLayout.LIST -> BrowseSourcesLayout.LIST
+                BrowseSourcesLayout.GRID -> BrowseSourcesLayout.GRID
+                else -> BrowseSourcesLayout.AUTO
+            }
+        }
+
+    suspend fun setBrowseSourcesLayout(mode: String) =
+        dataStore.edit {
+            it[SettingsKeys.BROWSE_SOURCES_LAYOUT] = when (mode) {
+                BrowseSourcesLayout.LIST -> BrowseSourcesLayout.LIST
+                BrowseSourcesLayout.GRID -> BrowseSourcesLayout.GRID
+                else -> BrowseSourcesLayout.AUTO
+            }
         }
 
     val downloadOnlyWifi: Flow<Boolean> =
