@@ -53,6 +53,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.Cyan
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -229,16 +230,16 @@ fun SourcesSettingsScreen(
 
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { showAddDialog = false },
-                            containerColor = Color(0xFF111B35),
-                            title = { Text(stringResource(R.string.settings_sources_add_dialog_title), color = Color.White, fontWeight = FontWeight.Bold) },
+                            containerColor = NightBlue,
+                            title = { Text(stringResource(R.string.settings_sources_add_dialog_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
                             text = {
                                 val dialogFieldColors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = Violet,
                                     unfocusedBorderColor = GlowViolet.copy(alpha = 0.3f),
                                     focusedLabelColor = Violet,
-                                    unfocusedLabelColor = Color(0xFFB0BEC5),
-                                    focusedTextColor = Color.White,
-                                    unfocusedTextColor = Color.White,
+                                    unfocusedLabelColor = TextSecondary,
+                                    focusedTextColor = TextPrimary,
+                                    unfocusedTextColor = TextPrimary,
                                     cursorColor = Violet,
                                 )
                                 Column(
@@ -281,7 +282,7 @@ fun SourcesSettingsScreen(
                                                     .clickable { selectedContentType = type }
                                                     .padding(horizontal = 8.dp, vertical = 5.dp),
                                             ) {
-                                                Text(label, color = if (sel) Color.White else Color(0xFFB0BEC5), fontSize = 12.sp)
+                                                Text(label, color = if (sel) Color.White else TextSecondary, fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -295,7 +296,7 @@ fun SourcesSettingsScreen(
                                     if (showAdvanced) {
                                         Text(
                                             text = stringResource(R.string.settings_sources_advanced_description),
-                                            color = Color(0xFFB0BEC5),
+                                            color = TextSecondary,
                                             style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.padding(bottom = 8.dp),
                                         )
@@ -366,7 +367,7 @@ fun SourcesSettingsScreen(
                                     },
                                 ) { Text(stringResource(R.string.common_add), color = GlowViolet) }
                             },
-                            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+                            dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
                         )
                     }
                 }
@@ -392,8 +393,8 @@ fun SourcesSettingsScreen(
     if (showMangadexLangDialog) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showMangadexLangDialog = false },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.settings_sources_mangadex_lang_title), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.settings_sources_mangadex_lang_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     // "Auto" tu nedává smysl - jde o jazyk katalogu, ne OCR detekce.
@@ -409,7 +410,7 @@ fun SourcesSettingsScreen(
                     }
                 }
             },
-            confirmButton = { TextButton(onClick = { showMangadexLangDialog = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+            confirmButton = { TextButton(onClick = { showMangadexLangDialog = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
         )
     }
 }

@@ -290,20 +290,20 @@ private fun GlobalSearchDuplicateDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(stringResource(R.string.source_browse_dup_title), color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = NightBlue,
+        title = { Text(stringResource(R.string.source_browse_dup_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text(
                     stringResource(R.string.source_browse_dup_desc, pending.manga.title),
-                    color = Color(0xFFB0BEC5),
+                    color = TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
                 pending.matches.forEach { match ->
                     Text(
                         pluralStringResource(R.plurals.source_browse_dup_existing, match.chapterCount, match.sourceName, match.chapterCount),
-                        color = Color.White,
+                        color = TextPrimary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 2.dp),
                     )
@@ -321,7 +321,7 @@ private fun GlobalSearchDuplicateDialog(
             TextButton(onClick = onConfirm) { Text(stringResource(R.string.source_browse_add_anyway), color = GlowViolet) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = TextSecondary) }
         },
     )
 }

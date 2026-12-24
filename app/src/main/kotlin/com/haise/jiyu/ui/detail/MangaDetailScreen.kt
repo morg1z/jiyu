@@ -1392,7 +1392,7 @@ fun MangaDetailScreen(
         ModalBottomSheet(
             onDismissRequest = { showRelinkSheet = false; viewModel.cancelRelinkSearch() },
             sheetState = sheetState,
-            containerColor = Color(0xFF111B35),
+            containerColor = NightBlue,
         ) {
             val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.85f).dp
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = maxSheetHeight)) {
@@ -1402,7 +1402,7 @@ fun MangaDetailScreen(
                 ) {
                     Text(
                         text = stringResource(R.string.detail_relink_sheet_title),
-                        color = Color.White,
+                        color = TextPrimary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f),
@@ -1456,9 +1456,9 @@ fun MangaDetailScreen(
     relinkConfirm?.let { candidate ->
         AlertDialog(
             onDismissRequest = { relinkConfirm = null },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.detail_relink_confirm_title, candidate.source.name), color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.detail_relink_confirm_body, candidate.manga.title), color = Color(0xFFB0BEC5), fontSize = 13.sp) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.detail_relink_confirm_title, candidate.source.name), color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.detail_relink_confirm_body, candidate.manga.title), color = TextSecondary, fontSize = 13.sp) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { relinkConfirm = null; viewModel.applyRelink(candidate) }) {
                     Text(stringResource(R.string.detail_relink_confirm_action), color = GlowViolet)
@@ -1466,7 +1466,7 @@ fun MangaDetailScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { relinkConfirm = null }) {
-                    Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5))
+                    Text(stringResource(R.string.common_cancel), color = TextSecondary)
                 }
             },
         )
@@ -1495,8 +1495,8 @@ fun MangaDetailScreen(
     gapDialog?.let { gap ->
         AlertDialog(
             onDismissRequest = { gapDialog = null },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.detail_gap_dialog_title, gap.logicalNumber), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.detail_gap_dialog_title, gap.logicalNumber), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     gap.fillEditionIds.forEach { editionId ->
@@ -1516,7 +1516,7 @@ fun MangaDetailScreen(
                             Icon(TablerIcons.Book, contentDescription = null, tint = Violet, modifier = Modifier.size(16.dp))
                             Text(
                                 text = editionTitle(editionId),
-                                color = Color.White,
+                                color = TextPrimary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1526,7 +1526,7 @@ fun MangaDetailScreen(
                             if (src != null) {
                                 Text(
                                     text = viewModel.sourceDisplayName(src),
-                                    color = Color(0xFFB0BEC5),
+                                    color = TextSecondary,
                                     fontSize = 11.sp,
                                     maxLines = 1,
                                 )
@@ -1554,8 +1554,8 @@ fun MangaDetailScreen(
         }
         AlertDialog(
             onDismissRequest = { dupDialog = null },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(dialogTitleRes), color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(dialogTitleRes), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     candidates.forEach { candidate ->
@@ -1570,7 +1570,7 @@ fun MangaDetailScreen(
 
                         Text(
                             text = stringResource(R.string.detail_dup_other_edition, formatted, editionTitle(otherEdition)),
-                            color = Color.White,
+                            color = TextPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(bottom = 6.dp),
@@ -1584,7 +1584,7 @@ fun MangaDetailScreen(
                         candidate.evidence.forEach { ev ->
                             Text(
                                 text = "• " + dupEvidenceText(ev),
-                                color = Color(0xFFB0BEC5),
+                                color = TextSecondary,
                                 fontSize = 12.sp,
                             )
                         }
@@ -1738,9 +1738,9 @@ fun MangaDetailScreen(
     pendingBulkReadConfirm?.let { (label, action) ->
         AlertDialog(
             onDismissRequest = { pendingBulkReadConfirm = null },
-            containerColor = Color(0xFF111B35),
-            title = { Text(label, color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.detail_bulk_confirm_body), color = Color(0xFFB0BEC5)) },
+            containerColor = NightBlue,
+            title = { Text(label, color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.detail_bulk_confirm_body), color = TextSecondary) },
             confirmButton = {
                 androidx.compose.material3.TextButton(onClick = { action(); pendingBulkReadConfirm = null }) {
                     Text(stringResource(R.string.common_confirm), color = GlowViolet)
@@ -1748,7 +1748,7 @@ fun MangaDetailScreen(
             },
             dismissButton = {
                 androidx.compose.material3.TextButton(onClick = { pendingBulkReadConfirm = null }) {
-                    Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5))
+                    Text(stringResource(R.string.common_cancel), color = TextSecondary)
                 }
             },
         )
@@ -1759,7 +1759,7 @@ fun MangaDetailScreen(
         ModalBottomSheet(
             onDismissRequest = { showRecommendations = false },
             sheetState = sheetState,
-            containerColor = Color(0xFF111B35),
+            containerColor = NightBlue,
         ) {
             // Vyska se drive vzdy natahla na 85% obrazovky bez ohledu na pocet
             // doporuceni - u dila s jen jednou/dvema polozkami zbyla pod mrizkou
@@ -1772,7 +1772,7 @@ fun MangaDetailScreen(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(R.string.detail_recommendations_title),
-                    color = Color.White,
+                    color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
@@ -1860,20 +1860,20 @@ private fun LibraryDuplicateDialog(
 ) {
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(stringResource(R.string.source_browse_dup_title), color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = NightBlue,
+        title = { Text(stringResource(R.string.source_browse_dup_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 Text(
                     stringResource(R.string.source_browse_dup_desc, newMangaTitle),
-                    color = Color(0xFFB0BEC5),
+                    color = TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 10.dp),
                 )
                 pending.matches.forEach { match ->
                     Text(
                         pluralStringResource(R.plurals.source_browse_dup_existing, match.chapterCount, match.sourceName, match.chapterCount),
-                        color = Color.White,
+                        color = TextPrimary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 2.dp),
                     )
@@ -1894,7 +1894,7 @@ private fun LibraryDuplicateDialog(
             androidx.compose.material3.TextButton(onClick = onConfirm) { Text(stringResource(R.string.source_browse_add_anyway), color = GlowViolet) }
         },
         dismissButton = {
-            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) }
+            androidx.compose.material3.TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = TextSecondary) }
         },
     )
 }

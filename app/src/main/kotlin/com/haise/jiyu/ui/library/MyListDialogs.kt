@@ -137,8 +137,8 @@ internal fun BulkCategoryDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(pluralStringResource(R.plurals.mylist_add_n_to_category, count, count), color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = NightBlue,
+        title = { Text(pluralStringResource(R.plurals.mylist_add_n_to_category, count, count), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 categories.forEach { cat ->
@@ -156,12 +156,12 @@ internal fun BulkCategoryDialog(
                     ) {
                         Box(modifier = Modifier.size(10.dp).clip(RoundedCornerShape(50)).background(color))
                         Spacer(Modifier.width(12.dp))
-                        Text(cat.name, color = Color.White, fontSize = 15.sp)
+                        Text(cat.name, color = TextPrimary, fontSize = 15.sp)
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
     )
 }
 
@@ -171,8 +171,8 @@ internal fun CategoryAssignDialog(manga: MangaEntity, allCategories: List<Catego
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(text = manga.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        containerColor = NightBlue,
+        title = { Text(text = manga.title, color = TextPrimary, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         text = {
             Column {
                 allCategories.forEach { cat ->
@@ -214,8 +214,8 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(stringResource(R.string.mylist_categories_title), color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = NightBlue,
+        title = { Text(stringResource(R.string.mylist_categories_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column {
                 categories.forEach { cat ->
@@ -233,13 +233,15 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
                 OutlinedTextField(
                     value = newName,
                     onValueChange = { newName = it },
-                    placeholder = { Text(stringResource(R.string.mylist_new_category_name), color = Color(0xFFB0BEC5), fontSize = 13.sp) },
+                    placeholder = { Text(stringResource(R.string.mylist_new_category_name), color = TextSecondary, fontSize = 13.sp) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = {
                         if (newName.isNotBlank()) { viewModel.createCategory(newName, viewModel.nextColor(categories)); newName = ""; focusManager.clearFocus() }
                     }),
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = Color.White, fontSize = 14.sp),
+                    // Kombinace obou stran merge: typography z centralizovaneho systému (#147)
+                    // a theme-aware barva textu (#155) - v light modu citelna, v dark neutrální.
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = GlowViolet, unfocusedBorderColor = GlowViolet.copy(alpha = 0.3f), cursorColor = CyanLight),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -251,7 +253,7 @@ internal fun ManageCategoriesDialog(categories: List<CategoryEntity>, viewModel:
                 onDismiss()
             }) { Text(stringResource(R.string.common_done), color = GlowViolet) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close), color = Color(0xFFB0BEC5)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close), color = TextSecondary) } },
     )
 }
 
@@ -267,8 +269,8 @@ internal fun StatsDialog(stats: ReadingStats, onDismiss: () -> Unit, onOpenExten
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(stringResource(R.string.mylist_reading_stats_title), color = Color.White, fontWeight = FontWeight.Bold) },
+        containerColor = NightBlue,
+        title = { Text(stringResource(R.string.mylist_reading_stats_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
                 StatRow(stringResource(R.string.mylist_chapters_read), "${stats.chaptersRead}")
@@ -286,11 +288,11 @@ internal fun StatsDialog(stats: ReadingStats, onDismiss: () -> Unit, onOpenExten
 internal fun RemoveFromLibraryDialog(mangaTitle: String, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF111B35),
-        title = { Text(stringResource(R.string.library_remove_confirm_title, mangaTitle), color = Color.White, fontWeight = FontWeight.Bold) },
-        text = { Text(stringResource(R.string.library_remove_confirm_body), color = Color(0xFFB0BEC5)) },
+        containerColor = NightBlue,
+        title = { Text(stringResource(R.string.library_remove_confirm_title, mangaTitle), color = TextPrimary, fontWeight = FontWeight.Bold) },
+        text = { Text(stringResource(R.string.library_remove_confirm_body), color = TextSecondary) },
         confirmButton = { TextButton(onClick = { onConfirm(); onDismiss() }) { Text(stringResource(R.string.mylist_remove_from_library), color = Danger) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
     )
 }
 

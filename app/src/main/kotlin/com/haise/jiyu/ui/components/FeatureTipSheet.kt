@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 
@@ -44,7 +45,7 @@ fun FeatureTipSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF111B35),
+        containerColor = NightBlue,
     ) {
         Column(
             Modifier

@@ -82,6 +82,7 @@ import com.haise.jiyu.source.comick.ComicKGenreOption
 import com.haise.jiyu.source.comick.ComicKSearchFilters
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -375,7 +376,7 @@ private fun ComicKFilterSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111B35),
+        containerColor = NightBlue,
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.85f)) {
             Row(
@@ -384,7 +385,7 @@ private fun ComicKFilterSheet(
             ) {
                 Text(
                     text = stringResource(R.string.comick_browse_filters),
-                    color = Color.White,
+                    color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
                     modifier = Modifier.weight(1f),
@@ -579,7 +580,7 @@ private val sheetContentNestedScrollConnection = object : NestedScrollConnection
 private fun SheetSectionLabel(text: String) {
     Text(
         text = text,
-        color = Color.White,
+        color = TextPrimary,
         fontSize = 15.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(bottom = 10.dp),

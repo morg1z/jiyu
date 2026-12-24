@@ -39,6 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -210,15 +212,15 @@ fun DownloadsSettingsScreen(
                     if (showDeleteConfirm) {
                         AlertDialog(
                             onDismissRequest = { showDeleteConfirm = false },
-                            containerColor = Color(0xFF111B35),
-                            title = { Text(stringResource(com.haise.jiyu.R.string.settings_downloads_delete_all_dialog_title), color = Color.White, fontWeight = FontWeight.Bold) },
-                            text = { Text(pluralStringResource(com.haise.jiyu.R.plurals.settings_downloads_delete_all_dialog_text, downloadedCount, downloadedCount), color = Color(0xFFB0BEC5)) },
+                            containerColor = NightBlue,
+                            title = { Text(stringResource(com.haise.jiyu.R.string.settings_downloads_delete_all_dialog_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
+                            text = { Text(pluralStringResource(com.haise.jiyu.R.plurals.settings_downloads_delete_all_dialog_text, downloadedCount, downloadedCount), color = TextSecondary) },
                             confirmButton = {
                                 TextButton(onClick = { viewModel.deleteAllDownloads(); showDeleteConfirm = false }) {
                                     Text(stringResource(com.haise.jiyu.R.string.common_delete), color = MaterialTheme.colorScheme.error)
                                 }
                             },
-                            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(com.haise.jiyu.R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+                            dismissButton = { TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(com.haise.jiyu.R.string.common_cancel), color = TextSecondary) } },
                         )
                     }
                 }

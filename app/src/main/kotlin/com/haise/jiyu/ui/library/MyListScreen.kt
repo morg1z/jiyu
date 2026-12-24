@@ -679,29 +679,29 @@ fun MyListScreen(
     if (showBulkRemoveDialog) {
         AlertDialog(
             onDismissRequest = { showBulkRemoveDialog = false },
-            containerColor = Color(0xFF111B35),
-            title = { Text(pluralStringResource(R.plurals.mylist_bulk_remove_title, selectedIds.size, selectedIds.size), color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(stringResource(R.string.library_remove_confirm_body), color = Color(0xFFB0BEC5)) },
+            containerColor = NightBlue,
+            title = { Text(pluralStringResource(R.plurals.mylist_bulk_remove_title, selectedIds.size, selectedIds.size), color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(stringResource(R.string.library_remove_confirm_body), color = TextSecondary) },
             confirmButton = {
                 TextButton(onClick = { viewModel.bulkRemoveFromLibrary(); showBulkRemoveDialog = false }) {
                     Text(stringResource(R.string.mylist_remove_from_library), color = Danger)
                 }
             },
-            dismissButton = { TextButton(onClick = { showBulkRemoveDialog = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+            dismissButton = { TextButton(onClick = { showBulkRemoveDialog = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
         )
     }
     if (showMarkAllReadDialog) {
         AlertDialog(
             onDismissRequest = { showMarkAllReadDialog = false },
-            containerColor = Color(0xFF111B35),
-            title = { Text(stringResource(R.string.mylist_mark_all_read_title), color = Color.White, fontWeight = FontWeight.Bold) },
-            text = { Text(pluralStringResource(R.plurals.mylist_mark_all_read_body, library.size, library.size), color = Color(0xFFB0BEC5)) },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.mylist_mark_all_read_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(pluralStringResource(R.plurals.mylist_mark_all_read_body, library.size, library.size), color = TextSecondary) },
             confirmButton = {
                 TextButton(onClick = { viewModel.markEntireLibraryAsRead(); showMarkAllReadDialog = false }) {
                     Text(stringResource(R.string.mylist_mark_all), color = GlowViolet)
                 }
             },
-            dismissButton = { TextButton(onClick = { showMarkAllReadDialog = false }) { Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5)) } },
+            dismissButton = { TextButton(onClick = { showMarkAllReadDialog = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
         )
     }
 

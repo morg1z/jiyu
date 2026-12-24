@@ -36,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import compose.icons.TablerIcons
@@ -66,12 +68,12 @@ fun ComicKUpdatesPreferencesSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF111B35),
+        containerColor = NightBlue,
     ) {
         Column(modifier = Modifier.fillMaxWidth().fillMaxHeight(0.8f)) {
             Text(
                 text = stringResource(R.string.comick_prefs_title),
-                color = Color.White,
+                color = TextPrimary,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),

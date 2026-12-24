@@ -53,6 +53,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.ui.reader.TapZoneAction
 import com.haise.jiyu.ui.reader.TapZoneGrid
 import com.haise.jiyu.ui.theme.DeepSpace
+import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -299,19 +300,19 @@ fun TapZoneSettingsScreen(
         ModalBottomSheet(
             onDismissRequest = { editingCell = null },
             sheetState = sheetState,
-            containerColor = Color(0xFF111B35),
+            containerColor = NightBlue,
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
                 Text(
                     stringResource(R.string.settings_tapzone_zone_title, rowName, colName),
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.padding(bottom = 4.dp),
                 )
                 Text(
                     stringResource(R.string.settings_tapzone_pick_action_desc),
-                    color = Color(0xFFB0BEC5),
+                    color = TextSecondary,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 16.dp),
                 )
@@ -353,11 +354,11 @@ fun TapZoneSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 action.label().replace("\n", " "),
-                                color = if (selected) Color.White else Color(0xFFB0BEC5),
+                                color = if (selected) Color.White else TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             )
-                            Text(action.description(), color = Color(0xFFB0BEC5), fontSize = 12.sp)
+                            Text(action.description(), color = TextSecondary, fontSize = 12.sp)
                         }
                         if (selected) {
                             Icon(TablerIcons.Check, null, tint = action.color(), modifier = Modifier.size(20.dp))
