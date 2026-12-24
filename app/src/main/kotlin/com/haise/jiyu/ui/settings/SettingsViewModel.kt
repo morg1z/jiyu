@@ -644,6 +644,12 @@ class SettingsViewModel @Inject constructor(
 
     fun setShowAdultSources(enabled: Boolean) = viewModelScope.launch { settings.setShowAdultSources(enabled) }
 
+    /** Tri-state rezim adult zdroju (hide/mix/only) - viz AdultSourceMode. */
+    val adultSourceMode: StateFlow<String> = settings.adultSourceMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.AdultSourceMode.HIDE)
+
+    fun setAdultSourceMode(mode: String) = viewModelScope.launch { settings.setAdultSourceMode(mode) }
+
     // Výchozí "sources" (Klasický režim) - musí sedět s SettingsRepository.appMode, jinak by
     // přepínač po startu na okamžik ukázal špatný stav, než dorazí hodnota z DataStore.
     val appMode: StateFlow<String> = settings.appMode

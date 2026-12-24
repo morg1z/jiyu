@@ -2,6 +2,7 @@ package com.haise.jiyu.ui.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -73,6 +74,7 @@ fun SourcesSettingsScreen(
 ) {
     val customSources by viewModel.customSources.collectAsStateWithLifecycle()
     val showAdultSources by viewModel.showAdultSources.collectAsStateWithLifecycle()
+    val adultSourceMode by viewModel.adultSourceMode.collectAsStateWithLifecycle()
     val aggregatedModes by viewModel.aggregatedModes.collectAsStateWithLifecycle()
     val mangadexChapterLanguage by viewModel.mangadexChapterLanguage.collectAsStateWithLifecycle()
     var showMangadexLangDialog by remember { mutableStateOf(false) }
@@ -156,23 +158,37 @@ fun SourcesSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 // ── Adult zdroje (Hitomi.La, nhentai, Hentai20.io, Manga18fx, Novelhall) ──
+                // Tri-state rezim: skryt / zamichany mezi ostatni / POUZE adult - puvodni
+                // binarni prepinac rozsireny na vyslovne prani uzivatele o rezim "jen 18+".
                 SettingsSection(title = stringResource(R.string.settings_sources_adult_section_title)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(value = showAdultSources, role = Role.Switch, onValueChange = { viewModel.setShowAdultSources(it) })
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(stringResource(R.string.settings_sources_adult_toggle_title), color = TextPrimary, fontSize = 14.sp)
-                            Text(stringResource(R.string.settings_sources_adult_toggle_desc), color = TextSecondary, fontSize = 11.sp)
+                    listOf(
+                        com.haise.jiyu.settings.AdultSourceMode.HIDE to R.string.settings_sources_adult_mode_hide,
+                        com.haise.jiyu.settings.AdultSourceMode.MIX to R.string.settings_sources_adult_mode_mix,
+                        com.haise.jiyu.settings.AdultSourceMode.ONLY to R.string.settings_sources_adult_mode_only,
+                    ).forEach { (mode, labelRes) ->
+                        val selected = adultSourceMode == mode
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .selectable(selected = selected, role = Role.RadioButton, onClick = { viewModel.setAdultSourceMode(mode) })
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            androidx.compose.material3.RadioButton(
+                                selected = selected,
+                                onClick = null,
+                                colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = GlowViolet),
+                            )
+                            Column(modifier = Modifier.padding(start = 8.dp)) {
+                                Text(stringResource(labelRes), color = TextPrimary, fontSize = 14.sp)
+                                val descRes = when (mode) {
+                                    com.haise.jiyu.settings.AdultSourceMode.HIDE -> R.string.settings_sources_adult_mode_hide_desc
+                                    com.haise.jiyu.settings.AdultSourceMode.MIX -> R.string.settings_sources_adult_mode_mix_desc
+                                    else -> R.string.settings_sources_adult_mode_only_desc
+                                }
+                                Text(stringResource(descRes), color = TextSecondary, fontSize = 11.sp)
+                            }
                         }
-                        Switch(
-                            checked = showAdultSources,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(checkedThumbColor = GlowViolet, checkedTrackColor = GlowViolet.copy(alpha = 0.5f)),
-                        )
                     }
                 }
 

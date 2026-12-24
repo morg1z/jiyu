@@ -92,6 +92,9 @@ object SettingsKeys {
      */
     val AGGREGATED_MODES = stringSetPreferencesKey("aggregated_modes")
     val SHOW_ADULT_SOURCES     = booleanPreferencesKey("show_adult_sources")
+    /** Režim adult zdrojů: "hide"/"mix"/"only" - viz [AdultSourceMode]. Explicitní volba
+     * má přednost; chybějící klíč se odvozuje ze starého boolean přepínače / potvrzeného věku. */
+    val ADULT_SOURCE_MODE      = stringPreferencesKey("adult_source_mode")
     /** Přesměrování domén zdrojů ("zrcadla"), řádky `idZdroje<TAB>host` - viz [decodeDomainOverrides]. */
     val SOURCE_DOMAIN_OVERRIDES = stringPreferencesKey("source_domain_overrides")
     /** Úsporný režim obrázků přes proxy wsrv.nl - opt-in, výchozí vypnuto (viz `ImageProxyInterceptor`). */
@@ -880,13 +883,35 @@ class SettingsRepository @Inject constructor(
     //
     // Čte se chybějící klíč, ne hodnota false: kdo si zdroje vypnul sám, má tam false
     // zapsané a jeho volba zůstává. Vlastní volba má přednost před odvozením.
-    val showAdultSources: Flow<Boolean> =
+    /**
+     * Režim zobrazení adult zdrojů - viz [AdultSourceMode]. Odvození pri chybejicim
+     * explicitnim klici: stary boolean prepinac (true=mix/false=hide), jinak potvrzeny vek.
+     */
+    val adultSourceMode: Flow<String> =
         dataStore.data.map { prefs ->
-            prefs[SettingsKeys.SHOW_ADULT_SOURCES] ?: prefs[SettingsKeys.IS_ADULT] ?: false
+            prefs[SettingsKeys.ADULT_SOURCE_MODE]
+                ?: if (prefs[SettingsKeys.SHOW_ADULT_SOURCES] ?: prefs[SettingsKeys.IS_ADULT] ?: false)
+                    AdultSourceMode.MIX else AdultSourceMode.HIDE
         }
 
+    suspend fun setAdultSourceMode(mode: String) =
+        dataStore.edit { it[SettingsKeys.ADULT_SOURCE_MODE] = mode }
+
+    /** True ve rezimu MIX i ONLY - zpetne kompatibilni pohled pro konzumenty, ktere
+     * zajima jen "je adult obsah videt" (ComicK mature content filtering apod.). */
+    val showAdultSources: Flow<Boolean> =
+        dataStore.data.map { prefs ->
+            prefs[SettingsKeys.ADULT_SOURCE_MODE]?.let { it != AdultSourceMode.HIDE }
+                ?: prefs[SettingsKeys.SHOW_ADULT_SOURCES] ?: prefs[SettingsKeys.IS_ADULT] ?: false
+        }
+
+    /** Zpetne kompatibilni zapis - mapuje se na rezim (true=mix/false=hide), zachovava
+     * i stary boolean klic pro instalace, co jeste nemaji mode klic. */
     suspend fun setShowAdultSources(enabled: Boolean) =
-        dataStore.edit { it[SettingsKeys.SHOW_ADULT_SOURCES] = enabled }
+        dataStore.edit {
+            it[SettingsKeys.SHOW_ADULT_SOURCES] = enabled
+            it[SettingsKeys.ADULT_SOURCE_MODE] = if (enabled) AdultSourceMode.MIX else AdultSourceMode.HIDE
+        }
 
     /** Uložená proxy bez hesla, nebo `null` = vypnuto. */
     val proxy: Flow<StoredProxy?> = dataStore.data.map { prefs ->
@@ -978,6 +1003,9 @@ class SettingsRepository @Inject constructor(
         dataStore.edit {
             it[SettingsKeys.IS_ADULT] = adult
             it[SettingsKeys.SHOW_ADULT_SOURCES] = adult
+            // Mode klic zapisovat taky - jinak by odvolani veku pri explicitnim rezimu ONLY
+            // nechal adult zdroje viditelne (mode ma v odvozeni prednost pred booleanem).
+            it[SettingsKeys.ADULT_SOURCE_MODE] = if (adult) AdultSourceMode.MIX else AdultSourceMode.HIDE
         }
     }
 
@@ -1260,6 +1288,16 @@ class SettingsRepository @Inject constructor(
     }
 
     // endregion
+}
+
+/** Hodnoty rezimu zobrazeni adult zdroju - viz SettingsKeys.ADULT_SOURCE_MODE. */
+object AdultSourceMode {
+    /** Adult zdroje skryte z Prochazet/hledani. */
+    const val HIDE = "hide"
+    /** Adult zdroje zamichane mezi ostatni. */
+    const val MIX = "mix"
+    /** Zobrazuji se POUZE adult zdroje. */
+    const val ONLY = "only"
 }
 
 /** Hodnoty stylu spodniho docku - viz SettingsKeys.DOCK_STYLE. */

@@ -1135,8 +1135,12 @@
     <string name="common_send">Send</string>
 
     <string name="settings_sources_adult_section_title">18+ sources</string>
-    <string name="settings_sources_adult_toggle_title">Show adult sources</string>
-    <string name="settings_sources_adult_toggle_desc">Turning this off hides sources with 18+ content from Browse and search (manga already added from them stays readable)</string>
+    <string name="settings_sources_adult_mode_hide">Hide 18+ sources</string>
+    <string name="settings_sources_adult_mode_hide_desc">Sources with 18+ content disappear from Browse and search (already added manga stays readable)</string>
+    <string name="settings_sources_adult_mode_mix">Show 18+ sources too</string>
+    <string name="settings_sources_adult_mode_mix_desc">18+ sources are mixed among the others in Browse and search</string>
+    <string name="settings_sources_adult_mode_only">Only 18+ sources</string>
+    <string name="settings_sources_adult_mode_only_desc">Browse and search show only sources with 18+ content</string>
     <string name="settings_sources_mode_section_title">App mode</string>
     <string name="settings_sources_mode_toggle_title">ComicK aggregated mode</string>
     <string name="settings_sources_mode_toggle_desc">Instead of picking from every source, the app shows only ComicK as the catalog - you\'ll see scan groups per title and per chapter exactly like on ComicK. Reading chapters through this mode doesn\'t work yet - it\'s being added incrementally.</string>

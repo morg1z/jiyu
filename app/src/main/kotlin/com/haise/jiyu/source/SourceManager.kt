@@ -1138,16 +1138,26 @@ class SourceManager @Inject constructor(
      * jen ji skryje z NOVÉHO objevování.
      */
     fun observeAll(): Flow<List<MangaSource>> =
-        combine(_cache, settings.showAdultSources, settings.appMode) { all, showAdult, appMode ->
+        combine(_cache, settings.adultSourceMode, settings.appMode) { all, adultMode, appMode ->
             all
                 .filterNot { s -> s.isBroken }
-                .let { if (showAdult) it else it.filterNot { s -> s.isAdult } }
+                .let { list ->
+                    when (adultMode) {
+                        com.haise.jiyu.settings.AdultSourceMode.ONLY -> list.filter { s -> s.isAdult }
+                        com.haise.jiyu.settings.AdultSourceMode.MIX -> list
+                        else -> list.filterNot { s -> s.isAdult }
+                    }
+                }
                 .let { if (appMode == com.haise.jiyu.settings.AppMode.COMICK) it else it.filterNot { s -> s.id == "comick" } }
         }
 
     suspend fun getAll(): List<MangaSource> {
         val all = rawSources()
-        val adultFiltered = if (settings.showAdultSources.first()) all else all.filterNot { it.isAdult }
+        val adultFiltered = when (settings.adultSourceMode.first()) {
+            com.haise.jiyu.settings.AdultSourceMode.ONLY -> all.filter { it.isAdult }
+            com.haise.jiyu.settings.AdultSourceMode.MIX -> all
+            else -> all.filterNot { it.isAdult }
+        }
         return if (settings.appMode.first() == com.haise.jiyu.settings.AppMode.COMICK) adultFiltered else adultFiltered.filterNot { it.id == "comick" }
     }
 

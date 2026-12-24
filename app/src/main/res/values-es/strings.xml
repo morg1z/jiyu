@@ -1125,8 +1125,12 @@
     <string name="common_send">Enviar</string>
 
     <string name="settings_sources_adult_section_title">Fuentes +18</string>
-    <string name="settings_sources_adult_toggle_title">Mostrar fuentes para adultos</string>
-    <string name="settings_sources_adult_toggle_desc">Al desactivarlo, las fuentes con contenido +18 desaparecen de Explorar y de la búsqueda (los mangas ya añadidos desde ellas seguirán siendo legibles)</string>
+    <string name="settings_sources_adult_mode_hide">Ocultar fuentes 18+</string>
+    <string name="settings_sources_adult_mode_hide_desc">Las fuentes con contenido 18+ desaparecen de Explorar y búsqueda (el manga ya añadido sigue legible)</string>
+    <string name="settings_sources_adult_mode_mix">Mostrar también fuentes 18+</string>
+    <string name="settings_sources_adult_mode_mix_desc">Las fuentes 18+ se mezclan con las demás en Explorar y búsqueda</string>
+    <string name="settings_sources_adult_mode_only">Solo fuentes 18+</string>
+    <string name="settings_sources_adult_mode_only_desc">Explorar y búsqueda muestran solo fuentes con contenido 18+</string>
     <string name="settings_sources_mode_section_title">Modo de la aplicación</string>
     <string name="settings_sources_mode_toggle_title">Modo agregado ComicK</string>
     <string name="settings_sources_mode_toggle_desc">En lugar de elegir entre todas las fuentes, la app muestra solo ComicK como catálogo - verás los grupos de scan por título y por capítulo igual que en ComicK. La lectura de capítulos en este modo todavía no funciona - se irá añadiendo progresivamente.</string>
