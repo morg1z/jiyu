@@ -113,6 +113,7 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.CyanLight
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassIconSegments
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.Danger
@@ -493,7 +494,7 @@ fun MyListScreen(
             } else if (gridMode) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -546,7 +547,7 @@ fun MyListScreen(
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 96.dp + navBottom),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { header() }

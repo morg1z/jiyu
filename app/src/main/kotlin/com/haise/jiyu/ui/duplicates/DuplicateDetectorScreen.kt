@@ -53,6 +53,7 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -159,9 +160,12 @@ fun DuplicateDetectorScreen(
             }
         } else {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+                modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 16.dp, end = 16.dp, top = 16.dp,
+                    bottom = dockContentBottomPadding(),
+                ),
             ) {
                 items(groups, key = { it.normalizedTitle }) { group ->
                     DuplicateGroupCard(

@@ -79,6 +79,7 @@ import com.haise.jiyu.source.comick.TopFeed
 import com.haise.jiyu.ui.components.FeatureTipSheet
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CompletedTitleStyle
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.LatestTitleStyle
 import com.haise.jiyu.ui.theme.PopularTitleStyle
@@ -200,7 +201,7 @@ fun ComicKHomeScreen(
                 // jako to dela vyhledavaci napoveda primo na comick.io.
                 LazyColumn(
                     state = searchListState,
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { headerContent() }
@@ -298,7 +299,7 @@ fun ComicKHomeScreen(
                             if (shouldLoadMoreUpdates && !updatesLoading) viewModel.loadMoreUpdates()
                         }
 
-                        LazyColumn(state = homeListState, contentPadding = PaddingValues(bottom = 16.dp + navBottom)) {
+                        LazyColumn(state = homeListState, contentPadding = PaddingValues(bottom = dockContentBottomPadding())) {
                             item { headerContent() }
                             item {
                                 val recentlyAddedLabel = stringResource(R.string.comick_home_recently_added)

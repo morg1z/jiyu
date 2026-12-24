@@ -96,6 +96,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -210,7 +211,7 @@ fun SourceBrowseScreen(
         // cimz ztratil fokus a klavesnice se zavrela uprostred psani (hlaseny bug).
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 110.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize(),

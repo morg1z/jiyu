@@ -81,6 +81,7 @@ import com.haise.jiyu.data.db.MangaChapterCount
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
@@ -153,7 +154,7 @@ internal fun LibraryClassicContent(
         // prázdným hledáním a výsledky — BasicTextField se nerozpojí a nezavře klávesnici.
         LazyVerticalGrid(
             columns = GridCells.Fixed(3),
-            contentPadding = PaddingValues(bottom = 96.dp + navBottom),
+            contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
             modifier = Modifier.fillMaxSize(),
         ) {
             classicFullRow("classic_header") {

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.LibraryGlass
@@ -157,7 +158,7 @@ fun SettingsScreen(
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Column(modifier = Modifier.height(24.dp + navBottom)) {}
+                Column(modifier = Modifier.height(dockContentBottomPadding())) {}
             }
         }
     }

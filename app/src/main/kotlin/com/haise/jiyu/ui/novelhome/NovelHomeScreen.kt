@@ -77,6 +77,7 @@ import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowCyan
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.LatestTitleStyle
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.PopularTitleStyle
@@ -411,7 +412,7 @@ private fun NovelHomeFeed(
         val heroKeys = (if (showLatest) latest else popular).take(15).map { it.key }.toSet()
         deriveAggregateSections(union, excludeKeys = heroKeys, key = { it.key }) { it.representative }
     }
-    LazyColumn(contentPadding = PaddingValues(bottom = 16.dp + navBottom), modifier = Modifier.fillMaxSize()) {
+    LazyColumn(contentPadding = PaddingValues(bottom = dockContentBottomPadding()), modifier = Modifier.fillMaxSize()) {
         item { headerContent() }
         item {
             NovelToggleSection(

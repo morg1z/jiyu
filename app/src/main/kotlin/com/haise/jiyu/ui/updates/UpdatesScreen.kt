@@ -62,6 +62,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.UpdateItem
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassCard
@@ -241,7 +242,7 @@ fun UpdatesScreen(
                         )
                     }
                 }
-                item { Spacer(Modifier.height(96.dp).navigationBarsPadding()) }
+                item { Spacer(Modifier.height(dockContentBottomPadding())) }
             }
         }
 

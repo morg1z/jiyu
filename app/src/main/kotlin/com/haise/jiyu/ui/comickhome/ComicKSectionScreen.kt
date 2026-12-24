@@ -40,6 +40,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenGradient
@@ -95,7 +96,7 @@ fun ComicKSectionScreen(
                         OutlinedButton(onClick = { viewModel.retry() }) { Text(stringResource(R.string.common_retry), color = Violet) }
                     }
                 }
-                reviews.isNotEmpty() -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp + navBottom)) {
+                reviews.isNotEmpty() -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = dockContentBottomPadding())) {
                     items(reviews, key = { it.comic.url + "#" + it.content.hashCode() }) { review ->
                         Box(modifier = Modifier.padding(vertical = 6.dp)) {
                             ReviewCard(review = review, onClick = { viewModel.openManga(review.comic, onOpenManga) }, modifier = Modifier.fillMaxWidth())
@@ -107,7 +108,7 @@ fun ComicKSectionScreen(
                 }
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 110.dp),
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 16.dp + navBottom),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(comics, key = { it.sourceId + it.url }) { manga ->
