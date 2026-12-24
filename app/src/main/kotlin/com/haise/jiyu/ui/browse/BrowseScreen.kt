@@ -89,6 +89,7 @@ import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
@@ -120,6 +121,16 @@ fun BrowseScreen(
     val languageFilter    by viewModel.languageFilter.collectAsStateWithLifecycle()
     val sourceNameFilter  by viewModel.sourceNameFilter.collectAsStateWithLifecycle()
     val favoriteSourceIds by viewModel.favoriteSourceIds.collectAsStateWithLifecycle()
+    val layoutPref        by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
+
+    // Rozlozeni mrizky zdroju: AUTO zachovava puvodni svazek se stylem (skleneny =
+    // siroke radky, puvodni = boxy), LIST/GRID vynuti rozlozeni v obou stylech -
+    // prani uzivatele 2026-12, prepina se ikonou v hlavicce nebo ve Vzhledu.
+    val effectiveListLayout = when (layoutPref) {
+        com.haise.jiyu.settings.BrowseSourcesLayout.LIST -> true
+        com.haise.jiyu.settings.BrowseSourcesLayout.GRID -> false
+        else -> useGlassStyle
+    }
 
     // false = hledat TITUL napříč všemi zdroji (otevře GlobalSearch, beze změny chování),
     // true = hledat přímo podle NÁZVU ZDROJE (jen lokálně filtruje mřížku níže) - pro
@@ -160,7 +171,7 @@ fun BrowseScreen(
             .statusBarsPadding()
     ) {
         LazyVerticalGrid(
-            columns = if (useGlassStyle) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
+            columns = if (effectiveListLayout) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 96.dp + navBottom),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -175,21 +186,35 @@ fun BrowseScreen(
                         // edge-to-edge bleed pres lazy grid constraints neni mozny -
                         // kontejner meri polozky tesne a negativni padding Compose zakazuje.
                         .background(Brush.verticalGradient(colors = listOf(NightBlue, DeepSpace.copy(alpha = 0f))))
-                        // Stejne odsazeni jako HistoryScreen/HistoryEntryRow hlavicka (20/16.dp) -
-                        // drivejsich 4/12.dp delalo nadpis viditelne jinak vysoko nez na
-                        // ostatnich obrazovkach (nahlaseno uzivatelem).
-                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                        // Horni padding zde zamerne NENI - nese ho ScreenTitleRow (12.dp pod
+                        // stavovou listou, referencni vyska titulku jako Aktivita). Spodni 16.dp
+                        // oddeluje hlavicku od mrizky zdroju.
+                        .padding(horizontal = 12.dp)
+                        .padding(bottom = 16.dp),
                 ) {
-                    // 48dp řádek se středěným titulkem - stejná výška nadpisu jako Historie/Aktualizace/Seznam.
-                    Box(modifier = Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.CenterStart) {
-                        if (useGlassStyle) GlassHeading(
-                            stringResource(R.string.browse_title), Modifier.padding(start = 6.dp), page = true,
-                        ) else Text(
-                            text = stringResource(R.string.browse_title),
-                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                        StyleTogglePencil(StylePages.BROWSE, Modifier.align(Alignment.CenterEnd), tint = TextSecondary)
+                    // Titulek v jednotne vysce napric appkou (reference Aktivita) - drive
+                    // fixni 48dp box sedel o ~10dp niz nez ostatni obrazovky.
+                    ScreenTitleRow(
+                        stringResource(R.string.browse_title),
+                        Modifier.padding(start = 6.dp),
+                    ) {
+                        // Prepis rozlozeni list/mrizka - ikona ukazuje AKTUALNI efektivni
+                        // rozlozeni, tap prepne na to druhe (zapise explicitni preferenci;
+                        // zpet na auto lze ve Vzhledu). Nezavisle na stylu aplikace.
+                        IconButton(onClick = {
+                            viewModel.setBrowseSourcesLayout(
+                                if (effectiveListLayout) com.haise.jiyu.settings.BrowseSourcesLayout.GRID
+                                else com.haise.jiyu.settings.BrowseSourcesLayout.LIST
+                            )
+                        }) {
+                            Icon(
+                                if (effectiveListLayout) TablerIcons.List else TablerIcons.LayoutGrid,
+                                contentDescription = stringResource(R.string.browse_layout_toggle),
+                                tint = TextSecondary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        StyleTogglePencil(StylePages.BROWSE, tint = TextSecondary)
                     }
 
                     // Přepínač režimu hledání - viz komentář u [searchBySourceName].
@@ -337,6 +362,7 @@ fun BrowseScreen(
                         onClick = { onOpenSource(source.id) },
                         isFavorite = source.id in favoriteSourceIds,
                         onToggleFavorite = { viewModel.toggleFavoriteSource(source.id) },
+                        wideLayout = effectiveListLayout,
                     )
                 }
             }
@@ -611,6 +637,11 @@ private fun SourceCard(
     onClick: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    // wideLayout = siroke radkove bunky (list): nazev/meta INLINE vedle ikony a
+    // spodek karty se preskoci. narrow = 3sloupcova mrizka: nazev pod sebe.
+    // Oddeleno od visualniho stylu (glassPanel/NightBlue), ktery zustava rizeny
+    // useGlassStyle - uzivatel muze mit list v puvodnim stylu i mrizku ve sklenenem.
+    wideLayout: Boolean,
 ) {
     val context = LocalContext.current
     var showMenu by remember { mutableStateOf(false) }
@@ -639,7 +670,7 @@ private fun SourceCard(
         // dřívějších dvou zvlášť + samostatného chip-boxu - čistší bez ztráty místa.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             SourceIcon(source = source, size = 36.dp, cornerRadius = 10.dp, fontSize = 14.sp)
-            if (useGlassStyle) {
+            if (wideLayout) {
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(source.name, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     Text(
@@ -654,7 +685,7 @@ private fun SourceCard(
                 Spacer(Modifier.width(6.dp))
                 AdultBadgeCube()
             }
-            if (!useGlassStyle) Spacer(Modifier.weight(1f))
+            if (!wideLayout) Spacer(Modifier.weight(1f))
             if (isFavorite) {
                 Icon(
                     TablerIcons.Heart,
@@ -698,7 +729,7 @@ private fun SourceCard(
                 }
             }
         }
-        if (useGlassStyle) return@Column
+        if (wideLayout) return@Column
         Spacer(Modifier.height(8.dp))
         Text(
             text = source.name,
