@@ -97,10 +97,17 @@ fun HistoryScreen(
         if (!useGlassStyle || !embedded) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 16.dp),
+                .padding(horizontal = 20.dp, vertical = if (embedded) 8.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
+            // Zmenseny titulek v embedded rezimu - stejne jako Updates (audit item 8).
+            if (embedded) Text(
+                text = stringResource(R.string.history_title),
+                color = TextPrimary,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.weight(1f),
+            ) else Text(
                 text = stringResource(R.string.history_title),
                 style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 modifier = Modifier.weight(1f),

@@ -136,16 +136,37 @@ fun UpdatesScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = if (useGlassStyle) 4.dp else 16.dp),
+                    .padding(
+                        horizontal = 16.dp,
+                        // Embedded rezim zije pod segmenty Aktivity - velky padding i typografie
+                        // cele obrazovky by zde zdvojovaly vizualni hierarchii (audit item 8).
+                        vertical = if (embedded) 8.dp else if (useGlassStyle) 4.dp else 16.dp,
+                    ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!useGlassStyle || !embedded) Text(
-                    text = stringResource(R.string.updates_title),
-                    style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
-                )
+                if (!useGlassStyle || !embedded) {
+                    if (embedded) {
+                        // Zmenseny titulek v embedded rezimu (audit item 8): segmenty nad nim
+                        // uz rikaji, kde uzivatel je - velky 24sp titulek obrazovky byl zdvojeny
+                        // a rozhasoval zarovnani cele radky. Ne-embedded standalone varianta si
+                        // plny titulkovy styl nechava.
+                        Text(
+                            text = stringResource(R.string.updates_title),
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    } else Text(
+                        text = stringResource(R.string.updates_title),
+                        style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
+                    )
+                }
                 val unreadCount = loadedUpdates.count { !it.read }
                 if (unreadCount > 0) {
-                    if (!useGlassStyle) Spacer(Modifier.width(12.dp))
+                    // Badge konzistentne 8dp za titulkem v obou stylech - drive classic mel
+                    // 12dp a glass zadny explicitni gap (audit: positioning of the badge).
+                    val titleVisible = !useGlassStyle || !embedded
+                    if (titleVisible) Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .background(Violet.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
@@ -160,13 +181,9 @@ fun UpdatesScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                if (useGlassStyle) {
-                    Text(
-                        stringResource(if (showOnlyUnread) R.string.updates_show_all else R.string.updates_unread_only),
-                        color = TextSecondary, fontSize = 12.sp,
-                        modifier = Modifier.clickable { showOnlyUnread = !showOnlyUnread },
-                    )
-                }
+                // Jeden filter control v obou stylech - glass drive ukazoval textovy prepinac
+                // A ikonu vedle sebe (stejna akce dvakrat = vizualni neporadek z auditu).
+                // Stav filtru nese tint ikony: fialova = aktivni filtr neprectenych.
                 IconButton(onClick = { showOnlyUnread = !showOnlyUnread }) {
                     Icon(
                         TablerIcons.Filter,
