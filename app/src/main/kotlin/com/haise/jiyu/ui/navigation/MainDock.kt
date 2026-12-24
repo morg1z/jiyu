@@ -3,6 +3,7 @@ package com.haise.jiyu.ui.navigation
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -208,11 +209,12 @@ internal fun MainDock(
 private const val LONG_PRESS_MS = 450L
 
 /**
- * Původní spodní panel (pre-redesign): material NavigationBar s NightBlue pozadim,
- * fialovym indicator pill a popisky. Zobrazuje se na strankach v puvodnim stylu -
- * redesignovou plovouci pilulku tvori MainDock. Dlouhy stisk na Prochazet otevira
- * vyber rezimu stejne jako v pill variante; detekce z interakci podle puvodniho
- * vzoru (item se docasne zakaze, aby release neodpalil normalni klik).
+ * Původní spodní panel v kompaktní podobě: plno-široková material lišta s NightBlue
+ * pozadím, accent indikátor-pilulkou za aktivní ikonou a popisky. Vlastní layout
+ * místo material3 NavigationBar - ten má fixní 80dp výšku, která je na moderních
+ * gest-nav telefonech zbytečně velká (hlášeno uživatelem); kompaktní varianta drží
+ * ~54dp + nav inset. Dlouhý stisk na Procházet otevírá výběr režimu stejně jako
+ * v pill variante (sdílená combinedClickable logika).
  */
 @Composable
 internal fun ClassicDock(
@@ -222,61 +224,61 @@ internal fun ClassicDock(
     onBrowseLongClick: () -> Unit,
     onSelect: (String) -> Unit,
 ) {
-    var browseItemEnabled by remember { mutableStateOf(true) }
-    val browseInteractionSource = remember { MutableInteractionSource() }
-    LaunchedEffect(browseInteractionSource) {
-        browseInteractionSource.interactions.collect { interaction ->
-            if (interaction is PressInteraction.Press) {
-                val ended = withTimeoutOrNull(LONG_PRESS_MS) {
-                    browseInteractionSource.interactions.first {
-                        it is PressInteraction.Release || it is PressInteraction.Cancel
+    val insets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val index = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    Box(
+        Modifier.fillMaxWidth()
+            .background(NightBlue.copy(alpha = 0.95f))
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 52.dp).selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            tabs.forEachIndexed { i, tab ->
+                val active = index == i
+                val isBrowse = tab.label == R.string.main_screen_tab_browse
+                val tint = if (active) Accent else TextSecondary
+                Column(
+                    Modifier.weight(1f).heightIn(min = 52.dp)
+                        .semantics(mergeDescendants = true) { selected = active }
+                        .combinedClickable(
+                            interactionSource = null, indication = ripple(bounded = false, radius = 26.dp),
+                            role = Role.Tab,
+                            onClick = { onSelect(tab.route) },
+                            onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
+                            onLongClick = if (isBrowse) onBrowseLongClick else null,
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (active) {
+                            Box(
+                                Modifier.size(width = 44.dp, height = 26.dp)
+                                    .background(Accent.copy(alpha = 0.16f), CircleShape)
+                            )
+                        }
+                        BadgedBox(
+                            badge = {
+                                if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
+                                    Badge { Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount") }
+                                }
+                            },
+                        ) {
+                            Icon(tab.icon, contentDescription = null, Modifier.size(20.dp), tint)
+                        }
                     }
-                }
-                if (ended == null) {
-                    browseItemEnabled = false
-                    onBrowseLongClick()
-                    // Sheet je modalni - znovupovoleni zpozdene staci; release davno probehlo.
-                    delay(700)
-                    browseItemEnabled = true
+                    Text(
+                        stringResource(tab.label),
+                        fontSize = 9.5.sp, lineHeight = 11.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = tint, textAlign = TextAlign.Center,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-        }
-    }
-    NavigationBar(
-        containerColor = NightBlue.copy(alpha = 0.95f),
-        tonalElevation = 0.dp,
-    ) {
-        tabs.forEachIndexed { i, tab ->
-            val selected = tabs.indexOfFirst { it.route == selectedRoute } == i
-            val isBrowse = tab.label == R.string.main_screen_tab_browse
-            NavigationBarItem(
-                selected = selected,
-                enabled = !isBrowse || browseItemEnabled,
-                interactionSource = if (isBrowse) browseInteractionSource else remember { MutableInteractionSource() },
-                onClick = { onSelect(tab.route) },
-                icon = {
-                    val showBadge = tab.route == Routes.UPDATES && newChaptersCount > 0
-                    if (showBadge) {
-                        BadgedBox(badge = {
-                            Badge {
-                                Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount")
-                            }
-                        }) {
-                            Icon(tab.icon, contentDescription = null)
-                        }
-                    } else {
-                        Icon(tab.icon, contentDescription = null)
-                    }
-                },
-                label = { Text(stringResource(tab.label), fontSize = 10.sp) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = Accent,
-                    selectedTextColor = Accent,
-                    unselectedIconColor = TextSecondary,
-                    unselectedTextColor = TextSecondary,
-                    indicatorColor = Accent.copy(alpha = 0.15f),
-                ),
-            )
         }
     }
 }

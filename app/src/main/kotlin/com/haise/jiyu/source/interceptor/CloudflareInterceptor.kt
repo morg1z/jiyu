@@ -558,95 +558,11 @@ class CloudflareInterceptor @Inject constructor(
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView, finishedUrl: String) {
                         Log.i("CfSolve", "$host: silent pageFinished url=${finishedUrl.take(60)}")
-                        // Misto jednoho pevneho cekani na jeden konkretni cas (drive 3000ms -
-                        // u pomalejsich webu/zarizeni casto prilis brzo, cf_clearance jeste
-                        // nestihla dorazit) appka teď kontroluje cookie opakovane po 500ms az
-                        // do celkoveho limitu (viz fallback nize) - vyresi se hned, jak je
-                        // hotovo, misto zbytecneho cekani NEBO zmeskani pozdejsiho vysledku.
-                        //
-                        // Ne kazdy web pouziva primo Cloudflare Managed Challenge s cf_clearance
-                        // cookie - nektere sity (napr. BatCave) maji VLASTNI JS+PoW branu na
-                        // urovni originu, co po uspechu jen JS presmeruje (window.location.replace)
-                        // zpatky na PUVODNI pozadovanou URL, bez zaruky, ze pritom vubec nastavi
-                        // cookie jmenem "cf_clearance". Kdyz se WebView po dokonceni navigace
-                        // reálně vrati presne na puvodni cilovou URL (na rozdil od mezikroku typu
-                        // "/_c?t=..."), bereme to jako uspesne proslou vyzvu i bez tehle konkretni
-                        // cookie - jakekoli cookie, co tam v tu chvili jsou, se pak stejne jeste
-                        // overi skutecnym opakovanym requestem (viz CloudflareInterceptor.intercept),
-                        // takze falesny uspech tady neproklouzne dal bez kontroly.
-                        // Cookie sama nestačí (cf_clearance se může změnit, zatímco mezistránka ještě běží):
-                        // hotovo je, až se stránka opakovaně ohlásí jako skutečná (viz SolveTracker).
-                        val tracker = SolveTracker()
-                        var lastPollState: String? = null
-                        // Auto-tap pro INTERAKTIVNI variantu vyzvy (cType: 'interactive' -
-                        // napr. japscan 2026-12): neinteraktivni Turnstile projde sama, takze
-                        // prvni tap az po 8s (matrix-mereni: casny synteticky tap do auto-pass
-                        // vyzvy je bot-like signal a zabiji pruchod). Tap je realna MotionEvent
-                        // udalost na souradnice Turnstile iframe checkboxu - JS element.click()
-                        // by Cloudflare poznal. Odpojene WebView dostava udalost primo pres
-                        // dispatchTouchEvent; jestli ji chromium v detached stavu zpracuje jako
-                        // trusted input je device-overitelna hypoteza (viz AGENTS.md).
-                        val firstFinishedAt = android.os.SystemClock.uptimeMillis()
-                        var tapsUsed = 0
-                        var lastTapAt = 0L
-                        val poll = object : Runnable {
-                            override fun run() {
-                                if (latch.count == 0L) return
-                                val cookies = CookieManager.getInstance().getCookie(finishedUrl)
-                                val settledOnTarget = finishedUrl == url
-                                // cf_clearance je primo dukaz o pruchodu vyzvou - Cloudflare ji vydava
-                                // az po dokonceni. Jeji pritomnost = hotovo bez dalsiho cekani na stabilitu
-                                // stavu stranky: on-device mereni 2026-12 ukazalo, ze u mangahub-class managed
-                                // challenge zustava CF_PAGE_STATE_JS v "wait" i sekundy po vydani cookie
-                                // (challenge document se nevymeni reloadem, obsah dosazuje challenge platforma),
-                                // takze cekani na "ok" zbytecne pálilo 7-8s z 15s limitu.
-                                if (cookies?.contains("cf_clearance") == true) {
-                                    Log.i("CfSolve", "$host: silent ACCEPT cf_clearance")
-                                    finishWithCapture(cookies)
-                                    return
-                                }
-                                // Auto-tap pokus (jen kdyz vyzva stale trva - bez cf_clearance).
-                                val nowTap = android.os.SystemClock.uptimeMillis()
-                                if (tapsUsed < SILENT_MAX_TAP_ATTEMPTS &&
-                                    nowTap - lastTapAt >= SILENT_TAP_RETRY_INTERVAL_MS &&
-                                    nowTap - firstFinishedAt >= SILENT_FIRST_TAP_DELAY_MS
-                                ) {
-                                    webView.evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { rawPoint ->
-                                        if (latch.count == 0L) return@evaluateJavascript
-                                        val point = parseSilentTapPoint(rawPoint, webView.resources.displayMetrics.density)
-                                        if (point != null) {
-                                            tapsUsed++
-                                            lastTapAt = android.os.SystemClock.uptimeMillis()
-                                            Log.i("CfSolve", "$host: silent autotap #$tapsUsed x=${point.first.toInt()} y=${point.second.toInt()}")
-                                            dispatchSilentTap(webView, point.first, point.second, tapsUsed)
-                                        }
-                                    }
-                                }
-                                // Slabsi signal pro custom JS+PoW gaty typu BatCave, kde zadna cf_clearance
-                                // neexistuje: settled na cilove URL + jakekoli cookies + stabilita stavu.
-                                val hasClearance = settledOnTarget && !cookies.isNullOrBlank()
-                                if (!hasClearance) {
-                                    tracker.onPoll(false, null)
-                                    mainHandler.postDelayed(this, 500L)
-                                    return
-                                }
-                                webView.evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
-                                    if (latch.count == 0L) return@evaluateJavascript
-                                    val state = com.haise.jiyu.util.decodeJsResult(raw)
-                                    if (state != lastPollState) {
-                                        lastPollState = state
-                                        Log.i("CfSolve", "$host: silent poll state=$state cookies=${cookies.take(50)}")
-                                    }
-                                    if (tracker.onPoll(true, state)) {
-                                        Log.i("CfSolve", "$host: silent ACCEPT state=$state")
-                                        finishWithCapture(cookies)
-                                    } else {
-                                        mainHandler.postDelayed(this, 500L)
-                                    }
-                                }
-                            }
-                        }
-                        mainHandler.postDelayed(poll, 500L)
+                        // Poll smycka se NESPOUSTI tady, ale casove po loadUrl (viz nize) -
+                        // u interaktivni Turnstile vyzvy (japscan 2026-12) pageFinished
+                        // nikdy nenastane, protoze challenge dokument drzi nedokoncene
+                        // subresourcy, takze poll ani auto-tap odtud nikdy nevystrelil
+                        // a solver skoncil solve_null po timeoutu (device-verifikovano).
                     }
 
                     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -661,6 +577,84 @@ class CloudflareInterceptor @Inject constructor(
                 CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 loadUrl(url)
             }
+
+            // Poll smycka casovana od loadUrl, NE z onPageFinished (ten u interaktivni
+            // vyzvy nikdy nenastane). Struktura zachovana z puvodni implementace:
+            // cf_clearance = okamzity accept; auto-tap pro interaktivni Turnstile; slabsi
+            // settled+cookies signal pro custom JS+PoW gaty typu BatCave.
+            //
+            // Auto-tap timing je kotveny na PRVNI SPATRENI turnstile iframu, ne na
+            // pageFinished: neinteraktivni vyzva projde sama za 1-4s od renderu a ziska
+            // cf_clearance driv, nez tap vubec prijde na radu (takze auto-pass nijak
+            // nerusime); u interaktivni tap vystreli az je iframe realne v DOM, coz je
+            // jediny spolehlivy signal renderu, kdyz pageFinished neexistuje.
+            val tracker = SolveTracker()
+            var lastPollState: String? = null
+            var iframeFirstSeenAt = 0L
+            var tapsUsed = 0
+            var lastTapAt = 0L
+            val poll = object : Runnable {
+                override fun run() {
+                    if (latch.count == 0L) return
+                    val currentUrl = webView.url ?: url
+                    val cookies = CookieManager.getInstance().getCookie(currentUrl)
+                        ?: CookieManager.getInstance().getCookie(url)
+                    val settledOnTarget = currentUrl == url
+                    // cf_clearance je primo dukaz o pruchodu vyzvou - viz puvodni komentar:
+                    // u mangahub-class managed challenge zustava PAGE_STATE v "wait" i sekundy
+                    // po vydani cookie, takze cekani na "ok" palilo 7-8s z limitu.
+                    if (cookies?.contains("cf_clearance") == true) {
+                        Log.i("CfSolve", "$host: silent ACCEPT cf_clearance")
+                        finishWithCapture(cookies)
+                        return
+                    }
+                    // Auto-tap pokus (jen kdyz vyzva stale trva - bez cf_clearance).
+                    val nowTap = android.os.SystemClock.uptimeMillis()
+                    if (tapsUsed < SILENT_MAX_TAP_ATTEMPTS &&
+                        nowTap - lastTapAt >= SILENT_TAP_RETRY_INTERVAL_MS
+                    ) {
+                        webView.evaluateJavascript(CF_FIND_TURNSTILE_IFRAME_JS) { rawPoint ->
+                            if (latch.count == 0L) return@evaluateJavascript
+                            val point = parseSilentTapPoint(rawPoint, webView.resources.displayMetrics.density)
+                            if (point != null) {
+                                val nowCb = android.os.SystemClock.uptimeMillis()
+                                if (iframeFirstSeenAt == 0L) {
+                                    iframeFirstSeenAt = nowCb
+                                    Log.i("CfSolve", "$host: silent autotap iframe first seen")
+                                } else if (nowCb - iframeFirstSeenAt >= SILENT_FIRST_TAP_DELAY_MS) {
+                                    tapsUsed++
+                                    lastTapAt = nowCb
+                                    Log.i("CfSolve", "$host: silent autotap #$tapsUsed x=${point.first.toInt()} y=${point.second.toInt()}")
+                                    dispatchSilentTap(webView, point.first, point.second, tapsUsed)
+                                }
+                            }
+                        }
+                    }
+                    // Slabsi signal pro custom JS+PoW gaty typu BatCave, kde zadna cf_clearance
+                    // neexistuje: settled na cilove URL + jakekoli cookies + stabilita stavu.
+                    val hasClearance = settledOnTarget && !cookies.isNullOrBlank()
+                    if (!hasClearance) {
+                        tracker.onPoll(false, null)
+                        mainHandler.postDelayed(this, 500L)
+                        return
+                    }
+                    webView.evaluateJavascript(CF_PAGE_STATE_JS) { raw ->
+                        if (latch.count == 0L) return@evaluateJavascript
+                        val state = com.haise.jiyu.util.decodeJsResult(raw)
+                        if (state != lastPollState) {
+                            lastPollState = state
+                            Log.i("CfSolve", "$host: silent poll state=$state cookies=${cookies.take(50)}")
+                        }
+                        if (tracker.onPoll(true, state)) {
+                            Log.i("CfSolve", "$host: silent ACCEPT state=$state")
+                            finishWithCapture(cookies)
+                        } else {
+                            mainHandler.postDelayed(this, 500L)
+                        }
+                    }
+                }
+            }
+            mainHandler.postDelayed(poll, 500L)
 
             finishWithCapture = { cookies ->
                 val done = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -756,8 +750,14 @@ class CloudflareInterceptor @Inject constructor(
  * náhodnou shodu `Server: cloudflare` + 403). Text-sniffing zůstává jako fallback pro
  * starší/neobvyklé nasazení, kde by hlavička chyběla.
  */
-/** Jak dlouho interceptor čeká na automatické (neviditelné) řešení výzvy; o něco déle než pokus v [CloudflareChallengeHost]. */
-private const val AUTO_SOLVE_WAIT_SECONDS = 25L
+/**
+ * Jak dlouho interceptor čeká na vyřešení výzvy přes UI most. Rozpočet musí pokrýt neviditelný
+ * auto-tap pokus (~18 s) PLUS viditelnou manuální fázi, která je user-paced - při 25 s (hodnota
+ * z éry čistě automatického řešení) bridge timeout viditelný dialog utlumil ~7 s po zobrazení,
+ * takže uživatel checkbox ani nestihl odklepnout (device-verifikováno na japscanu 2026-12:
+ * solve_null po 25 s uprostřed manuálního řešení). callTimeout klienta (150 s) to pokrývá.
+ */
+private const val AUTO_SOLVE_WAIT_SECONDS = 90L
 
 /** Strop per-host map (clearance/failure/locks/recorded) - viz clearanceCache. */
 private const val MAX_HOSTS = 256
