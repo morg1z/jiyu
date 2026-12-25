@@ -122,4 +122,33 @@ class DownloadQueueTest {
         assertEquals(WorkInfo.State.CANCELLED, state("a-2"))
         assertEquals(WorkInfo.State.ENQUEUED, state("b-1"))
     }
+
+    /** Pauza dřív žila jen v paměti obrazovky - po restartu appky fronta zmizela (audit DATA-15). */
+    @Test
+    fun `pause outlives the screen and lets the same chapters be queued again`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val paused = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val settings = mockk<SettingsRepository>()
+        every { settings.downloadOnlyWifi } returns flowOf(false)
+        every { settings.downloadsPaused } returns paused
+        io.mockk.coEvery { settings.setDownloadsPaused(any()) } answers {
+            paused.value = firstArg()
+            androidx.datastore.preferences.core.emptyPreferences()
+        }
+
+        runBlocking {
+            val queue = DownloadQueue(context, settings)
+            listOf("ch-1", "ch-2").forEach { queue.enqueue(chapter(it), "https://example.com/manga") }
+            queue.pauseAll()
+
+            val afterRestart = DownloadQueue(context, settings)
+            assertEquals(true, afterRestart.isPaused())
+            assertEquals(emptySet<String>(), afterRestart.liveChapterIds())
+
+            afterRestart.clearPaused()
+            listOf("ch-1", "ch-2").forEach { afterRestart.enqueue(chapter(it), "https://example.com/manga") }
+            assertEquals(false, afterRestart.isPaused())
+            assertEquals(setOf("ch-1", "ch-2"), afterRestart.liveChapterIds())
+        }
+    }
 }

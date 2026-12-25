@@ -11,13 +11,12 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.download.ChapterDownloadWorker
 import com.haise.jiyu.download.DownloadQueue
+import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -32,6 +31,7 @@ class DownloadManagerViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val repository: MangaRepository,
     private val downloadQueue: DownloadQueue,
+    private val settings: SettingsRepository,
 ) : ViewModel() {
 
     /** chapterId → progress 0..1 for currently running downloads */
@@ -102,21 +102,31 @@ class DownloadManagerViewModel @Inject constructor(
             // reset by na ne zapomnel (audit DATA-18).
             ids.filter { repository.getChapter(it)?.downloadStatus != DownloadStatus.DOWNLOADED }
                 .forEach { repository.resetDownloadForChapter(it) }
+            // Zrušením poslední čekající kapitoly není co pozastavovat.
+            if (!repository.hasActiveDownloads()) downloadQueue.clearPaused()
         }
     }
 
-    private val _isPaused = MutableStateFlow(false)
-    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+    /** Uložené v nastavení, ne jen tady: pauza musí přežít odchod z obrazovky i restart appky. */
+    val isPaused: StateFlow<Boolean> = settings.downloadsPaused
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     fun pauseAll() {
-        downloadQueue.pauseAll()
-        _isPaused.value = true
+        val running = downloadGroups.value.flatMap { it.chapters }
+            .filter { it.downloadStatus == DownloadStatus.DOWNLOADING }.map { it.id }
+        viewModelScope.launch {
+            downloadQueue.pauseAll()
+            // Zrušený worker stav nepřepisuje - bez tohohle by se rozdělaná kapitola tvářila, že pořád běží.
+            downloadQueue.cancelAndAwait(running)
+            running.filter { repository.getChapter(it)?.downloadStatus == DownloadStatus.DOWNLOADING }
+                .forEach { repository.setDownloadStatus(it, DownloadStatus.QUEUED) }
+        }
     }
 
     fun resumeAll() {
-        _isPaused.value = false
         val groups = downloadGroups.value
         viewModelScope.launch {
+            downloadQueue.clearPaused()
             groups.forEach { group ->
                 group.chapters
                     .filter {

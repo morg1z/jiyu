@@ -5,13 +5,19 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
+import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.download.DownloadQueue
+import com.haise.jiyu.settings.SettingsRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -28,6 +34,7 @@ class DownloadManagerViewModelTest {
 
     private val repository = mockk<MangaRepository>(relaxed = true)
     private val queue = mockk<DownloadQueue>(relaxed = true)
+    private val settings = mockk<SettingsRepository> { every { downloadsPaused } returns flowOf(false) }
     private lateinit var viewModel: DownloadManagerViewModel
 
     @Before
@@ -35,7 +42,7 @@ class DownloadManagerViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         val context = ApplicationProvider.getApplicationContext<Context>()
         WorkManagerTestInitHelper.initializeTestWorkManager(context)
-        viewModel = DownloadManagerViewModel(context, repository, queue)
+        viewModel = DownloadManagerViewModel(context, repository, queue, settings)
     }
 
     @After
@@ -67,5 +74,32 @@ class DownloadManagerViewModelTest {
         viewModel.cancelChapter(running)
 
         coVerify(exactly = 0) { repository.resetDownloadForChapter(any()) }
+    }
+
+    @Test
+    fun `cancelling the last waiting chapter ends the pause`() {
+        coEvery { repository.hasActiveDownloads() } returns false
+
+        viewModel.cancelChapter(chapter("queued", DownloadStatus.QUEUED))
+
+        coVerify(exactly = 1) { queue.clearPaused() }
+    }
+
+    @Test
+    fun `pausing keeps an unfinished chapter in the queue`() {
+        val running = chapter("running", DownloadStatus.DOWNLOADING)
+        every { repository.observeNonEmptyDownloads() } returns flowOf(listOf(running))
+        every { repository.observeLibrary() } returns flowOf(emptyList())
+        coEvery { repository.getManga("m") } returns MangaEntity(
+            id = "m", sourceId = "s", url = "/m", title = "M", coverUrl = null, description = null, status = null,
+        )
+        coEvery { repository.getChapter("running") } returns running
+        val vm = DownloadManagerViewModel(ApplicationProvider.getApplicationContext(), repository, queue, settings)
+
+        runBlocking { vm.downloadGroups.first { it.isNotEmpty() } }
+        vm.pauseAll()
+
+        coVerify(exactly = 1) { queue.pauseAll() }
+        coVerify(exactly = 1) { repository.setDownloadStatus("running", DownloadStatus.QUEUED) }
     }
 }
