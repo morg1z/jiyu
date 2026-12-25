@@ -35,6 +35,22 @@ data class SManga(
     val lastChapter: Float? = null,
 )
 
+/**
+ * `JSONObject.optString` na Androidu vrací pro JSON `null` text "null" a zdroje ho předávají dál jako popis,
+ * autora apod. Tady se z něj stane chybějící hodnota, aby se neuložil a neukázal uživateli.
+ */
+internal fun SManga.withoutJsonNulls(): SManga = copy(
+    coverUrl = coverUrl.unlessJsonNull(),
+    description = description.unlessJsonNull(),
+    status = status.unlessJsonNull(),
+    author = author.unlessJsonNull(),
+    artist = artist.unlessJsonNull(),
+    demographic = demographic.unlessJsonNull(),
+    finalChapter = finalChapter.unlessJsonNull(),
+)
+
+internal fun String?.unlessJsonNull(): String? = takeUnless { it.equals("null", ignoreCase = true) }
+
 data class MangaFilter(
     val status: String? = null,
     val year: Int? = null,
