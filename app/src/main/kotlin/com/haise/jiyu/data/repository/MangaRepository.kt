@@ -756,7 +756,8 @@ class MangaRepository @Inject constructor(
      * číselně maximum přesáhne - nekompletní prvotní seznam (stránkovaný/přerušený fetch),
      * přečíslování kapitol na zdroji nebo relink na archivnější zdroj by jinak hlásily
      * desítky starých kapitol jako novinky (nahlášeno uživatelem). `dateUpload == 0`
-     * (zdroj datum neudává) a `addedAt == 0` (staré řádky) nechají jen číselné pravidlo.
+     * (zdroj datum neudává) a `addedAt == 0` (staré řádky) nechají jen číselné pravidlo -
+     * kromě hromadného doplnění archivu, viz [isArchiveBackfill].
      *
      * Stejnou logiku zapisujeme i do `discoveredAt`: řádky nad maximem = teď, baseline/
      * backfill = addedAt mangy, takže záložka Novinky (`c.discoveredAt > m.addedAt`)
@@ -825,9 +826,13 @@ class MangaRepository @Inject constructor(
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
         val now = nowMs
+        val undatedUnknown = chapters.count {
+            it.dateUpload == 0L && (it.chapterNumber to it.language?.lowercase()) !in knownKeys
+        }
+        val archiveBackfill = hadRows && isArchiveBackfill(undatedUnknown, knownKeys.size)
         val entities = chapters.map { chapter ->
             val key = chapter.chapterNumber to chapter.language?.lowercase()
-            val isNew = hadRows && key !in knownKeys
+            val isNew = hadRows && key !in knownKeys && !(archiveBackfill && chapter.dateUpload == 0L)
             ChapterEntity(
                 id = chapterId(chapter),
                 mangaId = mangaId,
@@ -887,7 +892,7 @@ class MangaRepository @Inject constructor(
         if (!hadRows) return emptyList()
         return toInsert.filterIndexed { index, _ -> rowIds[index] != -1L }
             .filter { (it.chapterNumber to it.language?.lowercase()) !in knownKeys }
-            .filter { it.dateUpload == 0L || it.dateUpload >= baselineTs - NEW_CHAPTER_UPLOAD_GRACE_MS }
+            .filter { if (it.dateUpload == 0L) !archiveBackfill else it.dateUpload >= baselineTs - NEW_CHAPTER_UPLOAD_GRACE_MS }
     }
 
     /**
@@ -1448,6 +1453,20 @@ class MangaRepository @Inject constructor(
     fun mangaId(sourceId: String, url: String) = "$sourceId::$url"
     fun chapterId(chapter: SChapter) = "${chapter.sourceId}::${chapter.url}"
 }
+
+/** Od kolika kapitol bez data najednou jde o doplnění archivu bez ohledu na velikost seznamu. */
+private const val ARCHIVE_BACKFILL_ALWAYS = 100
+
+/** Pod tímhle počtem jde vždycky o novinky - čerstvý titul s jednou kapitolou klidně vydá tři další. */
+private const val ARCHIVE_BACKFILL_MIN = 10
+
+/**
+ * Přibylo najednou tolik kapitol bez data vydání, že to není nové vydání, ale doplněný archiv (zdroj
+ * dřív vracel jen první stránku seznamu)? Bez téhle brány by se celý archiv ohlásil jako novinky a
+ * tituly s automatickým stahováním by ho začaly stahovat.
+ */
+internal fun isArchiveBackfill(undatedUnknown: Int, known: Int): Boolean =
+    undatedUnknown > ARCHIVE_BACKFILL_ALWAYS || (undatedUnknown >= ARCHIVE_BACKFILL_MIN && undatedUnknown > known)
 
 /** JSON pole [{"name":...,"slug":...}] pro uložení SChapter.groups do ChapterEntity.groupsJson. */
 internal fun serializeChapterGroups(groups: List<SGroup>): String? =

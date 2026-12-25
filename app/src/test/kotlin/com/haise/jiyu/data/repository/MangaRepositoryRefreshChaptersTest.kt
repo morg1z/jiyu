@@ -16,6 +16,7 @@ import io.mockk.spyk
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -223,5 +224,33 @@ class MangaRepositoryRefreshChaptersTest {
         val found = repository(db.chapterDao()).refreshChapters("m1", sManga())
         assertEquals(1, found.size)
         assertEquals("en", found.first().language)
+    }
+
+    @Test
+    fun `archive completed after a truncated list is stored but not reported as new`() = runTest {
+        // Zdroj dřív vracel jen prvních 40 kapitol bez data; po opravě stránkování přijde celý archiv.
+        fun undated(count: Int) = (1..count).map { chapterLang(it.toFloat(), null, upload = 0L) }
+        seedManga("m1")
+        stubSource(undated(40))
+        repository(db.chapterDao()).refreshChapters("m1", sManga())
+
+        stubSource(undated(300))
+        assertTrue(repository(db.chapterDao()).refreshChapters("m1", sManga()).isEmpty())
+        val rows = db.chapterDao().getAllForManga("m1")
+        assertEquals(300, rows.size)
+        assertTrue("archiv nesmí skončit v Novinkách", rows.all { it.discoveredAt == 500L })
+
+        // Další skutečné vydání se hlásí normálně.
+        stubSource(undated(301))
+        val found = repository(db.chapterDao()).refreshChapters("m1", sManga())
+        assertEquals(listOf(301f), found.map { it.chapterNumber })
+    }
+
+    @Test
+    fun `backfill rule leaves ordinary releases alone`() {
+        assertFalse("nový titul: 1 kapitola a přibyly 3", isArchiveBackfill(undatedUnknown = 3, known = 1))
+        assertFalse("měsíc nečtená novela", isArchiveBackfill(undatedUnknown = 60, known = 500))
+        assertTrue(isArchiveBackfill(undatedUnknown = 56, known = 10))
+        assertTrue(isArchiveBackfill(undatedUnknown = 1500, known = 2500))
     }
 }

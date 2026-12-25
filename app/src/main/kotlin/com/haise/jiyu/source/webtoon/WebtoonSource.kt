@@ -13,11 +13,15 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
+import com.haise.jiyu.source.highestLinkedPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -125,28 +129,33 @@ class WebtoonSource @Inject constructor(
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // Seznam epizod je po 10 na stránku a stránkovač ukazuje jen okno deseti stránek.
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("#_episodeList li, .episode-list #_listUl li, ul#_listUl li").mapNotNull { li ->
-                val link = li.selectFirst("a") ?: return@mapNotNull null
-                val href = link.attr("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val epTitle = li.selectFirst(".subj span, .subj")?.text()?.trim() ?: "Episode"
-                val epNo = li.attr("data-episode-no").toFloatOrNull()
-                    ?: href.substringAfterLast("episode_no=").substringBefore("&").toFloatOrNull()
-                    ?: 0f
-                val url = toSourcePath(base, href)
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = url,
-                    name = epTitle,
-                    chapterNumber = epNo,
-                    dateUpload = 0L,
-                )
-            }.sortedBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val listUrl = resolveSourceUrl(base, manga.url)
+        val separator = if ('?' in listUrl) '&' else '?'
+        fetchLinkedPages { page ->
+            val doc = Jsoup.parse(get(if (page == 1) listUrl else "$listUrl${separator}page=$page"))
+            LinkedPage(parseEpisodes(doc, manga.url), doc.highestLinkedPage(".paginate a[href*=page=]") ?: 1)
+        }.distinctBy { it.url }.sortedBy { it.chapterNumber }
     }
+
+    private fun parseEpisodes(doc: Document, mangaUrl: String): List<SChapter> =
+        doc.select("#_episodeList li, .episode-list #_listUl li, ul#_listUl li").mapNotNull { li ->
+            val link = li.selectFirst("a") ?: return@mapNotNull null
+            val href = link.attr("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val epTitle = li.selectFirst(".subj span, .subj")?.text()?.trim() ?: "Episode"
+            val epNo = li.attr("data-episode-no").toFloatOrNull()
+                ?: href.substringAfterLast("episode_no=").substringBefore("&").toFloatOrNull()
+                ?: 0f
+            SChapter(
+                sourceId = id,
+                mangaUrl = mangaUrl,
+                url = toSourcePath(base, href),
+                name = epTitle,
+                chapterNumber = epNo,
+                dateUpload = 0L,
+            )
+        }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {

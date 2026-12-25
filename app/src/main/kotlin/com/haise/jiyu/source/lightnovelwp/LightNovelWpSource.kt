@@ -9,6 +9,8 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.novelText
 import com.haise.jiyu.util.parseChapterDate
@@ -159,10 +161,18 @@ class LightNovelWpSource(
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // Téma kolnovel.com vypíše jen prvních 24 kapitol a počet stránek nese v atributu; ostatní weby
+    // rodiny mají celý seznam na jedné stránce.
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            doc.select(".eplister ul li a, .epcheck li a, li.kol-series-chapter a.kol-series-chapter__link").mapIndexedNotNull { i, a ->
+            val url = resolveSourceUrl(baseUrl, manga.url)
+            fetchLinkedPages { page ->
+                val doc = Jsoup.parse(get(if (page == 1) url else "$url?chapter_volume=__kol_all__&chapter_search&chapter_order=newest&chapter_page=$page"))
+                LinkedPage(
+                    doc.select(".eplister ul li a, .epcheck li a, li.kol-series-chapter a.kol-series-chapter__link"),
+                    doc.selectFirst("[data-kol-chapter-volume=__kol_all__]")?.attr("data-kol-volume-pages")?.toIntOrNull() ?: 1,
+                )
+            }.mapIndexedNotNull { i, a ->
                 val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
                 val numText = a.selectFirst(".epl-num")?.text()
                     ?: a.selectFirst("[data-kol-chapter-number]")?.attr("data-kol-chapter-number")

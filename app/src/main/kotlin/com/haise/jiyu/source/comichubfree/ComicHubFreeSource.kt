@@ -8,6 +8,9 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
+import com.haise.jiyu.source.highestLinkedPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -150,10 +153,17 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
      * `issue-N` i `annual-N`, `special-N` apod. Číslo odvodíme ze slug konce: číslice
      * za poslední pomlčkou; pro stabilitu řazení dostávají ne-issue typy malý offset
      * (annual +0.3, special +0.5, ostatní +0.7). One-shoty tabulku nemají vůbec -
-     * jen tlačítko READ NOW na `/{slug}/full`; tehdy syntetizujeme jedinou kapitolu. */
+     * jen tlačítko READ NOW na `/{slug}/full`; tehdy syntetizujeme jedinou kapitolu.
+     * Tabulka má 50 řádků na stránku, zbytek je na `?page=N`. */
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         val url = if (manga.url.startsWith("http")) manga.url else base + manga.url
-        val doc = get(url)
+        fetchLinkedPages { page ->
+            val doc = get(if (page == 1) url else "$url?page=$page")
+            LinkedPage(parseChapters(doc, manga), doc.highestLinkedPage("ul.pagination a[href*=page=]") ?: 1)
+        }.distinctBy { it.url }.sortedBy { it.chapterNumber }
+    }
+
+    private fun parseChapters(doc: Document, manga: SManga): List<SChapter> {
         val slug = manga.url.substringAfter("/comic/", manga.url).trim('/')
         val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val out = mutableListOf<SChapter>()
@@ -190,7 +200,7 @@ class ComicHubFreeSource @Inject constructor(private val client: OkHttpClient) :
                 )
             }
         }
-        out.distinctBy { it.url }.sortedBy { it.chapterNumber }
+        return out
     }
 
     /** Čtečka `/{slug}/issue-{N}/{page}` - každá stránka je samostatný HTML dokument
