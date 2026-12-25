@@ -31,6 +31,7 @@ import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.mangadex.MangaDexSource
+import com.haise.jiyu.util.contentTypeFromTitle
 import com.haise.jiyu.util.normalizeMangaTitle
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
@@ -588,6 +589,14 @@ class MangaRepository @Inject constructor(
      */
     suspend fun verifyContentType(mangaId: String) {
         val manga = mangaDao.getById(mangaId) ?: return
+        // Před kontrolou příznaku: dřívější záměna s jiným dílem stejného jména se tím opraví.
+        val declared = contentTypeFromTitle(manga.title)
+        if (declared != null && manga.contentType in CONTENT_TYPES_WORTH_VERIFYING) {
+            if (!manga.contentTypeVerified || manga.contentType != declared) {
+                mangaDao.markContentTypeResolved(mangaId, declared)
+            }
+            return
+        }
         if (manga.contentTypeVerified) return
         // ComicK tituly uz maji typ per-titul z `country`; uniformni zdroje (novel /
         // western comic weby) jsou pro svuj typ autoritativni - oracle jim nema co rict.
