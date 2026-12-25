@@ -923,12 +923,10 @@ private fun WebtoonPage(
     }
 
     // U řezané stránky známe přesný poměr stran hned z plánu - žádný placeholder skok
-    // a overlay má souřadný rámec dřív, než dojedou pixely řezů.
+    // a overlay má souřadný rámec dřív, než dojedou pixely řezů. imageLoaded nastaví až první
+    // vykreslený řez - samotný plán ještě nic neukazuje a překlad by plaval nad prázdnem.
     LaunchedEffect(tiledPlan) {
-        if (tiledPlan != null) {
-            imageLoaded = true
-            onPageAspectMeasured(tiledPlan.aspect)
-        }
+        if (tiledPlan != null) onPageAspectMeasured(tiledPlan.aspect)
     }
 
     // Namereny sirka/vyska pomer realne stranky slouzi jako odhad vysky placeholdru
@@ -988,6 +986,7 @@ private fun WebtoonPage(
                 cropBorders = cropBorders,
                 zoomActive = zoomActive,
                 onSizeChanged = { size = it },
+                onSliceShown = { imageLoaded = true },
                 onPermanentFailure = onPermanentFailure,
             )
         } else if (slicePlan is PageSlicePlan.Single) {
@@ -1105,6 +1104,7 @@ private fun TiledWebtoonPage(
     cropBorders: Boolean,
     zoomActive: Boolean,
     onSizeChanged: (IntSize) -> Unit,
+    onSliceShown: () -> Unit,
     /** Trvale mrtvý řez = celá stránka je u zdroje poškozená - nahoru pro donor splice
      *  (granularita doplnění je stránka, ne řez - splice změní pageUrl a plán se přepočte). */
     onPermanentFailure: () -> Unit = {},
@@ -1152,6 +1152,7 @@ private fun TiledWebtoonPage(
                     sliceAspect = sliceAspect,
                     referer = referer,
                     cropBorders = cropBorders,
+                    onShown = onSliceShown,
                     onPermanentFailure = onPermanentFailure,
                 )
             } else {
@@ -1179,6 +1180,7 @@ private fun WebtoonPageSlice(
     sliceAspect: Float,
     referer: String?,
     cropBorders: Boolean,
+    onShown: () -> Unit,
     onPermanentFailure: () -> Unit = {},
 ) {
     val context = LocalContext.current
@@ -1242,6 +1244,7 @@ private fun WebtoonPageSlice(
                 isError = state is AsyncImagePainter.State.Error
                 if (state is AsyncImagePainter.State.Error) errorCause = state.result.throwable
                 isLoading = state is AsyncImagePainter.State.Loading || state is AsyncImagePainter.State.Empty
+                if (state is AsyncImagePainter.State.Success) onShown()
             },
         )
         // Během čekání na auto-retry držet indikátor - jinak je řez černá díra.
