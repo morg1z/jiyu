@@ -810,6 +810,7 @@
     <string name="reader_share_page_chooser">Compartir página</string>
     <string name="reader_incognito_badge">INCÓGNITO</string>
     <string name="reader_chapter_load_failed">No se pudo cargar el capítulo.</string>
+    <string name="reader_chapter_preview_only">Esta fuente solo muestra el inicio del capítulo fuera de su sitio web. Prueba otra fuente.</string>
     <string name="reader_translate_chapter_desc">Traducción del capítulo</string>
     <string name="reader_glossary_button">Glosario</string>
     <string name="reader_comments_button">Comentarios</string>

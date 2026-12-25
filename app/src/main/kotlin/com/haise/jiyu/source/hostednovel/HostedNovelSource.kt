@@ -2,6 +2,7 @@ package com.haise.jiyu.source.hostednovel
 
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.ChapterPreviewOnlyException
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -216,17 +217,21 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
         try {
             val doc = get(chapter.url)
             // Inertia payload props.chapter.parsed_content - HTML fragment odstavcu.
-            // POZOR: server text ucelove zkracuje (~2200 znaku, orez uprostred vety)
-            // bez Cloudflare Turnstile tokenu - zdokumentovana degradace zdroje,
-            // ne parser bug (viz komentar tridy).
-            val parsedContent = inertiaProps(doc)?.optJSONObject("chapter")
-                ?.optString("parsed_content").orEmpty()
+            val payload = inertiaProps(doc)?.optJSONObject("chapter")
+            // Server text ucelove zkracuje (~2200 znaku, orez uprostred vety) a zbytek vydava jen
+            // na webu po overeni (viz komentar tridy). Ukazku nesmime vydavat za celou kapitolu -
+            // ctenar by nepoznal, ze chybi vetsina textu, a stazeni by ji ulozilo natrvalo.
+            if (payload?.optBoolean("content_truncated") == true) {
+                throw ChapterPreviewOnlyException(chapter.url)
+            }
+            val parsedContent = payload?.optString("parsed_content").orEmpty()
             val text = if (parsedContent.isNotBlank()) {
                 Jsoup.parse(parsedContent).text().trim()
             } else {
                 doc.selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
             }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
+        } catch (e: ChapterPreviewOnlyException) { throw e
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 }

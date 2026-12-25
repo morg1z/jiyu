@@ -352,6 +352,15 @@ fun ReaderScreen(
             }
             pages.isEmpty() -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.reader_chapter_load_failed), color = Color.White)
+                val previewOnly by viewModel.chapterPreviewOnly.collectAsStateWithLifecycle()
+                if (previewOnly) {
+                    Text(
+                        stringResource(R.string.reader_chapter_preview_only),
+                        color = Color.White.copy(alpha = 0.7f),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        modifier = Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp),
+                    )
+                }
                 // Akce podle typu chyby (Vyřešit ověření Cloudflare, nová adresa zdroje...).
                 val chapterAction by viewModel.chapterErrorAction.collectAsStateWithLifecycle()
                 val action = chapterAction

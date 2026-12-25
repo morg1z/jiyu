@@ -872,6 +872,7 @@
     <string name="reader_share_page_chooser">Sdílet stránku</string>
     <string name="reader_incognito_badge">INKOGNITO</string>
     <string name="reader_chapter_load_failed">Kapitolu se nepodařilo načíst.</string>
+    <string name="reader_chapter_preview_only">Tento zdroj ukazuje mimo svůj web jen začátek kapitoly. Zkus jiný zdroj.</string>
     <string name="reader_translate_chapter_desc">Překlad kapitoly</string>
     <string name="reader_glossary_button">Slovník</string>
     <string name="reader_comments_button">Komentáře</string>

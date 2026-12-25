@@ -166,6 +166,10 @@ class ReaderViewModel @Inject constructor(
     private val _chapterErrorAction = MutableStateFlow<com.haise.jiyu.util.ErrorAction?>(null)
     val chapterErrorAction: StateFlow<com.haise.jiyu.util.ErrorAction?> = _chapterErrorAction.asStateFlow()
 
+    /** Zdroj vydal jen ukázku kapitoly (viz [com.haise.jiyu.util.ChapterPreviewOnlyException]) - UI to vysvětlí. */
+    private val _chapterPreviewOnly = MutableStateFlow(false)
+    val chapterPreviewOnly: StateFlow<Boolean> = _chapterPreviewOnly.asStateFlow()
+
     /** Provede nabízenou akci a při úspěchu načte kapitolu znovu. */
     fun performChapterErrorAction() {
         val action = _chapterErrorAction.value ?: return
@@ -1421,6 +1425,7 @@ class ReaderViewModel @Inject constructor(
         _webtoonEndGap.value = null
         _loading.value = true
         _chapterErrorAction.value = null
+        _chapterPreviewOnly.value = false
         _pages.value = emptyList()
         prefetchedPageIndices.clear()
         chapterPrefetchJob?.cancel()
@@ -1587,6 +1592,7 @@ class ReaderViewModel @Inject constructor(
                     } catch (e: Exception) {
                         e.report("reader:loadChapter:getChapterPages")
                         _chapterErrorAction.value = e.toErrorAction()
+                        _chapterPreviewOnly.value = e is com.haise.jiyu.util.ChapterPreviewOnlyException
                         null
                     }
                     val isNovel = rawPages?.any { it.imageUrl == "novel://text" } ?: false

@@ -294,7 +294,7 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 // se sem dostane, dřív zdroj vrátil prázdný seznam stránek) je taky přechodný.
                 // SourceRateLimitedException je IOException - prvni kontrola staci
                 // (druha vetev `e is ...` kvuli retryAfterMs zustava nize).
-                if (e is java.io.IOException && runAttemptCount < 3) {
+                if (e is java.io.IOException && e !is com.haise.jiyu.util.ChapterPreviewOnlyException && runAttemptCount < 3) {
                     repository.setDownloadStatus(chapterEntityId, DownloadStatus.DOWNLOADING)
                     // Web řekl, jak dlouho počkat (Retry-After) - vyčká se aspoň tak, ne jen pevných 30 s backoffu
                     // WorkManageru, který by limit znovu narazil. Delší čekání než 5 min se nedrží ve workeru.
@@ -337,6 +337,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
             applicationContext.getString(R.string.download_error_disk_full)
         } else if (error is EmptyChapterException) {
             applicationContext.getString(R.string.download_error_no_pages)
+        } else if (error is com.haise.jiyu.util.ChapterPreviewOnlyException) {
+            applicationContext.getString(R.string.reader_chapter_preview_only)
         } else {
             error.message ?: applicationContext.getString(R.string.download_error_unknown)
         }
