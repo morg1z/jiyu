@@ -35,22 +35,25 @@ import kotlin.coroutines.coroutineContext
  * nikdy necekal na WebView solve (ani nevidel neviditelny auto-tap pokus). Zdroje zname jako
  * CF-chranene se drzi v perzistentni sade ([SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]):
  *
- * - **Seed** - pevny seznam z auditovanych CF webu (viz [SEED_HOSTS]).
  * - **Uceni za behu** - [CloudflareInterceptor] zaznamena kazdy host, ktery vraci CF vyzvu
  *   (i z obrazkovych CDN, i z noSolve hromadnych operaci) - novy CF web se tak do warm-upu
  *   prida sam, bez zasahu do kodu.
  * - **Samo-cisteni** - web, co CF vypnul, se po probe (levny GET pres image klienta) ze sady
  *   vyradi, aby se na nem zbytecne nespoustel WebView.
  *
+ * Pevny seznam webu tu ZAMERNE neni: pripravovaly by se i weby, ktere uzivatel nikdy neotevrel
+ * (vcetne webu pro dospele bez povoleni).
+ *
+ * **Warm-up nikdy nezada nic po uzivateli** (audit CF-01): zkusi jen tichy detached WebView a pri
+ * neuspechu skonci. Dialog s vyzvou smi otevrit jen pozadavek, ktery ji sam potrebuje.
+ *
  * Beh: [start] se vola jednou z `JiyuApp.onCreate`. Warm-up pak jede
- * 1. kratce po startu (detached tichy WebView - Managed Challenge se vyresi i bez UI),
- * 2. pri kazdem prechodu UI do popredi ([CloudflareChallengeBridge.uiActive]) - doběhnou
- *    hosty, co potrebuji Turnstile auto-tap (ten chce pripojeny WebView),
- * 3. pri obnoveni site (cf_clearance je vazana na IP - prepnuti WiFi/mobilni data ji zabije,
+ * 1. kratce po startu,
+ * 2. pri obnoveni site (cf_clearance je vazana na IP - prepnuti WiFi/mobilni data ji zabije,
  *    proto kolo s `revalidate` proveri i hosty s formalne platnou cache),
- * 4. periodicky (clearance cache drzi 2 h, realna cookie casto dele - re-warm udrzi cerstvost),
- * 5. on-demand pres [kick] - jakykoli request (i obrazek nebo hromadna operace), co narazi
- *    na CF, okamzite zaridi reseni toho konkretniho hosta na pozadi.
+ * 3. periodicky (clearance cache drzi 2 h, realna cookie casto dele - re-warm udrzi cerstvost),
+ * 4. on-demand pres [kick] - obrazek nebo hromadna operace, co narazi na CF a sama ji neresi,
+ *    zaridi reseni toho konkretniho hosta na pozadi.
  *
  * Vsechno jede sekvencne (jeden WebView naraz), s malymi prestavkami a backoffem po selhani -
  * warm-up je "best effort" optimalizace, nikdy nesmi brzdit appku ani spamovat web.
@@ -78,13 +81,7 @@ class CloudflareWarmup @Inject constructor(
             delay(INITIAL_DELAY_MS)
             warmupOnce()
         }
-        // 2) Dobeh pri objeveni UI - Turnstile hosty, co detached WebView nevyresil.
-        scope.launch {
-            CloudflareChallengeBridge.uiActive.collect { active ->
-                if (active) warmupOnce()
-            }
-        }
-        // 3) Zmena site = nova IP = clearance neplati (viz trida) - revalidace vsech hostu.
+        // 2) Zmena site = nova IP = clearance neplati (viz trida) - revalidace vsech hostu.
         runCatching {
             context.getSystemService(ConnectivityManager::class.java)
                 ?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
@@ -93,14 +90,14 @@ class CloudflareWarmup @Inject constructor(
                     }
                 })
         }
-        // 4) Periodicky re-warm - vetsina kol skonci hned (vsechny hosty maji platnou clearance).
+        // 3) Periodicky re-warm - vetsina kol skonci hned (vsechny hosty maji platnou clearance).
         scope.launch {
             while (true) {
                 delay(REWARM_INTERVAL_MS)
                 warmupOnce()
             }
         }
-        // 5) On-demand kicky z interceptoru - host, co prave bloknul request, se resi hned.
+        // 4) On-demand kicky z interceptoru - host, co prave bloknul request, se resi hned.
         scope.launch {
             kicks.collect { host -> warmupHost(host) }
         }
@@ -121,7 +118,7 @@ class CloudflareWarmup @Inject constructor(
             if (!isOnline()) return
             val now = System.currentTimeMillis()
             val json = dataStore.data.first()[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]
-            val due = warmupHostsDue(json, SEED_HOSTS, now, RETRY_BACKOFF_MS)
+            val due = warmupHostsDue(json, now, RETRY_BACKOFF_MS)
             for (host in due) {
                 if (!coroutineContext.isActive) break
                 if (!revalidate && interceptor.hasValidClearance(host)) continue
@@ -134,7 +131,10 @@ class CloudflareWarmup @Inject constructor(
                         // starou clearance, takze 200 nic nevypovida o vypnuti CF - host zustava.
                         false -> if (!revalidate) removeHost(host)
                         null -> continue                    // sit/DNS chyba - priste znovu
-                        true -> solveAndTrack(host)         // stale chraneny - vyresit
+                        true -> {                           // stale chraneny - vyresit
+                            interceptor.dropClearance(host) // probe uz pripadnou cookie poslal a neprosla
+                            solveAndTrack(host)
+                        }
                     }
                 } finally {
                     inFlight -= host
@@ -147,11 +147,13 @@ class CloudflareWarmup @Inject constructor(
 
     /**
      * Cilene reseni jednoho hosta z [kick] - request na nej prave narazil na CF, takze
-     * probe se preskakuje (dukaz je cerstvy) a backoff se ignoruje (uzivatelska poptavka
-     * ma prednost pred setrenim).
+     * probe se preskakuje (dukaz je cerstvy). Backoff plati i tady: interaktivni vyzvu tichy
+     * pokus nevyresi nikdy, takze by kazda mrizka obalek spoustela dalsi marny WebView.
      */
     private suspend fun warmupHost(host: String) {
         if (interceptor.hasValidClearance(host)) return
+        val json = dataStore.data.first()[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]
+        if (isWarmupBackedOff(json, host, System.currentTimeMillis(), RETRY_BACKOFF_MS)) return
         if (!inFlight.add(host)) return
         try {
             solveAndTrack(host)
@@ -160,15 +162,10 @@ class CloudflareWarmup @Inject constructor(
         }
     }
 
-    /** WebView solve + zapis backoffu. Selhani bez UI se nepocita - viz komentar nize. */
+    /** Tichy WebView solve + zapis backoffu. */
     private suspend fun solveAndTrack(host: String) {
-        val uiWasActive = CloudflareChallengeBridge.hasUi
         val ok = runCatching { interceptor.solveForWarmup("https://$host/") }.getOrDefault(false)
-        // Backoff se zapisuje jen po selhani S UI (auto-tap selhal = realne selhani). Detached
-        // WebView u Turnstile hosta selze vzdy - to neni "realne" selhani, jen nedostatek
-        // kontextu; s backoffem by se po objeveni UI host 30 min preskakoval a auto-tap
-        // by se nikdy nespustil.
-        if (!ok && uiWasActive) markFailed(host, System.currentTimeMillis())
+        if (!ok) markFailed(host, System.currentTimeMillis())
         if (ok) delay(INTER_HOST_DELAY_MS)
     }
 
@@ -211,7 +208,7 @@ class CloudflareWarmup @Inject constructor(
         private val INITIAL_DELAY_MS = TimeUnit.SECONDS.toMillis(8)
         private val INTER_HOST_DELAY_MS = TimeUnit.SECONDS.toMillis(2)
         private val REWARM_INTERVAL_MS = TimeUnit.MINUTES.toMillis(45)
-        /** Po selhani warm-up pokusu S UI se host zkusi znovu az za tohle - trvale blok se nedridi. */
+        /** Po selhani warm-up pokusu se host zkusi znovu az za tohle - trvale blok se nedridi. */
         private val RETRY_BACKOFF_MS = TimeUnit.MINUTES.toMillis(30)
 
         /**
@@ -234,37 +231,20 @@ class CloudflareWarmup @Inject constructor(
             kickTimes[host] = now
             kicks.tryEmit(host)
         }
-
-        /**
-         * Zname CF-chranene hosty z live auditu (2026-10) - seed, ke kteremu se za behu
-         * pridavaji hosty naucene z interceptoru (viz [mergeWarmupHost] volani).
-         */
-        internal val SEED_HOSTS = setOf(
-            "batcave.biz",
-            "www.japscan.foo",
-            "www.silentquill.net",
-            "www.team-shadowi.com",
-            "mangadot.net",
-            "mangafire.to",
-            "dragontea.ink",
-            "v4.luvyaa.co",
-            "linkmanga.com",
-            "www.manhwa18.today",
-        )
     }
 }
 
 // ─── Ciste funkce nad persistovanym JSON (kvuli JVM testum bez Androidu) ──────
 // Format: {"host": lastFailAtMs} - klic = CF-chraneny host, hodnota = cas posledniho
-// neuspesneho warm-up pokusu S UI (0 = jeste nikdy realne neselhalo). Hosty s platnou
+// neuspesneho warm-up pokusu (0 = jeste nikdy realne neselhalo). Hosty s platnou
 // clearance se preskakuji jeste predtim, nez se na backoff vubec koukne.
 
 /**
  * Prida host do sady (existujici lastFailAt zachova). Kapacita je omezena - naučene hosty
  * zapisuje interceptor podle CF odpovedi, a web (nebo jeho inzerat/obrazkovy CDN) by mohl
  * vracet CF-vypadajici 403 naschval a sadu si nadnafukovat - warm-up by pak spoustel
- * WebView na stovky cizich domen (audit). Pres strop se nove hosty ignoruji - seed a
- * dosavadni nauceni zustavají.
+ * WebView na stovky cizich domen (audit). Pres strop se nove hosty ignoruji - dosavadni
+ * nauceni zustavají.
  */
 internal const val MAX_WARMUP_HOSTS = 100
 internal fun mergeWarmupHost(json: String?, host: String): String {
@@ -288,24 +268,19 @@ internal fun removeWarmupHost(json: String?, host: String): String {
     return obj.toString()
 }
 
+/** Je host po neuspesnem pokusu jeste v backoffu? */
+internal fun isWarmupBackedOff(json: String?, host: String, now: Long, backoffMs: Long): Boolean {
+    val lastFail = json.toWarmupJson().optLong(host, 0L)
+    return lastFail > 0L && now - lastFail < backoffMs
+}
+
 /**
- * Hosty ke spracovani v tomto kole: naucene (abecedne, deterministicky - JSONObject.keys()
- * poradi nedrzi) driv, protoze jsou to hosty, na ktere uzivatel realne narazil; seed az po nich.
+ * Hosty ke spracovani v tomto kole (abecedne, deterministicky - JSONObject.keys() poradi nedrzi).
  * Hosty v backoffu po selhani se preskakuji.
  */
-internal fun warmupHostsDue(json: String?, seed: Set<String>, now: Long, backoffMs: Long): List<String> {
-    val obj = json.toWarmupJson()
-    val learned = mutableListOf<String>()
-    obj.keys().forEach { learned += it }
-    learned.sort()
-    val all = LinkedHashSet<String>(learned.size + seed.size)
-    all += learned
-    all += seed
-    return all.filter { host ->
-        val lastFail = obj.optLong(host, 0L)
-        lastFail <= 0L || now - lastFail >= backoffMs
-    }
-}
+internal fun warmupHostsDue(json: String?, now: Long, backoffMs: Long): List<String> =
+    json.toWarmupJson().keys().asSequence().toList().sorted()
+        .filterNot { isWarmupBackedOff(json, it, now, backoffMs) }
 
 private fun String?.toWarmupJson(): JSONObject =
     if (isNullOrBlank()) JSONObject() else try { JSONObject(this) } catch (_: Exception) { JSONObject() }
