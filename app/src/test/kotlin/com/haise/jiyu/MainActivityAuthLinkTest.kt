@@ -47,4 +47,13 @@ class MainActivityAuthLinkTest {
         assertFalse(isRecoveryAuthLink("jiyu://auth?code="))
         assertFalse(isRecoveryAuthLink("jiyu://auth?uncode=x"))
     }
+
+    @Test
+    fun `a confirmation link counts as confirmed unless the server reports an error`() {
+        assertTrue(isConfirmedEmailLink("jiyu://email-confirmed#access_token=x&type=signup"))
+        assertTrue(isConfirmedEmailLink("jiyu://email-confirmed"))
+        assertFalse(isConfirmedEmailLink("jiyu://email-confirmed#error=access_denied&error_code=otp_expired"))
+        assertFalse(isConfirmedEmailLink("jiyu://email-confirmed?error=access_denied"))
+        assertFalse(isRecoveryAuthLink("jiyu://email-confirmed#access_token=x&type=signup"))
+    }
 }

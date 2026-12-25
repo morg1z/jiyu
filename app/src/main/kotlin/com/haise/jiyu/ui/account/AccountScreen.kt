@@ -42,6 +42,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.SecondaryTabRow
@@ -112,6 +113,7 @@ fun AccountScreen(
     var showAniListWebView by remember { mutableStateOf(false) }
     var aniListAuthUrl by remember { mutableStateOf<String?>(null) }
     val errorPrefix = stringResource(R.string.account_error_prefix)
+    val confirmEmailText = stringResource(R.string.account_confirm_email_sent)
     val passwordResetSentText = stringResource(R.string.account_password_reset_sent)
 
     LaunchedEffect(authState) {
@@ -121,6 +123,10 @@ fun AccountScreen(
                 viewModel.clearAuthState()
             }
             is AuthUiState.Success -> viewModel.clearAuthState()
+            is AuthUiState.ConfirmEmail -> {
+                snackbarHost.showSnackbar(confirmEmailText, duration = SnackbarDuration.Long)
+                viewModel.clearAuthState()
+            }
             is AuthUiState.Done -> {
                 snackbarHost.showSnackbar(passwordResetSentText)
                 viewModel.clearAuthState()
