@@ -99,9 +99,27 @@ class DownloadQueueTest {
         runBlocking {
             queue.enqueue(chapter("src::ch-1"), "https://example.com/manga")
             queue.enqueue(chapter("src::ch-2"), "https://example.com/manga")
-            queue.cancelAndAwait("src::ch-1")
+            queue.cancelAndAwait(listOf("src::ch-1"))
 
             assertEquals(setOf("src::ch-2"), queue.liveChapterIds())
         }
+    }
+
+    @Test
+    fun `cancelling one title leaves the other downloads queued`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val settings = mockk<SettingsRepository>()
+        every { settings.downloadOnlyWifi } returns flowOf(false)
+        val queue = DownloadQueue(context, settings)
+
+        runBlocking {
+            listOf("a-1", "a-2", "b-1").forEach { queue.enqueue(chapter(it), "https://example.com/manga") }
+            queue.cancelAndAwait(listOf("a-1", "a-2"))
+        }
+
+        fun state(id: String) = workManager.getWorkInfosForUniqueWork("download_$id").get().single().state
+        assertEquals(WorkInfo.State.CANCELLED, state("a-1"))
+        assertEquals(WorkInfo.State.CANCELLED, state("a-2"))
+        assertEquals(WorkInfo.State.ENQUEUED, state("b-1"))
     }
 }
