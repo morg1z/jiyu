@@ -288,29 +288,6 @@ class TextPatchProvider @Inject constructor(
         // Diagnostické masky (jen pro visual capture) - finální maska písma před fill kaskádou.
         val patchMasks = HashMap<Int, Pair<BooleanArray, Pair<Int, Int>>>()
 
-        // Rasterizace scanline-obrysu ([BubbleShapePoint] yF+leftF/rightF, normované
-        // souřadnice PŮVODNÍ bitmapy) do patch-lokální BooleanArray pro flat-fill
-        // interiéru v [buildTextPatch]. toX/toY mapují orig px -> patch px.
-        fun rasterizeShape(
-            shape: List<BubbleShapePoint>?,
-            pw: Int,
-            ph: Int,
-            toX: (Float) -> Int,
-            toY: (Float) -> Int,
-        ): BooleanArray? {
-            if (shape == null || pw <= 0 || ph <= 0) return null
-            val inside = BooleanArray(pw * ph)
-            var any = false
-            for (p in shape) {
-                val y = toY(p.yF)
-                if (y < 0 || y >= ph) continue
-                val xl = toX(p.leftF).coerceIn(0, pw)
-                val xr = toX(p.rightF).coerceIn(0, pw)
-                for (x in xl until xr) { inside[y * pw + x] = true; any = true }
-            }
-            return if (any) inside else null
-        }
-
         // Neurální tier zakreslení pro texturu/kresbu pod textem (viz NeuralInpaint) -
         // jen když je model dostupný; jinak null a běží čistě klasická kaskáda.
         val neuralFill: ((IntArray, BooleanArray, Int, Int) -> IntArray?)? =
