@@ -159,29 +159,27 @@ class OmegaScansSource @Inject constructor(
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
         withContext(Dispatchers.IO) {
-            try {
-                val seriesSlug = slugOf(manga)
-                val seriesId = JSONObject(get("$apiBase/series/$seriesSlug")).optInt("id", -1)
-                if (seriesId < 0) return@withContext emptyList()
+            val seriesSlug = slugOf(manga)
+            val seriesId = JSONObject(get("$apiBase/series/$seriesSlug")).optInt("id", -1)
+            if (seriesId < 0) return@withContext emptyList()
 
-                val json = JSONObject(get("$apiBase/chapter/query?series_id=$seriesId&page=1&perPage=999"))
-                val items = json.optJSONArray("data") ?: return@withContext emptyList()
-                (0 until items.length()).mapNotNull { i ->
-                    val c = items.getJSONObject(i)
-                    val chapterSlug = c.optString("chapter_slug").ifBlank { return@mapNotNull null }
-                    val name = c.optString("chapter_name").ifBlank { chapterSlug }
-                    val chapterNumber = c.optString("index").toFloatOrNull()
-                        ?: parseChapterNumber(name) ?: 0f
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = "$apiBase/chapter/$seriesSlug/$chapterSlug",
-                        name = name,
-                        chapterNumber = chapterNumber,
-                        dateUpload = parseIso(c.optString("created_at")),
-                    )
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val json = JSONObject(get("$apiBase/chapter/query?series_id=$seriesId&page=1&perPage=999"))
+            val items = json.optJSONArray("data") ?: return@withContext emptyList()
+            (0 until items.length()).mapNotNull { i ->
+                val c = items.getJSONObject(i)
+                val chapterSlug = c.optString("chapter_slug").ifBlank { return@mapNotNull null }
+                val name = c.optString("chapter_name").ifBlank { chapterSlug }
+                val chapterNumber = c.optString("index").toFloatOrNull()
+                    ?: parseChapterNumber(name) ?: 0f
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "$apiBase/chapter/$seriesSlug/$chapterSlug",
+                    name = name,
+                    chapterNumber = chapterNumber,
+                    dateUpload = parseIso(c.optString("created_at")),
+                )
+            }
         }
 
     private fun parseIso(iso: String): Long = try {

@@ -126,34 +126,32 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            val json = doc.selectFirst("script[type=application/ld+json]")?.data() ?: return@withContext emptyList()
-            val graph = JSONObject(json).optJSONArray("@graph") ?: return@withContext emptyList()
-            var items: org.json.JSONArray? = null
-            for (i in 0 until graph.length()) {
-                val node = graph.getJSONObject(i)
-                if (node.optString("@type") == "ItemList") {
-                    items = node.optJSONArray("itemListElement")
-                    break
-                }
+        val doc = get(manga.url)
+        val json = doc.selectFirst("script[type=application/ld+json]")?.data() ?: return@withContext emptyList()
+        val graph = JSONObject(json).optJSONArray("@graph") ?: return@withContext emptyList()
+        var items: org.json.JSONArray? = null
+        for (i in 0 until graph.length()) {
+            val node = graph.getJSONObject(i)
+            if (node.optString("@type") == "ItemList") {
+                items = node.optJSONArray("itemListElement")
+                break
             }
-            items ?: return@withContext emptyList()
-            (0 until items.length()).mapNotNull { i ->
-                val entry = items.getJSONObject(i).optJSONObject("item") ?: return@mapNotNull null
-                val href = entry.optString("url").ifBlank { return@mapNotNull null }
-                val chName = entry.optString("name").ifBlank { "Chapter" }
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(chName)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = chName,
-                    chapterNumber = num,
-                    dateUpload = parseIsoDate(entry.optString("datePublished")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        items ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { i ->
+            val entry = items.getJSONObject(i).optJSONObject("item") ?: return@mapNotNull null
+            val href = entry.optString("url").ifBlank { return@mapNotNull null }
+            val chName = entry.optString("name").ifBlank { "Chapter" }
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(chName)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = chName,
+                chapterNumber = num,
+                dateUpload = parseIsoDate(entry.optString("datePublished")),
+            )
+        }
     }
 
     private fun parseIsoDate(text: String): Long = try {

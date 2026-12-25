@@ -155,19 +155,17 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val id2 = manga.url.substringAfter("/series/").substringBefore("/")
-            val doc = Jsoup.parse(get("$base/series/$id2/full-chapter-list"))
-            val chapters = doc.select("a[href*=/chapters/]")
-            chapters.mapIndexed { i, a ->
-                val href = toSourcePath(base, a.attr("href"))
-                val text = a.selectFirst("span.grow span")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (chapters.size - i).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
-                    chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val id2 = manga.url.substringAfter("/series/").substringBefore("/")
+        val doc = Jsoup.parse(get("$base/series/$id2/full-chapter-list"))
+        val chapters = doc.select("a[href*=/chapters/]")
+        chapters.mapIndexed { i, a ->
+            val href = toSourcePath(base, a.attr("href"))
+            val text = a.selectFirst("span.grow span")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (chapters.size - i).toFloat()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
+                chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

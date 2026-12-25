@@ -201,37 +201,35 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
     private data class RawPost(val title: String, val selfHref: String, val published: Long)
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val raws = mutableListOf<RawPost>()
-            var start = 1
-            var iterations = 0
-            // Záměrně sekvenční: Blogger tiše ořezává max-results=150 na proměnlivý
-            // počet položek podle velikosti HTML obsahu (4-15), takže další start-index
-            // nejde určit dopředu bez odpovědi předchozí stránky.
-            while (iterations < 40) {
-                iterations++
-                val json = JSONObject(get("${manga.url}&max-results=150&start-index=$start"))
-                val entries = json.optJSONObject("feed")?.optJSONArray("entry") ?: break
-                if (entries.length() == 0) break
-                for (i in 0 until entries.length()) {
-                    val e = entries.optJSONObject(i) ?: continue
-                    val href = selfLink(e) ?: continue
-                    val title = decodeHtmlEntities(e.optJSONObject("title")?.optString("\$t").orEmpty())
-                        .ifBlank { "Chapter" }
-                    val published = parseIsoDate(e.optJSONObject("published")?.optString("\$t").orEmpty())
-                    raws += RawPost(title, href, published)
-                }
-                start += entries.length()
+        val raws = mutableListOf<RawPost>()
+        var start = 1
+        var iterations = 0
+        // Záměrně sekvenční: Blogger tiše ořezává max-results=150 na proměnlivý
+        // počet položek podle velikosti HTML obsahu (4-15), takže další start-index
+        // nejde určit dopředu bez odpovědi předchozí stránky.
+        while (iterations < 40) {
+            iterations++
+            val json = JSONObject(get("${manga.url}&max-results=150&start-index=$start"))
+            val entries = json.optJSONObject("feed")?.optJSONArray("entry") ?: break
+            if (entries.length() == 0) break
+            for (i in 0 until entries.length()) {
+                val e = entries.optJSONObject(i) ?: continue
+                val href = selfLink(e) ?: continue
+                val title = decodeHtmlEntities(e.optJSONObject("title")?.optString("\$t").orEmpty())
+                    .ifBlank { "Chapter" }
+                val published = parseIsoDate(e.optJSONObject("published")?.optString("\$t").orEmpty())
+                raws += RawPost(title, href, published)
             }
-            raws.sortedBy { it.published }.mapIndexed { idx, r ->
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url,
-                    url = "${r.selfHref}?alt=json",
-                    name = r.title, chapterNumber = (idx + 1).toFloat(),
-                    dateUpload = r.published,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            start += entries.length()
+        }
+        raws.sortedBy { it.published }.mapIndexed { idx, r ->
+            SChapter(
+                sourceId = id, mangaUrl = manga.url,
+                url = "${r.selfHref}?alt=json",
+                name = r.title, chapterNumber = (idx + 1).toFloat(),
+                dateUpload = r.published,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

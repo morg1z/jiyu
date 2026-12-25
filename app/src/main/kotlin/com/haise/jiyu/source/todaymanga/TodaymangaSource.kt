@@ -114,15 +114,13 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get("$base${manga.url}/chapter-list"))
-            doc.select("ul.chapters-list li h5.headline a[href]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val name = a.text().trim().ifBlank { return@mapNotNull null }
-                val num = Regex("""Chapter\s*([\d.]+)""").find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base${manga.url}/chapter-list"))
+        doc.select("ul.chapters-list li h5.headline a[href]").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val name = a.text().trim().ifBlank { return@mapNotNull null }
+            val num = Regex("""Chapter\s*([\d.]+)""").find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

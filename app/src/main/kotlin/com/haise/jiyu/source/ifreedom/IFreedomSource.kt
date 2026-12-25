@@ -156,27 +156,25 @@ class IFreedomSource(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            doc.select(chapterItemSelector).mapIndexedNotNull { i, item ->
-                val a = (if (item.tagName() == "a") item else item.selectFirst("a")) ?: return@mapIndexedNotNull null
-                val href = a.attr("href")
-                // VIP kapitoly (ifreedom) odkazují na /podpiska/ - přeskočit, nejsou volně čitelné.
-                if (href.isBlank() || "/podpiska/" in href) return@mapIndexedNotNull null
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = a.text().trim().ifBlank { "Глава ${i + 1}" },
-                    chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
-                        ?: (i + 1).toFloat(),
-                    dateUpload = parseChapterDate(
-                        item.selectFirst(".timechapter, .chaptdesc .timechapter")?.text(),
-                        Locale.forLanguageTag("ru"),
-                    ),
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        doc.select(chapterItemSelector).mapIndexedNotNull { i, item ->
+            val a = (if (item.tagName() == "a") item else item.selectFirst("a")) ?: return@mapIndexedNotNull null
+            val href = a.attr("href")
+            // VIP kapitoly (ifreedom) odkazují na /podpiska/ - přeskočit, nejsou volně čitelné.
+            if (href.isBlank() || "/podpiska/" in href) return@mapIndexedNotNull null
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = a.text().trim().ifBlank { "Глава ${i + 1}" },
+                chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
+                    ?: (i + 1).toFloat(),
+                dateUpload = parseChapterDate(
+                    item.selectFirst(".timechapter, .chaptdesc .timechapter")?.text(),
+                    Locale.forLanguageTag("ru"),
+                ),
+            )
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

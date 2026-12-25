@@ -200,40 +200,38 @@ class YaoiMangaOnlineSource @Inject constructor(
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugOf(manga.url)
-            val post = fetchPostBySlug(slug) ?: return@withContext emptyList()
-            val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
-            val segments = content.split("<!--nextpage-->")
-            val date = dateOf(post)
-            if (segments.size > 1) {
-                // segments[0] je uvod/popis, kapitoly zacinaji od segments[1]
-                (1 until segments.size).map { idx ->
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = "$slug|$idx",
-                        name = "Chapter $idx",
-                        chapterNumber = idx.toFloat(),
-                        dateUpload = date,
-                    )
-                }
-            } else if (extractPageUrls(segments[0]).isNotEmpty()) {
-                // Jednostrankove oneshoty/doujinshi nemaji <!--nextpage-->, stranky jsou v segments[0]
-                listOf(
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = "$slug|0",
-                        name = "Chapter 1",
-                        chapterNumber = 1f,
-                        dateUpload = date,
-                    )
+        val slug = slugOf(manga.url)
+        val post = fetchPostBySlug(slug) ?: return@withContext emptyList()
+        val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
+        val segments = content.split("<!--nextpage-->")
+        val date = dateOf(post)
+        if (segments.size > 1) {
+            // segments[0] je uvod/popis, kapitoly zacinaji od segments[1]
+            (1 until segments.size).map { idx ->
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "$slug|$idx",
+                    name = "Chapter $idx",
+                    chapterNumber = idx.toFloat(),
+                    dateUpload = date,
                 )
-            } else {
-                emptyList()
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } else if (extractPageUrls(segments[0]).isNotEmpty()) {
+            // Jednostrankove oneshoty/doujinshi nemaji <!--nextpage-->, stranky jsou v segments[0]
+            listOf(
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "$slug|0",
+                    name = "Chapter 1",
+                    chapterNumber = 1f,
+                    dateUpload = date,
+                )
+            )
+        } else {
+            emptyList()
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

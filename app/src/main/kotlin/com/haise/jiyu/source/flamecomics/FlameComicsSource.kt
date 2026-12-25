@@ -144,25 +144,23 @@ class FlameComicsSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val seriesId = manga.url.substringAfterLast("/")
-            val props = nextDataPageProps(get(resolveSourceUrl(base, manga.url))) ?: return@withContext emptyList()
-            val chapters = props.optJSONArray("chapters") ?: return@withContext emptyList()
-            (0 until chapters.length()).mapNotNull { i ->
-                val c = chapters.optJSONObject(i) ?: return@mapNotNull null
-                val token = c.optString("token").ifBlank { return@mapNotNull null }
-                val num = c.optString("chapter").toFloatOrNull() ?: 0f
-                val title = c.optString("title").ifBlank { null }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "/series/$seriesId/$token",
-                    name = buildString { append("Ch.").append(c.optString("chapter")); if (title != null) append(" – ").append(title) },
-                    chapterNumber = num,
-                    dateUpload = c.optLong("release_date", 0L) * 1000L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val seriesId = manga.url.substringAfterLast("/")
+        val props = nextDataPageProps(get(resolveSourceUrl(base, manga.url))) ?: return@withContext emptyList()
+        val chapters = props.optJSONArray("chapters") ?: return@withContext emptyList()
+        (0 until chapters.length()).mapNotNull { i ->
+            val c = chapters.optJSONObject(i) ?: return@mapNotNull null
+            val token = c.optString("token").ifBlank { return@mapNotNull null }
+            val num = c.optString("chapter").toFloatOrNull() ?: 0f
+            val title = c.optString("title").ifBlank { null }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "/series/$seriesId/$token",
+                name = buildString { append("Ch.").append(c.optString("chapter")); if (title != null) append(" – ").append(title) },
+                chapterNumber = num,
+                dateUpload = c.optLong("release_date", 0L) * 1000L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

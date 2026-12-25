@@ -123,19 +123,17 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            val mangaSlug = manga.url.trimEnd('/').substringAfterLast('/')
-            Regex("""raw1001\.net\\/chapters\\/$mangaSlug\\/([a-zA-Z0-9]+)\\/(\d+)""")
-                .findAll(html)
-                .map { it.groupValues[1] to it.groupValues[2] }
-                .distinct()
-                .map { (chapterSlug, chapterId) ->
-                    val num = Regex("""\d+(?:\.\d+)?""").find(chapterSlug)?.value?.toFloatOrNull() ?: 0f
-                    SChapter(sourceId = id, mangaUrl = manga.url, url = chapterId, name = chapterSlug, chapterNumber = num, dateUpload = 0L)
-                }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(manga.url)
+        val mangaSlug = manga.url.trimEnd('/').substringAfterLast('/')
+        Regex("""raw1001\.net\\/chapters\\/$mangaSlug\\/([a-zA-Z0-9]+)\\/(\d+)""")
+            .findAll(html)
+            .map { it.groupValues[1] to it.groupValues[2] }
+            .distinct()
+            .map { (chapterSlug, chapterId) ->
+                val num = Regex("""\d+(?:\.\d+)?""").find(chapterSlug)?.value?.toFloatOrNull() ?: 0f
+                SChapter(sourceId = id, mangaUrl = manga.url, url = chapterId, name = chapterSlug, chapterNumber = num, dateUpload = 0L)
+            }
+            .toList()
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

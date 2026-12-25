@@ -161,34 +161,32 @@ class LightNovelWpSource(
     // Téma kolnovel.com vypíše jen prvních 24 kapitol a počet stránek nese v atributu; ostatní weby
     // rodiny mají celý seznam na jedné stránce.
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val url = resolveSourceUrl(baseUrl, manga.url)
-            fetchLinkedPages { page ->
-                val doc = Jsoup.parse(get(if (page == 1) url else "$url?chapter_volume=__kol_all__&chapter_search&chapter_order=newest&chapter_page=$page"))
-                LinkedPage(
-                    doc.select(".eplister ul li a, .epcheck li a, li.kol-series-chapter a.kol-series-chapter__link"),
-                    doc.selectFirst("[data-kol-chapter-volume=__kol_all__]")?.attr("data-kol-volume-pages")?.toIntOrNull() ?: 1,
-                )
-            }.mapIndexedNotNull { i, a ->
-                val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
-                val numText = a.selectFirst(".epl-num")?.text()
-                    ?: a.selectFirst("[data-kol-chapter-number]")?.attr("data-kol-chapter-number")
-                    ?: ""
-                val titleText = a.selectFirst(".epl-title, .kol-series-chapter__title")?.text()?.trim()
-                val dateText = a.selectFirst(".epl-date")?.text()
-                    ?: a.selectFirst("time")?.let { it.attr("datetime").ifBlank { it.text() } }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = titleText?.takeIf { it.isNotBlank() }
-                        ?: a.text().trim().ifBlank { "Chapter ${i + 1}" },
-                    chapterNumber = Regex("[\\d.,]+").find(numText)?.value?.replace(',', '.')?.toFloatOrNull()
-                        ?: (i + 1).toFloat(),
-                    dateUpload = parseChapterDate(dateText, dateLocale),
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = resolveSourceUrl(baseUrl, manga.url)
+        fetchLinkedPages { page ->
+            val doc = Jsoup.parse(get(if (page == 1) url else "$url?chapter_volume=__kol_all__&chapter_search&chapter_order=newest&chapter_page=$page"))
+            LinkedPage(
+                doc.select(".eplister ul li a, .epcheck li a, li.kol-series-chapter a.kol-series-chapter__link"),
+                doc.selectFirst("[data-kol-chapter-volume=__kol_all__]")?.attr("data-kol-volume-pages")?.toIntOrNull() ?: 1,
+            )
+        }.mapIndexedNotNull { i, a ->
+            val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
+            val numText = a.selectFirst(".epl-num")?.text()
+                ?: a.selectFirst("[data-kol-chapter-number]")?.attr("data-kol-chapter-number")
+                ?: ""
+            val titleText = a.selectFirst(".epl-title, .kol-series-chapter__title")?.text()?.trim()
+            val dateText = a.selectFirst(".epl-date")?.text()
+                ?: a.selectFirst("time")?.let { it.attr("datetime").ifBlank { it.text() } }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = titleText?.takeIf { it.isNotBlank() }
+                    ?: a.text().trim().ifBlank { "Chapter ${i + 1}" },
+                chapterNumber = Regex("[\\d.,]+").find(numText)?.value?.replace(',', '.')?.toFloatOrNull()
+                    ?: (i + 1).toFloat(),
+                dateUpload = parseChapterDate(dateText, dateLocale),
+            )
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

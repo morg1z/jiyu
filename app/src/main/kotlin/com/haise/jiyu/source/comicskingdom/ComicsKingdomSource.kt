@@ -193,31 +193,29 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
     // nekonecne smycce, ne realne omezeni (nejdelsi ověřene série maji
     // pod 3000 zaznamu).
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val termId = manga.url.removePrefix("/")
-            // Krátká/prázdná stránka = konec - stahujeme po paralelních dávkách.
-            val posts = fetchPagesBatched(maxPages = 40) { page ->
-                val arr = JSONArray(
-                    get("$api/ck_comic?ck_feature_taxonomy=$termId&per_page=100&page=$page&orderby=date&order=desc&_fields=id,date,ck_formatted_date")
-                )
-                PageBatch(
-                    (0 until arr.length()).map { arr.getJSONObject(it) },
-                    isLast = arr.length() < 100,
-                )
-            }
-            // API vraci nejnovejsi prvni - otocime, aby kapitola 1 byla
-            // nejstarsi dostupny pásek (konvence stejna jako u ostatnich zdroju).
-            posts.reversed().mapIndexed { i, post ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = post.getInt("id").toString(),
-                    name = post.optString("ck_formatted_date").ifBlank { "Strip ${i + 1}" },
-                    chapterNumber = (i + 1).toFloat(),
-                    dateUpload = parseDate(post.optString("date")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val termId = manga.url.removePrefix("/")
+        // Krátká/prázdná stránka = konec - stahujeme po paralelních dávkách.
+        val posts = fetchPagesBatched(maxPages = 40) { page ->
+            val arr = JSONArray(
+                get("$api/ck_comic?ck_feature_taxonomy=$termId&per_page=100&page=$page&orderby=date&order=desc&_fields=id,date,ck_formatted_date")
+            )
+            PageBatch(
+                (0 until arr.length()).map { arr.getJSONObject(it) },
+                isLast = arr.length() < 100,
+            )
+        }
+        // API vraci nejnovejsi prvni - otocime, aby kapitola 1 byla
+        // nejstarsi dostupny pásek (konvence stejna jako u ostatnich zdroju).
+        posts.reversed().mapIndexed { i, post ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = post.getInt("id").toString(),
+                name = post.optString("ck_formatted_date").ifBlank { "Strip ${i + 1}" },
+                chapterNumber = (i + 1).toFloat(),
+                dateUpload = parseDate(post.optString("date")),
+            )
+        }
     }
 
     private fun parseDate(text: String?): Long {

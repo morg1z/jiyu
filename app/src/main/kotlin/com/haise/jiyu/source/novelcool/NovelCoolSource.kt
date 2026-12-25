@@ -151,24 +151,22 @@ open class NovelCoolEngine(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            doc.select("div.chp-item a[href]").mapIndexed { i, a ->
-                val href = a.attr("href")
-                val title = a.selectFirst("span.chapter-item-headtitle")?.text()?.trim()
-                    ?.ifBlank { null } ?: "Chapter ${i + 1}"
-                val num = Regex("""\d+(?:\.\d+)?""").find(title)?.value?.toFloatOrNull() ?: (i + 1).toFloat()
-                val dateText = a.selectFirst("span.chapter-item-time")?.text()?.trim()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = title,
-                    chapterNumber = num,
-                    dateUpload = parseDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url))
+        doc.select("div.chp-item a[href]").mapIndexed { i, a ->
+            val href = a.attr("href")
+            val title = a.selectFirst("span.chapter-item-headtitle")?.text()?.trim()
+                ?.ifBlank { null } ?: "Chapter ${i + 1}"
+            val num = Regex("""\d+(?:\.\d+)?""").find(title)?.value?.toFloatOrNull() ?: (i + 1).toFloat()
+            val dateText = a.selectFirst("span.chapter-item-time")?.text()?.trim()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = title,
+                chapterNumber = num,
+                dateUpload = parseDate(dateText),
+            )
+        }
     }
 
     private fun parseDate(text: String?): Long = try {

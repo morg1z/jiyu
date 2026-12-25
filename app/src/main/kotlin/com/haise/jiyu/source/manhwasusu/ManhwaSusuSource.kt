@@ -175,24 +175,22 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
     // ─── Kapitoly ────────────────────────────────────────────────────────────
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            // Odkazy na "First Chapter"/"Last Chapter" rychlou navigaci taky miri na
-            // /chapter-N/, ale nemaji uvnitr <p>Chapter N</p> strukturu jako skutecne
-            // polozky seznamu kapitol - timto filtrem se vyradi.
-            doc.select("a[href*=/chapter-]").mapNotNull { a ->
-                val paragraphs = a.select("p")
-                val name = paragraphs.getOrNull(0)?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
-                if (!name.startsWith("Chapter", ignoreCase = true)) return@mapNotNull null
-                val url = a.absUrl("href").ifBlank { return@mapNotNull null }
-                val num = parseChapterNumber(name) ?: 0f
-                val dateText = paragraphs.getOrNull(1)?.text()?.trim()
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = url, name = name,
-                    chapterNumber = num, dateUpload = parseRelativeDate(dateText),
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        // Odkazy na "First Chapter"/"Last Chapter" rychlou navigaci taky miri na
+        // /chapter-N/, ale nemaji uvnitr <p>Chapter N</p> strukturu jako skutecne
+        // polozky seznamu kapitol - timto filtrem se vyradi.
+        doc.select("a[href*=/chapter-]").mapNotNull { a ->
+            val paragraphs = a.select("p")
+            val name = paragraphs.getOrNull(0)?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
+            if (!name.startsWith("Chapter", ignoreCase = true)) return@mapNotNull null
+            val url = a.absUrl("href").ifBlank { return@mapNotNull null }
+            val num = parseChapterNumber(name) ?: 0f
+            val dateText = paragraphs.getOrNull(1)?.text()?.trim()
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = url, name = name,
+                chapterNumber = num, dateUpload = parseRelativeDate(dateText),
+            )
+        }.distinctBy { it.url }
     }
 
     /** "3 hour ago", "1 week ago", "2 mth ago", "1 yr ago" apod. */

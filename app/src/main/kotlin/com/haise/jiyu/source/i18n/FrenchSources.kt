@@ -75,16 +75,14 @@ class JapscanSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("#chapters_list .chapters_list a").mapIndexed { i, a ->
-                val href = a.attr("href")
-                val name = a.text().trim().ifBlank { "Chapitre ${i + 1}" }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
-                    chapterNumber = parseChapterNumber(name) ?: (i + 1).toFloat(),
-                    dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("#chapters_list .chapters_list a").mapIndexed { i, a ->
+            val href = a.attr("href")
+            val name = a.text().trim().ifBlank { "Chapitre ${i + 1}" }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
+                chapterNumber = parseChapterNumber(name) ?: (i + 1).toFloat(),
+                dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
@@ -422,16 +420,14 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     // Kapitoly jsou v h5.chapter-title-rtl > a (ne .chapter-list li a - ten uz neexistuje).
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            doc.select("h5.chapter-title-rtl a").mapIndexed { i, a ->
-                val href = a.attr("href")
-                val name = a.text().trim().ifBlank { "Chapitre ${i + 1}" }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
-                    chapterNumber = parseChapterNumber(name) ?: (i + 1).toFloat(),
-                    dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url))
+        doc.select("h5.chapter-title-rtl a").mapIndexed { i, a ->
+            val href = a.attr("href")
+            val name = a.text().trim().ifBlank { "Chapitre ${i + 1}" }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
+                chapterNumber = parseChapterNumber(name) ?: (i + 1).toFloat(),
+                dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

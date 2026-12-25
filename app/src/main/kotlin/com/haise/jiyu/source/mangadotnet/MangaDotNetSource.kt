@@ -123,29 +123,27 @@ class MangaDotNetSource @Inject constructor(private val client: OkHttpClient) : 
     // Seznam kapitol je JSON pole primo, ne obalene v objektu:
     // /api/manga/{id}/chapters/list -> [{id, chapter_number, chapter_title, date_added, source}, ...]
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val mangaId = manga.url.substringAfterLast("/")
-            val arr = JSONArray(getHtml("$base/api/manga/$mangaId/chapters/list"))
-            (0 until arr.length()).map { i ->
-                val c = arr.getJSONObject(i)
-                val chapterId = c.getInt("id")
-                val source = c.optString("source", "user")
-                val num = c.optDouble("chapter_number", 0.0).toFloat()
-                val chTitle = c.optString("chapter_title").ifBlank { null }
-                val name = buildString {
-                    append("Chapter ").append(if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString())
-                    if (chTitle != null) append(": ").append(chTitle)
-                }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "/chapter/$chapterId?source=$source",
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseDate(c.optString("date_added")),
-                )
+        val mangaId = manga.url.substringAfterLast("/")
+        val arr = JSONArray(getHtml("$base/api/manga/$mangaId/chapters/list"))
+        (0 until arr.length()).map { i ->
+            val c = arr.getJSONObject(i)
+            val chapterId = c.getInt("id")
+            val source = c.optString("source", "user")
+            val num = c.optDouble("chapter_number", 0.0).toFloat()
+            val chTitle = c.optString("chapter_title").ifBlank { null }
+            val name = buildString {
+                append("Chapter ").append(if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString())
+                if (chTitle != null) append(": ").append(chTitle)
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "/chapter/$chapterId?source=$source",
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseDate(c.optString("date_added")),
+            )
+        }
     }
 
     private fun parseDate(text: String?): Long {

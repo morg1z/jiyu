@@ -201,22 +201,20 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val props = pageProps(nextData(get(manga.url)) ?: return@withContext emptyList())
-            val chapters = props.getJSONObject("initialManga").getJSONArray("chapters")
-            (0 until chapters.length()).map { i ->
-                val c = chapters.getJSONObject(i)
-                val number = c.optDouble("number", 0.0)
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = base + c.optString("url"),
-                    name = c.optString("name").ifBlank { "Chapter $number" },
-                    chapterNumber = number.toFloat(),
-                    dateUpload = parseIsoDate(c.optString("updatedAt")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val props = pageProps(nextData(get(manga.url)) ?: return@withContext emptyList())
+        val chapters = props.getJSONObject("initialManga").getJSONArray("chapters")
+        (0 until chapters.length()).map { i ->
+            val c = chapters.getJSONObject(i)
+            val number = c.optDouble("number", 0.0)
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = base + c.optString("url"),
+                name = c.optString("name").ifBlank { "Chapter $number" },
+                chapterNumber = number.toFloat(),
+                dateUpload = parseIsoDate(c.optString("updatedAt")),
+            )
+        }
     }
 
     private fun parseIsoDate(text: String): Long = try {

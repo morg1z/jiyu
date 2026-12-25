@@ -200,77 +200,80 @@ class RanobesComSource(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val mangaAbsUrl = resolveSourceUrl(baseUrl, manga.url)
-            val key = bookId(mangaAbsUrl) ?: run {
-                val detailDoc = Jsoup.parse(get(mangaAbsUrl))
-                chaptersKey(detailDoc, mangaAbsUrl)
-            } ?: return@withContext emptyList()
-            // Sekvenční stránkování místo paralelního fetchPagesBatched: ranobes.com nasazuje
-            // burst anti-bot bránu při souběžných dotazech na /chapters/{id}/page/N/.
-            // Brána je objemová i pro SEKVENČNí rychlé dotazy (live audit 2026-12-23 chytil
-            // 429 s Retry-After 284s po burstu detail+paginace) - proto jittered delay mezi
-            // stránkami a per-page runCatching: výpadek stránky N+1 nesmí zahodit už posbírané
-            // kapitoly (dřív jediná chyba uprostřed smyčky znamenala prázdný seznam celého titulu).
-            val chapters = mutableListOf<Triple<String, String, Long>>()
-            for (page in 1..60) {
-                val url = "$root/chapters/$key/" + if (page > 1) "page/$page/" else ""
-                if (page > 1) delay(350L + (0..350L).random())
-                val html = try { get(url) } catch (e: Exception) { e.rethrowIfControl(); break }
-                val data = extractWindowData(html)
-                if (data != null && data.has("chapters")) {
-                    val arr = data.optJSONArray("chapters")
-                    val items = if (arr != null) {
-                        (0 until arr.length()).mapNotNull { idx ->
-                            val o = arr.optJSONObject(idx) ?: return@mapNotNull null
-                            val href = o.optString("link").trim().ifBlank { return@mapNotNull null }
-                            val title = o.optString("title").trim()
-                            val date = parseChapterDate(
-                                o.optString("date").trim().ifBlank { o.optString("showDate").trim() },
-                                Locale.forLanguageTag("ru"),
-                            )
-                            Triple(href, title, date)
-                        }
-                    } else emptyList()
-                    chapters += items
-                    val pagesCount = data.optInt("pages_count", 1).coerceAtLeast(1)
-                    if (items.isEmpty() || page >= pagesCount) break
-                } else {
-                    val doc = Jsoup.parse(html)
-                    val items = doc.select(".cat_block.cat_line a, .cat_line a").mapNotNull { a ->
-                        val href = a.attr("href").trim().ifBlank { return@mapNotNull null }
-                        if (href == "chapter.link") return@mapNotNull null
-                        val title = a.selectFirst(".title")?.text()?.trim()
-                            ?: a.attr("title").trim().ifBlank { a.text().trim() }
-                        Triple(
-                            href,
-                            title,
-                            parseChapterDate(
-                                a.selectFirst("small")?.text(),
-                                Locale.forLanguageTag("ru"),
-                            ),
-                        )
-                    }
-                    chapters += items
-                    if (items.isEmpty() || doc.select("a[href*='/chapters/$key/page/${page + 1}']").isEmpty()) break
-                }
+        val mangaAbsUrl = resolveSourceUrl(baseUrl, manga.url)
+        val key = bookId(mangaAbsUrl) ?: run {
+            val detailDoc = Jsoup.parse(get(mangaAbsUrl))
+            chaptersKey(detailDoc, mangaAbsUrl)
+        } ?: return@withContext emptyList()
+        // Sekvenční stránkování místo paralelního fetchPagesBatched: ranobes.com nasazuje
+        // burst anti-bot bránu při souběžných dotazech na /chapters/{id}/page/N/.
+        // Brána je objemová i pro SEKVENČNí rychlé dotazy (live audit 2026-12-23 chytil
+        // 429 s Retry-After 284s po burstu detail+paginace) - proto jittered delay mezi
+        // stránkami a per-page runCatching pro stránky 2+: výpadek stránky N+1 nesmí zahodit
+        // už posbírané kapitoly, ale selhání hned na stránce 1 propaguje chybu.
+        val chapters = mutableListOf<Triple<String, String, Long>>()
+        for (page in 1..60) {
+            val url = "$root/chapters/$key/" + if (page > 1) "page/$page/" else ""
+            if (page > 1) delay(350L + (0..350L).random())
+            val html = try {
+                get(url)
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (page == 1) throw e else break
             }
-            // Fallback čísla/názvu závisí na pozici v celém seznamu - přečísluje se
-            // až po složení všech dávek v původním pořadí.
-            chapters.mapIndexed { i, (href, title, date) ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = title.ifBlank { "Глава ${i + 1}" },
-                    // "Том 1. Глава 2" - první číslo je svazek, číslo kapitoly je poslední.
-                    chapterNumber = Regex("[\\d.,]+").findAll(title).lastOrNull()?.value
-                        ?.replace(',', '.')?.toFloatOrNull()
-                        ?: (i + 1).toFloat(),
-                    dateUpload = date,
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val data = extractWindowData(html)
+            if (data != null && data.has("chapters")) {
+                val arr = data.optJSONArray("chapters")
+                val items = if (arr != null) {
+                    (0 until arr.length()).mapNotNull { idx ->
+                        val o = arr.optJSONObject(idx) ?: return@mapNotNull null
+                        val href = o.optString("link").trim().ifBlank { return@mapNotNull null }
+                        val title = o.optString("title").trim()
+                        val date = parseChapterDate(
+                            o.optString("date").trim().ifBlank { o.optString("showDate").trim() },
+                            Locale.forLanguageTag("ru"),
+                        )
+                        Triple(href, title, date)
+                    }
+                } else emptyList()
+                chapters += items
+                val pagesCount = data.optInt("pages_count", 1).coerceAtLeast(1)
+                if (items.isEmpty() || page >= pagesCount) break
+            } else {
+                val doc = Jsoup.parse(html)
+                val items = doc.select(".cat_block.cat_line a, .cat_line a").mapNotNull { a ->
+                    val href = a.attr("href").trim().ifBlank { return@mapNotNull null }
+                    if (href == "chapter.link") return@mapNotNull null
+                    val title = a.selectFirst(".title")?.text()?.trim()
+                        ?: a.attr("title").trim().ifBlank { a.text().trim() }
+                    Triple(
+                        href,
+                        title,
+                        parseChapterDate(
+                            a.selectFirst("small")?.text(),
+                            Locale.forLanguageTag("ru"),
+                        ),
+                    )
+                }
+                chapters += items
+                if (items.isEmpty() || doc.select("a[href*='/chapters/$key/page/${page + 1}']").isEmpty()) break
+            }
+        }
+        // Fallback čísla/názvu závisí na pozici v celém seznamu - přečísluje se
+        // až po složení všech dávek v původním pořadí.
+        chapters.mapIndexed { i, (href, title, date) ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = title.ifBlank { "Глава ${i + 1}" },
+                // "Том 1. Глава 2" - první číslo je svazek, číslo kapitoly je poslední.
+                chapterNumber = Regex("[\\d.,]+").findAll(title).lastOrNull()?.value
+                    ?.replace(',', '.')?.toFloatOrNull()
+                    ?: (i + 1).toFloat(),
+                dateUpload = date,
+            )
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

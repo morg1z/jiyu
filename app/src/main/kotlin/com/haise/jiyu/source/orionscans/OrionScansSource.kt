@@ -104,15 +104,13 @@ class OrionScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("a[href^=${manga.url}/chapter-]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val num = Regex("""chapter-([\d.]+)$""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: return@mapNotNull null
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = "Chapter $num", chapterNumber = num, dateUpload = 0L)
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("a[href^=${manga.url}/chapter-]").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val num = Regex("""chapter-([\d.]+)$""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: return@mapNotNull null
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = "Chapter $num", chapterNumber = num, dateUpload = 0L)
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

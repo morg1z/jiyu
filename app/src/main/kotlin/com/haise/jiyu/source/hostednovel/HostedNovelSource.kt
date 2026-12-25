@@ -200,22 +200,20 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val first = get(manga.url)
-            val props = inertiaProps(first) ?: return@withContext emptyList()
-            val (pageOne, lastPage) = parseChaptersPayload(props, manga.url)
-            val all = pageOne.toMutableList()
-            // Stranky 2..last - u novel s tisici kapitolami desitky requestu,
-            // proto zdvořilostni jitter mezi nimi (ranobescom lekce z burst 429).
-            for (pageNum in 2..lastPage) {
-                kotlinx.coroutines.delay(150L + (0..150).random())
-                val nextProps = inertiaProps(get("${manga.url}?page=$pageNum")) ?: break
-                val (chunk, _) = parseChaptersPayload(nextProps, manga.url)
-                if (chunk.isEmpty()) break
-                all += chunk
-            }
-            all.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val first = get(manga.url)
+        val props = inertiaProps(first) ?: return@withContext emptyList()
+        val (pageOne, lastPage) = parseChaptersPayload(props, manga.url)
+        val all = pageOne.toMutableList()
+        // Stranky 2..last - u novel s tisici kapitolami desitky requestu,
+        // proto zdvořilostni jitter mezi nimi (ranobescom lekce z burst 429).
+        for (pageNum in 2..lastPage) {
+            kotlinx.coroutines.delay(150L + (0..150).random())
+            val nextProps = inertiaProps(get("${manga.url}?page=$pageNum")) ?: break
+            val (chunk, _) = parseChaptersPayload(nextProps, manga.url)
+            if (chunk.isEmpty()) break
+            all += chunk
+        }
+        all.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

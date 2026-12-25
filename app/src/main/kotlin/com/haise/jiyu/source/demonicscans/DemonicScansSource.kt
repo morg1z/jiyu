@@ -206,24 +206,22 @@ class DemonicScansSource @Inject constructor(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("#chapters-list a.chplinks").mapNotNull { a ->
-                val href = a.attr("href")
-                val num = Regex("""chapter=(\d+(?:\.\d+)?)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: return@mapNotNull null
-                val name = a.ownText().trim().ifBlank { "Chapter ${num.toChapterLabel()}" }
-                val dateText = a.selectFirst("span")?.text()?.trim().orEmpty()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("#chapters-list a.chplinks").mapNotNull { a ->
+            val href = a.attr("href")
+            val num = Regex("""chapter=(\d+(?:\.\d+)?)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: return@mapNotNull null
+            val name = a.ownText().trim().ifBlank { "Chapter ${num.toChapterLabel()}" }
+            val dateText = a.selectFirst("span")?.text()?.trim().orEmpty()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseDate(dateText),
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

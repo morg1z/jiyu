@@ -92,22 +92,20 @@ class DankeMoeSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugOf(manga.url)
-            val json = JSONObject(get("$base/api/series/$slug/"))
-            val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
-            chapters.keys().asSequence().mapNotNull { volumeKey ->
-                val c = chapters.optJSONObject(volumeKey) ?: return@mapNotNull null
-                val groups = c.optJSONObject("groups") ?: return@mapNotNull null
-                val groupId = groups.keys().asSequence().firstOrNull() ?: return@mapNotNull null
-                val title = c.optString("title").takeIf { it.isNotBlank() }
-                val name = title ?: "Chapter $volumeKey"
-                val num = volumeKey.toFloatOrNull() ?: 0f
-                // url nese vse potrebne pro getPageList: slug, folder a groupId oddelene "|"
-                val folder = c.optString("folder")
-                SChapter(sourceId = id, mangaUrl = manga.url, url = "$slug|$folder|$groupId", name = name, chapterNumber = num, dateUpload = 0L)
-            }.toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = slugOf(manga.url)
+        val json = JSONObject(get("$base/api/series/$slug/"))
+        val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
+        chapters.keys().asSequence().mapNotNull { volumeKey ->
+            val c = chapters.optJSONObject(volumeKey) ?: return@mapNotNull null
+            val groups = c.optJSONObject("groups") ?: return@mapNotNull null
+            val groupId = groups.keys().asSequence().firstOrNull() ?: return@mapNotNull null
+            val title = c.optString("title").takeIf { it.isNotBlank() }
+            val name = title ?: "Chapter $volumeKey"
+            val num = volumeKey.toFloatOrNull() ?: 0f
+            // url nese vse potrebne pro getPageList: slug, folder a groupId oddelene "|"
+            val folder = c.optString("folder")
+            SChapter(sourceId = id, mangaUrl = manga.url, url = "$slug|$folder|$groupId", name = name, chapterNumber = num, dateUpload = 0L)
+        }.toList()
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

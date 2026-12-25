@@ -178,30 +178,28 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = manga.url.substringAfter("/c/").trimEnd('/')
-            val comicId = apiGet("/comics/$slug")
-                .optJSONObject("payload")?.optJSONObject("results")?.optInt("id") ?: return@withContext emptyList()
-            val releases = apiGet("/comics/$comicId/releases?lang_id=en&all=true")
-                .optJSONObject("payload")?.optJSONArray("results") ?: return@withContext emptyList()
-            (0 until releases.length()).mapNotNull { i ->
-                val r = releases.getJSONObject(i)
-                if (!r.optBoolean("is_published", true) || !r.optBoolean("is_public_now", true)) return@mapNotNull null
-                val key = r.optString("key").ifBlank { return@mapNotNull null }
-                val num = r.optString("chapter").toFloatOrNull() ?: (i + 1).toFloat()
-                val title = r.optString("title").trim()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "/r/$key",
-                    name = title.ifBlank { "Chapter ${r.optString("chapter")}" },
-                    chapterNumber = num,
-                    dateUpload = r.optString("published_time").let {
-                        try { publishDate.parse(it)?.time ?: 0L } catch (_: Exception) { 0L }
-                    },
-                )
-            }.sortedByDescending { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = manga.url.substringAfter("/c/").trimEnd('/')
+        val comicId = apiGet("/comics/$slug")
+            .optJSONObject("payload")?.optJSONObject("results")?.optInt("id") ?: return@withContext emptyList()
+        val releases = apiGet("/comics/$comicId/releases?lang_id=en&all=true")
+            .optJSONObject("payload")?.optJSONArray("results") ?: return@withContext emptyList()
+        (0 until releases.length()).mapNotNull { i ->
+            val r = releases.getJSONObject(i)
+            if (!r.optBoolean("is_published", true) || !r.optBoolean("is_public_now", true)) return@mapNotNull null
+            val key = r.optString("key").ifBlank { return@mapNotNull null }
+            val num = r.optString("chapter").toFloatOrNull() ?: (i + 1).toFloat()
+            val title = r.optString("title").trim()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "/r/$key",
+                name = title.ifBlank { "Chapter ${r.optString("chapter")}" },
+                chapterNumber = num,
+                dateUpload = r.optString("published_time").let {
+                    try { publishDate.parse(it)?.time ?: 0L } catch (_: Exception) { 0L }
+                },
+            )
+        }.sortedByDescending { it.chapterNumber }
     }
 
     // ─── Stranky ─────────────────────────────────────────────────────────────

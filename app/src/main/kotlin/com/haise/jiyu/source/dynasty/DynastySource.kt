@@ -184,26 +184,24 @@ class DynastySource @Inject constructor(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            // Web vypisuje kapitoly od nejnovejsi - cislo se puvodne pocitalo primo z
-            // DOM poradi (i+1) a AZ POTOM se seznam otocil (.reversed()), coz obratilo
-            // jen poradi ZOBRAZENI, ne uz priradena cisla (nejnovejsi kapitola dostala
-            // cislo 1). Radici prepinac Nejnovejsi/Nejstarsi v MangaDetailViewModel radi
-            // podle chapterNumber, takze s takhle obracenymi cisly vypadalo rozbite.
-            doc.select(".chapter-list dd a[href*='/chapters/']").reversed().mapIndexed { i, el ->
-                val href = toSourcePath(base, el.attr("href"))
-                val name = el.text().trim().ifBlank { "Chapter ${i + 1}" }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = (i + 1).toFloat(),
-                    dateUpload = 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        // Web vypisuje kapitoly od nejnovejsi - cislo se puvodne pocitalo primo z
+        // DOM poradi (i+1) a AZ POTOM se seznam otocil (.reversed()), coz obratilo
+        // jen poradi ZOBRAZENI, ne uz priradena cisla (nejnovejsi kapitola dostala
+        // cislo 1). Radici prepinac Nejnovejsi/Nejstarsi v MangaDetailViewModel radi
+        // podle chapterNumber, takze s takhle obracenymi cisly vypadalo rozbite.
+        doc.select(".chapter-list dd a[href*='/chapters/']").reversed().mapIndexed { i, el ->
+            val href = toSourcePath(base, el.attr("href"))
+            val name = el.text().trim().ifBlank { "Chapter ${i + 1}" }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = (i + 1).toFloat(),
+                dateUpload = 0L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

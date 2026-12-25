@@ -199,31 +199,33 @@ class HidamarisouTranslationsSource @Inject constructor(private val client: OkHt
     override suspend fun getMangaDetails(manga: SManga): SManga = manga
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            // WP REST mimo rozsah vrátí 400 - chyba/krátká stránka = konec.
-            // Počet čísel se po obrácení stejně přepočítá, mezitím stačí placeholder.
-            val chapters = fetchPagesBatched(maxPages = 20) { page ->
-                val json = try {
-                    JSONArray(get("${manga.url}&per_page=100&page=$page&_fields=id,date,link,title"))
-                } catch (e: Exception) { e.rethrowIfControl(); return@fetchPagesBatched PageBatch(emptyList(), isLast = true) }
-                val items = (0 until json.length()).mapNotNull { i ->
-                    val o = json.optJSONObject(i) ?: return@mapNotNull null
-                    o.optString("link").ifBlank { return@mapNotNull null }
-                    val title = decodeHtmlEntities(o.optJSONObject("title")?.optString("rendered").orEmpty())
-                        .ifBlank { "Post ${o.optInt("id")}" }
-                    SChapter(
-                        sourceId = id, mangaUrl = manga.url,
-                        url = "$base/wp-json/wp/v2/posts/${o.optInt("id")}",
-                        name = title, chapterNumber = 0f,
-                        dateUpload = parseIsoDate(o.optString("date")),
-                    )
-                }
-                PageBatch(items, isLast = json.length() < 100)
+        // WP REST mimo rozsah vrátí 400 - chyba/krátká stránka za první stranou = konec.
+        // Počet čísel se po obrácení stejně přepočítá, mezitím stačí placeholder.
+        val chapters = fetchPagesBatched(maxPages = 20) { page ->
+            val json = try {
+                JSONArray(get("${manga.url}&per_page=100&page=$page&_fields=id,date,link,title"))
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (page == 1) throw e
+                return@fetchPagesBatched PageBatch(emptyList(), isLast = true)
             }
-            // WP REST vraci od nejnovejsiho - appka chce od nejstarsiho pro spravne
-            // cislovani kapitol, proto se seznam otoci a precisluje.
-            chapters.reversed().mapIndexed { idx, c -> c.copy(chapterNumber = (idx + 1).toFloat()) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val items = (0 until json.length()).mapNotNull { i ->
+                val o = json.optJSONObject(i) ?: return@mapNotNull null
+                o.optString("link").ifBlank { return@mapNotNull null }
+                val title = decodeHtmlEntities(o.optJSONObject("title")?.optString("rendered").orEmpty())
+                    .ifBlank { "Post ${o.optInt("id")}" }
+                SChapter(
+                    sourceId = id, mangaUrl = manga.url,
+                    url = "$base/wp-json/wp/v2/posts/${o.optInt("id")}",
+                    name = title, chapterNumber = 0f,
+                    dateUpload = parseIsoDate(o.optString("date")),
+                )
+            }
+            PageBatch(items, isLast = json.length() < 100)
+        }
+        // WP REST vraci od nejnovejsiho - appka chce od nejstarsiho pro spravne
+        // cislovani kapitol, proto se seznam otoci a precisluje.
+        chapters.reversed().mapIndexed { idx, c -> c.copy(chapterNumber = (idx + 1).toFloat()) }
     }
 
     private fun parseIsoDate(iso: String): Long = try {

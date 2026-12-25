@@ -157,25 +157,23 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     // ── Kapitoly (SSR HTML anchory) ──────────────────────────────────────────
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get("$base${mangaUrlPath(manga.url)}"), base)
-            doc.select("a[href*=/chapter/]").mapNotNull { a ->
-                val href = a.attr("href")
-                if (!href.contains("/series/comic/")) return@mapNotNull null
-                val numStr = href.trimEnd('/').substringAfterLast("/chapter/").substringBefore("?").ifBlank { return@mapNotNull null }
-                val num = numStr.toFloatOrNull() ?: return@mapNotNull null
-                Triple(href.substringBefore("?"), numStr, num)
-            }.distinctBy { it.first }.sortedByDescending { it.third }.map { (href, numStr, num) ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = "Chapter $numStr",
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base${mangaUrlPath(manga.url)}"), base)
+        doc.select("a[href*=/chapter/]").mapNotNull { a ->
+            val href = a.attr("href")
+            if (!href.contains("/series/comic/")) return@mapNotNull null
+            val numStr = href.trimEnd('/').substringAfterLast("/chapter/").substringBefore("?").ifBlank { return@mapNotNull null }
+            val num = numStr.toFloatOrNull() ?: return@mapNotNull null
+            Triple(href.substringBefore("?"), numStr, num)
+        }.distinctBy { it.first }.sortedByDescending { it.third }.map { (href, numStr, num) ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = "Chapter $numStr",
+                chapterNumber = num,
+                dateUpload = 0L,
+            )
+        }
     }
 
     // ── Stranky (SSR img + RSC payload) ──────────────────────────────────────

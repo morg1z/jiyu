@@ -229,33 +229,31 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
     // tridy. `chapter.url` si ulozime jako "comicId/chapterId/xhash", getPageList si to zpatky
     // rozparsuje (xhash je potreba poslat spolu s id, jinak API odpovi chybou).
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            // Lokalni, ne sdilene pole na tride - SimpleDateFormat neni thread-safe a tahle
-            // trida je @Singleton, takze soubezne getChapterList() z ruznych mang by sdilenou
-            // instanci mohly poskodit/hodit vyjimku (nahlaseny bug).
-            val chapterDateFormat = SimpleDateFormat("d.M.yyyy", Locale.US)
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val script = doc.select("script").map { it.data() }
-                .firstOrNull { it.contains("window.__DATA__") } ?: return@withContext emptyList()
-            val json = script.substringAfter("window.__DATA__ = ").substringBeforeLast(";").trim()
-            val data = JSONObject(json)
-            val comicId = data.getInt("news_id")
-            val xhash = data.optString("xhash", "")
-            val chapters = data.optJSONArray("chapters") ?: return@withContext emptyList()
+        // Lokalni, ne sdilene pole na tride - SimpleDateFormat neni thread-safe a tahle
+        // trida je @Singleton, takze soubezne getChapterList() z ruznych mang by sdilenou
+        // instanci mohly poskodit/hodit vyjimku (nahlaseny bug).
+        val chapterDateFormat = SimpleDateFormat("d.M.yyyy", Locale.US)
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val script = doc.select("script").map { it.data() }
+            .firstOrNull { it.contains("window.__DATA__") } ?: return@withContext emptyList()
+        val json = script.substringAfter("window.__DATA__ = ").substringBeforeLast(";").trim()
+        val data = JSONObject(json)
+        val comicId = data.getInt("news_id")
+        val xhash = data.optString("xhash", "")
+        val chapters = data.optJSONArray("chapters") ?: return@withContext emptyList()
 
-            (0 until chapters.length()).mapNotNull { i ->
-                val chap = chapters.getJSONObject(i)
-                val chapterId = chap.optInt("id", -1).takeIf { it >= 0 } ?: return@mapNotNull null
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "$comicId/$chapterId/$xhash",
-                    name = chap.optString("title").ifBlank { "Ch.${chap.optDouble("posi", 0.0)}" },
-                    chapterNumber = chap.optDouble("posi", 0.0).toFloat(),
-                    dateUpload = chapterDateFormat.parse(chap.optString("date"))?.time ?: 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        (0 until chapters.length()).mapNotNull { i ->
+            val chap = chapters.getJSONObject(i)
+            val chapterId = chap.optInt("id", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "$comicId/$chapterId/$xhash",
+                name = chap.optString("title").ifBlank { "Ch.${chap.optDouble("posi", 0.0)}" },
+                chapterNumber = chap.optDouble("posi", 0.0).toFloat(),
+                dateUpload = chapterDateFormat.parse(chap.optString("date"))?.time ?: 0L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

@@ -174,37 +174,35 @@ class RoliaScanSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            val mangaId = mangaId(doc) ?: return@withContext emptyList()
-            val chapters = mutableListOf<SChapter>()
-            var offset = 0
-            while (true) {
-                val ts = System.currentTimeMillis() / 1000
-                val token = antiScrapingToken(ts)
-                val url = "$base/auth/manga-chapters?manga_id=$mangaId&offset=$offset&limit=500&order=DESC&_t=$token&_ts=$ts"
-                val json = JSONObject(get(url))
-                if (!json.optBoolean("success")) break
-                val arr = json.optJSONArray("chapters") ?: break
-                if (arr.length() == 0) break
-                for (i in 0 until arr.length()) {
-                    val c = arr.optJSONObject(i) ?: continue
-                    val chUrl = c.optString("url").ifBlank { continue }
-                    val numText = c.optString("chapter")
-                    val num = numText.toFloatOrNull() ?: continue
-                    chapters += SChapter(
-                        sourceId = id, mangaUrl = manga.url, url = chUrl,
-                        name = "Chapter $numText",
-                        chapterNumber = num,
-                        dateUpload = 0L,
-                        scanlationGroup = c.optString("group_name").ifBlank { null },
-                    )
-                }
-                offset += arr.length()
-                if (!json.optBoolean("has_more")) break
+        val doc = Jsoup.parse(get(manga.url))
+        val mangaId = mangaId(doc) ?: return@withContext emptyList()
+        val chapters = mutableListOf<SChapter>()
+        var offset = 0
+        while (true) {
+            val ts = System.currentTimeMillis() / 1000
+            val token = antiScrapingToken(ts)
+            val url = "$base/auth/manga-chapters?manga_id=$mangaId&offset=$offset&limit=500&order=DESC&_t=$token&_ts=$ts"
+            val json = JSONObject(get(url))
+            if (!json.optBoolean("success")) break
+            val arr = json.optJSONArray("chapters") ?: break
+            if (arr.length() == 0) break
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                val chUrl = c.optString("url").ifBlank { continue }
+                val numText = c.optString("chapter")
+                val num = numText.toFloatOrNull() ?: continue
+                chapters += SChapter(
+                    sourceId = id, mangaUrl = manga.url, url = chUrl,
+                    name = "Chapter $numText",
+                    chapterNumber = num,
+                    dateUpload = 0L,
+                    scanlationGroup = c.optString("group_name").ifBlank { null },
+                )
             }
-            chapters
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            offset += arr.length()
+            if (!json.optBoolean("has_more")) break
+        }
+        chapters
     }
 
     private val chapterIdRegex = Regex("""-(\d+)/?$""")

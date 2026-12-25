@@ -151,18 +151,16 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val dateFormat = SimpleDateFormat("dd/MM/yy", Locale.US)
-            doc.select("div.detail-chapter-row").mapNotNull { row ->
-                val a = row.selectFirst(".detail-col-chapter a") ?: return@mapNotNull null
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val num = row.attr("data-chapter-number").toFloatOrNull() ?: 0f
-                val dateText = row.selectFirst(".detail-col-updated")?.text()?.trim().orEmpty()
-                val date = try { dateFormat.parse(dateText)?.time ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = a.text().trim(), chapterNumber = num, dateUpload = date)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val dateFormat = SimpleDateFormat("dd/MM/yy", Locale.US)
+        doc.select("div.detail-chapter-row").mapNotNull { row ->
+            val a = row.selectFirst(".detail-col-chapter a") ?: return@mapNotNull null
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val num = row.attr("data-chapter-number").toFloatOrNull() ?: 0f
+            val dateText = row.selectFirst(".detail-col-updated")?.text()?.trim().orEmpty()
+            val date = try { dateFormat.parse(dateText)?.time ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = a.text().trim(), chapterNumber = num, dateUpload = date)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

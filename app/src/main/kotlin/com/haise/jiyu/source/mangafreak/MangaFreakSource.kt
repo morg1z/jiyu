@@ -155,9 +155,7 @@ class MangaFreakSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            parseChapters(Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base), manga)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseChapters(Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base), manga)
     }
 
     internal fun parseChapters(doc: org.jsoup.nodes.Document, manga: SManga): List<SChapter> {

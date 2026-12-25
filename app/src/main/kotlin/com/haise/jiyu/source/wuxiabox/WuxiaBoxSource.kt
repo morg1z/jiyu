@@ -134,34 +134,32 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = manga.url.substringAfterLast("/").removeSuffix(".html")
-            // Stránky jsou 0-indexované; prázdné řádky = konec.
-            // Záměrně strop batchSize=4 (výchozí): wuxiabox.com má pomalý origin (~28s u 3800+ kapitol),
-            // vyšší souběžnost by vedla k timeoutům/rate-limitu.
-            val chapters = fetchPagesBatched(firstPage = 0, maxPages = 300) { page ->
-                val html = get("$base/e/extend/fy.php?page=$page&wjm=$slug")
-                val doc = Jsoup.parse(html, base)
-                val items = doc.select("ul.chapter-list li").mapNotNull { li ->
-                    val a = li.selectFirst("a") ?: return@mapNotNull null
-                    val href = a.attr("href")
-                    val num = li.attr("data-chapterno").toFloatOrNull() ?: 0f
-                    val title = a.selectFirst("strong.chapter-title")?.text()?.trim()?.ifBlank { null }
-                        ?: "Chapter $num"
-                    val dateText = a.selectFirst("time.chapter-update")?.text()?.trim()
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = href,
-                        name = title,
-                        chapterNumber = num,
-                        dateUpload = parseRelativeDate(dateText),
-                    )
-                }
-                PageBatch(items, isLast = items.isEmpty())
+        val slug = manga.url.substringAfterLast("/").removeSuffix(".html")
+        // Stránky jsou 0-indexované; prázdné řádky = konec.
+        // Záměrně strop batchSize=4 (výchozí): wuxiabox.com má pomalý origin (~28s u 3800+ kapitol),
+        // vyšší souběžnost by vedla k timeoutům/rate-limitu.
+        val chapters = fetchPagesBatched(firstPage = 0, maxPages = 300) { page ->
+            val html = get("$base/e/extend/fy.php?page=$page&wjm=$slug")
+            val doc = Jsoup.parse(html, base)
+            val items = doc.select("ul.chapter-list li").mapNotNull { li ->
+                val a = li.selectFirst("a") ?: return@mapNotNull null
+                val href = a.attr("href")
+                val num = li.attr("data-chapterno").toFloatOrNull() ?: 0f
+                val title = a.selectFirst("strong.chapter-title")?.text()?.trim()?.ifBlank { null }
+                    ?: "Chapter $num"
+                val dateText = a.selectFirst("time.chapter-update")?.text()?.trim()
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = href,
+                    name = title,
+                    chapterNumber = num,
+                    dateUpload = parseRelativeDate(dateText),
+                )
             }
-            chapters
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            PageBatch(items, isLast = items.isEmpty())
+        }
+        chapters
     }
 
     private fun parseRelativeDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

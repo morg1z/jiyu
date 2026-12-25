@@ -225,24 +225,19 @@ class MangaFireSource @Inject constructor(
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
         withContext(Dispatchers.IO) {
-            try {
-                val hid = hidOf(manga)
-                if (hid.isBlank()) return@withContext emptyList()
-                val firstJson = JSONObject(getApi(chaptersUrl(hid, page = 1)))
-                val firstChapters = parseChapters(firstJson, manga.url)
-                val meta = firstJson.optJSONObject("meta")
-                val hasMore = meta?.optBoolean("has_more", false) == true
-                val lastPage = meta?.optInt("last_page", 1)?.coerceIn(1, MAX_CHAPTER_PAGES) ?: 1
-                if (!hasMore || lastPage <= 1) return@withContext firstChapters
+            val hid = hidOf(manga)
+            if (hid.isBlank()) return@withContext emptyList()
+            val firstJson = JSONObject(getApi(chaptersUrl(hid, page = 1)))
+            val firstChapters = parseChapters(firstJson, manga.url)
+            val meta = firstJson.optJSONObject("meta")
+            val hasMore = meta?.optBoolean("has_more", false) == true
+            val lastPage = meta?.optInt("last_page", 1)?.coerceIn(1, MAX_CHAPTER_PAGES) ?: 1
+            if (!hasMore || lastPage <= 1) return@withContext firstChapters
 
-                val remaining = fetchPagesParallel(2, lastPage) { page ->
-                    parseChapters(JSONObject(getApi(chaptersUrl(hid, page))), manga.url)
-                }
-                firstChapters + remaining
-            } catch (e: Exception) {
-                e.rethrowIfControl()
-                emptyList()
+            val remaining = fetchPagesParallel(2, lastPage) { page ->
+                parseChapters(JSONObject(getApi(chaptersUrl(hid, page))), manga.url)
             }
+            firstChapters + remaining
         }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

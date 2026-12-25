@@ -186,24 +186,22 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val targetUrl = normalizeUrl(manga.url)
-            val doc = Jsoup.parse(get(targetUrl), targetUrl)
-            doc.select("div#chapter-list div[data-chapter-number] > a[href]").mapNotNull { a ->
-                val href = a.absUrl("href").ifBlank { return@mapNotNull null }
-                val num = a.parent()?.attr("data-chapter-number")?.toFloatOrNull() ?: return@mapNotNull null
-                val name = a.selectFirst("span")?.text()?.trim()?.ifBlank { null } ?: "Chapter $num"
-                val dateText = a.selectFirst("time")?.attr("datetime")?.trim()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseIsoDate(dateText),
-                )
-            }.distinctBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val targetUrl = normalizeUrl(manga.url)
+        val doc = Jsoup.parse(get(targetUrl), targetUrl)
+        doc.select("div#chapter-list div[data-chapter-number] > a[href]").mapNotNull { a ->
+            val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+            val num = a.parent()?.attr("data-chapter-number")?.toFloatOrNull() ?: return@mapNotNull null
+            val name = a.selectFirst("span")?.text()?.trim()?.ifBlank { null } ?: "Chapter $num"
+            val dateText = a.selectFirst("time")?.attr("datetime")?.trim()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseIsoDate(dateText),
+            )
+        }.distinctBy { it.chapterNumber }
     }
 
     private fun parseIsoDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

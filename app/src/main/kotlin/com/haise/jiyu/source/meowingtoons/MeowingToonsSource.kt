@@ -277,30 +277,28 @@ class MeowingToonsSource(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            // LEGACY generace: chapter linky jsou primo v detail HTML (zadna hydratace)
-            val legacyRows = doc.select("a[href^=/chapter/]")
-            if (legacyRows.isNotEmpty()) {
-                return@withContext legacyRows.mapNotNull { a ->
-                    val href = a.absUrl("href").ifBlank { return@mapNotNull null }
-                    val label = a.attr("title").ifBlank { a.attr("alt") }.ifBlank { a.text() }.trim()
-                    val num = parseChapterNumber(label) ?: return@mapNotNull null
-                    SChapter(
-                        sourceId = id, mangaUrl = manga.url, url = href,
-                        name = label.ifBlank { "Chapter $num" },
-                        chapterNumber = num, dateUpload = 0L,
-                    )
-                }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
-            }
-            val list = doc.selectFirst("#chapters-list") ?: return@withContext emptyList()
-            val uid = list.attr("data-series-uid").trim()
-            val slug = list.attr("data-series-slug").trim()
-                // fallback: slug z URL detailu (root-level slug)
-                .ifBlank { manga.url.trimEnd('/').substringAfterLast('/') }
-            if (uid.isBlank()) return@withContext emptyList()
-            fetchChapters(uid, slug, manga.url)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        // LEGACY generace: chapter linky jsou primo v detail HTML (zadna hydratace)
+        val legacyRows = doc.select("a[href^=/chapter/]")
+        if (legacyRows.isNotEmpty()) {
+            return@withContext legacyRows.mapNotNull { a ->
+                val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+                val label = a.attr("title").ifBlank { a.attr("alt") }.ifBlank { a.text() }.trim()
+                val num = parseChapterNumber(label) ?: return@mapNotNull null
+                SChapter(
+                    sourceId = id, mangaUrl = manga.url, url = href,
+                    name = label.ifBlank { "Chapter $num" },
+                    chapterNumber = num, dateUpload = 0L,
+                )
+            }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
+        }
+        val list = doc.selectFirst("#chapters-list") ?: return@withContext emptyList()
+        val uid = list.attr("data-series-uid").trim()
+        val slug = list.attr("data-series-slug").trim()
+            // fallback: slug z URL detailu (root-level slug)
+            .ifBlank { manga.url.trimEnd('/').substringAfterLast('/') }
+        if (uid.isBlank()) return@withContext emptyList()
+        fetchChapters(uid, slug, manga.url)
     }
 
     // ---------- stranky ----------

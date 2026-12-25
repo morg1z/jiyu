@@ -206,23 +206,21 @@ class ValirScansSource @Inject constructor(private val client: OkHttpClient) : M
         try { Instant.parse(text).toEpochMilli() } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            chapterRegex.findAll(html).mapNotNull { m ->
-                val num = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
-                val isLocked = m.groupValues[3] == "true"
-                val rawTitle = m.groupValues[2].ifBlank { "Chapter $num" }
-                val name = if (isLocked) "🔒 $rawTitle" else rawTitle
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "${manga.url}/chapter/${if (num == num.toLong().toFloat()) num.toLong().toString() else num.toString()}",
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseIsoDate(m.groupValues[4]),
-                )
-            }.toList().distinctBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(manga.url)
+        chapterRegex.findAll(html).mapNotNull { m ->
+            val num = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
+            val isLocked = m.groupValues[3] == "true"
+            val rawTitle = m.groupValues[2].ifBlank { "Chapter $num" }
+            val name = if (isLocked) "🔒 $rawTitle" else rawTitle
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "${manga.url}/chapter/${if (num == num.toLong().toFloat()) num.toLong().toString() else num.toString()}",
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseIsoDate(m.groupValues[4]),
+            )
+        }.toList().distinctBy { it.chapterNumber }
     }
 
     private val chapterImageRegex = Regex("""https://media\.valirscans\.org/[^"\\]+\.(?:webp|jpg|jpeg|png|avif)""")

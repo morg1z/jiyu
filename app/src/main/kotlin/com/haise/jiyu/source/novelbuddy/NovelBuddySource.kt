@@ -144,22 +144,20 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val titleId = titleIdOf(manga.url).ifBlank { return@withContext emptyList() }
-            val chapters = JSONObject(get("$api/titles/$titleId/chapters"))
-                .optJSONObject("data")?.optJSONArray("chapters") ?: JSONArray()
-            (0 until chapters.length()).map { i ->
-                val c = chapters.getJSONObject(i)
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = c.optString("url"),
-                    name = cleanChapterName(c.optString("name")).ifBlank { "Chapter" },
-                    chapterNumber = c.optDouble("number", 0.0).toFloat(),
-                    dateUpload = parseDate(c.optString("updated_at")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val titleId = titleIdOf(manga.url).ifBlank { return@withContext emptyList() }
+        val chapters = JSONObject(get("$api/titles/$titleId/chapters"))
+            .optJSONObject("data")?.optJSONArray("chapters") ?: JSONArray()
+        (0 until chapters.length()).map { i ->
+            val c = chapters.getJSONObject(i)
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = c.optString("url"),
+                name = cleanChapterName(c.optString("name")).ifBlank { "Chapter" },
+                chapterNumber = c.optDouble("number", 0.0).toFloat(),
+                dateUpload = parseDate(c.optString("updated_at")),
+            )
+        }
     }
 
     /**

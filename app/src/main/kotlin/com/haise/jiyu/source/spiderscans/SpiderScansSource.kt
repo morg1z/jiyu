@@ -134,20 +134,18 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            doc.select("a.chapter-item[data-chapter]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val num = a.attr("data-chapter").toFloatOrNull() ?: return@mapNotNull null
-                val name = a.selectFirst("div.chapter-title-text")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
-                    ?.ifBlank { null } ?: "Chapter $num"
-                val dateText = a.selectFirst("div.chapter-date")?.text()?.trim()
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = href, name = name,
-                    chapterNumber = num, dateUpload = parseChapterDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url))
+        doc.select("a.chapter-item[data-chapter]").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val num = a.attr("data-chapter").toFloatOrNull() ?: return@mapNotNull null
+            val name = a.selectFirst("div.chapter-title-text")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
+                ?.ifBlank { null } ?: "Chapter $num"
+            val dateText = a.selectFirst("div.chapter-date")?.text()?.trim()
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = href, name = name,
+                chapterNumber = num, dateUpload = parseChapterDate(dateText),
+            )
+        }
     }
 
     private fun parseChapterDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)
