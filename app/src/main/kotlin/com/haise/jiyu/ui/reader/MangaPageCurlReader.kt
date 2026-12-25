@@ -495,6 +495,12 @@ fun MangaPageCurlReader(
             val widthPx = with(density) { maxWidth.toPx() }
             val heightPx = with(density) { maxHeight.toPx() }
 
+            // Překlad jen vlastních stránek skupiny: s celou mapou jako klíčem se při dávkovém překladu
+            // všechny tři celoobrazovkové bitmapy malovaly znovu po každé hotové stránce kapitoly.
+            fun translationOf(indices: List<Int>?) = indices?.map { page ->
+                Triple(translatedPages[page], page in translateFailedPages, page in translateNoTextPages)
+            }
+
             val currentLayer = rememberGraphicsLayer()
             var currentBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
             // Bug fix - Coil (síť/dekódování/rozskládání dlaždic) doběhne často AŽ PO téhle
@@ -534,7 +540,7 @@ fun MangaPageCurlReader(
             // Klic `epoch` (ne `pages`) - append v nekonecnem cteni obsah vykreslene
             // skupiny nemeni (stranky se prilepi za konec), takze re-rasterizovat je
             // zbytecne; zmena kapitoly se chytne pres epoch+currentIndices.
-            LaunchedEffect(currentIndices, epoch, translateMode, translatedPages, widthPx, heightPx, currentLoaded) {
+            LaunchedEffect(currentIndices, epoch, translateMode, translationOf(currentIndices), widthPx, heightPx, currentLoaded) {
                 currentBitmap = currentLayer.toImageBitmap()
             }
 
@@ -581,7 +587,7 @@ fun MangaPageCurlReader(
                     )
                 }
             }
-            LaunchedEffect(nextIndices, epoch, translateMode, translatedPages, widthPx, heightPx, nextLoaded) {
+            LaunchedEffect(nextIndices, epoch, translateMode, translationOf(nextIndices), widthPx, heightPx, nextLoaded) {
                 nextBitmap = if (nextIndices != null) nextLayer.toImageBitmap() else null
             }
 
@@ -615,7 +621,7 @@ fun MangaPageCurlReader(
                     )
                 }
             }
-            LaunchedEffect(prevIndices, epoch, translateMode, translatedPages, widthPx, heightPx, prevLoaded) {
+            LaunchedEffect(prevIndices, epoch, translateMode, translationOf(prevIndices), widthPx, heightPx, prevLoaded) {
                 prevBitmap = if (prevIndices != null) prevLayer.toImageBitmap() else null
             }
 
