@@ -235,8 +235,11 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
+            // Číslo z URL, ne z chapter.chapterNumber: MangaRepository.getChapterPages předává kapitolu jen
+            // s adresami (číslo 0, prázdný název), takže se podle čísla nikdy nic nenašlo (audit SRC-01).
+            val number = chapter.url.substringAfterLast('/').toFloatOrNull()
             val match = fetchEmbeddedChapters(chapter.mangaUrl)
-                .firstOrNull { it.number == chapter.chapterNumber }
+                .firstOrNull { it.number == number }
                 ?: return@withContext emptyList()
             if (match.isLocked) return@withContext emptyList()
             match.imagePaths.mapIndexed { i, url -> Page(i, url, url) }
