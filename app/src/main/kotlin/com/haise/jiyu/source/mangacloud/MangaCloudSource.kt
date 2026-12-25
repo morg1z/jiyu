@@ -335,7 +335,7 @@ class MangaCloudSource @Inject constructor(
     private fun parseIso(text: String?): Long = try {
         java.time.Instant.parse(text).toEpochMilli()
     } catch (e: Exception) { e.rethrowIfControl();
-        System.currentTimeMillis()
+        0L
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

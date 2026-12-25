@@ -270,13 +270,13 @@ class MeowingToonsSource(
 
     /** ISO datetime z data-ch-date (`2026-12-12T09:43:30+00:00` nebo epoch fallback). */
     private fun parseIsoDate(raw: String): Long {
-        if (raw.isBlank()) return System.currentTimeMillis()
+        if (raw.isBlank()) return 0L
         return try {
             java.time.OffsetDateTime.parse(raw).toInstant().toEpochMilli()
         } catch (_: Exception) {
             try {
                 java.time.Instant.parse(raw).toEpochMilli()
-            } catch (_: Exception) { System.currentTimeMillis() }
+            } catch (_: Exception) { 0L }
         }
     }
 
@@ -293,7 +293,7 @@ class MeowingToonsSource(
                     SChapter(
                         sourceId = id, mangaUrl = manga.url, url = href,
                         name = label.ifBlank { "Chapter $num" },
-                        chapterNumber = num, dateUpload = System.currentTimeMillis(),
+                        chapterNumber = num, dateUpload = 0L,
                     )
                 }.distinctBy { it.url }.sortedByDescending { it.chapterNumber }
             }

@@ -153,13 +153,13 @@ class MangaDotNetSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     private fun parseDate(text: String?): Long {
-        if (text.isNullOrBlank()) return System.currentTimeMillis()
+        if (text.isNullOrBlank()) return 0L
         return try {
             val cleaned = text.substringBefore("+").trim()
             val fmt = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ENGLISH)
             fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-            fmt.parse(cleaned)?.time ?: System.currentTimeMillis()
-        } catch (e: Exception) { e.rethrowIfControl(); System.currentTimeMillis() }
+            fmt.parse(cleaned)?.time ?: 0L
+        } catch (e: Exception) { e.rethrowIfControl(); 0L }
     }
 
     // Stranky kapitoly: /api/uploads/{chapterId}/images -> {images: [{url}, ...]},

@@ -109,6 +109,7 @@ class HitomiSourceTest {
     fun `getPageList builds full-size image url via gg-js algorithm`() = runTest {
         val manga = source.getPopular(1).first()
         val chapter = source.getChapterList(manga).first()
+        assertEquals("unknown date must stay unknown, not become today", 0L, chapter.dateUpload)
         val pages = source.getPageList(chapter)
 
         assertEquals(1, pages.size)

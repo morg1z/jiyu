@@ -205,7 +205,7 @@ class ValirScansSource @Inject constructor(private val client: OkHttpClient) : M
     )
 
     private fun parseIsoDate(text: String): Long =
-        try { Instant.parse(text).toEpochMilli() } catch (e: Exception) { e.rethrowIfControl(); System.currentTimeMillis() }
+        try { Instant.parse(text).toEpochMilli() } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
