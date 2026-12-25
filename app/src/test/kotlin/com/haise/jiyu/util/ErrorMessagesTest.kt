@@ -1,13 +1,81 @@
 package com.haise.jiyu.util
 
+import com.haise.jiyu.R
 import com.haise.jiyu.source.SourceRateLimitedException
 import org.json.JSONException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class ErrorMessagesTest {
+
+    @Test
+    fun `toFriendlyError maps every exception class to its typed string resource`() {
+        assertEquals(
+            FriendlyError.Resource(R.string.error_rate_limited_seconds, listOf(45L)),
+            SourceRateLimitedException(45_000L).toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_rate_limited_generic),
+            SourceRateLimitedException(0L).toFriendlyError(),
+        )
+        assertEquals(FriendlyError.Resource(R.string.error_no_network), NoNetworkException().toFriendlyError())
+        assertEquals(FriendlyError.Resource(R.string.error_unknown_host), UnknownHostException("x").toFriendlyError())
+        assertEquals(FriendlyError.Resource(R.string.error_timeout), SocketTimeoutException("x").toFriendlyError())
+        assertEquals(
+            FriendlyError.Resource(R.string.error_cloudflare_blocked),
+            CloudflareBlockedException("h", "u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_cloudflare_protected),
+            CloudflareProtectedException("h", "u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Literal("Custom parse error"),
+            SourceParseException("Custom parse error", "u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_chapter_preview_only),
+            ChapterPreviewOnlyException("u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_auth_required),
+            AuthRequiredException("s", "u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_interactive_action_required),
+            InteractiveActionRequiredException("s", "u").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_source_moved, listOf("new.example")),
+            SourceMovedException("s", "new.example").toFriendlyError(),
+        )
+        assertEquals(FriendlyError.Resource(R.string.error_invalid_response), JSONException("bad").toFriendlyError())
+        assertEquals(FriendlyError.Resource(R.string.error_http_forbidden), IOException("HTTP 403").toFriendlyError())
+        assertEquals(
+            FriendlyError.Resource(R.string.error_http_not_found, listOf(404)),
+            IOException("HTTP 404").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_http_server, listOf(503)),
+            IOException("HTTP 503").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_http_generic, listOf(418)),
+            IOException("HTTP 418").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_network_generic),
+            IOException("reset").toFriendlyError(),
+        )
+        assertEquals(
+            FriendlyError.Resource(R.string.error_unexpected, listOf("IllegalStateException")),
+            IllegalStateException().toFriendlyError(),
+        )
+    }
 
     @Test
     fun `rate limited with known retry-after shows seconds to wait`() {

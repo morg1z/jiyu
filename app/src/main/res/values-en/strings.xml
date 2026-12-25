@@ -1488,4 +1488,24 @@
     <string name="widget_no_reading_yet">Nothing in progress — tap to open library</string>
     <string name="widget_load_error">Widget failed to load — tap to open the app</string>
     <string name="widget_chapter_progress">Ch. %1$s%2$s</string>
+
+    <!-- UI-09: localized source and network error messages -->
+    <string name="error_rate_limited_seconds">Too many requests - try again in %1$ds</string>
+    <string name="error_rate_limited_generic">Too many requests - try again in a moment</string>
+    <string name="error_no_network">No internet connection</string>
+    <string name="error_unknown_host">Server unavailable or invalid source address</string>
+    <string name="error_timeout">Connection timed out</string>
+    <string name="error_cloudflare_blocked">Site blocked access from this device (bot protection)</string>
+    <string name="error_cloudflare_protected">Site is protected by Cloudflare - verification failed, try “Solve verification”</string>
+    <string name="error_chapter_preview_only">Source only provides a chapter preview outside its website</string>
+    <string name="error_auth_required">Source requires sign-in</string>
+    <string name="error_interactive_action_required">Source requires an action on the website</string>
+    <string name="error_source_moved">Site moved to %1$s</string>
+    <string name="error_invalid_response">Site returned an invalid response (its layout may have changed)</string>
+    <string name="error_http_forbidden">Site denied access (HTTP 403)</string>
+    <string name="error_http_not_found">Page does not exist on the site (HTTP %1$d)</string>
+    <string name="error_http_server">Source server error (HTTP %1$d)</string>
+    <string name="error_http_generic">Site returned an error (HTTP %1$d)</string>
+    <string name="error_network_generic">Network error - check your internet connection</string>
+    <string name="error_unexpected">Unexpected error (%1$s)</string>
 </resources>

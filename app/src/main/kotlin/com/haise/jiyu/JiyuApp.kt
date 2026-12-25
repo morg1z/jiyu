@@ -115,6 +115,7 @@ class JiyuApp : Application(), Configuration.Provider {
     override fun onCreate() {
         com.haise.jiyu.util.StartupTrace.mark("app:onCreate-entry")
         super.onCreate()
+        com.haise.jiyu.util.FriendlyErrorResolver.init(this)
         // Hilt field injection (vcetne zamerne eager supabaseClient) probehla
         // v super.onCreate - tento milnik meritkuje cenu celeho grafu.
         com.haise.jiyu.util.StartupTrace.mark("app:hilt-injected")
