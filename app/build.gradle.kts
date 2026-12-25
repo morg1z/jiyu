@@ -326,6 +326,37 @@ tasks.withType<Test>().configureEach {
 }
 
 
+// Modely pro překlad jsou v git LFS. Bez `git lfs pull` leží v assets jen ~130bajtové textové odkazy,
+// build projde a vydá APK, které nic nepřeloží. Hlídá se jen release: debug a testy modely nepotřebují
+// (CI je kvůli limitu LFS záměrně nestahuje).
+val verifyBundledModels = tasks.register("verifyBundledModels") {
+    group = "verification"
+    description = "Overi, ze ONNX modely v assets jsou skutecne soubory, ne git LFS odkazy"
+    val modelsDir = layout.projectDirectory.dir("src/main/assets/models").asFile
+    val requiredModels = listOf(
+        "bubble_mask_segmenter.onnx",
+        "comic_bubble_detector.onnx",
+        "manga_ocr_decoder_init.onnx",
+        "manga_ocr_decoder_step.onnx",
+        "manga_ocr_encoder.onnx",
+        "migan_inpaint.onnx",
+    )
+    doLast {
+        val broken = requiredModels.filter { name ->
+            val model = File(modelsDir, name)
+            // Nejmenší skutečný model má 17 MB, LFS odkaz stovky bajtů.
+            !model.isFile || model.length() < 1_000_000L
+        }
+        if (broken.isNotEmpty()) {
+            throw GradleException(
+                "Missing translation models (absent or git LFS pointers): ${broken.joinToString()}. " +
+                    "Run `git lfs pull` before building a release."
+            )
+        }
+    }
+}
+tasks.matching { it.name == "mergeReleaseAssets" }.configureEach { dependsOn(verifyBundledModels) }
+
 // ─── Rust native core (EXPERIMENTAL - docs/native-core/) ─────────────────────
 // Kdyz cargo nebo rustup targety chybi, task se preskoci a appka se zkompiluje
 // bez native knihovny - BubbleGeometryNative.available=false a vsechno bezi pres
