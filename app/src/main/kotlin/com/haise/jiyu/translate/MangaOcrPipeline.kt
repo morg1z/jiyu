@@ -50,21 +50,33 @@ class MangaOcrPipeline @Inject constructor(
     @ApplicationContext private val context: Context,
     private val bubbleBoxDetector: BubbleBoxDetector,
 ) {
-    private val encoderSession: OrtSession by lazy {
-        val env = OrtEnvironment.getEnvironment()
-        val modelFile = ensureModelFileFromAsset(context, ENCODER_ASSET_PATH, "manga_ocr_encoder.onnx")
-        env.createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
+    /** Všechny tři grafy se používají vždy spolu, takže se spolu načítají i zavírají. */
+    private class Models(
+        val encoder: OrtSession,
+        val decoderInit: OrtSession,
+        val decoderStep: OrtSession,
+    ) : AutoCloseable {
+        override fun close() {
+            encoder.close()
+            decoderInit.close()
+            decoderStep.close()
+        }
     }
-    private val decoderInitSession: OrtSession by lazy {
-        val env = OrtEnvironment.getEnvironment()
-        val modelFile = ensureModelFileFromAsset(context, DECODER_INIT_ASSET_PATH, "manga_ocr_decoder_init.onnx")
-        env.createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
+
+    private val modelsHolder = IdleReleased {
+        Models(
+            encoder = createSession(ENCODER_ASSET_PATH, "manga_ocr_encoder.onnx"),
+            decoderInit = createSession(DECODER_INIT_ASSET_PATH, "manga_ocr_decoder_init.onnx"),
+            decoderStep = createSession(DECODER_STEP_ASSET_PATH, "manga_ocr_decoder_step.onnx"),
+        )
     }
-    private val decoderStepSession: OrtSession by lazy {
-        val env = OrtEnvironment.getEnvironment()
-        val modelFile = ensureModelFileFromAsset(context, DECODER_STEP_ASSET_PATH, "manga_ocr_decoder_step.onnx")
-        env.createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
+
+    private fun createSession(assetPath: String, fileName: String): OrtSession {
+        val modelFile = ensureModelFileFromAsset(context, assetPath, fileName)
+        return OrtEnvironment.getEnvironment()
+            .createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
     }
+
     private val tokenizer: MangaOcrTokenizer by lazy {
         val lines = context.assets.open(VOCAB_ASSET_PATH).bufferedReader().use { it.readLines() }
         MangaOcrTokenizer(lines)
@@ -102,10 +114,10 @@ class MangaOcrPipeline @Inject constructor(
      * Přečte JEDNU už oříznutou bublinu - viz per-bublina timeout v [OcrEngine].
      *
      * `manga-ocr-mobile` dekóduje s KV-cache přes dva samostatné ONNX grafy místo jednoho:
-     * [decoderInitSession] se volá JEDNOU s BOS tokenem a vyprodukuje logity pro pozici 0 +
+     * `decoderInit` se volá JEDNOU s BOS tokenem a vyprodukuje logity pro pozici 0 +
      * počáteční `self_k`/`self_v` (jednopoziční) + `cross_k`/`cross_v` (předpočítané
      * cross-attention klíče/hodnoty z `encoderHiddenStates`, stejné pro celou sekvenci -
-     * proto se počítají jen jednou, ne na každém kroku). [decoderStepSession] se pak volá
+     * proto se počítají jen jednou, ne na každém kroku). `decoderStep` se pak volá
      * pro každou další pozici s JEN posledním vygenerovaným tokenem (ne celou dosavadní
      * sekvencí jako starší model bez cache) + rostoucím `self_k_cache`/`self_v_cache` (pevná
      * vyalokovaná vyrovnávací paměť [MAX_CACHE_LEN] pozic, volající zapisuje vrácený
@@ -120,140 +132,7 @@ class MangaOcrPipeline @Inject constructor(
      */
     suspend fun recognizeCrop(crop: Bitmap): String? = withContext(Dispatchers.Default) {
         try {
-            val env = OrtEnvironment.getEnvironment()
-            val inputBuffer = MangaOcrPreprocessing.toEncoderInput(crop)
-            // Per-bublina timeout (viz OcrEngine.MANGA_OCR_PER_BUBBLE_TIMEOUT_MILLIS) zrusi
-            // korutinu jen v suspend bodech - `session.run()` je blokujici nativni volani bez
-            // vlastniho suspend bodu, takze bez tohohle by timeout na pomale/zaseknute bublině
-            // reálně nic nepřerušil (viz audit finding Important #2).
-            currentCoroutineContext().ensureActive()
-            val hiddenBuffer = OnnxTensor.createTensor(
-                env, inputBuffer, longArrayOf(1, 3, MangaOcrPreprocessing.INPUT_SIZE.toLong(), MangaOcrPreprocessing.INPUT_SIZE.toLong()),
-            ).use { pixelValues ->
-                encoderSession.run(mapOf(ENCODER_INPUT_NAME to pixelValues)).use { result ->
-                    val tensor = result.get(ENCODER_OUTPUT_NAME).orElse(null) as? OnnxTensor
-                        ?: return@withContext null
-                    val flat = FloatArray(ENCODER_SEQ_LEN * HIDDEN_SIZE)
-                    tensor.floatBuffer.run { rewind(); get(flat) }
-                    flat
-                }
-            }
-
-            // Cross K/V se po decoder_init už nemění - tenzory se vytvoří JEDNOU a použijí ve všech
-            // krocích (dřív se v každém kroku znovu vytvářely a kopírovaly ~1,6 MB). Zavírají se ve
-            // finally, aby při zrušení/výjimce neunikla nativní paměť.
-            var crossKTensorShared: OnnxTensor? = null
-            var crossVTensorShared: OnnxTensor? = null
-            val (decodedIds, avgTokenConfidence) = try { OnnxTensor.createTensor(
-                env, FloatBuffer.wrap(hiddenBuffer), longArrayOf(1, ENCODER_SEQ_LEN.toLong(), HIDDEN_SIZE.toLong()),
-            ).use { hiddenTensor ->
-                val selfKCache = FloatArray(SELF_CACHE_SIZE)
-                val selfVCache = FloatArray(SELF_CACHE_SIZE)
-                var probSum = 0.0
-                var stepCount = 0
-
-                val ids = greedyDecode(bosId = tokenizer.bosId, eosId = tokenizer.eosId) { soFar ->
-                    // Stejny duvod jako vys - kazdy krok dekodovani je dalsi blokujici nativni
-                    // volani, takze tohle je jediny bod, kde se timeout muze mezi jednotlivymi
-                    // tokeny skutecne projevit.
-                    currentCoroutineContext().ensureActive()
-                    val pos = soFar.size - 1
-                    if (pos == 0) {
-                        val idsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(soFar[0].toLong())), longArrayOf(1, 1))
-                        try {
-                            decoderInitSession.run(
-                                mapOf(DECODER_ENCODER_STATES_NAME to hiddenTensor, DECODER_INPUT_IDS_NAME to idsTensor),
-                            ).use { result ->
-                                val logitsTensor = result.get(DECODER_LOGITS_NAME).orElse(null) as? OnnxTensor
-                                val selfKTensor = result.get(DECODER_INIT_SELF_K_NAME).orElse(null) as? OnnxTensor
-                                val selfVTensor = result.get(DECODER_INIT_SELF_V_NAME).orElse(null) as? OnnxTensor
-                                val crossKTensor = result.get(DECODER_INIT_CROSS_K_NAME).orElse(null) as? OnnxTensor
-                                val crossVTensor = result.get(DECODER_INIT_CROSS_V_NAME).orElse(null) as? OnnxTensor
-                                if (logitsTensor == null || selfKTensor == null || selfVTensor == null || crossKTensor == null || crossVTensor == null) {
-                                    Log.w("MangaOcrPipeline", "decoder_init vystup null/shape mismatch, ukoncuji sekvenci eosId")
-                                    return@greedyDecode tokenizer.eosId
-                                }
-                                writeCacheSlice(selfKCache, selfKTensor.floatBuffer, 0)
-                                writeCacheSlice(selfVCache, selfVTensor.floatBuffer, 0)
-                                val ck = FloatArray(CROSS_CACHE_SIZE)
-                                crossKTensor.floatBuffer.run { rewind(); get(ck) }
-                                val cv = FloatArray(CROSS_CACHE_SIZE)
-                                crossVTensor.floatBuffer.run { rewind(); get(cv) }
-                                val crossCacheShape = longArrayOf(NUM_LAYERS.toLong(), 1, NUM_HEADS.toLong(), CROSS_SEQ_LEN.toLong(), HEAD_DIM.toLong())
-                                crossKTensorShared?.close()
-                                crossVTensorShared?.close()
-                                crossKTensorShared = OnnxTensor.createTensor(env, FloatBuffer.wrap(ck), crossCacheShape)
-                                crossVTensorShared = OnnxTensor.createTensor(env, FloatBuffer.wrap(cv), crossCacheShape)
-                                logitsTensor.floatBuffer.rewind()
-                                val (bestId, prob) = argmaxWithProb(logitsTensor.floatBuffer)
-                                probSum += prob
-                                stepCount++
-                                bestId
-                            }
-                        } finally {
-                            idsTensor.close()
-                        }
-                    } else {
-                        val ckTensor = crossKTensorShared
-                        val cvTensor = crossVTensorShared
-                        if (ckTensor == null || cvTensor == null || pos >= MAX_CACHE_LEN) {
-                            return@greedyDecode tokenizer.eosId
-                        }
-                        val idsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(soFar.last().toLong())), longArrayOf(1, 1))
-                        val posTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(pos.toLong())), longArrayOf(1, 1))
-                        val selfCacheShape = longArrayOf(NUM_LAYERS.toLong(), 1, NUM_HEADS.toLong(), MAX_CACHE_LEN.toLong(), HEAD_DIM.toLong())
-                        val skTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfKCache), selfCacheShape)
-                        val svTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfVCache), selfCacheShape)
-                        try {
-                            decoderStepSession.run(
-                                mapOf(
-                                    DECODER_ENCODER_STATES_NAME to hiddenTensor,
-                                    DECODER_INPUT_IDS_NAME to idsTensor,
-                                    DECODER_POSITION_IDS_NAME to posTensor,
-                                    DECODER_STEP_SELF_K_CACHE_NAME to skTensor,
-                                    DECODER_STEP_SELF_V_CACHE_NAME to svTensor,
-                                    DECODER_STEP_CROSS_K_CACHE_NAME to ckTensor,
-                                    DECODER_STEP_CROSS_V_CACHE_NAME to cvTensor,
-                                ),
-                            ).use { result ->
-                                val logitsTensor = result.get(DECODER_LOGITS_NAME).orElse(null) as? OnnxTensor
-                                val kSliceTensor = result.get(DECODER_STEP_SELF_K_SLICE_NAME).orElse(null) as? OnnxTensor
-                                val vSliceTensor = result.get(DECODER_STEP_SELF_V_SLICE_NAME).orElse(null) as? OnnxTensor
-                                if (logitsTensor == null || kSliceTensor == null || vSliceTensor == null) {
-                                    Log.w("MangaOcrPipeline", "decoder_step vystup null/shape mismatch, ukoncuji sekvenci eosId")
-                                    return@greedyDecode tokenizer.eosId
-                                }
-                                writeCacheSlice(selfKCache, kSliceTensor.floatBuffer, pos)
-                                writeCacheSlice(selfVCache, vSliceTensor.floatBuffer, pos)
-                                logitsTensor.floatBuffer.rewind()
-                                val (bestId, prob) = argmaxWithProb(logitsTensor.floatBuffer)
-                                probSum += prob
-                                stepCount++
-                                bestId
-                            }
-                        } finally {
-                            idsTensor.close()
-                            posTensor.close()
-                            skTensor.close()
-                            svTensor.close()
-                        }
-                    }
-                }
-                ids to (if (stepCount > 0) (probSum / stepCount).toFloat() else 0f)
-            } } finally {
-                crossKTensorShared?.close()
-                crossVTensorShared?.close()
-            }
-
-            // Nízká průměrná pravděpodobnost vybraných tokenů = model si nebyl jistý (typicky
-            // prázdný/šumový výřez) - stejný fallback-na-ML-Kit důsledek jako u
-            // MangaOcrGarbageFilter níže, jen jiný signál (pravděpodobnostní, ne vzor v textu).
-            // MIN_AVG_TOKEN_CONFIDENCE je zatím konzervativní odhad bez reálného zařízení -
-            // potřebuje doladit proti skutečnému manga textu (viz plán, položka 3).
-            if (avgTokenConfidence < MIN_AVG_TOKEN_CONFIDENCE) return@withContext null
-
-            val text = MangaOcrPostProcess.postProcess(tokenizer.decode(decodedIds))
-            if (MangaOcrGarbageFilter.isPathologicalOutput(text)) null else text
+            modelsHolder.use { models -> recognizeCrop(models, crop) }
         } catch (e: CancellationException) {
             // Zrušení uživatelem nebo systémem není chyba - hlásit by se nemělo.
             throw e
@@ -266,6 +145,143 @@ class MangaOcrPipeline @Inject constructor(
             e.report("translate:mangaOcrPipeline:recognizeCrop")
             null
         }
+    }
+
+    private suspend fun recognizeCrop(models: Models, crop: Bitmap): String? {
+        val env = OrtEnvironment.getEnvironment()
+        val inputBuffer = MangaOcrPreprocessing.toEncoderInput(crop)
+        // Per-bublina timeout (viz OcrEngine.MANGA_OCR_PER_BUBBLE_TIMEOUT_MILLIS) zrusi
+        // korutinu jen v suspend bodech - `session.run()` je blokujici nativni volani bez
+        // vlastniho suspend bodu, takze bez tohohle by timeout na pomale/zaseknute bublině
+        // reálně nic nepřerušil (viz audit finding Important #2).
+        currentCoroutineContext().ensureActive()
+        val hiddenBuffer = OnnxTensor.createTensor(
+            env, inputBuffer, longArrayOf(1, 3, MangaOcrPreprocessing.INPUT_SIZE.toLong(), MangaOcrPreprocessing.INPUT_SIZE.toLong()),
+        ).use { pixelValues ->
+            models.encoder.run(mapOf(ENCODER_INPUT_NAME to pixelValues)).use { result ->
+                val tensor = result.get(ENCODER_OUTPUT_NAME).orElse(null) as? OnnxTensor
+                    ?: return null
+                val flat = FloatArray(ENCODER_SEQ_LEN * HIDDEN_SIZE)
+                tensor.floatBuffer.run { rewind(); get(flat) }
+                flat
+            }
+        }
+
+        // Cross K/V se po decoder_init už nemění - tenzory se vytvoří JEDNOU a použijí ve všech
+        // krocích (dřív se v každém kroku znovu vytvářely a kopírovaly ~1,6 MB). Zavírají se ve
+        // finally, aby při zrušení/výjimce neunikla nativní paměť.
+        var crossKTensorShared: OnnxTensor? = null
+        var crossVTensorShared: OnnxTensor? = null
+        val (decodedIds, avgTokenConfidence) = try { OnnxTensor.createTensor(
+            env, FloatBuffer.wrap(hiddenBuffer), longArrayOf(1, ENCODER_SEQ_LEN.toLong(), HIDDEN_SIZE.toLong()),
+        ).use { hiddenTensor ->
+            val selfKCache = FloatArray(SELF_CACHE_SIZE)
+            val selfVCache = FloatArray(SELF_CACHE_SIZE)
+            var probSum = 0.0
+            var stepCount = 0
+
+            val ids = greedyDecode(bosId = tokenizer.bosId, eosId = tokenizer.eosId) { soFar ->
+                // Stejny duvod jako vys - kazdy krok dekodovani je dalsi blokujici nativni
+                // volani, takze tohle je jediny bod, kde se timeout muze mezi jednotlivymi
+                // tokeny skutecne projevit.
+                currentCoroutineContext().ensureActive()
+                val pos = soFar.size - 1
+                if (pos == 0) {
+                    val idsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(soFar[0].toLong())), longArrayOf(1, 1))
+                    try {
+                        models.decoderInit.run(
+                            mapOf(DECODER_ENCODER_STATES_NAME to hiddenTensor, DECODER_INPUT_IDS_NAME to idsTensor),
+                        ).use { result ->
+                            val logitsTensor = result.get(DECODER_LOGITS_NAME).orElse(null) as? OnnxTensor
+                            val selfKTensor = result.get(DECODER_INIT_SELF_K_NAME).orElse(null) as? OnnxTensor
+                            val selfVTensor = result.get(DECODER_INIT_SELF_V_NAME).orElse(null) as? OnnxTensor
+                            val crossKTensor = result.get(DECODER_INIT_CROSS_K_NAME).orElse(null) as? OnnxTensor
+                            val crossVTensor = result.get(DECODER_INIT_CROSS_V_NAME).orElse(null) as? OnnxTensor
+                            if (logitsTensor == null || selfKTensor == null || selfVTensor == null || crossKTensor == null || crossVTensor == null) {
+                                Log.w("MangaOcrPipeline", "decoder_init vystup null/shape mismatch, ukoncuji sekvenci eosId")
+                                return@greedyDecode tokenizer.eosId
+                            }
+                            writeCacheSlice(selfKCache, selfKTensor.floatBuffer, 0)
+                            writeCacheSlice(selfVCache, selfVTensor.floatBuffer, 0)
+                            val ck = FloatArray(CROSS_CACHE_SIZE)
+                            crossKTensor.floatBuffer.run { rewind(); get(ck) }
+                            val cv = FloatArray(CROSS_CACHE_SIZE)
+                            crossVTensor.floatBuffer.run { rewind(); get(cv) }
+                            val crossCacheShape = longArrayOf(NUM_LAYERS.toLong(), 1, NUM_HEADS.toLong(), CROSS_SEQ_LEN.toLong(), HEAD_DIM.toLong())
+                            crossKTensorShared?.close()
+                            crossVTensorShared?.close()
+                            crossKTensorShared = OnnxTensor.createTensor(env, FloatBuffer.wrap(ck), crossCacheShape)
+                            crossVTensorShared = OnnxTensor.createTensor(env, FloatBuffer.wrap(cv), crossCacheShape)
+                            logitsTensor.floatBuffer.rewind()
+                            val (bestId, prob) = argmaxWithProb(logitsTensor.floatBuffer)
+                            probSum += prob
+                            stepCount++
+                            bestId
+                        }
+                    } finally {
+                        idsTensor.close()
+                    }
+                } else {
+                    val ckTensor = crossKTensorShared
+                    val cvTensor = crossVTensorShared
+                    if (ckTensor == null || cvTensor == null || pos >= MAX_CACHE_LEN) {
+                        return@greedyDecode tokenizer.eosId
+                    }
+                    val idsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(soFar.last().toLong())), longArrayOf(1, 1))
+                    val posTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(pos.toLong())), longArrayOf(1, 1))
+                    val selfCacheShape = longArrayOf(NUM_LAYERS.toLong(), 1, NUM_HEADS.toLong(), MAX_CACHE_LEN.toLong(), HEAD_DIM.toLong())
+                    val skTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfKCache), selfCacheShape)
+                    val svTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfVCache), selfCacheShape)
+                    try {
+                        models.decoderStep.run(
+                            mapOf(
+                                DECODER_ENCODER_STATES_NAME to hiddenTensor,
+                                DECODER_INPUT_IDS_NAME to idsTensor,
+                                DECODER_POSITION_IDS_NAME to posTensor,
+                                DECODER_STEP_SELF_K_CACHE_NAME to skTensor,
+                                DECODER_STEP_SELF_V_CACHE_NAME to svTensor,
+                                DECODER_STEP_CROSS_K_CACHE_NAME to ckTensor,
+                                DECODER_STEP_CROSS_V_CACHE_NAME to cvTensor,
+                            ),
+                        ).use { result ->
+                            val logitsTensor = result.get(DECODER_LOGITS_NAME).orElse(null) as? OnnxTensor
+                            val kSliceTensor = result.get(DECODER_STEP_SELF_K_SLICE_NAME).orElse(null) as? OnnxTensor
+                            val vSliceTensor = result.get(DECODER_STEP_SELF_V_SLICE_NAME).orElse(null) as? OnnxTensor
+                            if (logitsTensor == null || kSliceTensor == null || vSliceTensor == null) {
+                                Log.w("MangaOcrPipeline", "decoder_step vystup null/shape mismatch, ukoncuji sekvenci eosId")
+                                return@greedyDecode tokenizer.eosId
+                            }
+                            writeCacheSlice(selfKCache, kSliceTensor.floatBuffer, pos)
+                            writeCacheSlice(selfVCache, vSliceTensor.floatBuffer, pos)
+                            logitsTensor.floatBuffer.rewind()
+                            val (bestId, prob) = argmaxWithProb(logitsTensor.floatBuffer)
+                            probSum += prob
+                            stepCount++
+                            bestId
+                        }
+                    } finally {
+                        idsTensor.close()
+                        posTensor.close()
+                        skTensor.close()
+                        svTensor.close()
+                    }
+                }
+            }
+            ids to (if (stepCount > 0) (probSum / stepCount).toFloat() else 0f)
+        } } finally {
+            crossKTensorShared?.close()
+            crossVTensorShared?.close()
+        }
+
+        // Nízká průměrná pravděpodobnost vybraných tokenů = model si nebyl jistý (typicky
+        // prázdný/šumový výřez) - stejný fallback-na-ML-Kit důsledek jako u
+        // MangaOcrGarbageFilter níže, jen jiný signál (pravděpodobnostní, ne vzor v textu).
+        // MIN_AVG_TOKEN_CONFIDENCE je zatím konzervativní odhad bez reálného zařízení -
+        // potřebuje doladit proti skutečnému manga textu (viz plán, položka 3).
+        if (avgTokenConfidence < MIN_AVG_TOKEN_CONFIDENCE) return null
+
+        val text = MangaOcrPostProcess.postProcess(tokenizer.decode(decodedIds))
+        return if (MangaOcrGarbageFilter.isPathologicalOutput(text)) null else text
     }
 
     /**

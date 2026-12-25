@@ -36,7 +36,7 @@ import javax.inject.Singleton
 class BubbleMaskSegmenter @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    private val session: OrtSession by lazy {
+    private val sessionHolder = IdleReleased {
         val env = OrtEnvironment.getEnvironment()
         val modelFile = ensureModelFileFromAsset(context, MODEL_ASSET_PATH, "bubble_mask_segmenter.onnx")
         env.createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
@@ -72,43 +72,45 @@ class BubbleMaskSegmenter @Inject constructor(
             val params = letterboxParams(bitmap.width, bitmap.height, INPUT_SIZE)
             val inputBuffer = YoloPreprocessing.letterboxToFloatBuffer(bitmap, params, INPUT_SIZE)
             OnnxTensor.createTensor(env, inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())).use { inputTensor ->
-                session.run(mapOf(session.inputNames.first() to inputTensor)).use { result ->
-                    @Suppress("UNCHECKED_CAST")
-                    val detOutput = (result.get(DET_OUTPUT_NAME).orElse(null)?.value
-                        ?: return@withContext null) as Array<Array<FloatArray>>
-                    @Suppress("UNCHECKED_CAST")
-                    val protoOutput = (result.get(PROTO_OUTPUT_NAME).orElse(null)?.value
-                        ?: return@withContext null) as Array<Array<Array<FloatArray>>>
+                sessionHolder.use { session ->
+                    session.run(mapOf(session.inputNames.first() to inputTensor)).use { result ->
+                        @Suppress("UNCHECKED_CAST")
+                        val detOutput = (result.get(DET_OUTPUT_NAME).orElse(null)?.value
+                            ?: return@withContext null) as Array<Array<FloatArray>>
+                        @Suppress("UNCHECKED_CAST")
+                        val protoOutput = (result.get(PROTO_OUTPUT_NAME).orElse(null)?.value
+                            ?: return@withContext null) as Array<Array<Array<FloatArray>>>
 
-                    val detBatch = detOutput[0]
-                    val numAnchors = detBatch[0].size
-                    val flatDet = flattenChannelMajor(detBatch)
-                    // Native cesta (experimental, defaultne vypnuta) s Kotlin fallbackem
-                    // uvnitr bridge - docs/native-core/
-                    val kept = NativeSegmentationBridge.decodeAndNms(
-                        flatDet,
-                        numAnchors = numAnchors,
-                        numClasses = NUM_CLASSES,
-                        numMaskCoeffs = NUM_MASK_COEFFS,
-                        confThreshold = confThreshold,
-                        iouThreshold = iouThreshold,
-                    )
-                    if (kept.isEmpty()) return@withContext null
+                        val detBatch = detOutput[0]
+                        val numAnchors = detBatch[0].size
+                        val flatDet = flattenChannelMajor(detBatch)
+                        // Native cesta (experimental, defaultne vypnuta) s Kotlin fallbackem
+                        // uvnitr bridge - docs/native-core/
+                        val kept = NativeSegmentationBridge.decodeAndNms(
+                            flatDet,
+                            numAnchors = numAnchors,
+                            numClasses = NUM_CLASSES,
+                            numMaskCoeffs = NUM_MASK_COEFFS,
+                            confThreshold = confThreshold,
+                            iouThreshold = iouThreshold,
+                        )
+                        if (kept.isEmpty()) return@withContext null
 
-                    val protoBatch = protoOutput[0]
-                    val protoH = protoBatch[0].size
-                    val protoW = protoBatch[0][0].size
-                    val flatProto = flattenChannelMajorHw(protoBatch)
+                        val protoBatch = protoOutput[0]
+                        val protoH = protoBatch[0].size
+                        val protoW = protoBatch[0][0].size
+                        val flatProto = flattenChannelMajorHw(protoBatch)
 
-                    PageSegmentation(
-                        detections = kept,
-                        protoFlat = flatProto,
-                        protoH = protoH,
-                        protoW = protoW,
-                        params = params,
-                        bitmapWidth = bitmap.width,
-                        bitmapHeight = bitmap.height,
-                    )
+                        PageSegmentation(
+                            detections = kept,
+                            protoFlat = flatProto,
+                            protoH = protoH,
+                            protoW = protoW,
+                            params = params,
+                            bitmapWidth = bitmap.width,
+                            bitmapHeight = bitmap.height,
+                        )
+                    }
                 }
             }
         } catch (e: Exception) {
