@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.hostednovel
 
 import com.haise.jiyu.source.redirectingClient
+import com.haise.jiyu.util.SourceParseException
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -49,9 +50,9 @@ class HostedNovelSourceTest {
         </body></html>
     """.trimIndent()
 
-    private val chapterHtml = """
+    private fun chapterHtml(truncated: Boolean) = """
         <html><body>
-        ${inertiaScript("Novels/Chapters/Show", """{"chapter":{"parsed_content":"<p>Some chapter text here.<\/p>","content_truncated":true}}""")}
+        ${inertiaScript("Novels/Chapters/Show", """{"chapter":{"parsed_content":"<p>Some chapter text here.<\/p>","content_truncated":$truncated}}""")}
         </body></html>
     """.trimIndent()
 
@@ -62,7 +63,7 @@ class HostedNovelSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/novel/test-novel/chapter-") -> MockResponse().setBody(chapterHtml)
+                    path.startsWith("/novel/test-novel/chapter-") -> MockResponse().setBody(chapterHtml(truncated = path.endsWith("chapter-2")))
                     path == "/novel/test-novel" -> MockResponse().setBody(detailHtml)
                     path == "/novel/test-novel?page=2" -> MockResponse().setBody(detailPage2Html)
                     path.startsWith("/novels") -> MockResponse().setBody(listHtml)
@@ -148,6 +149,13 @@ class HostedNovelSourceTest {
         assertEquals(1, pages.size)
         assertEquals("novel://text", pages[0].imageUrl)
         assertEquals("Some chapter text here.", pages[0].url)
+    }
+
+    @Test
+    fun `chapter cut short by the site is an error, not a complete chapter`() = runTest {
+        val chapters = source.getChapterList(source.getPopular(1).first())
+        val error = runCatching { source.getPageList(chapters.first { it.chapterNumber == 2f }) }.exceptionOrNull()
+        assertTrue("expected SourceParseException, got $error", error is SourceParseException)
     }
 
     @Test
