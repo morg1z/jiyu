@@ -454,4 +454,14 @@ class MangaRepositoryRefreshDetailsTest {
         assertNull(saved.author)
         assertEquals("Vychází", saved.status)
     }
+
+    @Test
+    fun `opening a title from a listing clears a stored text null`() = runTest {
+        val id = repository.registerPreview(sManga().copy(description = "null"))
+        assertNull(mangaDao.getById(id)!!.description)
+
+        mangaDao.upsert(mangaDao.getById(id)!!.copy(description = "null"))
+        repository.registerPreview(sManga())
+        assertNull(mangaDao.getById(id)!!.description)
+    }
 }

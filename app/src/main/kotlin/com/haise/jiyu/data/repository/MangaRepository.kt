@@ -259,10 +259,10 @@ class MangaRepository @Inject constructor(
                     // prázdná hodnota nesmí přepsat to, co už detail jednou dodal (viz refreshMangaDetails).
                     title = manga.title.ifBlank { existing.title },
                     coverUrl = manga.coverUrl ?: existing.coverUrl,
-                    description = manga.description ?: existing.description,
-                    status = manga.status ?: existing.status,
-                    author = manga.author ?: existing.author,
-                    artist = manga.artist ?: existing.artist,
+                    description = manga.description ?: existing.description.unlessJsonNull(),
+                    status = manga.status ?: existing.status.unlessJsonNull(),
+                    author = manga.author ?: existing.author.unlessJsonNull(),
+                    artist = manga.artist ?: existing.artist.unlessJsonNull(),
                     genres = manga.genres.joinToString(",").ifBlank { existing.genres },
                     year = manga.year ?: existing.year,
                     // "MANGA" je jen výchozí hodnota SManga - nesmí zpětně přepsat konkrétnější typ (MANHWA...).
