@@ -94,6 +94,11 @@ class JiyuApp : Application(), Configuration.Provider {
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+        ) {
+            com.haise.jiyu.translate.IdleReleased.releaseAllIdle()
+        }
         if (!::sourceContentCache.isInitialized) return
         when {
             // 15 = RUNNING_CRITICAL, >= 60 = MODERATE/COMPLETE: paměť je kritická, cache pryč.

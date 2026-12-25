@@ -41,16 +41,19 @@ internal object RapidOcrRecognizer {
     /** Minimalni confidence prumerneho CTC vystupu, aby se vysledek akceptoval bez dalsi eskalace. */
     const val ACCEPT_CONFIDENCE = 0.85f
 
-    @Volatile
-    private var session: OrtSession? = null
+    private class Model(val session: OrtSession, val vocab: Array<String>?) : AutoCloseable {
+        override fun close() = session.close()
+    }
 
     @Volatile
-    private var vocab: Array<String>? = null
+    private var holder: IdleReleased<Model>? = null
+
+    private fun holder(context: Context): IdleReleased<Model> = holder ?: synchronized(this) {
+        holder ?: IdleReleased { loadModel(context.applicationContext) }.also { holder = it }
+    }
 
     @Volatile
     private var disabled: Boolean = false
-
-    private val lock = Any()
 
     /**
      * Globalni zamek inference. OCR stranky bezi paralelne (vice workeru najednou) a
@@ -65,37 +68,25 @@ internal object RapidOcrRecognizer {
     fun isReady(context: Context): Boolean = !disabled && RapidOcrModelManager.modelFile(context).let { it.exists() && it.length() == RapidOcrModelManager.EXPECTED_SIZE_BYTES }
 
     fun warmup(context: Context) {
-        if (!disabled && session == null && isReady(context)) runCatching { ensureSession(context) }
+        if (!disabled && isReady(context)) runCatching { holder(context).use { } }
     }
 
     /** Uvolni session (napr. pri smazani/prepsani modelu); pristi pouziti nacte znovu. */
     fun reset() {
-        synchronized(lock) {
-            runCatching { session?.close() }
-            session = null
-            vocab = null
-        }
+        holder?.invalidate()
     }
 
-    private fun ensureSession(context: Context): OrtSession {
-        session?.let { return it }
-        synchronized(lock) {
-            session?.let { return it }
-            val file = RapidOcrModelManager.modelFile(context)
-            if (!file.exists() || file.length() != RapidOcrModelManager.EXPECTED_SIZE_BYTES) {
-                throw IllegalStateException("rapidocr model not downloaded")
-            }
-            val env = OrtEnvironment.getEnvironment()
-            // Bez XNNPACK - viz inferencni zamek nize: xnnpack si interne planuje operace
-            // per input shape a pri dynamicke sirce (kazdy radek jiny) + soubehu z vice
-            // OCR workeru havaroval nativne (SIGSEGV v libonnxruntime, zmertek 2026-12-20
-            // na telefonu). NeuralInpaint xnnpack pouziva bez problemu, ale ma FIXNI shape.
-            val opts = OrtSession.SessionOptions()
-            val s = env.createSession(file.absolutePath, opts)
-            vocab = extractVocab(s)
-            session = s
-            return s
+    private fun loadModel(context: Context): Model {
+        val file = RapidOcrModelManager.modelFile(context)
+        if (!file.exists() || file.length() != RapidOcrModelManager.EXPECTED_SIZE_BYTES) {
+            throw IllegalStateException("rapidocr model not downloaded")
         }
+        // Bez XNNPACK - viz inferencni zamek vyse: xnnpack si interne planuje operace
+        // per input shape a pri dynamicke sirce (kazdy radek jiny) + soubehu z vice
+        // OCR workeru havaroval nativne (SIGSEGV v libonnxruntime, zmertek 2026-12-20
+        // na telefonu). NeuralInpaint xnnpack pouziva bez problemu, ale ma FIXNI shape.
+        val session = OrtEnvironment.getEnvironment().createSession(file.absolutePath, OrtSession.SessionOptions())
+        return Model(session, extractVocab(session))
     }
 
     /**
@@ -124,15 +115,14 @@ internal object RapidOcrRecognizer {
     fun recLine(context: Context, lineBitmap: Bitmap): Pair<String, Float>? {
         if (disabled) return null
         return runCatching {
-            val sess = ensureSession(context)
-            val v = vocab ?: return null
             val w = lineBitmap.width
             val h = lineBitmap.height
             if (w <= 0 || h <= 0) return null
             val pixels = IntArray(w * h)
             lineBitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-            val decoded = recLinePixels(sess, v, pixels, w, h) ?: return null
-            decoded
+            holder(context).use { model ->
+                recLinePixels(model.session, model.vocab ?: return null, pixels, w, h)
+            }
         }.onFailure {
             it.report("translate:rapidocr:recLine")
         }.getOrNull()
