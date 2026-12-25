@@ -3235,14 +3235,17 @@ class TranslateRepository @Inject constructor(
          *   reduplikace obsahových replik (ええ/だめだめ/好好好) chycená starším
          *   repeat pravidlem - A1.8 ho ani nezesiluje, ani neřeší. Změna klasifikace
          *   → invalidace (SFX flag se cachuje).
-         * v78: manga-ocr dostával pozici tokenu o jedna menší (viz [mangaOcrPositionId]) -
+         * v78: restaurace diakritiky (v72) přepisovala platná slova bez diakritiky na jiná
+         *   („je"→„jé", „moc"→„moč", „za"→„ža") - viz MIN_RANK_RATIO v CzechDiacriticsRestorer.
+         *   Poškozený text je uložený v cache → invalidace.
+         * v79: manga-ocr dostával pozici tokenu o jedna menší (viz [mangaOcrPositionId]) -
          *   každá japonská bublina měla zdvojený první znak a místy opakované úseky.
          *   Přečtený originál se peče do cachovaných bloků → invalidace.
          *   Zároveň japonský blok nese rámeček písma místo celé bubliny (viz
          *   [textBoxInsideBubble]) - z rámečku bubliny vycházela barva pozadí z okolní
          *   kresby a žádný obrys. Obojí se také cachuje.
          */
-        internal const val PIPELINE_VERSION = 78
+        internal const val PIPELINE_VERSION = 79
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
