@@ -27,7 +27,7 @@ import javax.inject.Singleton
 class BubbleBoxDetector @Inject constructor(
     @ApplicationContext private val context: Context,
 ) {
-    private val session: OrtSession by lazy {
+    private val sessionHolder = IdleReleased {
         val env = OrtEnvironment.getEnvironment()
         val modelFile = ensureModelFileFromAsset(context, MODEL_ASSET_PATH, "comic_bubble_detector.onnx")
         env.createSession(modelFile.absolutePath, OrtSession.SessionOptions().withXnnpackIfAvailable())
@@ -50,12 +50,14 @@ class BubbleBoxDetector @Inject constructor(
             val params = letterboxParams(bitmap.width, bitmap.height, INPUT_SIZE)
             val inputBuffer = YoloPreprocessing.letterboxToFloatBuffer(bitmap, params, INPUT_SIZE)
             OnnxTensor.createTensor(env, inputBuffer, longArrayOf(1, 3, INPUT_SIZE.toLong(), INPUT_SIZE.toLong())).use { inputTensor ->
-                session.run(mapOf(session.inputNames.first() to inputTensor)).use { result ->
-                    @Suppress("UNCHECKED_CAST")
-                    val output = result[0].value as Array<Array<FloatArray>>
-                    val flat = flattenOutput(output)
-                    val raw = decodeYoloOutput(flat, numAnchors = NUM_ANCHORS, numClasses = NUM_CLASSES, confThreshold = confThreshold)
-                    nonMaxSuppression(raw, iouThreshold).map { it.toPageNormalized(params, bitmap.width, bitmap.height) }
+                sessionHolder.use { session ->
+                    session.run(mapOf(session.inputNames.first() to inputTensor)).use { result ->
+                        @Suppress("UNCHECKED_CAST")
+                        val output = result[0].value as Array<Array<FloatArray>>
+                        val flat = flattenOutput(output)
+                        val raw = decodeYoloOutput(flat, numAnchors = NUM_ANCHORS, numClasses = NUM_CLASSES, confThreshold = confThreshold)
+                        nonMaxSuppression(raw, iouThreshold).map { it.toPageNormalized(params, bitmap.width, bitmap.height) }
+                    }
                 }
             }
         } catch (e: Throwable) {
