@@ -2,10 +2,13 @@ package com.haise.jiyu.source.interceptor
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Handler
 import android.os.Looper
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.datastore.core.DataStore
@@ -19,18 +22,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import android.util.Log
 import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -87,9 +88,10 @@ class CloudflareInterceptor @Inject constructor(
      */
     private val hostClasses = com.haise.jiyu.util.boundedLruMap<String, CachedHostClass>(MAX_HOSTS)
     private val hostClassTtlMs = TimeUnit.DAYS.toMillis(7)
+    private val browserHtmlCache = BrowserHtmlCache()
 
     /** Soubezne pozadavky na stejny host cekaji na JEDNO reseni, ne kazdy spousti vlastni WebView/dialog. */
-    private val hostLocks = com.haise.jiyu.util.boundedLruMap<String, Any>(MAX_HOSTS)
+    private val hostLocks = HostRequestLocks()
 
     /**
      * Hromadne sweepy pres desitky zdroju najednou (ComicKChapterResolver, CrossSourceSearch,
@@ -140,6 +142,7 @@ class CloudflareInterceptor @Inject constructor(
         val entry = hostClasses[host] ?: return null
         if (entry.expiresAt <= now) {
             hostClasses.remove(host)
+            browserHtmlCache.clearHost(host)
             persistHostClassesAsync()
             return null
         }
@@ -158,39 +161,50 @@ class CloudflareInterceptor @Inject constructor(
 
     /**
      * Stahne HTML GET stranku pres skryty WebView (browser-trusted CF nasazeni, viz hostClasses)
-     * a zabalí ji do synteticke OkHttp odpovedi. Null kdyz fetch selze nebo vrati challenge
-     * stranku (spatna/zastarala klasifikace). Muze bezet nekolik sekund - vola se az po
-     * selhani vsech levnejsich cest nebo pro klasifikovane hosty.
+     * a zabalí ji do synteticke OkHttp odpovedi. Null kdyz fetch selze, je zrusen nebo vrati
+     * challenge/nepovolene presmerovani. Uspechy drzi kratkodoba pametova cache (CF-12).
      */
-    private fun fetchViaWebViewAsResponse(request: Request): Response? {
+    private fun fetchViaWebViewAsResponse(
+        request: Request,
+        isCancelled: () -> Boolean,
+        useCache: Boolean = false,
+    ): Response? {
+        if (isCancelled()) return null
         val pageUrl = request.url.toString()
-        logCf(request.url.host, "webview_fetch start url=${pageUrl.take(70)}")
+        val host = request.url.host
+        if (useCache) {
+            browserHtmlCache.get(request, AndroidSharedCookieStore.cookiesFor(pageUrl))?.let { cached ->
+                buildSyntheticWebViewResponse(request, cached)?.let { resp ->
+                    logCf(host, "webview_fetch cache_hit len=${cached.html.length}")
+                    return resp
+                }
+            }
+        }
+        logCf(host, "webview_fetch start")
         val fetched = runCatching {
-            WebViewHtmlFetcher(context, mainHandler).fetch(pageUrl)
+            WebViewHtmlFetcher(context, mainHandler).fetch(pageUrl, isCancelled = isCancelled)
         }.getOrNull() ?: run {
-            logCf(request.url.host, "webview_fetch null")
+            logCf(host, "webview_fetch null")
             return null
         }
         // Challenge kontrola jen pro HTML payloady - JSON nemuze byt CF mezistranka
         // (vyzva je vzdy html dokument).
         val isJson = fetched.contentType.contains("json", ignoreCase = true)
         if (!isJson && WebViewHtmlFetcher.looksLikeChallengeHtml(fetched.html)) {
-            logCf(request.url.host, "webview_fetch challenge_html len=${fetched.html.length}")
+            logCf(host, "webview_fetch challenge_html len=${fetched.html.length}")
             return null
         }
-        logCf(request.url.host, "webview_fetch ok len=${fetched.html.length} ct=${fetched.contentType.take(30)}")
-        val ctHeader = fetched.contentType.ifBlank { "text/html; charset=utf-8" }
-        val mediaType = runCatching { ctHeader.toMediaType() }.getOrElse { "text/html; charset=utf-8".toMediaType() }
-        return Response.Builder()
-            .request(request)
-            .protocol(okhttp3.Protocol.HTTP_1_1)
-            .code(200)
-            .message("OK")
-            .header("Content-Type", ctHeader)
-            .body(fetched.html.toResponseBody(mediaType))
-            .sentRequestAtMillis(System.currentTimeMillis())
-            .receivedResponseAtMillis(System.currentTimeMillis())
-            .build()
+        val synthetic = buildSyntheticWebViewResponse(request, fetched) ?: run {
+            logCf(host, "webview_fetch disallowed_final_url")
+            return null
+        }
+        if (isCancelled()) {
+            synthetic.close()
+            return null
+        }
+        browserHtmlCache.put(request, AndroidSharedCookieStore.cookiesFor(pageUrl), fetched)
+        logCf(host, "webview_fetch ok status=${fetched.status} len=${fetched.html.length} ct=${fetched.contentType.take(30)}")
+        return synthetic
     }
 
     private fun persistCacheAsync() {
@@ -222,7 +236,7 @@ class CloudflareInterceptor @Inject constructor(
 
         val response = chain.proceed(requestToTry)
         if (!isCloudflareBlocked(response)) return response
-        logCf(host, "blocked_initial code=${response.code} cfMitigated=${response.header("cf-mitigated")} cached=${cached != null} url=${request.url.toString().take(70)}")
+        logCf(host, "blocked_initial code=${response.code} cfMitigated=${response.header("cf-mitigated")} cached=${cached != null}")
         // Zaznamenat host pro proaktivni warm-up. Bez kicku: vyzvu resi primo tenhle pozadavek a
         // soubezny warm-up by se s nim jen predbihal o zamek hosta.
         recordProtectedHost(host, kick = false)
@@ -240,11 +254,17 @@ class CloudflareInterceptor @Inject constructor(
 
         if (isInFailureCooldown(host)) throw CloudflareProtectedException(host, request.url.toString())
 
-        // getOrPut pod zamkem MAPY - boundedLruMap (synchronizedMap) nema atomicke
-        // getOrPut jako ConcurrentHashMap; bez nej by dve vlakna mohla ziskat ruzne
-        // zamky pro stejny host a spustit paralelni reseni (audit).
-        val lock = synchronized(hostLocks) { hostLocks.getOrPut(host) { Any() } }
-        synchronized(lock) {
+        val call = chain.call()
+        val isCancelled = { call.isCanceled() || Thread.currentThread().isInterrupted }
+        // Po přijetí výzvy zachováváme typ chyby i při zrušení. Zrušení samo
+        // neznamená neúspěšné ověření a nesmí pro další požadavky založit cooldown.
+        val lock = try {
+            hostLocks.acquire(host, isCancelled)
+        } catch (_: java.io.InterruptedIOException) {
+            throw CloudflareProtectedException(host, request.url.toString())
+        }
+        lock.use {
+            if (isCancelled()) throw CloudflareProtectedException(host, request.url.toString())
             // Mezitim uz mohlo jine (souběžné) vlakno pro tenhle host uspet nebo
             // selhat - pokud ano, staci pouzit vysledek, ne spoustet dalsi WebView/dialog.
             clearanceCache[host]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.let {
@@ -263,17 +283,18 @@ class CloudflareInterceptor @Inject constructor(
             // z principu, viz hostClasses) a stranka se stahne primo pres WebView. Kdyz fetch
             // vrati challenge html, klasifikace zastarala - zahodit a pokracovat normalne.
             if (activeHostClass(host) == HOST_CLASS_BROWSER_TRUSTED && request.method == "GET") {
-                fetchViaWebViewAsResponse(request)?.let { return it }
+                fetchViaWebViewAsResponse(request, isCancelled, useCache = true)?.let { return it }
+                if (isCancelled()) throw CloudflareProtectedException(host, request.url.toString())
                 logCf(host, "browser_trusted revalidate - klasifikace zahozena")
                 hostClasses.remove(host)
+                browserHtmlCache.clearHost(host)
                 persistHostClassesAsync()
             }
 
-            val isCancelled = chain.call()::isCanceled
             val interactive = !interactiveSuppressed && !chain.call().isCanceled()
             val solveStartMs = System.currentTimeMillis()
-            logCf(host, "solve_start interactive=$interactive hasUi=${CloudflareChallengeBridge.hasUi} url=${url.take(70)}")
-            var solvedHtml: String? = null
+            logCf(host, "solve_start interactive=$interactive hasUi=${CloudflareChallengeBridge.hasUi}")
+            var capturedPage: WebViewHtmlFetcher.Fetched? = null
             val cookies = if (interactive && CloudflareChallengeBridge.hasUi) {
                 // Appka je v popředí: dialog si výzvu nejdřív zkusí sám v PŘIPOJENÉM (neviditelném) WebView
                 // v reálné velikosti, kde Turnstile funguje spolehlivěji než v odpojeném, a až pak se ukáže.
@@ -285,7 +306,7 @@ class CloudflareInterceptor @Inject constructor(
                 // zbytecne stalo cely timeout (nikdo pending neslucha, viz hasUi).
                 val silentResult = solveCloudflareSynchronously(url, host, isCancelled)
                 if (silentResult != null) {
-                    solvedHtml = silentResult.html
+                    capturedPage = silentResult.page
                     silentResult.cookies
                 } else if (interactive && CloudflareChallengeBridge.hasUi) {
                     CloudflareChallengeBridge.awaitUserSolve(url, host, timeoutSeconds = AUTO_SOLVE_WAIT_SECONDS, isCancelled = isCancelled)
@@ -294,17 +315,20 @@ class CloudflareInterceptor @Inject constructor(
                 }
             }
 
+            if (isCancelled()) throw CloudflareProtectedException(host, request.url.toString())
             if (cookies == null) {
                 logCf(host, "solve_null afterMs=${System.currentTimeMillis() - solveStartMs}")
                 // Klasifikacni sonda: mozna host vubec nevyzve prohlizece (browser-trusted
                 // nasazeni) - pak solve z principu nemuze uspet, ale primo fetchovana stranka
                 // projde. Probe bezi jen jednou per host (vysledek se persistuje). Podminka
                 // hostClasses[host] == null: zahozena/zastarala klasifikace se zjisti znovu.
-                if (request.method == "GET" && activeHostClass(host) == null) {
-                    fetchViaWebViewAsResponse(request)?.let {
-                        hostClasses[host] = CachedHostClass(HOST_CLASS_BROWSER_TRUSTED, System.currentTimeMillis() + hostClassTtlMs)
-                        persistHostClassesAsync()
-                        logCf(host, "classified browser_trusted")
+                if (request.method == "GET" && activeHostClass(host) == null && !isCancelled()) {
+                    fetchViaWebViewAsResponse(request, isCancelled)?.let {
+                        if (it.isSuccessful) {
+                            hostClasses[host] = CachedHostClass(HOST_CLASS_BROWSER_TRUSTED, System.currentTimeMillis() + hostClassTtlMs)
+                            persistHostClassesAsync()
+                            logCf(host, "classified browser_trusted")
+                        }
                         return it
                     }
                 }
@@ -312,6 +336,7 @@ class CloudflareInterceptor @Inject constructor(
                 // skutecne zjisteny trvaly block - do failureCache se to nedava, aby pozdejsi
                 // PRIME prochazeni tohohle zdroje (mimo hromadne hledani) porad dostalo sanci
                 // na skutecnou interaktivni vyzvu, misto aby ho cooldown preskocil bez ptani.
+                if (isCancelled()) throw CloudflareProtectedException(host, request.url.toString())
                 if (!interactiveSuppressed) failureCache[host] = System.currentTimeMillis()
                 throw CloudflareProtectedException(host, request.url.toString())
             }
@@ -319,26 +344,20 @@ class CloudflareInterceptor @Inject constructor(
 
             // Primarny vysledok silent solve je DOM stranky zachyteny primo ve WebView,
             // ktery vyzvou prosel - obslouzil ho prohlizec, takze nehrozi fingerprint-mismatch
-            // replaye pres OkHttp (viz SolveResult). Clearance se i tak ulozi do cache pro
-            // subresourcy a dalsi stranky (co muzou probabilisticky projit, pripadne je
-            // pokryje browser-trusted klasifikace az z nasledujicich failure).
-            val captured = solvedHtml
-            if (captured != null && request.method == "GET" && !WebViewHtmlFetcher.looksLikeChallengeHtml(captured)) {
-                AndroidCookieEditor.flush()
-                clearanceCache[host] = CachedClearance(cookies, System.currentTimeMillis() + clearanceTtlMs)
-                persistCacheAsync()
-                logCf(host, "solve_dom_served len=${captured.length}")
-                val mediaType = "text/html; charset=utf-8".toMediaType()
-                return Response.Builder()
-                    .request(request)
-                    .protocol(okhttp3.Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .header("Content-Type", "text/html; charset=utf-8")
-                    .body(captured.toResponseBody(mediaType))
-                    .sentRequestAtMillis(System.currentTimeMillis())
-                    .receivedResponseAtMillis(System.currentTimeMillis())
-                    .build()
+            // replaye pres OkHttp (viz SolveResult). Serviruje se jen kdyz finalUrl odpovida
+            // puvodnimu pozadavku (host + cesta + query, CF-12), ne pri jsonGate na rootu `/`.
+            val fetched = capturedPage
+            if (fetched != null && !jsonGate && request.method == "GET" &&
+                isCapturedDomCompatible(request.url, fetched.finalUrl)
+            ) {
+                buildSyntheticWebViewResponse(request, fetched)?.let { resp ->
+                    if (!resp.isSuccessful) return resp
+                    AndroidCookieEditor.flush()
+                    clearanceCache[host] = CachedClearance(cookies, System.currentTimeMillis() + clearanceTtlMs)
+                    persistCacheAsync()
+                    logCf(host, "solve_dom_served len=${fetched.html.length}")
+                    return resp
+                }
             }
 
             // Cookie z WebView (cf_clearance) neni zaruka uspechu - napr. kdyz chybi dalsi
@@ -347,8 +366,7 @@ class CloudflareInterceptor @Inject constructor(
             // dalsich 25 minut dostaval 403 bez jakekoli dalsi sance to zkusit znovu.
             val retried = chain.proceed(request.withClearance(cookies))
             if (isCloudflareBlocked(retried)) {
-                val peek = retried.peekBody(2048).string().take(300).replace("\n", " ")
-                logCf(host, "retry_blocked code=${retried.code} cfMitigated=${retried.header("cf-mitigated")} server=${retried.header("Server")} ray=${retried.header("cf-ray")} bodyStart=${peek.take(120)}")
+                logCf(host, "retry_blocked code=${retried.code} cfMitigated=${retried.header("cf-mitigated")} server=${retried.header("Server")} ray=${retried.header("cf-ray")}")
                 retried.close()
                 // Clearance replay pres OkHttp je fingerprint-mismatch risk - WebView fetch
                 // tu je spolehliva zachrana pro HTML GET: prohlizec vyzvu projde sam (ma
@@ -356,8 +374,9 @@ class CloudflareInterceptor @Inject constructor(
                 // solve) a vrati realny obsah. Zafunguje-li, host se klasifikuje jako
                 // browser_trusted (= HTML tohohle hostu se obsluhuje WebView tierem) -
                 // semanticky presne "challenged-and-webview-served", ale fast path je stejny.
-                if (request.method == "GET") {
-                    fetchViaWebViewAsResponse(request)?.let {
+                if (request.method == "GET" && !isCancelled()) {
+                    fetchViaWebViewAsResponse(request, isCancelled)?.let {
+                        if (!it.isSuccessful) return it
                         AndroidCookieEditor.flush()
                         clearanceCache[host] = CachedClearance(cookies, System.currentTimeMillis() + clearanceTtlMs)
                         persistCacheAsync()
@@ -370,6 +389,7 @@ class CloudflareInterceptor @Inject constructor(
                     }
                 }
                 // Stejně jako u neúspěšného řešení výš: neúspěch na pozadí nesmí uživateli na 10 minut zavřít web.
+                if (isCancelled()) throw CloudflareProtectedException(host, request.url.toString())
                 if (!interactiveSuppressed) failureCache[host] = System.currentTimeMillis()
                 throw CloudflareProtectedException(host, request.url.toString())
             }
@@ -426,6 +446,7 @@ class CloudflareInterceptor @Inject constructor(
     /** Web clearance prokazatelně odmítl (probe s ní dostal výzvu) - warm-up ji má získat znovu. */
     internal fun dropClearance(host: String) {
         clearanceCache.remove(host)
+        browserHtmlCache.clearHost(host)
     }
 
     /**
@@ -454,12 +475,12 @@ class CloudflareInterceptor @Inject constructor(
 
     private suspend fun solve(url: String, allowDialog: Boolean): Boolean = withContext(Dispatchers.IO) {
         val host = try { url.toHttpUrl().host } catch (_: IllegalArgumentException) { return@withContext false }
-        val lock = synchronized(hostLocks) { hostLocks.getOrPut(host) { Any() } }
-        val cookies = synchronized(lock) {
+        val cookies = hostLocks.acquire(host) { !isActive }.use {
             // Než se warm-up dostal na řadu, mohl výzvu vyřešit uživatelův požadavek - platnou clearance nezahazovat.
             if (!allowDialog && hasValidClearance(host)) return@withContext true
             failureCache.remove(host)
             clearanceCache.remove(host)
+            browserHtmlCache.clearHost(host)
             CloudflareCookies.clear(url)
             obtainClearance(
                 allowDialog = allowDialog,
@@ -534,7 +555,7 @@ class CloudflareInterceptor @Inject constructor(
      * spolehlivy zpusob, jak ziskat obsah HTML stranek - fingerprint se shoduje vzdy,
      * protoze request obslouzil primo prohlizec.
      */
-    private data class SolveResult(val cookies: String, val html: String?, val finalUrl: String?)
+    private data class SolveResult(val cookies: String, val page: WebViewHtmlFetcher.Fetched?)
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun solveCloudflareSynchronously(url: String, host: String, isCancelled: () -> Boolean): SolveResult? {
@@ -551,6 +572,8 @@ class CloudflareInterceptor @Inject constructor(
             // uz nactenou a obslouzil ji prohlizec, takze zadny fingerprint-mismatch replay
             // neni potreba (viz SolveResult). Kdyz capture do 2s neodpovi (umirajici WebView),
             // fallback na cookies-only, aby se vubec neztratily.
+            var status: Int? = 200
+            var navigation = 0
             lateinit var finishWithCapture: (String) -> Unit
             webView = WebView(context).apply {
                 webViewRef.set(this)
@@ -567,8 +590,21 @@ class CloudflareInterceptor @Inject constructor(
                     // je pro behavioralni skorovani bot signal.
                 }
                 webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                        navigation++
+                        status = 200
+                    }
+
+                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, error: WebResourceResponse) {
+                        if (request.isForMainFrame) status = error.statusCode
+                    }
+
+                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                        if (request.isForMainFrame) status = null
+                    }
+
                     override fun onPageFinished(view: WebView, finishedUrl: String) {
-                        Log.i("CfSolve", "$host: silent pageFinished url=${finishedUrl.take(60)}")
+                        Log.i("CfSolve", "$host: silent pageFinished")
                         // Poll smycka se NESPOUSTI tady, ale casove po loadUrl (viz nize) -
                         // u interaktivni Turnstile vyzvy (japscan 2026-12) pageFinished
                         // nikdy nenastane, protoze challenge dokument drzi nedokoncene
@@ -678,6 +714,7 @@ class CloudflareInterceptor @Inject constructor(
                 val capture = object : Runnable {
                     override fun run() {
                         if (done.get() || latch.count == 0L) return
+                        val current = navigation
                         webView.evaluateJavascript("document.documentElement.outerHTML") { rawHtml ->
                             if (done.get() || latch.count == 0L) return@evaluateJavascript
                             val html = com.haise.jiyu.source.domscraper.WebViewDomScraper.decodeOuterHtml(rawHtml)
@@ -688,7 +725,12 @@ class CloudflareInterceptor @Inject constructor(
                             }
                             if (!done.compareAndSet(false, true)) return@evaluateJavascript
                             Log.i("CfSolve", "$host: silent capture html=${html?.length ?: -1} challenge=$stillChallenge")
-                            result = SolveResult(cookies, if (stillChallenge) null else html, webView.url)
+                            val finalUrl = webView.url
+                            val code = status
+                            val page = if (current == navigation && !stillChallenge && html != null && finalUrl != null && code != null) {
+                                WebViewHtmlFetcher.Fetched(html, finalUrl, code, "text/html")
+                            } else null
+                            result = SolveResult(cookies, page)
                             latch.countDown()
                             runCatching { webView.destroy() }
                         }
@@ -697,7 +739,7 @@ class CloudflareInterceptor @Inject constructor(
                 capture.run()
                 mainHandler.postDelayed({
                     if (done.compareAndSet(false, true) && latch.count > 0L) {
-                        result = SolveResult(cookies, null, webView.url)
+                        result = SolveResult(cookies, null)
                         latch.countDown()
                         runCatching { webView.destroy() }
                     }
