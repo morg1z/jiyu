@@ -36,7 +36,11 @@ class RoyalRoadSourceTest {
     """.trimIndent()
 
     private val pagesHtml = """
-        <html><body><div class="chapter-inner"><div class="chapter-content">This is the chapter text.</div></div></body></html>
+        <html><body><div class="chapter-page">
+          <div class="nav-buttons"><a>Fiction Page</a><a>Donate</a><button>Report Chapter</button></div>
+          <div class="chapter-inner chapter-content">This is the chapter text.</div>
+          <div class="nav-buttons"><a>Next Chapter</a></div>
+        </div></body></html>
     """.trimIndent()
 
     @Before
