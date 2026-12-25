@@ -170,6 +170,13 @@ interface MangaSource {
      */
     val includeInGlobalSearch: Boolean get() = true
 
+    /**
+     * Znamená díra v číslování souborů chybějící stránku? Oficiální vydavatel má kapitoly úplné a
+     * čísla přeskakuje záměrně (dvojstrany, barevné strany), takže hledat náhradu na jiných webech
+     * by jen zdrželo otevření kapitoly - viz [PageGapFiller].
+     */
+    val pageNumberGapsMeanMissingPages: Boolean get() = true
+
     /** Krátké vysvětlení pro vývojáře, proč je [isBroken] `true` (co se na webu změnilo). */
     val brokenReason: String? get() = null
 

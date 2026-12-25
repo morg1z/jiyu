@@ -1085,7 +1085,7 @@ class MangaRepository @Inject constructor(
             // Díry v číslování souborů (upload skupiny stránku nikdy neměl - CDN 404)
             // se zkusí doplnit z jiného zdroje. Nikdy nehází a pod vlastním timeoutem;
             // když nenajde ověřeného donora, vrátí původní seznam beze změny.
-            pageGapFiller.fillIfGapped(source, chapterUrl, mangaUrl, pages)
+            pageGapFiller.fillIfGapped(source, chapterUrl, mangaUrl, pages, retryFailed = force)
         }.map { it.copy() }
     }
 
