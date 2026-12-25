@@ -212,7 +212,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
                                         // riziko na ~6 GB zarizeni, audit #40).
                                         var ok = false
                                         totalPageDownloadPermits.withPermit {
-                                            downloadTo(imageUrl, pageReferer) { src ->
+                                            downloadTo(imageUrl, pageReferer) { body ->
+                                                val src = requireImage(body)
                                                 ok = ChapterStorage.writePage(applicationContext, chapterDirPath, fileName) { dst -> src.copyTo(dst) }
                                             }
                                         }
@@ -505,3 +506,28 @@ internal const val MAX_RETRY_AFTER_WAIT_MS = 5L * 60 * 1000
 
 /** Kolik ms počkat podle Retry-After: 0 = nečekat, jinak hodnota omezená stropem [MAX_RETRY_AFTER_WAIT_MS]. */
 internal fun retryAfterWaitMs(retryAfterMs: Long): Long = retryAfterMs.coerceIn(0L, MAX_RETRY_AFTER_WAIT_MS)
+
+/**
+ * Web občas místo obrázku vrátí se stavem 200 stránku s chybou nebo výzvou. Uložila by se jako stránka kapitoly,
+ * další pokus by ji přeskočil jako hotovou a kapitola by zůstala "stažená", ale nečitelná (audit DATA-10).
+ * Odmítá se jen zjevný text (HTML, JSON) a prázdno - neobvyklý formát obrázku posoudí až dekodér.
+ */
+internal fun requireImage(body: java.io.InputStream): java.io.InputStream {
+    val stream = body.buffered()
+    stream.mark(SNIFF_BYTES)
+    val head = ByteArray(SNIFF_BYTES)
+    var length = 0
+    while (length < head.size) {
+        val read = stream.read(head, length, head.size - length)
+        if (read < 0) break
+        length += read
+    }
+    stream.reset()
+    val first = String(head, 0, length, Charsets.ISO_8859_1).removePrefix("\u00EF\u00BB\u00BF").trimStart().firstOrNull()
+    if (first == null || first == '<' || first == '{' || first == '[') {
+        throw java.io.IOException("Web místo obrázku vrátil text nebo prázdnou odpověď")
+    }
+    return stream
+}
+
+private const val SNIFF_BYTES = 64

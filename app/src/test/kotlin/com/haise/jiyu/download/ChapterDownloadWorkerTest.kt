@@ -21,7 +21,12 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okio.Buffer
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -108,5 +113,35 @@ class ChapterDownloadWorkerTest {
 
     private companion object {
         const val CHAPTER_ID = "source::chapter-1"
+        val JPEG = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3)
+    }
+
+    private fun stubRemotePage(server: MockWebServer) {
+        coEvery { repository.getChapterPages(any(), any(), any(), any()) } returns
+            listOf(Page(index = 0, url = "https://example.com/p/1", imageUrl = server.url("/1.jpg").toString()))
+        coEvery { repository.getChapter(any()) } returns null
+        every { repository.sourceHomepage(any()) } returns null
+    }
+
+    @Test
+    fun `an error page served instead of an image is not stored as a page`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("\n<!DOCTYPE html><html>Just a moment...</html>"))
+            server.enqueue(MockResponse().setBody(Buffer().write(JPEG)))
+            stubRemotePage(server)
+
+            assertEquals(ListenableWorker.Result.retry(), worker(foregroundAllowed = true).doWork())
+            coVerify(exactly = 0) { repository.markDownloaded(any(), any(), any()) }
+
+            assertEquals(ListenableWorker.Result.success(), worker(foregroundAllowed = true).doWork())
+            assertEquals("the retry must download the page again", 2, server.requestCount)
+        }
+    }
+
+    @Test
+    fun `image bytes pass through the check unchanged`() {
+        assertArrayEquals(JPEG, requireImage(JPEG.inputStream()).readBytes())
+        assertThrows(IOException::class.java) { requireImage(ByteArray(0).inputStream()) }
+        assertThrows(IOException::class.java) { requireImage("""{"error":"rate limited"}""".byteInputStream()) }
     }
 }
