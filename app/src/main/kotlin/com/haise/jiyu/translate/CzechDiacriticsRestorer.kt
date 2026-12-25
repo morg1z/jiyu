@@ -34,12 +34,16 @@ package com.haise.jiyu.translate
  *    sám stal cílem restaurace. Kandidáti s nečeskými akcenty (ù/à/è - grave čeština
  *    nezná) se při stavbě indexu filtrují, takže nevytvářejí falešnou ambiguitu.
  *
+ * 4. Klíč, který je sám slovem ve slovníku, se restauruje jen když je diakritický tvar
+ *    aspoň [MIN_RANK_RATIO]× výš v pořadí četnosti. Bez toho se nejběžnější slova bez
+ *    diakritiky přepisovala na korpusový šum: „je"→„jé", „moc"→„moč", „za"→„ža",
+ *    „co"→„čo" (audit OCR-10: 311 poškozených slov z 2 337, 57 % vět). Pouhé „klíč je ve
+ *    slovníku → přeskočit" by zase zahodilo „neni"→„není", protože slovník sám obsahuje
+ *    internetové tvary bez diakritiky.
+ *
  * ## Dokumentované meze
- * - Token, který je platné české slovo i bez diakritiky A zároveň strip-obrazem
- *   jiného slova, se v gated textu restauuje na diakritický tvar (kolize typu
- *   „plane"~„plané"). Uvnitř prokazatelně stripnutého textu je stripped čeština
- *   téměř jistě ztrátou diakritiky, ne záměrným ASCII slovem - stejný přijatý
- *   tradeoff jako „lowec" v [CzechTypoCorrections].
+ * - Slovo se dvěma blízko četnými tvary (dat/dát, akci/akcí, hotova/hotová) zůstává bez
+ *   diakritiky. Čitelný stripped tvar je lepší než jiné slovo.
  * - Poloviční/míchaný strip (část věty s diakritikou) branou neprojde - cíleně:
  *   evidovaný produkční jev je systematický strip celého výstupu.
  * - Restaurace nevytváří skloňování ani kontext - jen vrací jednoznačné tvary.
@@ -51,6 +55,14 @@ internal object CzechDiacriticsRestorer {
 
     /** Kolik tokenů s unikátní restaurací gate vyžaduje - bariéra false-positive. */
     private const val MIN_RESTORABLE_TOKENS = 2
+
+    /**
+     * O kolik musí být diakritický tvar četnější než stejně psané ASCII slovo ze slovníku.
+     * Změřeno na 664 českých větách appky (strip → restore): 50 poškodí 12 slov z ~2 300,
+     * stejně jako úplné vynechání takových klíčů, ale zachová „neni"→„není"; nižší poměry
+     * přidávají záměny ze→že a dat→dát.
+     */
+    private const val MIN_RANK_RATIO = 50
 
     /** České písmena s diakritikou - jejich úplná absence v dlouhém textu je signál stripu. */
     private val CZECH_DIACRITIC_CHARS = "áéíóúůěščřžýďťňÁÉÍÓÚŮĚŠČŘŽÝĎŤŇ".toSet()
@@ -77,11 +89,16 @@ internal object CzechDiacriticsRestorer {
      * Staví reverse index stripped→unikátní český tvar z core slovníku. Voláno s již
      * načteným slovníkem (sdíleným s lintem) - žádné vlastní I/O. Čistá funkce
      * kvůli testovatelnosti.
+     *
+     * Spoléhá na to, že [czechCore] iteruje od nejčetnějšího slova (`cs_core_words.txt` je
+     * takto seřazený a `toSet()` pořadí zachovává) - viz [MIN_RANK_RATIO].
      */
     internal fun buildReverseIndex(czechCore: Set<String>): Map<String, String> {
         val candidates = HashMap<String, MutableSet<String>>()
+        val ranks = HashMap<String, Int>(czechCore.size * 2)
         for (word in czechCore) {
             val lower = word.lowercase()
+            ranks.putIfAbsent(lower, ranks.size + 1)
             if (lower.any { it.isLetter() && it.lowercaseChar() !in CZECH_LETTERS }) continue
             val stripped = stripDiacritics(lower)
             if (stripped == lower) continue // slovo nemá diakritiku - není co restaurovat
@@ -89,6 +106,10 @@ internal object CzechDiacriticsRestorer {
         }
         // Jen unikátní klíče - ambiguální by restaurování měnilo význam hádankou.
         return candidates.filterValues { it.size == 1 }.mapValues { it.value.single() }
+            .filter { (stripped, restored) ->
+                val asciiRank = ranks[stripped] ?: return@filter true
+                ranks.getValue(restored).toLong() * MIN_RANK_RATIO <= asciiRank
+            }
     }
 
     /** ASCII strip diakritiky: NFKD rozklad + zahození combining marks (\\p{Mn}). */

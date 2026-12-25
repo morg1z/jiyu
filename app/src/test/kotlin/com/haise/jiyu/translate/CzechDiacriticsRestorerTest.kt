@@ -131,4 +131,44 @@ class CzechDiacriticsRestorerTest {
         assertFalse(CzechDiacriticsRestorer.needsRestoration(
             "Práce zaměstnance není hotová, musíš to udělat sám. Přišel jsem pozdě, ale jsem tady.", core))
     }
+
+    // ---- OCR-10: platná slova bez diakritiky se nesmí přepisovat ----
+
+    @Test
+    fun `common words that are valid without diacritics are never rewritten`() {
+        val core = loadCore()
+        val valid = "je za na moc co tak nic podle pokud akci titulu a i o u s z si ti mi"
+        assertEquals(valid, CzechDiacriticsRestorer.restore(valid, core))
+    }
+
+    @Test
+    fun `stripped sentences keep function words and still repair the unambiguous ones`() {
+        val core = loadCore()
+        val cases = mapOf(
+            "TOHLE JE PRESNE TO, CO JSEM CHTEL!" to listOf("JE", "CO"),
+            "MOC DOBRE VIS, ZE TO NENI PRAVDA" to listOf("MOC", "NENÍ"),
+            "MUSIME ZA NIM JIT HNED TED" to listOf("ZA", "MUSÍME", "JÍT"),
+        )
+        for ((stripped, expected) in cases) {
+            val words = CzechDiacriticsRestorer.restore(stripped, core).split(Regex("[^\\p{L}]+"))
+            for (word in expected) assertTrue("$word chybí v $words", word in words)
+        }
+    }
+
+    @Test
+    fun `correct czech that happens to have no diacritics is left alone`() {
+        val core = loadCore()
+        for (text in listOf("Vyber akci pro tuto oblast obrazovky", "Vyber kategorii pro widget")) {
+            assertEquals(text, CzechDiacriticsRestorer.restore(text, core))
+        }
+    }
+
+    @Test
+    fun `ascii form wins unless the accented form is far more frequent`() {
+        // Pořadí = četnost. "dat" je 2. a "dát" 1. - blízko, nehádá se.
+        assertTrue("dat" !in CzechDiacriticsRestorer.buildReverseIndex(linkedSetOf("dát", "dat")))
+        // "není" 1., "neni" až daleko v ocásku - internetový tvar bez diakritiky.
+        val tail = linkedSetOf("není") + (1..60).map { "slovo" + "a".repeat(it) } + "neni"
+        assertEquals("není", CzechDiacriticsRestorer.buildReverseIndex(tail)["neni"])
+    }
 }
