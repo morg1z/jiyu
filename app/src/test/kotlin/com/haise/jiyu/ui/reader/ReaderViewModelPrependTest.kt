@@ -160,7 +160,8 @@ class ReaderViewModelPrependTest {
             listOf("chOld", "chCur"),
             vm.webtoonSegments.value.map { it.chapterId },
         )
-        assertFalse("loading flag se po dobehnuti shodi", vm.webtoonPrependingPrev.value)
+        // Flag se shazuje az po vlozeni segmentu, takze tesne po awaitSegment muze jeste svitit.
+        withTimeout(5_000) { while (vm.webtoonPrependingPrev.value) delay(10) }
     }
 
     @Test
