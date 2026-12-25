@@ -1,10 +1,7 @@
 package com.haise.jiyu.source.interceptor
 
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -54,13 +51,6 @@ internal object CloudflareChallengeBridge {
      * které nikdo nevidí.
      */
     val hasUi: Boolean get() = _pending.subscriptionCount.value > 0
-
-    /**
-     * `true`, když UI výzvy právě sbírá (appka v popředí s [CloudflareChallengeHost]). Proaktivní warm-up
-     * (viz CloudflareWarmup) na tom poslouchá - když tichý detached pokus na Turnstile hostu selhal, jakmile
-     * se UI objeví, doběhne přes neviditelný auto-tap WebView.
-     */
-    val uiActive: Flow<Boolean> = _pending.subscriptionCount.map { it > 0 }.distinctUntilChanged()
 
     /** Vola se z pozadoveho vlakna interceptoru. Blokuje volajici vlakno - VLASTNIM latchem. */
     fun awaitUserSolve(

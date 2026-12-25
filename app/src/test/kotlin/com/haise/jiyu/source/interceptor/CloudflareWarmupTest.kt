@@ -12,7 +12,6 @@ import java.util.concurrent.TimeUnit
  */
 class CloudflareWarmupTest {
 
-    private val seed = setOf("seed.example", "seed2.example")
     private val backoff = TimeUnit.MINUTES.toMillis(30)
     private val now = 1_000_000_000L
 
@@ -21,7 +20,7 @@ class CloudflareWarmupTest {
     @Test
     fun `merge adds a new host with zero fail time`() {
         val json = mergeWarmupHost(null, "a.example")
-        assertEquals(setOf("a.example"), warmupHostsDue(json, emptySet(), now, backoff).toSet())
+        assertEquals(setOf("a.example"), warmupHostsDue(json, now, backoff).toSet())
     }
 
     @Test
@@ -29,7 +28,7 @@ class CloudflareWarmupTest {
         val failed = markWarmupFailed(null, "a.example", now)
         val merged = mergeWarmupHost(failed, "a.example")
         // lastFailAt se nesmi prepsat na 0 - host zustane v backoffu.
-        assertTrue(warmupHostsDue(merged, emptySet(), now + 1, backoff).isEmpty())
+        assertTrue(warmupHostsDue(merged, now + 1, backoff).isEmpty())
     }
 
     @Test
@@ -43,8 +42,8 @@ class CloudflareWarmupTest {
     @Test
     fun `failed host enters backoff and leaves it after it expires`() {
         val json = markWarmupFailed(null, "a.example", now)
-        assertTrue(warmupHostsDue(json, emptySet(), now + backoff - 1, backoff).isEmpty())
-        assertEquals(listOf("a.example"), warmupHostsDue(json, emptySet(), now + backoff, backoff))
+        assertTrue(warmupHostsDue(json, now + backoff - 1, backoff).isEmpty())
+        assertEquals(listOf("a.example"), warmupHostsDue(json, now + backoff, backoff))
     }
 
     // ── removeWarmupHost ────────────────────────────────────────────────────
@@ -53,26 +52,21 @@ class CloudflareWarmupTest {
     fun `remove drops the host from the set`() {
         val json = mergeWarmupHost(null, "a.example")
         val removed = removeWarmupHost(json, "a.example")
-        assertTrue(warmupHostsDue(removed, emptySet(), now, backoff).isEmpty())
+        assertTrue(warmupHostsDue(removed, now, backoff).isEmpty())
     }
 
     @Test
     fun `remove on missing host is a no-op`() {
         val json = mergeWarmupHost(null, "a.example")
-        assertEquals(setOf("a.example"), warmupHostsDue(removeWarmupHost(json, "b.example"), emptySet(), now, backoff).toSet())
+        assertEquals(setOf("a.example"), warmupHostsDue(removeWarmupHost(json, "b.example"), now, backoff).toSet())
     }
 
     // ── warmupHostsDue ──────────────────────────────────────────────────────
 
     @Test
-    fun `learned hosts come before seeds - they are the ones the user actually hit`() {
-        val json = mergeWarmupHost(null, "learned.example")
-        assertEquals(listOf("learned.example", "seed.example", "seed2.example"), warmupHostsDue(json, seed, now, backoff))
-    }
-
-    @Test
-    fun `seed hosts are always due even without any record`() {
-        assertEquals(seed.toList(), warmupHostsDue(null, seed, now, backoff))
+    fun `nothing is warmed up until the user meets a protected site`() {
+        assertTrue(warmupHostsDue(null, now, backoff).isEmpty())
+        assertTrue(warmupHostsDue("{tohle neni json", now, backoff).isEmpty())
     }
 
     @Test
@@ -80,38 +74,51 @@ class CloudflareWarmupTest {
         var json: String? = null
         json = mergeWarmupHost(json, "cdn.example")
         json = mergeWarmupHost(json, "page.example")
-        assertEquals(listOf("cdn.example", "page.example"), warmupHostsDue(json, emptySet(), now, backoff))
+        assertEquals(listOf("cdn.example", "page.example"), warmupHostsDue(json, now, backoff))
     }
 
     @Test
     fun `a host that never failed stays due regardless of backoff`() {
         val json = mergeWarmupHost(null, "a.example")
-        assertEquals(listOf("a.example"), warmupHostsDue(json, emptySet(), now + TimeUnit.DAYS.toMillis(30), backoff))
+        assertEquals(listOf("a.example"), warmupHostsDue(json, now + TimeUnit.DAYS.toMillis(30), backoff))
     }
 
     @Test
-    fun `corrupted json falls back to the seed`() {
-        assertEquals(seed.toList(), warmupHostsDue("{tohle neni json", seed, now, backoff))
+    fun `backoff applies per host`() {
+        val json = markWarmupFailed(mergeWarmupHost(null, "b.example"), "a.example", now)
+        assertEquals(listOf("b.example"), warmupHostsDue(json, now + 1, backoff))
+        assertTrue(isWarmupBackedOff(json, "a.example", now + 1, backoff))
+        assertFalse(isWarmupBackedOff(json, "a.example", now + backoff, backoff))
+        assertFalse(isWarmupBackedOff(json, "unknown.example", now, backoff))
     }
 
     @Test
-    fun `seed hosts that failed enter backoff too`() {
-        val json = markWarmupFailed(null, "seed.example", now)
-        assertEquals(listOf("seed2.example"), warmupHostsDue(json, seed, now + 1, backoff))
-    }
-
-    @Test
-    fun `a removed seed host is not resurrected by persistence`() {
-        // Seed je konstanta - removeHost ho ze sady "neodstrani", protoze warmupHostsDue
-        // seed vzdy prida. To je schvalne: seed drzi jen zname CF weby; kdyby web CF
-        // vypnul, probe ho preskoci diky platne clearance / nezablokuje se.
-        val removed = removeWarmupHost(null, "seed.example")
-        assertTrue(warmupHostsDue(removed, seed, now, backoff).contains("seed.example"))
-    }
-
-    @Test
-    fun `non-seed hosts absent from json are not due`() {
+    fun `hosts absent from json are not due`() {
         val json = mergeWarmupHost(null, "a.example")
-        assertFalse(warmupHostsDue(json, emptySet(), now, backoff).contains("b.example"))
+        assertFalse(warmupHostsDue(json, now, backoff).contains("b.example"))
+    }
+
+    // ── obtainClearance (audit CF-01) ───────────────────────────────────────
+
+    @Test
+    fun `warm-up never hands the challenge to the user even with the app in foreground`() {
+        for (hasUi in listOf(true, false)) {
+            var silentRuns = 0
+            val cookies = obtainClearance(
+                allowDialog = false,
+                hasUi = hasUi,
+                silent = { silentRuns++; null },
+                dialog = { throw AssertionError("warm-up opened a dialog, hasUi=$hasUi") },
+            )
+            assertEquals(null, cookies)
+            assertEquals(1, silentRuns)
+        }
+    }
+
+    @Test
+    fun `manual solve still reaches the dialog`() {
+        assertEquals("d", obtainClearance(true, hasUi = true, silent = { throw AssertionError("silent first") }, dialog = { "d" }))
+        assertEquals("d", obtainClearance(true, hasUi = false, silent = { null }, dialog = { "d" }))
+        assertEquals("s", obtainClearance(true, hasUi = false, silent = { "s" }, dialog = { throw AssertionError("dialog after success") }))
     }
 }
