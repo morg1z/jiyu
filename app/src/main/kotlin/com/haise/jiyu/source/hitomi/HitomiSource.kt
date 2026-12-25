@@ -153,30 +153,26 @@ class HitomiSource @Inject constructor(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // index-all.nozomi je serazeny podle ID sestupne = nejnovejsi pridane
-            // galerie prvni. popular/today-all.nozomi je SAMOSTATNY index podle
-            // popularity, neni jen jina projekce toho stejneho - overeno zive
-            // (rozdilne, nenavazujici ID na stejne pozici). Tagovy index
-            // "tag/{name}-all.nozomi" je treti samostatna sada.
-            val index = when {
-                filter.genres.isNotEmpty() ->
-                    "tag/" + URLEncoder.encode(filter.genres.first(), "UTF-8").replace("+", "%20") + "-all.nozomi"
-                filter.sortBy == "popular" -> "popular/today-all.nozomi"
-                else -> "index-all.nozomi"
-            }
-            val start = (page - 1).toLong() * itemsPerPage * 4
-            val end = start + itemsPerPage * 4 - 1
-            val ids = decodeNozomiIds(getRange("$ltnUrl/$index", start, end))
-            fetchGalleryBlocks(ids)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // index-all.nozomi je serazeny podle ID sestupne = nejnovejsi pridane
+        // galerie prvni. popular/today-all.nozomi je SAMOSTATNY index podle
+        // popularity, neni jen jina projekce toho stejneho - overeno zive
+        // (rozdilne, nenavazujici ID na stejne pozici). Tagovy index
+        // "tag/{name}-all.nozomi" je treti samostatna sada.
+        val index = when {
+            filter.genres.isNotEmpty() ->
+                "tag/" + URLEncoder.encode(filter.genres.first(), "UTF-8").replace("+", "%20") + "-all.nozomi"
+            filter.sortBy == "popular" -> "popular/today-all.nozomi"
+            else -> "index-all.nozomi"
+        }
+        val start = (page - 1).toLong() * itemsPerPage * 4
+        val end = start + itemsPerPage * 4 - 1
+        val ids = decodeNozomiIds(getRange("$ltnUrl/$index", start, end))
+        fetchGalleryBlocks(ids)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            getPopular(page, filter).filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        getPopular(page, filter).filter { it.title.contains(query, ignoreCase = true) }
     }
 
     /** Cisla galerie je vzdy posledni "-oddeleny" segment nazvu souboru pred priponou. */

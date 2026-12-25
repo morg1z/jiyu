@@ -91,26 +91,22 @@ class AsmHentaiSource @Inject constructor(
     // umí u archivů (tag, jazyk) - u úvodní stránky ho ignoruje (ověřeno živě), proto se bez tagu bere
     // archiv anglických galerií "/language/english/". Dřív obě záložky vracely totéž.
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val popular = filter.sortBy != "latest"
-            val sort = if (popular) "&sort=popular" else ""
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(get("$base/tag/${filter.genres.first()}/?page=$page$sort"))
-            }
-            if (popular) parseListing(get("$base/language/english/?page=$page$sort"))
-            else parseListing(get("$base/?page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val popular = filter.sortBy != "latest"
+        val sort = if (popular) "&sort=popular" else ""
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(get("$base/tag/${filter.genres.first()}/?page=$page$sort"))
+        }
+        if (popular) parseListing(get("$base/language/english/?page=$page$sort"))
+        else parseListing(get("$base/?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(get("$base/tag/${filter.genres.first()}/?page=$page"))
-            }
-            if (query.isBlank()) return@withContext getPopular(page, filter)
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseListing(get("$base/search/?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(get("$base/tag/${filter.genres.first()}/?page=$page"))
+        }
+        if (query.isBlank()) return@withContext getPopular(page, filter)
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseListing(get("$base/search/?q=$q&page=$page"))
     }
 
     private fun tagSection(doc: Document, label: String): List<String> {

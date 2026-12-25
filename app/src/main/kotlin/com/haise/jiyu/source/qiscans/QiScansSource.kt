@@ -128,25 +128,21 @@ class QiScansSource @Inject constructor(private val client: OkHttpClient) : Mang
     private val siteTypes = setOf("MANGA", "MANHWA", "MANHUA")
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val sb = StringBuilder("$api/series?page=$page&perPage=24&sort=${sortParam(filter.sortBy)}")
-            filter.genres.firstOrNull()?.let { sb.append("&genre=").append(URLEncoder.encode(it, "UTF-8")) }
-            statusValues[filter.status]?.let { sb.append("&status=").append(it) }
-            filter.comicTypes.firstOrNull()?.takeIf { it in siteTypes }?.let { sb.append("&type=").append(it) }
-            parseListJson(get(sb.toString()))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val sb = StringBuilder("$api/series?page=$page&perPage=24&sort=${sortParam(filter.sortBy)}")
+        filter.genres.firstOrNull()?.let { sb.append("&genre=").append(URLEncoder.encode(it, "UTF-8")) }
+        statusValues[filter.status]?.let { sb.append("&status=").append(it) }
+        filter.comicTypes.firstOrNull()?.takeIf { it in siteTypes }?.let { sb.append("&type=").append(it) }
+        parseListJson(get(sb.toString()))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.status != null || filter.comicTypes.isNotEmpty() || filter.genres.isNotEmpty()) {
-                return@withContext getPopular(page, filter)
-            }
-            val q = query.trim()
-            if (q.length < 2) return@withContext getPopular(page, filter)
-            val url = "$api/series/search?q=${URLEncoder.encode(q, "UTF-8")}&page=$page&perPage=24"
-            parseListJson(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.status != null || filter.comicTypes.isNotEmpty() || filter.genres.isNotEmpty()) {
+            return@withContext getPopular(page, filter)
+        }
+        val q = query.trim()
+        if (q.length < 2) return@withContext getPopular(page, filter)
+        val url = "$api/series/search?q=${URLEncoder.encode(q, "UTF-8")}&page=$page&perPage=24"
+        parseListJson(get(url))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

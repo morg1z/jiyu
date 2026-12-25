@@ -96,27 +96,21 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
         // stranka 1 (audit DUP, overeno zive na /language/english i /search).
         if (page > 1) return@withContext emptyList()
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}?page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}?page=$page"))
         }
         // Bez parametru je vychozi razeni podle data (nejnovejsi) - "Popularni:" je
         // tu jen bocni widget s vlastnim sort=popular (navic 24h/7d varianty, ktere
         // appka nepouziva). Overeno zive: oba dotazy vraci skutecne odlisne seznamy.
-        try {
-            val sort = if (filter.sortBy == "popular") "?sort=popular&page=$page" else "?page=$page"
-            parseGalleryList(fetchDocument("$base/language/english$sort"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val sort = if (filter.sortBy == "popular") "?sort=popular&page=$page" else "?page=$page"
+        parseGalleryList(fetchDocument("$base/language/english$sort"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

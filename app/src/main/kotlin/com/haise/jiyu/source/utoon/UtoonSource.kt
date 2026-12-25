@@ -92,31 +92,27 @@ class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaS
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page <= 1) {
-                parseCardList(get("$base/"))
-            } else {
-                val homeHtml = get("$base/")
-                val nonce = nonceOf(homeHtml) ?: return@withContext emptyList()
-                val json = loadMore(mapOf("nonce" to nonce, "page" to page.toString(), "type" to "series_grid", "lang" to "en"))
-                parseCardList(json.optJSONObject("data")?.optString("html").orEmpty())
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page <= 1) {
+            parseCardList(get("$base/"))
+        } else {
+            val homeHtml = get("$base/")
+            val nonce = nonceOf(homeHtml) ?: return@withContext emptyList()
+            val json = loadMore(mapOf("nonce" to nonce, "page" to page.toString(), "type" to "series_grid", "lang" to "en"))
+            parseCardList(json.optJSONObject("data")?.optString("html").orEmpty())
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            if (page <= 1) {
-                parseCardList(get("$base/?s=$q&lang=en"))
-            } else {
-                val searchHtml = get("$base/?s=$q&lang=en")
-                val nonce = nonceOf(searchHtml) ?: return@withContext emptyList()
-                val json = loadMore(mapOf("nonce" to nonce, "page" to page.toString(), "type" to "search", "search_query" to query, "lang" to "en"))
-                parseCardList(json.optJSONObject("data")?.optString("html").orEmpty())
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        if (page <= 1) {
+            parseCardList(get("$base/?s=$q&lang=en"))
+        } else {
+            val searchHtml = get("$base/?s=$q&lang=en")
+            val nonce = nonceOf(searchHtml) ?: return@withContext emptyList()
+            val json = loadMore(mapOf("nonce" to nonce, "page" to page.toString(), "type" to "search", "search_query" to query, "lang" to "en"))
+            parseCardList(json.optJSONObject("data")?.optString("html").orEmpty())
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

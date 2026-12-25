@@ -123,31 +123,27 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseGenreListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            val doc = Jsoup.parse(get("$base/?cbplus=latestuploads_l_s_${(page - 1).coerceAtLeast(0)}"))
-            parseListing(doc)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseGenreListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        val doc = Jsoup.parse(get("$base/?cbplus=latestuploads_l_s_${(page - 1).coerceAtLeast(0)}"))
+        parseListing(doc)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseGenreListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            // ComicBookPlus nemá vlastní fulltext endpoint (jen Google CSE),
-            // takže hledáme paralelně po 4 napříč prvními 5 stránkami "latest uploads".
-            fetchPagesBatched(firstPage = 0, maxPages = 5, batchSize = 4) { p ->
-                val doc = Jsoup.parse(get("$base/?cbplus=latestuploads_l_s_$p"))
-                val items = parseListing(doc)
-                PageBatch(
-                    items = items.filter { it.title.contains(query, ignoreCase = true) },
-                    isLast = items.isEmpty(),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseGenreListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        // ComicBookPlus nemá vlastní fulltext endpoint (jen Google CSE),
+        // takže hledáme paralelně po 4 napříč prvními 5 stránkami "latest uploads".
+        fetchPagesBatched(firstPage = 0, maxPages = 5, batchSize = 4) { p ->
+            val doc = Jsoup.parse(get("$base/?cbplus=latestuploads_l_s_$p"))
+            val items = parseListing(doc)
+            PageBatch(
+                items = items.filter { it.title.contains(query, ignoreCase = true) },
+                isLast = items.isEmpty(),
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

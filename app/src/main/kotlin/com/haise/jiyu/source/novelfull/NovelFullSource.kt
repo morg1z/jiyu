@@ -82,47 +82,43 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseGenreList(Jsoup.parse(get("$base/genre/${filter.genres.first()}?page=$page"))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGenreList(Jsoup.parse(get("$base/genre/${filter.genres.first()}?page=$page")))
         }
-        try {
-            // overeno zive: /latest-release-novel vraci jine poradi nez /most-popular
-            val path = if (filter.sortBy == "latest") "latest-release-novel" else "most-popular"
-            val doc = Jsoup.parse(get("$base/$path?page=$page"))
-            doc.select(".list-truyen .row").mapNotNull { row ->
-                val link = row.selectFirst("h3.truyen-title a") ?: return@mapNotNull null
-                SManga(
-                    sourceId = id,
-                    url = link.attr("href"),
-                    title = link.text().trim(),
-                    coverUrl = row.selectFirst("img.cover")?.attr("src")?.let {
-                        resolveSourceUrl(base, it)
-                    },
-                    contentType = "NOVEL",
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // overeno zive: /latest-release-novel vraci jine poradi nez /most-popular
+        val path = if (filter.sortBy == "latest") "latest-release-novel" else "most-popular"
+        val doc = Jsoup.parse(get("$base/$path?page=$page"))
+        doc.select(".list-truyen .row").mapNotNull { row ->
+            val link = row.selectFirst("h3.truyen-title a") ?: return@mapNotNull null
+            SManga(
+                sourceId = id,
+                url = link.attr("href"),
+                title = link.text().trim(),
+                coverUrl = row.selectFirst("img.cover")?.attr("src")?.let {
+                    resolveSourceUrl(base, it)
+                },
+                contentType = "NOVEL",
+            )
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseGenreList(Jsoup.parse(get("$base/genre/${filter.genres.first()}?page=$page"))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGenreList(Jsoup.parse(get("$base/genre/${filter.genres.first()}?page=$page")))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search?keyword=$q&page=$page"))
-            doc.select(".list-truyen .row").mapNotNull { row ->
-                val link = row.selectFirst("h3.truyen-title a") ?: return@mapNotNull null
-                SManga(
-                    sourceId = id,
-                    url = link.attr("href"),
-                    title = link.text().trim(),
-                    coverUrl = row.selectFirst("img.cover")?.attr("src")?.let {
-                        resolveSourceUrl(base, it)
-                    },
-                    contentType = "NOVEL",
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search?keyword=$q&page=$page"))
+        doc.select(".list-truyen .row").mapNotNull { row ->
+            val link = row.selectFirst("h3.truyen-title a") ?: return@mapNotNull null
+            SManga(
+                sourceId = id,
+                url = link.attr("href"),
+                title = link.text().trim(),
+                coverUrl = row.selectFirst("img.cover")?.attr("src")?.let {
+                    resolveSourceUrl(base, it)
+                },
+                contentType = "NOVEL",
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

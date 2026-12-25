@@ -3,6 +3,7 @@ package com.haise.jiyu.source.novelhall
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.isHttpNotFound
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -122,30 +123,30 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        val genre = filter.genres.firstOrNull()
+        if (genre != null) {
+            return@withContext parseNovelCards(get(genreUrl(genre, page)))
+        }
+        // Puvodni /ranking.html a /lastupdate.html presmerovavaji na /rank/power/
+        // a /rank/latest/ (a /ranking-2.html vraci 404). Strankovani je /rank/{slug}/{page}/
+        // (stranky 1-2 po 50 kartach, stranka 3+ vraci 404 -> prazdny seznam).
+        val slug = if (filter.sortBy == "latest") "latest" else "power"
+        val url = if (page <= 1) "$base/rank/$slug/" else "$base/rank/$slug/$page/"
         try {
-            val genre = filter.genres.firstOrNull()
-            if (genre != null) {
-                return@withContext parseNovelCards(get(genreUrl(genre, page)))
-            }
-            // Puvodni /ranking.html a /lastupdate.html presmerovavaji na /rank/power/
-            // a /rank/latest/ (a /ranking-2.html vraci 404). Strankovani je /rank/{slug}/{page}/
-            // (stranky 1-2 po 50 kartach, stranka 3+ vraci 404 -> prazdny seznam).
-            val slug = if (filter.sortBy == "latest") "latest" else "power"
-            val url = if (page <= 1) "$base/rank/$slug/" else "$base/rank/$slug/$page/"
             parseNovelCards(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: java.io.IOException) {
+            if (page > 1 && e.isHttpNotFound()) emptyList() else throw e
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseNovelCards(get(genreUrl(filter.genres.first(), page)))
-            }
-            // /search?q=... ignoruje &page=2 (vraci identickou stranku 1 - overeno zive).
-            if (page > 1) return@withContext emptyList()
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseNovelCards(get("$base/search?q=$q"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseNovelCards(get(genreUrl(filter.genres.first(), page)))
+        }
+        // /search?q=... ignoruje &page=2 (vraci identickou stranku 1 - overeno zive).
+        if (page > 1) return@withContext emptyList()
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseNovelCards(get("$base/search?q=$q"))
     }
 
     private fun extractTagValue(tags: List<Element>, prefix: String): String? {

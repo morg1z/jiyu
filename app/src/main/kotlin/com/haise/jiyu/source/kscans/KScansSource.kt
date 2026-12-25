@@ -102,22 +102,18 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            // Homepage ma vlastni oznacenou sekci "Latest Chapters & Updates" se stejnou
-            // kartovou strukturou (a.novel-item/h3.ni-title) jako /popular - overeno zive
-            // (prvni polozka homepage grid mrizky se shoduje s prvni polozkou "uc-*"
-            // widgetu, ktery uz je oznacen jako "LATEST UPDATES" primo v HTML komentari webu).
-            val url = if (filter.sortBy == "latest") base else "$base/popular"
-            applyGenreFilter(parseNovelList(get(url)), filter)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Homepage ma vlastni oznacenou sekci "Latest Chapters & Updates" se stejnou
+        // kartovou strukturou (a.novel-item/h3.ni-title) jako /popular - overeno zive
+        // (prvni polozka homepage grid mrizky se shoduje s prvni polozkou "uc-*"
+        // widgetu, ktery uz je oznacen jako "LATEST UPDATES" primo v HTML komentari webu).
+        val url = if (filter.sortBy == "latest") base else "$base/popular"
+        applyGenreFilter(parseNovelList(get(url)), filter)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            applyGenreFilter(parseNovelList(postSearch(query)), filter)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        applyGenreFilter(parseNovelList(postSearch(query)), filter)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

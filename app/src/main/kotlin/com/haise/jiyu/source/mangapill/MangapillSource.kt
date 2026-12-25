@@ -66,27 +66,23 @@ class MangapillSource @Inject constructor(private val client: OkHttpClient) : Ma
         // pres /mangas/new, ktery zadny filtr nepodporuje.
         if (filter.genres.isNotEmpty() || filter.status != null) {
             val genreParams = filter.genres.joinToString("") { "&genre=${URLEncoder.encode(it, "UTF-8")}" }
-            return@withContext try {
-                parseList(get("$base/search?q=&type=manga&status=${statusParam(filter.status)}&page=$page$genreParams"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get("$base/search?q=&type=manga&status=${statusParam(filter.status)}&page=$page$genreParams"))
         }
         // overeno zive: /mangas/new (nove pridane tituly) je razeni odlisne od
         // /search (razeno dle ID vzestupne = zavedena/popularni dila); /mangas/new
         // nema strankovani (vzdy stejnych 50 polozek, overeno zive page=1 vs page=2).
         if (filter.sortBy == "latest") {
             if (page > 1) return@withContext emptyList()
-            try { parseList(get("$base/mangas/new")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseList(get("$base/mangas/new"))
         } else {
-            try { parseList(get("$base/search?q=&type=manga&status=&page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseList(get("$base/search?q=&type=manga&status=&page=$page"))
         }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val genreParams = filter.genres.joinToString("") { "&genre=${URLEncoder.encode(it, "UTF-8")}" }
-            parseList(get("$base/search?q=$q&status=${statusParam(filter.status)}&page=$page$genreParams"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val genreParams = filter.genres.joinToString("") { "&genre=${URLEncoder.encode(it, "UTF-8")}" }
+        parseList(get("$base/search?q=$q&status=${statusParam(filter.status)}&page=$page$genreParams"))
     }
 
     // ─── Filtrování podle žánru ─────────────────────────────────────────────

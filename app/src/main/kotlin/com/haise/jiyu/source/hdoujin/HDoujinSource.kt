@@ -69,10 +69,8 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
             if (page > 1) return@withContext emptyList()
             // Tag stranky /tag/{id}/{slug} vraci stejne story-card listing (overeno live).
             val tag = filter.genres.firstOrNull()
-            try {
-                val url = if (tag != null) "$base/tag/$tag" else "$base/?page=$page"
-                parseGalleryList(fetchDocument(url))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val url = if (tag != null) "$base/tag/$tag" else "$base/?page=$page"
+            parseGalleryList(fetchDocument(url))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
@@ -87,10 +85,8 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
                 else base.filter { it.title.contains(query.trim(), ignoreCase = true) }
             }
             if (query.isBlank()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/?q=$q&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/?q=$q&page=$page"))
         }
 
     /**

@@ -145,13 +145,11 @@ class DemonicScansSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty() || filter.status != null) {
-            return@withContext try { parseAdvancedCards(postAdvancedSearch(page, filter.genres, filter.sortBy, filter.status)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseAdvancedCards(postAdvancedSearch(page, filter.genres, filter.sortBy, filter.status))
         }
-        try {
-            val path = if (filter.sortBy == "latest") "lastupdates.php" else "translationlist.php"
-            val query = if (page > 1) "?list=$page" else ""
-            parseCards(get("$base/$path$query"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val path = if (filter.sortBy == "latest") "lastupdates.php" else "translationlist.php"
+        val query = if (page > 1) "?list=$page" else ""
+        parseCards(get("$base/$path$query"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -159,24 +157,22 @@ class DemonicScansSource @Inject constructor(
         // chovame se stejne jako vzorovy MadaraSource ("Vzor B") a prepneme na
         // filtrovany archiv misto textoveho hledani (web kombinaci nenabizi).
         if (filter.genres.isNotEmpty() || filter.status != null) {
-            return@withContext try { parseAdvancedCards(postAdvancedSearch(page, filter.genres, filter.sortBy, filter.status)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseAdvancedCards(postAdvancedSearch(page, filter.genres, filter.sortBy, filter.status))
         }
         // /search.php nemá stránkování (je to živý autocomplete endpoint) - druhá a
         // další stránka by jen zopakovala stejný výsledek, radši ukončit scrollování.
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search.php?manga=$q"))
-            doc.select("a[href^=/manga/]").mapNotNull { a ->
-                val href = a.attr("href")
-                val title = a.selectFirst(".seach-right > div")?.text()?.trim()
-                    ?: a.selectFirst("img")?.attr("title")?.trim()
-                    ?: return@mapNotNull null
-                if (title.isBlank()) return@mapNotNull null
-                val cover = a.selectFirst("img")?.attr("src")
-                SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = contentType)
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search.php?manga=$q"))
+        doc.select("a[href^=/manga/]").mapNotNull { a ->
+            val href = a.attr("href")
+            val title = a.selectFirst(".seach-right > div")?.text()?.trim()
+                ?: a.selectFirst("img")?.attr("title")?.trim()
+                ?: return@mapNotNull null
+            if (title.isBlank()) return@mapNotNull null
+            val cover = a.selectFirst("img")?.attr("src")
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = contentType)
+        }.distinctBy { it.url }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

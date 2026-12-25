@@ -152,14 +152,12 @@ class ValirScansSource @Inject constructor(private val client: OkHttpClient) : M
         // API bez parametru radi podle posledni aktualizace (overeno zive - stejny vysledek
         // jako s vyslovnym "sort=latest"), "sort=popular" vraci jiny (hodnocenim/oblibou
         // rizeny) poradek - overeno zive, obe hodnoty vraceji odlisne prvni polozky.
-        try { parseListing(get(seriesApiUrl(page, filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(get(seriesApiUrl(page, filter)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            parseListing(get(seriesApiUrl(page, filter, query)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(get(seriesApiUrl(page, filter, query)))
     }
 
     private fun extractLdJsonBlocks(html: String): List<String> {

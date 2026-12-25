@@ -77,28 +77,22 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val url = "$base/category/${filter.genres.first()}/" +
-                    if (page > 1) "page/$page/" else ""
-                val doc = Jsoup.parse(get(url))
-                doc.select("article.post.manga").mapNotNull(::parseCard)
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-        }
-        try {
-            val url = if (page <= 1) "$base/" else "$base/page/$page/"
+            val url = "$base/category/${filter.genres.first()}/" +
+                if (page > 1) "page/$page/" else ""
             val doc = Jsoup.parse(get(url))
-            doc.select("article.post.manga").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext doc.select("article.post.manga").mapNotNull(::parseCard)
+        }
+        val url = if (page <= 1) "$base/" else "$base/page/$page/"
+        val doc = Jsoup.parse(get(url))
+        doc.select("article.post.manga").mapNotNull(::parseCard)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
-            val doc = Jsoup.parse(get(url))
-            doc.select("article.post.manga").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
+        val doc = Jsoup.parse(get(url))
+        doc.select("article.post.manga").mapNotNull(::parseCard)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

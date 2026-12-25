@@ -149,10 +149,10 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(get(genreUrl(filter.genres.first(), page, filter.sortBy, filter.status))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page, filter.sortBy, filter.status)))
         }
         if (filter.status != null) {
-            return@withContext try { parseList(get(searchUrl(filter, page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(searchUrl(filter, page)))
         }
         // /ranking je pevny top-100 bez strankovani, ale /search?sort=rank-top&page=N
         // podporuje skutecne vicestrankove razeni podle popularity (overeno zive 2026-12-15:
@@ -162,16 +162,14 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
         } else {
             searchUrl(filter.copy(sortBy = "popular"), page)
         }
-        try { parseList(get(url)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(get(genreUrl(filter.genres.first(), page, filter.sortBy, filter.status))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page, filter.sortBy, filter.status)))
         }
-        try {
-            parseList(get(searchUrl(filter, page, query)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(searchUrl(filter, page, query)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

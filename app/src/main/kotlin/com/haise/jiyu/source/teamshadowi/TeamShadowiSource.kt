@@ -107,22 +107,20 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page > 1) return@withContext emptyList()
-            val cards = parseList(get("$base/series")).let { list ->
-                if (filter.genres.isEmpty()) list else {
-                    val wanted = filter.genres.toSet()
-                    val genres = fetchGenreMap()
-                    list.filter { m -> genres[m.url].orEmpty().containsAll(wanted) }
-                }
+        if (page > 1) return@withContext emptyList()
+        val cards = parseList(get("$base/series")).let { list ->
+            if (filter.genres.isEmpty()) list else {
+                val wanted = filter.genres.toSet()
+                val genres = fetchGenreMap()
+                list.filter { m -> genres[m.url].orEmpty().containsAll(wanted) }
             }
-            val orderPage = if (filter.sortBy == "latest") "latest" else "popular"
-            val order = try {
-                slugOrder(get("$base/$orderPage"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            if (order.isEmpty()) cards
-            else cards.sortedBy { card -> order.indexOf(card.url).let { if (it < 0) Int.MAX_VALUE else it } }
+        }
+        val orderPage = if (filter.sortBy == "latest") "latest" else "popular"
+        val order = try {
+            slugOrder(get("$base/$orderPage"))
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (order.isEmpty()) cards
+        else cards.sortedBy { card -> order.indexOf(card.url).let { if (it < 0) Int.MAX_VALUE else it } }
     }
 
     // Server-side "?search=" parametr nefunguje (viz komentar u tridy) - hledani
@@ -130,17 +128,15 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = query.trim()
-            parseList(get("$base/series")).let { list ->
-                val byTitle = if (q.isBlank()) list else list.filter { it.title.contains(q, ignoreCase = true) }
-                if (filter.genres.isEmpty()) byTitle else {
-                    val wanted = filter.genres.toSet()
-                    val genres = fetchGenreMap()
-                    byTitle.filter { m -> genres[m.url].orEmpty().containsAll(wanted) }
-                }
+        val q = query.trim()
+        parseList(get("$base/series")).let { list ->
+            val byTitle = if (q.isBlank()) list else list.filter { it.title.contains(q, ignoreCase = true) }
+            if (filter.genres.isEmpty()) byTitle else {
+                val wanted = filter.genres.toSet()
+                val genres = fetchGenreMap()
+                byTitle.filter { m -> genres[m.url].orEmpty().containsAll(wanted) }
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
     }
 
     private fun fetchSeriesJson(slug: String): JSONObject =

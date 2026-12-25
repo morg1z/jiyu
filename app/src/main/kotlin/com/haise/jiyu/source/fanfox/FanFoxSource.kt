@@ -105,31 +105,27 @@ class FanFoxSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty() || filter.comicTypes.isNotEmpty() || filter.year != null) {
-                val doc = Jsoup.parse(get(searchWithGenresUrl("", page, filter)))
-                return@withContext doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
-            }
-            // Vychozi razeni bez parametru je uz samo o sobe "hot"/popularni (One Piece,
-            // Onepunch-Man na prvnich mistech) - "?latest" pro Nejnovejsi overeno zive
-            // (uplne jina sada titulu).
-            val sortParam = if (filter.sortBy == "latest") "?latest" else ""
-            val url = if (page <= 1) "$base/directory/$sortParam" else "$base/directory/$page.html$sortParam"
-            val doc = Jsoup.parse(get(url))
-            doc.select("p.manga-list-1-item-title > a[href]").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty() || filter.comicTypes.isNotEmpty() || filter.year != null) {
+            val doc = Jsoup.parse(get(searchWithGenresUrl("", page, filter)))
+            return@withContext doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
+        }
+        // Vychozi razeni bez parametru je uz samo o sobe "hot"/popularni (One Piece,
+        // Onepunch-Man na prvnich mistech) - "?latest" pro Nejnovejsi overeno zive
+        // (uplne jina sada titulu).
+        val sortParam = if (filter.sortBy == "latest") "?latest" else ""
+        val url = if (page <= 1) "$base/directory/$sortParam" else "$base/directory/$page.html$sortParam"
+        val doc = Jsoup.parse(get(url))
+        doc.select("p.manga-list-1-item-title > a[href]").mapNotNull(::parseCard)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty() || filter.comicTypes.isNotEmpty() || filter.year != null) {
-                val doc = Jsoup.parse(get(searchWithGenresUrl(query, page, filter)))
-                return@withContext doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search?title=$q&page=$page"))
-            doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty() || filter.comicTypes.isNotEmpty() || filter.year != null) {
+            val doc = Jsoup.parse(get(searchWithGenresUrl(query, page, filter)))
+            return@withContext doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search?title=$q&page=$page"))
+        doc.select("p.manga-list-4-item-title > a[href]").mapNotNull(::parseCard)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

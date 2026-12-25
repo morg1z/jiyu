@@ -104,29 +104,25 @@ class FlameComicsSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // Cely katalog uz je v jedne JSON odpovedi (allSeries) - razeni Popularni/
-            // Nejnovejsi jde udelat klientsky bez dalsiho pozadavku pres "popularityRank"
-            // (1 = nejpopularnejsi) a "last_edit" (unix cas posledni upravy kapitoly),
-            // oboje pole overena zive v datech, davaji viditelne odlisne poradi.
-            val all = allSeries().filter { matchesGenres(it, filter.genres) }
-            val sorted = if (filter.sortBy == "latest") {
-                all.sortedByDescending { it.optLong("last_edit", 0L) }
-            } else {
-                all.sortedBy { s -> s.optInt("popularityRank", -1).let { if (it < 0) Int.MAX_VALUE else it } }
-            }
-            val from = (page - 1) * pageSize
-            if (from >= sorted.size) emptyList() else sorted.subList(from, minOf(from + pageSize, sorted.size)).mapNotNull(::seriesToManga)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Cely katalog uz je v jedne JSON odpovedi (allSeries) - razeni Popularni/
+        // Nejnovejsi jde udelat klientsky bez dalsiho pozadavku pres "popularityRank"
+        // (1 = nejpopularnejsi) a "last_edit" (unix cas posledni upravy kapitoly),
+        // oboje pole overena zive v datech, davaji viditelne odlisne poradi.
+        val all = allSeries().filter { matchesGenres(it, filter.genres) }
+        val sorted = if (filter.sortBy == "latest") {
+            all.sortedByDescending { it.optLong("last_edit", 0L) }
+        } else {
+            all.sortedBy { s -> s.optInt("popularityRank", -1).let { if (it < 0) Int.MAX_VALUE else it } }
+        }
+        val from = (page - 1) * pageSize
+        if (from >= sorted.size) emptyList() else sorted.subList(from, minOf(from + pageSize, sorted.size)).mapNotNull(::seriesToManga)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val q = query.trim().lowercase()
-            val matches = allSeries().filter { it.optString("title").lowercase().contains(q) && matchesGenres(it, filter.genres) }
-            val from = (page - 1) * pageSize
-            if (from >= matches.size) emptyList() else matches.subList(from, minOf(from + pageSize, matches.size)).mapNotNull(::seriesToManga)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = query.trim().lowercase()
+        val matches = allSeries().filter { it.optString("title").lowercase().contains(q) && matchesGenres(it, filter.genres) }
+        val from = (page - 1) * pageSize
+        if (from >= matches.size) emptyList() else matches.subList(from, minOf(from + pageSize, matches.size)).mapNotNull(::seriesToManga)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

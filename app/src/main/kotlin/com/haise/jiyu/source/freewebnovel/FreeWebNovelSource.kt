@@ -113,29 +113,25 @@ open class FreeWebNovelEngine(
     private fun genreUrl(slug: String, page: Int) = paged("genre/$slug", page)
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // Genre archiv nema vlastni razeni (jen jeden zanr na pozadavek, podobne
-            // jako u Madara genre archivu) - pri vybranem tagu se filter.sortBy ignoruje.
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            val path = if (filter.sortBy == "latest") latestPath else popularPath
-            parseListing(Jsoup.parse(get(paged(path, page))))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Genre archiv nema vlastni razeni (jen jeden zanr na pozadavek, podobne
+        // jako u Madara genre archivu) - pri vybranem tagu se filter.sortBy ignoruje.
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        val path = if (filter.sortBy == "latest") latestPath else popularPath
+        parseListing(Jsoup.parse(get(paged(path, page))))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            if (!searchSupported) return@withContext emptyList()
-            // "/search?searchkey=" je JS-only shell (vysledky se dokresluji az
-            // za behu) - server-rendered vysledky se stejnym "div.li" markupem
-            // vraci az advanced search GET "/search-adv?keyword=&apply=1".
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseListing(Jsoup.parse(get("$base/search-adv?keyword=$q&apply=1")))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        if (!searchSupported) return@withContext emptyList()
+        // "/search?searchkey=" je JS-only shell (vysledky se dokresluji az
+        // za behu) - server-rendered vysledky se stejnym "div.li" markupem
+        // vraci az advanced search GET "/search-adv?keyword=&apply=1".
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseListing(Jsoup.parse(get("$base/search-adv?keyword=$q&apply=1")))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

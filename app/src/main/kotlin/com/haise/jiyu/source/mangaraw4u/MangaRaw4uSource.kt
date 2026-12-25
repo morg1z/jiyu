@@ -108,13 +108,11 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // /search?sort= ma stejnou strukturu karet jako uvodni strana, ale na rozdil
-            // od ni umi radit i podle "-updated_at" (Nejnovejsi) - overeno zivě, jina data
-            // nez u "-views" (Popularni).
-            val doc = Jsoup.parse(get(searchUrl(filter, page)))
-            parseResultCards(doc)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // /search?sort= ma stejnou strukturu karet jako uvodni strana, ale na rozdil
+        // od ni umi radit i podle "-updated_at" (Nejnovejsi) - overeno zivě, jina data
+        // nez u "-views" (Popularni).
+        val doc = Jsoup.parse(get(searchUrl(filter, page)))
+        parseResultCards(doc)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -124,25 +122,21 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
             // Genrovy archiv nema samostatny JSON endpoint - pouzivame stejnou HTML
             // /search stranku jako getPopular, jen navic s parametrem genre a volitelnym
             // filter[name] pro dotaz (overeno zive: kombinace genre+filter[name] funguje).
-            try {
-                val doc = Jsoup.parse(get(searchUrl(filter, null, query)))
-                return@withContext parseResultCards(doc)
-            } catch (e: Exception) { e.rethrowIfControl(); return@withContext emptyList() }
+            val doc = Jsoup.parse(get(searchUrl(filter, null, query)))
+            return@withContext parseResultCards(doc)
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val json = JSONObject(get("$base/api/search?q=$q"))
-            val results = json.optJSONArray("results") ?: return@withContext emptyList()
-            (0 until results.length()).mapNotNull { i ->
-                val m = results.optJSONObject(i) ?: return@mapNotNull null
-                val slug = m.optString("slug").ifBlank { return@mapNotNull null }
-                SManga(
-                    sourceId = id, url = "/manga/$slug", title = m.optString("name"),
-                    coverUrl = m.optString("cover_full_url").takeIf { it.isNotBlank() },
-                    contentType = "MANGA",
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = JSONObject(get("$base/api/search?q=$q"))
+        val results = json.optJSONArray("results") ?: return@withContext emptyList()
+        (0 until results.length()).mapNotNull { i ->
+            val m = results.optJSONObject(i) ?: return@mapNotNull null
+            val slug = m.optString("slug").ifBlank { return@mapNotNull null }
+            SManga(
+                sourceId = id, url = "/manga/$slug", title = m.optString("name"),
+                coverUrl = m.optString("cover_full_url").takeIf { it.isNotBlank() },
+                contentType = "MANGA",
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

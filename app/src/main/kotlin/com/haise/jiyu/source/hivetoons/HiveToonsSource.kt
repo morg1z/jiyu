@@ -184,28 +184,24 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (hasExtraFilters(filter)) return@withContext queryList(page, filter)
         filter.genres.firstOrNull()?.let { return@withContext genrePosts(page, it) }
-        try {
-            if (filter.sortBy == "latest") {
-                // API razeni ignoruje - "latest" = lokalni sort podle lastChapterAddedAt.
-                val all = catalog().sortedByDescending {
-                    parseDate(it.optString("lastChapterAddedAt"))
-                }.mapNotNull(::postToSManga)
-                return@withContext all.drop((page - 1) * 24).take(24)
-            }
-            parsePosts(getJson("$apiBase/api/posts?page=$page&perPage=24"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.sortBy == "latest") {
+            // API razeni ignoruje - "latest" = lokalni sort podle lastChapterAddedAt.
+            val all = catalog().sortedByDescending {
+                parseDate(it.optString("lastChapterAddedAt"))
+            }.mapNotNull(::postToSManga)
+            return@withContext all.drop((page - 1) * 24).take(24)
+        }
+        parsePosts(getJson("$apiBase/api/posts?page=$page&perPage=24"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (hasExtraFilters(filter)) return@withContext queryList(page, filter)
         filter.genres.firstOrNull()?.let { return@withContext genrePosts(page, it) }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            catalog().filter {
-                it.optString("postTitle").contains(query, ignoreCase = true) ||
-                    it.optString("alternativeTitles").contains(query, ignoreCase = true)
-            }.mapNotNull(::postToSManga).drop((page - 1) * 24).take(24)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        catalog().filter {
+            it.optString("postTitle").contains(query, ignoreCase = true) ||
+                it.optString("alternativeTitles").contains(query, ignoreCase = true)
+        }.mapNotNull(::postToSManga).drop((page - 1) * 24).take(24)
     }
 
     // ─── detail / kapitoly / stranky ─────────────────────────────────────────

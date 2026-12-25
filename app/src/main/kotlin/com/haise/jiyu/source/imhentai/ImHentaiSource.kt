@@ -95,20 +95,18 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
         doc.select("div.thumb").mapNotNull(::parseThumb).distinctBy { it.url }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val url = if (filter.genres.isNotEmpty()) {
-                val slug = filter.genres.first()
-                if (page <= 1) "$base/category/$slug/" else "$base/category/$slug/?page=$page"
-            } else if (filter.sortBy == "latest") {
-                // Overeno zive: homepage je razena podle nejnovejsich pridanych galerii
-                // (sestupne ID), zatimco "/popular/" ma vlastni zebricek popularity - jine
-                // ID poradi uz od druhe polozky. Obe podporuji strankovani pres "?page=N".
-                if (page <= 1) "$base/" else "$base/?page=$page"
-            } else {
-                if (page <= 1) "$base/popular/" else "$base/popular/?page=$page"
-            }
-            parseList(fetchDoc(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = if (filter.genres.isNotEmpty()) {
+            val slug = filter.genres.first()
+            if (page <= 1) "$base/category/$slug/" else "$base/category/$slug/?page=$page"
+        } else if (filter.sortBy == "latest") {
+            // Overeno zive: homepage je razena podle nejnovejsich pridanych galerii
+            // (sestupne ID), zatimco "/popular/" ma vlastni zebricek popularity - jine
+            // ID poradi uz od druhe polozky. Obe podporuji strankovani pres "?page=N".
+            if (page <= 1) "$base/" else "$base/?page=$page"
+        } else {
+            if (page <= 1) "$base/popular/" else "$base/popular/?page=$page"
+        }
+        parseList(fetchDoc(url))
     }
 
     // "/search/" bere kategorie jen jako explicitni sadu 0/1 pro VSECH sest
@@ -121,11 +119,9 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val catParam = filter.genres.firstOrNull()?.let(::categoryQuery) ?: ""
-            parseList(fetchDoc("$base/search/?key=$q&page=$page$catParam"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val catParam = filter.genres.firstOrNull()?.let(::categoryQuery) ?: ""
+        parseList(fetchDoc("$base/search/?key=$q&page=$page$catParam"))
     }
 
     // Kazda <li> v ul.galleries_info ma label ve span.tags_text ("Tags:", "Artists:", ...)

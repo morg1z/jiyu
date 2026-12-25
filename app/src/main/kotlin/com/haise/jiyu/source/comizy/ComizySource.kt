@@ -120,32 +120,28 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.size == 1 && filter.status == null &&
-                filter.comicTypes.isEmpty() && filter.demographic.isEmpty()
-            ) {
-                return@withContext parseGenreArchive(filter.genres.first(), page)
-            }
-            if (hasSearchFilters(filter)) return@withContext searchList("", page, filter)
-            // Puvodni kod vzdy cetl /latest, i pro "Popularni" - web ale ma i samostatnou
-            // /popular cestu se stejnym __NEXT_DATA__ tvarem (overeno zive, jine tituly).
-            val path = if (filter.sortBy == "latest") "latest" else "popular"
-            val props = pageProps(nextData(get("$base/$path?page=$page")) ?: return@withContext emptyList())
-            val items = props.getJSONArray("items")
-            (0 until items.length()).map { itemToManga(items.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.size == 1 && filter.status == null &&
+            filter.comicTypes.isEmpty() && filter.demographic.isEmpty()
+        ) {
+            return@withContext parseGenreArchive(filter.genres.first(), page)
+        }
+        if (hasSearchFilters(filter)) return@withContext searchList("", page, filter)
+        // Puvodni kod vzdy cetl /latest, i pro "Popularni" - web ale ma i samostatnou
+        // /popular cestu se stejnym __NEXT_DATA__ tvarem (overeno zive, jine tituly).
+        val path = if (filter.sortBy == "latest") "latest" else "popular"
+        val props = pageProps(nextData(get("$base/$path?page=$page")) ?: return@withContext emptyList())
+        val items = props.getJSONArray("items")
+        (0 until items.length()).map { itemToManga(items.getJSONObject(it)) }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (hasSearchFilters(filter)) {
-                return@withContext searchList(query, page, filter)
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            val props = pageProps(nextData(get("$base/search?q=$q&page=$page")) ?: return@withContext emptyList())
-            val items = props.getJSONArray("ssrItems")
-            (0 until items.length()).map { itemToManga(items.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (hasSearchFilters(filter)) {
+            return@withContext searchList(query, page, filter)
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val props = pageProps(nextData(get("$base/search?q=$q&page=$page")) ?: return@withContext emptyList())
+        val items = props.getJSONArray("ssrItems")
+        (0 until items.length()).map { itemToManga(items.getJSONObject(it)) }
     }
 
     // ─── Filtrování podle žánru ────────────────────────────────────────────────

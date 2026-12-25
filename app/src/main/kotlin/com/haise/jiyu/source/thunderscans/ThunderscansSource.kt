@@ -119,22 +119,18 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
         // Archivni "/comics/page/N/" web ignoruje - vraci identickou stranku 1
         // (audit DUP, overeno zive). WP search "/page/N/?s=" naproti tomu funguje.
         if (page > 1) return@withContext emptyList()
-        try {
-            val url = archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty() || filter.status != null || filter.comicTypes.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseList(get(archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty() || filter.status != null || filter.comicTypes.isNotEmpty()) {
+            if (page > 1) return@withContext emptyList()
+            return@withContext parseList(get(archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
+        parseList(get(url))
     }
 
     /** Info karty ("Type", "Status", "Author") maji tvar: <div class="imptdt"><h1>Label</h1> <i>Hodnota</i></div>. */

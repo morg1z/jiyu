@@ -118,24 +118,20 @@ class EzmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     )
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val genre = filter.genres.firstOrNull()
-            val sort = if (filter.sortBy == "popular") "&sort=popular" else ""
-            val genreParam = if (genre != null) "&genre=${URLEncoder.encode(genre, "UTF-8")}" else ""
-            val statusParam = statusValues[filter.status]?.let { "&status=$it" }.orEmpty()
-            parseListJson(get("$api/v1/series?page=$page$sort$genreParam$statusParam"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val genre = filter.genres.firstOrNull()
+        val sort = if (filter.sortBy == "popular") "&sort=popular" else ""
+        val genreParam = if (genre != null) "&genre=${URLEncoder.encode(genre, "UTF-8")}" else ""
+        val statusParam = statusValues[filter.status]?.let { "&status=$it" }.orEmpty()
+        parseListJson(get("$api/v1/series?page=$page$sort$genreParam$statusParam"))
     }
 
     // "/v1/series/search" nepodporuje "genre" parametr (400) - pri fulltextovem
     // hledani se proto zanrovy filtr ignoruje, stejne jako radici parametr.
     // Status se resi pres listing endpoint (ten ho umi).
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (query.isBlank() || filter.status != null) return@withContext getPopular(page, filter)
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseListJson(get("$api/v1/series/search?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (query.isBlank() || filter.status != null) return@withContext getPopular(page, filter)
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseListJson(get("$api/v1/series/search?q=$q&page=$page"))
     }
 
     private fun slugFromMangaUrl(mangaUrl: String): String = mangaUrl.removePrefix("/series/")

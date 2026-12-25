@@ -120,22 +120,18 @@ open class NovelCoolEngine(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            val url = filter.genres.firstOrNull()?.let { genreUrl(it) }
-                ?: "$base/category/${if (filter.sortBy == "latest") "latest" else "popular"}.html"
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = filter.genres.firstOrNull()?.let { genreUrl(it) }
+            ?: "$base/category/${if (filter.sortBy == "latest") "latest" else "popular"}.html"
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseList(get(genreUrl(filter.genres.first())))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/search/?keywords=$q"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseList(get(genreUrl(filter.genres.first())))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/search/?keywords=$q"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

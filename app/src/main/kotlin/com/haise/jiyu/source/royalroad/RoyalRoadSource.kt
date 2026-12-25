@@ -130,23 +130,19 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
             filter.sortBy in setOf("title", "rating") || filter.sortAscending
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (hasSearchFilters(filter)) {
-                return@withContext parseList(get(searchUrl(filter, page)))
-            }
-            val path = if (filter.sortBy == "latest") "latest-updates" else "best-rated"
-            parseList(get("$base/fictions/$path?page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (hasSearchFilters(filter)) {
+            return@withContext parseList(get(searchUrl(filter, page)))
+        }
+        val path = if (filter.sortBy == "latest") "latest-updates" else "best-rated"
+        parseList(get("$base/fictions/$path?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (hasSearchFilters(filter)) {
-                return@withContext parseList(get(searchUrl(filter, page, query)))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/fictions/search?title=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (hasSearchFilters(filter)) {
+            return@withContext parseList(get(searchUrl(filter, page, query)))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/fictions/search?title=$q&page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

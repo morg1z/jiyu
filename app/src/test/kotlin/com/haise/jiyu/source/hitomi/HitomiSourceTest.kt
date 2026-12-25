@@ -2,6 +2,7 @@ package com.haise.jiyu.source.hitomi
 
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -10,6 +11,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -161,7 +163,7 @@ class HitomiSourceTest {
     }
 
     @Test
-    fun `server error returns empty list, not an exception`() = runTest {
+    fun `server error throws IOException instead of returning empty`() {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -169,6 +171,8 @@ class HitomiSourceTest {
         }
         server.start()
         val failingSource = HitomiSource(redirectingClient(server))
-        assertTrue(failingSource.getPopular(1).isEmpty())
+        assertThrows(java.io.IOException::class.java) {
+            runBlocking { failingSource.getPopular(1) }
+        }
     }
 }

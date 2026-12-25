@@ -124,31 +124,27 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val genre = filter.genres.firstOrNull()
-            val url = if (genre != null) {
-                genreUrl(genre, page)
-            } else {
-                comicsUrl(page, filter)
-            }
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val genre = filter.genres.firstOrNull()
+        val url = if (genre != null) {
+            genreUrl(genre, page)
+        } else {
+            comicsUrl(page, filter)
+        }
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val genre = filter.genres.firstOrNull()
-            val url = if (genre != null) {
-                genreUrl(genre, page)
-            } else if (filter.status != null || filter.comicTypes.isNotEmpty()) {
-                comicsUrl(page, filter)
-            } else {
-                if (page > 1) return@withContext emptyList()
-                val q = URLEncoder.encode(query, "UTF-8")
-                "$base/?s=$q"
-            }
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val genre = filter.genres.firstOrNull()
+        val url = if (genre != null) {
+            genreUrl(genre, page)
+        } else if (filter.status != null || filter.comicTypes.isNotEmpty()) {
+            comicsUrl(page, filter)
+        } else {
+            if (page > 1) return@withContext emptyList()
+            val q = URLEncoder.encode(query, "UTF-8")
+            "$base/?s=$q"
+        }
+        parseList(get(url))
     }
 
     /** "Label" / "Hodnota" dvojice v `div.tsinfo.bixbox div.imptdt` (Type, Status, Author, ...). */

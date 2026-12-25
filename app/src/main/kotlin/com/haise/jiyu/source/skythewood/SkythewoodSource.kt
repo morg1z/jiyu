@@ -164,17 +164,13 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page > 1) return@withContext emptyList()
-            fetchSeries()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page > 1) return@withContext emptyList()
+        fetchSeries()
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page > 1) return@withContext emptyList()
-            fetchSeries().filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page > 1) return@withContext emptyList()
+        fetchSeries().filter { it.title.contains(query, ignoreCase = true) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

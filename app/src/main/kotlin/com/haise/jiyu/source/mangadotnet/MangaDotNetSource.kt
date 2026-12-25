@@ -54,42 +54,38 @@ class MangaDotNetSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(getHtml("$base/view-all/most-tracked?page=$page"))
-            doc.select("a.group[href^=/manga/]").mapNotNull { el ->
-                val href = el.attr("href").ifBlank { return@mapNotNull null }
-                val title = el.select("div.line-clamp-2").lastOrNull()?.text()?.trim()
-                    ?.ifBlank { null } ?: return@mapNotNull null
-                SManga(
-                    sourceId = id,
-                    url = href,
-                    title = title,
-                    coverUrl = absCover(el.selectFirst("img")?.attr("src")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(getHtml("$base/view-all/most-tracked?page=$page"))
+        doc.select("a.group[href^=/manga/]").mapNotNull { el ->
+            val href = el.attr("href").ifBlank { return@mapNotNull null }
+            val title = el.select("div.line-clamp-2").lastOrNull()?.text()?.trim()
+                ?.ifBlank { null } ?: return@mapNotNull null
+            SManga(
+                sourceId = id,
+                url = href,
+                title = title,
+                coverUrl = absCover(el.selectFirst("img")?.attr("src")),
+            )
+        }
     }
 
     // Vyhledavani bezi pres /api/search?q=..., ktere vraci primo cely
     // manga_list vcetne popisu/zanru - stranky (page) API nepodporuje.
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val json = getJsonObject("$base/api/search?q=$q")
-            val arr = json.optJSONArray("manga_list") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { i ->
-                val m = arr.getJSONObject(i)
-                val mangaId = m.optInt("id", -1).takeIf { it > 0 } ?: return@mapNotNull null
-                val title = m.optString("title").ifBlank { return@mapNotNull null }
-                SManga(
-                    sourceId = id,
-                    url = "/manga/$mangaId",
-                    title = title,
-                    coverUrl = absCover(m.optString("photo")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = getJsonObject("$base/api/search?q=$q")
+        val arr = json.optJSONArray("manga_list") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { i ->
+            val m = arr.getJSONObject(i)
+            val mangaId = m.optInt("id", -1).takeIf { it > 0 } ?: return@mapNotNull null
+            val title = m.optString("title").ifBlank { return@mapNotNull null }
+            SManga(
+                sourceId = id,
+                url = "/manga/$mangaId",
+                title = title,
+                coverUrl = absCover(m.optString("photo")),
+            )
+        }
     }
 
     private fun parseStringArray(raw: String?): List<String> {

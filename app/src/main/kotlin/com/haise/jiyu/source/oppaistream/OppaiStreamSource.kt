@@ -120,24 +120,18 @@ class OppaiStreamSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
-            try {
-                parseCardListing(fetchDocument(genreSearchUrl("", page, filter.genres, orderFor(filter), filter.status)))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseCardListing(fetchDocument(genreSearchUrl("", page, filter.genres, orderFor(filter), filter.status)))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty() || filter.status != null) {
-                return@withContext try {
-                    parseCardListing(fetchDocument(genreSearchUrl(query.trim(), page, filter.genres, "", filter.status)))
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                return@withContext parseCardListing(fetchDocument(genreSearchUrl(query.trim(), page, filter.genres, "", filter.status)))
             }
             if (query.isBlank()) return@withContext getPopular(page, filter)
             if (page > 1) return@withContext emptyList()
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseCardListing(fetchDocument("$base/api-search.php?text=$q"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseCardListing(fetchDocument("$base/api-search.php?text=$q"))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

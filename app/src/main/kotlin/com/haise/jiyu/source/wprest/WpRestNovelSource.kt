@@ -256,13 +256,11 @@ class WpRestNovelSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { fetchCategories(categoriesUrl(page, filter)) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        fetchCategories(categoriesUrl(page, filter))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { fetchCategories(categoriesUrl(page, filter, query)) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        fetchCategories(categoriesUrl(page, filter, query))
     }
 
     /** Slug kategorie z veřejného linku (poslední segment cesty). */

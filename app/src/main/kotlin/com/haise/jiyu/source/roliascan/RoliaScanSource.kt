@@ -131,19 +131,15 @@ class RoliaScanSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val sort = if (filter.sortBy == "latest") "post_desc" else "popular_desc"
-            val genre = filter.genres.firstOrNull()
-            parseListJson(loadApi(page, "", genre, sort))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val sort = if (filter.sortBy == "latest") "post_desc" else "popular_desc"
+        val genre = filter.genres.firstOrNull()
+        parseListJson(loadApi(page, "", genre, sort))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val genre = filter.genres.firstOrNull()
-            val sort = if (filter.sortBy == "latest") "post_desc" else "popular_desc"
-            parseListJson(loadApi(page, query.trim(), genre, sort))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val genre = filter.genres.firstOrNull()
+        val sort = if (filter.sortBy == "latest") "post_desc" else "popular_desc"
+        parseListJson(loadApi(page, query.trim(), genre, sort))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

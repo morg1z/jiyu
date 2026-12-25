@@ -104,17 +104,13 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
         // "?page=N" web ignoruje - stranka 2 vraci stejne tituly jako stranka 1
         // (audit DUP, overeno zive pro sort=popular i sort=latest).
         if (page > 1) return@withContext emptyList()
-        try {
-            parseList(get(mangaUrl(filter, page)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(mangaUrl(filter, page)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
-        try {
-            if (query.isBlank()) return@withContext getPopular(page, filter)
-            parseList(get(mangaUrl(filter, page, query)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (query.isBlank()) return@withContext getPopular(page, filter)
+        parseList(get(mangaUrl(filter, page, query)))
     }
 
     private fun statValue(doc: Document, label: String): String? =

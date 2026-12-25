@@ -83,28 +83,22 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val doc = Jsoup.parse(get("$base/l/${filter.genres.first()}?page=$page"))
-                doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get("$base/l/${filter.genres.first()}?page=$page"))
+            return@withContext doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
         }
         // "last_update" overeno zive - jiny poradek nez "views". Ostatni vyzkousene
         // nazvy ("latest"/"update"/"new") web nerozezna a tise spadne na stejny
         // (abecedni odzadu) fallback jako neplatna hodnota - jen "last_update" funguje.
         val sort = if (filter.sortBy == "latest") "last_update" else "views"
-        try {
-            val doc = Jsoup.parse(get("$base/manga-list.html?listType=pagination&page=$page&sort=$sort&sort_type=DESC"))
-            doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base/manga-list.html?listType=pagination&page=$page&sort=$sort&sort_type=DESC"))
+        doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/manga-list.html?name=$q&page=$page"))
-            doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/manga-list.html?name=$q&page=$page"))
+        doc.select("div.thumb-item-flow").mapNotNull(::parseCard)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

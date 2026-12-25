@@ -115,14 +115,12 @@ class MangaCherriSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { parseList(parseDoc(listingUrl(page, filter))) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(parseDoc(listingUrl(page, filter)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try { parseList(parseDoc(listingUrl(page, filter, query))) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(parseDoc(listingUrl(page, filter, query)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

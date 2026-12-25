@@ -52,21 +52,19 @@ class DankeMoeSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            val pageHtml = get("$base/")
-            cardHtmlRe.findAll(pageHtml).mapNotNull { m ->
-                val card = Jsoup.parse(m.groupValues[1])
-                val a = card.selectFirst("a[href^=/read/manga/]") ?: return@mapNotNull null
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val img = card.selectFirst("img")
-                val title = img?.attr("alt")?.trim()?.removePrefix("Cover for ")
-                    ?: a.text().trim()
-                if (title.isBlank()) return@mapNotNull null
-                val cover = img?.attr("data-src")?.trim()?.takeIf { it.isNotBlank() }
-                    ?.let { resolveSourceUrl(base, it) }
-                SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "MANGA")
-            }.distinctBy { it.url }.toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val pageHtml = get("$base/")
+        cardHtmlRe.findAll(pageHtml).mapNotNull { m ->
+            val card = Jsoup.parse(m.groupValues[1])
+            val a = card.selectFirst("a[href^=/read/manga/]") ?: return@mapNotNull null
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val img = card.selectFirst("img")
+            val title = img?.attr("alt")?.trim()?.removePrefix("Cover for ")
+                ?: a.text().trim()
+            if (title.isBlank()) return@mapNotNull null
+            val cover = img?.attr("data-src")?.trim()?.takeIf { it.isNotBlank() }
+                ?.let { resolveSourceUrl(base, it) }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "MANGA")
+        }.distinctBy { it.url }.toList()
     }
 
     // Web nema funkcni server-side hledani (?search= je ticha no-op), ale homepage

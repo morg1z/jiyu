@@ -44,26 +44,22 @@ class JapscanSource @Inject constructor(private val client: OkHttpClient) : Mang
     ).execute().use { it.bodyOrThrow(url) }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            Jsoup.parse(get("$base/mangas/$page/")).select(".d-flex.flex-column a.text-dark").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                SManga(sourceId = id, url = href,
-                    title    = a.text().trim().ifBlank { return@mapNotNull null },
-                    coverUrl = a.selectFirst("img")?.attr("src"))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        Jsoup.parse(get("$base/mangas/$page/")).select(".d-flex.flex-column a.text-dark").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            SManga(sourceId = id, url = href,
+                title    = a.text().trim().ifBlank { return@mapNotNull null },
+                coverUrl = a.selectFirst("img")?.attr("src"))
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get("$base/search/"))
-            // Japscan search is JS-driven; fallback to popular
-            doc.select(".card .card-body a").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                SManga(sourceId = id, url = href, title = a.text().trim(), coverUrl = null)
-            }.filter { it.title.contains(query, ignoreCase = true) }
-                .ifEmpty { getPopular(page, filter) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base/search/"))
+        // Japscan search is JS-driven; fallback to popular
+        doc.select(".card .card-body a").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            SManga(sourceId = id, url = href, title = a.text().trim(), coverUrl = null)
+        }.filter { it.title.contains(query, ignoreCase = true) }
+            .ifEmpty { getPopular(page, filter) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -340,12 +336,9 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseMediaList(Jsoup.parse(get(filterListUrl(filter.genres.first(), page)))) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseMediaList(Jsoup.parse(get(filterListUrl(filter.genres.first(), page))))
         }
-        try {
-            parseMediaList(Jsoup.parse(get("$base/manga-list?page=$page&sort=views")))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseMediaList(Jsoup.parse(get("$base/manga-list?page=$page&sort=views")))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -353,25 +346,22 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
         // dotaz zaroven - stejne jako u Madary tak pri vybranem zanru filtr
         // vyhrava a textovy dotaz se ignoruje.
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseMediaList(Jsoup.parse(get(filterListUrl(filter.genres.first(), page)))) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseMediaList(Jsoup.parse(get(filterListUrl(filter.genres.first(), page))))
         }
         // Web nema server-side fulltext stranku - "/?s=" vraci jen layout bez
         // vysledku (audit 2026-10). Existuje ale JSON autocomplete endpoint
         // "/search?query=X" -> {"suggestions":[{"value":nazev,"data":slug}]}
         // (jQuery autocomplete plugin, overeno zive).
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val json = org.json.JSONObject(get("$base/search?query=$q"))
-            val suggestions = json.optJSONArray("suggestions") ?: return@withContext emptyList()
-            (0 until suggestions.length()).mapNotNull { i ->
-                val s = suggestions.getJSONObject(i)
-                val slug = s.optString("data").ifBlank { null } ?: return@mapNotNull null
-                val title = s.optString("value").ifBlank { null } ?: return@mapNotNull null
-                SManga(sourceId = id, url = "$base/$slug", title = title, coverUrl = null)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val json = org.json.JSONObject(get("$base/search?query=$q"))
+        val suggestions = json.optJSONArray("suggestions") ?: return@withContext emptyList()
+        (0 until suggestions.length()).mapNotNull { i ->
+            val s = suggestions.getJSONObject(i)
+            val slug = s.optString("data").ifBlank { null } ?: return@mapNotNull null
+            val title = s.optString("value").ifBlank { null } ?: return@mapNotNull null
+            SManga(sourceId = id, url = "$base/$slug", title = title, coverUrl = null)
+        }
     }
 
     private fun parseMediaList(doc: org.jsoup.nodes.Document): List<SManga> =
@@ -406,7 +396,7 @@ class ScanVFSource @Inject constructor(private val client: OkHttpClient) : Manga
             }.distinctBy { it.id }
             tagListCache.put(tags)
             tags
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
     // Radi vzdy podle zhlednuti (sestupne) - stejna vychozi logika, jakou uz getPopular

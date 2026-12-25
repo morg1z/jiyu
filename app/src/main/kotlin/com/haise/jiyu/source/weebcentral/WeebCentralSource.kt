@@ -132,12 +132,12 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
         // Pozor: "Latest" samotne (bez "Updates") vraci 307 presmerovani na chybovou
         // stranku - API prijima jen presne tenhle text.
         val sort = sortValues[filter.sortBy] ?: "Popularity"
-        try { parseList(get(searchData("", page, sort, filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(searchData("", page, sort, filter)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try { parseList(get(searchData(query, page, "Best Match", filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(searchData(query, page, "Best Match", filter)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

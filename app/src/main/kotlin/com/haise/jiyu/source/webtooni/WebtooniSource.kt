@@ -89,41 +89,37 @@ class WebtooniSource @Inject constructor(private val client: OkHttpClient) : Man
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (page > 1) return@withContext emptyList()
-            try {
-                if (filter.genres.isNotEmpty()) {
-                    return@withContext parseCardList(parseDocument("$base/en/genres/${filter.genres.first()}"))
-                }
-                // /en/new ma stejnou strukturu karet jako /en/ranking, jen jinak razenou
-                // (overeno zive - odlisna prvni polozka) - pro "Nejnovejsi" tab.
-                val path = if (filter.sortBy == "latest") "/en/new" else "/en/ranking"
-                parseCardList(parseDocument("$base$path"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            if (filter.genres.isNotEmpty()) {
+                return@withContext parseCardList(parseDocument("$base/en/genres/${filter.genres.first()}"))
+            }
+            // /en/new ma stejnou strukturu karet jako /en/ranking, jen jinak razenou
+            // (overeno zive - odlisna prvni polozka) - pro "Nejnovejsi" tab.
+            val path = if (filter.sortBy == "latest") "/en/new" else "/en/ranking"
+            parseCardList(parseDocument("$base$path"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (page > 1) return@withContext emptyList()
             if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query, "UTF-8")
-                val json = JSONArray(get("$base/api/complete-search?keyword=$q"))
-                (0 until json.length()).mapNotNull { i ->
-                    val o = json.optJSONObject(i) ?: return@mapNotNull null
-                    val url = o.optString("linkComic").ifBlank { return@mapNotNull null }
-                    val title = o.optString("title").ifBlank { return@mapNotNull null }
-                    val cover = o.optString("thumb").takeIf { it.isNotBlank() }?.let { "https://hcgcontent.com$it" }
-                        ?: o.optString("raw_thumb").takeIf { it.isNotBlank() }
-                    val description = o.optString("description").takeIf { it.isNotBlank() }
-                    val author = o.optString("writer").takeIf { it.isNotBlank() }
-                    val genres = o.optJSONArray("category")?.let { arr ->
-                        (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
-                    } ?: emptyList()
-                    SManga(
-                        sourceId = id, url = url, title = title, coverUrl = cover,
-                        description = description, author = author, genres = genres, contentType = "MANHWA",
-                    )
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query, "UTF-8")
+            val json = JSONArray(get("$base/api/complete-search?keyword=$q"))
+            (0 until json.length()).mapNotNull { i ->
+                val o = json.optJSONObject(i) ?: return@mapNotNull null
+                val url = o.optString("linkComic").ifBlank { return@mapNotNull null }
+                val title = o.optString("title").ifBlank { return@mapNotNull null }
+                val cover = o.optString("thumb").takeIf { it.isNotBlank() }?.let { "https://hcgcontent.com$it" }
+                    ?: o.optString("raw_thumb").takeIf { it.isNotBlank() }
+                val description = o.optString("description").takeIf { it.isNotBlank() }
+                val author = o.optString("writer").takeIf { it.isNotBlank() }
+                val genres = o.optJSONArray("category")?.let { arr ->
+                    (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }
+                } ?: emptyList()
+                SManga(
+                    sourceId = id, url = url, title = title, coverUrl = cover,
+                    description = description, author = author, genres = genres, contentType = "MANHWA",
+                )
+            }
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga =

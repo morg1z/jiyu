@@ -174,29 +174,25 @@ class MeowingToonsSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (detectGen() == TemplateGen.LEGACY) {
-                // legacy katalog je cely na jedne strance, bez strankovani (overeno zive)
-                if (page > 1) return@withContext emptyList()
-                val path = if (filter.sortBy == "latest") "$root/latest/" else "$root/library/"
-                return@withContext parseLegacyLibrary(get(path))
-            }
-            fetchListingCards("$root/recently-updated?page=$page")
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (detectGen() == TemplateGen.LEGACY) {
+            // legacy katalog je cely na jedne strance, bez strankovani (overeno zive)
+            if (page > 1) return@withContext emptyList()
+            val path = if (filter.sortBy == "latest") "$root/latest/" else "$root/library/"
+            return@withContext parseLegacyLibrary(get(path))
+        }
+        fetchListingCards("$root/recently-updated?page=$page")
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList() // search nema strankovani (overeno)
-        try {
-            if (detectGen() == TemplateGen.LEGACY) {
-                // legacy webovy "search" ve skutecnosti nefiltruje (overeno zive na
-                // puvodni template) - katalog je maly, hledame klientsky
-                return@withContext parseLegacyLibrary(get("$root/library/"))
-                    .filter { it.title.contains(query, ignoreCase = true) }
-            }
-            parseSearchResults(get("$root/?q=" + java.net.URLEncoder.encode(query, "UTF-8")))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (detectGen() == TemplateGen.LEGACY) {
+            // legacy webovy "search" ve skutecnosti nefiltruje (overeno zive na
+            // puvodni template) - katalog je maly, hledame klientsky
+            return@withContext parseLegacyLibrary(get("$root/library/"))
+                .filter { it.title.contains(query, ignoreCase = true) }
+        }
+        parseSearchResults(get("$root/?q=" + java.net.URLEncoder.encode(query, "UTF-8")))
     }
 
     // ---------- detail ----------

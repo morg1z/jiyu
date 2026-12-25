@@ -90,23 +90,21 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try { parseList(get("$base/genre/$genre?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get("$base/genre/$genre?page=$page"))
         }
         // /popular a /new-manga jsou samostatne cesty, ne query parametr - overeno zivě,
         // vraci prokazatelne jine tituly.
         val path = if (filter.sortBy == "latest") "new-manga" else "popular"
-        try { parseList(get("$base/$path?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/$path?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try { parseList(get("$base/genre/$genre?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get("$base/genre/$genre?page=$page"))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/search?s=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/search?s=$q&page=$page"))
     }
 
     private fun lineContent(doc: Document, label: String): String? =

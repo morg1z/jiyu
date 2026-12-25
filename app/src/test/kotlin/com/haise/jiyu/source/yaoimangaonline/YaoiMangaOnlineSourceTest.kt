@@ -205,7 +205,7 @@ class YaoiMangaOnlineSourceTest {
     }
 
     @Test
-    fun `malformed json leaves listing empty but propagates tag parse error`() = runTest {
+    fun `malformed json propagates parse error for both listing and tags`() {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -213,9 +213,10 @@ class YaoiMangaOnlineSourceTest {
         }
         server.start()
         val emptySource = YaoiMangaOnlineSource(redirectingClient(server))
-        assertTrue(emptySource.getPopular(1).isEmpty())
-        // JIYU-63: rozbitý JSON znamená CHYBU, ne absenci tagů - tiché emptyList
-        // by v pickru vypadalo jako "zdroj tagy nemá". Viz doktrínu v SourceExceptions.kt.
+        // SRC-06 / JIYU-63: rozbitý JSON znamená CHYBU, ne prázdný katalog ani absenci tagů.
+        assertThrows(org.json.JSONException::class.java) {
+            runBlocking { emptySource.getPopular(1) }
+        }
         assertThrows(org.json.JSONException::class.java) {
             runBlocking { emptySource.getAvailableTags() }
         }

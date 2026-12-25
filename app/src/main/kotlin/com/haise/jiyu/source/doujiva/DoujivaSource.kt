@@ -87,15 +87,13 @@ class DoujivaSource @Inject constructor(
         withContext(Dispatchers.IO) {
             val genre = filter.genres.firstOrNull()
             if (genre != null) {
-                return@withContext try { parseGalleryList(fetchDocument("$base/tag/$genre?page=$page")) }
-                catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                return@withContext parseGalleryList(fetchDocument("$base/tag/$genre?page=$page"))
             }
             // Bez parametru web řadí od nejnovějšího nahrání - "Populární" tab proto
             // potřebuje explicitní "?sort=popular-all" (ověřeno živě, jinak vrací úplně
             // jinou sadu titulů než skutečně populární výběr).
             val sort = if (filter.sortBy == "popular") "&sort=popular-all" else ""
-            try { parseGalleryList(fetchDocument("$base/?page=$page$sort")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseGalleryList(fetchDocument("$base/?page=$page$sort"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
@@ -105,10 +103,8 @@ class DoujivaSource @Inject constructor(
             // sadu jako bez toho druheho parametru), takze stejne jako MadaraSource
             // (Vzor B) ma zvoleny zanr prednost pred textovym dotazem.
             if (filter.genres.isNotEmpty() || query.isBlank()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

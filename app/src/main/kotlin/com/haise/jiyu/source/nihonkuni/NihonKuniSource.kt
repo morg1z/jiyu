@@ -86,21 +86,19 @@ class NihonKuniSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try { parseList(get("$base/manga-list-genre-$genre.html?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get("$base/manga-list-genre-$genre.html?page=$page"))
         }
         val sort = if (filter.sortBy == "latest") "last_update" else "views"
-        try { parseList(get("$base/manga-list.html?sort=$sort&page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/manga-list.html?sort=$sort&page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try { parseList(get("$base/manga-list-genre-$genre.html?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get("$base/manga-list-genre-$genre.html?page=$page"))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/manga-list.html?name=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/manga-list.html?name=$q&page=$page"))
     }
 
     private fun fieldValue(doc: org.jsoup.nodes.Document, label: String) =

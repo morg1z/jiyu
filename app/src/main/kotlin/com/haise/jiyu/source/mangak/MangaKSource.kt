@@ -88,29 +88,25 @@ class MangaKSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                val items = pageProps(get("$base/genres/${filter.genres.first()}?page=$page")).optJSONArray("items")
-                    ?: return@withContext emptyList()
-                return@withContext (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
-            }
-            // "/latest" je samostatna Next.js route s jinym klicem v pageProps ("items",
-            // ne "initialItems") - overeno zive, vraci odlisne tituly nez /ranking.
-            val (url, key) = if (filter.sortBy == "latest") "$base/latest?page=$page" to "items"
-                              else "$base/ranking?page=$page" to "initialItems"
-            val items = pageProps(get(url)).optJSONArray(key) ?: return@withContext emptyList()
-            (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            val items = pageProps(get("$base/genres/${filter.genres.first()}?page=$page")).optJSONArray("items")
+                ?: return@withContext emptyList()
+            return@withContext (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
+        }
+        // "/latest" je samostatna Next.js route s jinym klicem v pageProps ("items",
+        // ne "initialItems") - overeno zive, vraci odlisne tituly nez /ranking.
+        val (url, key) = if (filter.sortBy == "latest") "$base/latest?page=$page" to "items"
+                          else "$base/ranking?page=$page" to "initialItems"
+        val items = pageProps(get(url)).optJSONArray(key) ?: return@withContext emptyList()
+        (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val items = pageProps(get("$base/search?q=$q&page=$page")).optJSONArray("ssrItems") ?: return@withContext emptyList()
-            (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val items = pageProps(get("$base/search?q=$q&page=$page")).optJSONArray("ssrItems") ?: return@withContext emptyList()
+        (0 until items.length()).map { itemToSManga(items.getJSONObject(it)) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

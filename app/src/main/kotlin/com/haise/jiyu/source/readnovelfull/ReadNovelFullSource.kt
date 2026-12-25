@@ -74,18 +74,15 @@ class ReadNovelFullSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { parseListing(Jsoup.parse(get(listUrl(page, filter)))) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(Jsoup.parse(get(listUrl(page, filter))))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(listUrl(page, filter))))
-            }
-            val url = "$root/novel-list/search?keyword=${URLEncoder.encode(query, "UTF-8")}&page=$page"
-            parseListing(Jsoup.parse(get(url)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(listUrl(page, filter))))
+        }
+        val url = "$root/novel-list/search?keyword=${URLEncoder.encode(query, "UTF-8")}&page=$page"
+        parseListing(Jsoup.parse(get(url)))
     }
 
     private val tagListCache = TagListCache()

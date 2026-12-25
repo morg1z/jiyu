@@ -82,10 +82,8 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
         // zanru neni podporovana).
         if (filter.genres.isNotEmpty()) {
             if (page > 1) return@withContext emptyList()
-            return@withContext try {
-                val doc = Jsoup.parse(get("$base/genre/${filter.genres.first()}"))
-                doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get("$base/genre/${filter.genres.first()}"))
+            return@withContext doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
         }
         if (page > 1) return@withContext emptyList()
         // Homepage mixala dohromady VSECHNY sekce (Editors' Choices, Recent Updated,
@@ -93,20 +91,16 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
         // tak vzdy vratilo uplne stejna data jako "Popularni". Vlastni /category/ stranky
         // maji presne tohle rozliseni (a na rozdil od homepage skutecne strankuji).
         val path = if (filter.sortBy == "latest") "/category/recent" else "/category/editor-pick"
-        try {
-            val doc = Jsoup.parse(get("$base$path"))
-            doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base$path"))
+        doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search?q=$q"))
-            doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search?q=$q"))
+        doc.select("a[href^=/book/]:has(img)").mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

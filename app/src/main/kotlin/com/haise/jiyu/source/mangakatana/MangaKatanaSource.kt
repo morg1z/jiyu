@@ -83,22 +83,18 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
         if (page <= 1) "$base/genre/$slug" else "$base/genre/$slug/page/$page"
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
-            }
-            parseList(get("$base/latest/$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
+        }
+        parseList(get("$base/latest/$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/?search=$q&search_by=book_name&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/?search=$q&search_by=book_name&page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

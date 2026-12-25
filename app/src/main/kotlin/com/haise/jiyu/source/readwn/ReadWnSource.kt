@@ -82,29 +82,25 @@ class ReadWnSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val genre = filter.genres.firstOrNull() ?: "all"
-            parseListing(Jsoup.parse(get(listUrl(genre, page, filter))))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val genre = filter.genres.firstOrNull() ?: "all"
+        parseListing(Jsoup.parse(get(listUrl(genre, page, filter))))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(listUrl(filter.genres.first(), page, filter))))
-            }
-            // EmpireCMS search - POST form (GET /search.html?keyword= vrací jen JS shell).
-            // Odpověď redirectuje na /e/search/result/?searchid=N s výsledky (.novel-item).
-            val body = FormBody.Builder()
-                .add("show", "title").add("tempid", "1").add("tbname", "news")
-                .add("keyboard", query)
-                .build()
-            val req = Request.Builder().url("$root/e/search/index.php").post(body)
-                .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
-                .build()
-            val html = client.newCall(req).execute().use { it.bodyOrThrow("$root/e/search/index.php") }
-            parseListing(Jsoup.parse(html))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(listUrl(filter.genres.first(), page, filter))))
+        }
+        // EmpireCMS search - POST form (GET /search.html?keyword= vrací jen JS shell).
+        // Odpověď redirectuje na /e/search/result/?searchid=N s výsledky (.novel-item).
+        val body = FormBody.Builder()
+            .add("show", "title").add("tempid", "1").add("tbname", "news")
+            .add("keyboard", query)
+            .build()
+        val req = Request.Builder().url("$root/e/search/index.php").post(body)
+            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .build()
+        val html = client.newCall(req).execute().use { it.bodyOrThrow("$root/e/search/index.php") }
+        parseListing(Jsoup.parse(html))
     }
 
     private val tagListCache = TagListCache()
