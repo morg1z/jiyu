@@ -108,7 +108,7 @@ class MalRepository @Inject constructor(
         status: String,
         score: Int? = null,
         numChaptersRead: Int? = null,
-    ) = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(Dispatchers.IO) {
         try {
             authed(
                 build = { token ->
@@ -121,10 +121,10 @@ class MalRepository @Inject constructor(
                         .patch(formBuilder.build())
                         .build()
                 },
-            ) { it.isSuccessful }
-            Unit
+            ) { it.isSuccessful } ?: false
         } catch (e: Exception) {
             e.report("tracking:mal:updateMangaStatus")
+            false
         }
     }
 

@@ -160,8 +160,8 @@ class MangaUpdatesRepository @Inject constructor(
      * MangaUpdates API: PUT /v1/lists/series přidá do listu "Reading" (list_id = 0),
      * pak PUT /v1/lists/series/{seriesId}/chapters označí počet přečtených.
      */
-    suspend fun updateProgress(seriesId: Long, chaptersRead: Int) = withContext(Dispatchers.IO) {
-        val token = sessionToken() ?: return@withContext
+    suspend fun updateProgress(seriesId: Long, chaptersRead: Int): Boolean = withContext(Dispatchers.IO) {
+        val token = sessionToken() ?: return@withContext false
         val jsonType = "application/json".toMediaType()
         try {
             // Přidá do listu "Reading" (list_id = 0 = Reading list na MU)
@@ -175,7 +175,7 @@ class MangaUpdatesRepository @Inject constructor(
                 .build()
                 .let { req ->
                     httpClient.newCall(req).execute().use { resp ->
-                        if (dropSessionIfUnauthorized(resp)) return@withContext
+                        if (dropSessionIfUnauthorized(resp)) return@withContext false
                     }
                 }
 
@@ -188,11 +188,12 @@ class MangaUpdatesRepository @Inject constructor(
                 .build()
                 .let { req ->
                     httpClient.newCall(req).execute().use { resp ->
-                        dropSessionIfUnauthorized(resp)
+                        !dropSessionIfUnauthorized(resp) && resp.isSuccessful
                     }
                 }
         } catch (e: Exception) {
             e.report("tracking:mangaupdates:updateProgress")
+            false
         }
     }
 

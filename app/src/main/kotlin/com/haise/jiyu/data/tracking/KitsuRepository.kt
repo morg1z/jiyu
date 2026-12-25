@@ -128,13 +128,13 @@ class KitsuRepository @Inject constructor(
      * Uloží počet přečtených kapitol do Kitsu library entry.
      * Pokud entry ještě neexistuje, vytvoří ji. Jinak ji aktualizuje.
      */
-    suspend fun updateProgress(kitsuMangaId: String, chaptersRead: Int) = withContext(Dispatchers.IO) {
-        if (authManager.getToken() == null) return@withContext
+    suspend fun updateProgress(kitsuMangaId: String, chaptersRead: Int): Boolean = withContext(Dispatchers.IO) {
+        if (authManager.getToken() == null) return@withContext false
         try {
             val existingId = getLibraryEntryId(kitsuMangaId)
             val jsonType = "application/vnd.api+json".toMediaType()
             if (existingId == null) {
-                val userId = authManager.getUserId() ?: return@withContext
+                val userId = authManager.getUserId() ?: return@withContext false
                 val body = JSONObject().apply {
                     put("data", JSONObject().apply {
                         put("type", "libraryEntries")
@@ -157,7 +157,7 @@ class KitsuRepository @Inject constructor(
                             .post(body.toRequestBody(jsonType))
                             .build()
                     },
-                ) { it.isSuccessful }
+                ) { it.isSuccessful } ?: false
             } else {
                 val body = JSONObject().apply {
                     put("data", JSONObject().apply {
@@ -178,10 +178,11 @@ class KitsuRepository @Inject constructor(
                             .patch(body.toRequestBody(jsonType))
                             .build()
                     },
-                ) { it.isSuccessful }
+                ) { it.isSuccessful } ?: false
             }
         } catch (e: Exception) {
             e.report("tracking:kitsu:updateProgress")
+            false
         }
     }
 

@@ -8,6 +8,7 @@ import com.haise.jiyu.settings.ComickSyncMode
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.util.report
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -33,47 +34,67 @@ class TrackerSyncCoordinator @Inject constructor(
      * Nejvetsi postup odeslany behem teto session per tracker+manga. Bez nej by soubezne pushy
      * (oznacit ch10, pak ch5 - nebo dva requesty doleti v opacnem poradi) mohly na trackeru
      * SNIZIT progress: posledni dokonceny zapis vyhrava. Guard propusti jen vyssi cislo;
-     * pri selhani push zustane "odeslano" - dalsi vyssi kapitola to dorovna (audit).
+     * pri selhani se zaznam vrati zpet (viz [push]), jinak by se posledni kapitola titulu uz
+     * nikdy neodeslala - zadna vyssi, ktera by to dorovnala, neprijde (audit DATA-09).
      */
     private val lastPushed = java.util.Collections.synchronizedMap(mutableMapOf<String, Int>())
 
-    /** Vrati true, kdyz [value] je vyssi nez dosud odeslana hodnota (a tu atomicky zalozi). */
-    private fun shouldPush(key: String, value: Int): Boolean = synchronized(lastPushed) {
-        if (value > (lastPushed[key] ?: -1)) { lastPushed[key] = value; true } else false
+    /**
+     * Spustí [block], jen když je [value] vyšší než dosud odeslaná hodnota. [block] vrací, jestli tracker postup
+     * opravdu přijal - repozitáře chyby sítě a odhlášení samy polykají; neúspěch hodnotu zase uvolní.
+     */
+    private fun CoroutineScope.push(key: String, value: Int, context: String, block: suspend () -> Boolean) {
+        val previous = synchronized(lastPushed) {
+            val last = lastPushed[key]
+            if (value <= (last ?: -1)) return
+            lastPushed[key] = value
+            last
+        }
+        launch {
+            var sent = false
+            try {
+                sent = block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                e.report(context)
+            } finally {
+                if (!sent) synchronized(lastPushed) {
+                    // Mezitím mohl odejít vyšší postup - ten se nevrací.
+                    if (lastPushed[key] == value) {
+                        if (previous == null) lastPushed.remove(key) else lastPushed[key] = previous
+                    }
+                }
+            }
+        }
     }
 
     /** Odešle číslo přečtené [chapter] do všech trackerů, na které je [manga] napojená; běží souběžně. */
     suspend fun syncReadProgress(manga: MangaEntity, chapter: ChapterEntity) = coroutineScope {
-        if (shouldPush("anilist:${manga.id}", chapter.chapterNumber.toInt()))
-            launch { safely("reader:anilist:updateProgress") { aniListRepository.updateProgress(chapter.mangaId, manga.title, chapter.chapterNumber) } }
+        val number = chapter.chapterNumber.toInt()
+        push("anilist:${manga.id}", number, "reader:anilist:updateProgress") {
+            aniListRepository.updateProgress(chapter.mangaId, manga.title, chapter.chapterNumber)
+        }
         manga.malId?.let { malId ->
-            if (shouldPush("mal:$malId", chapter.chapterNumber.toInt()))
-            launch {
-                safely("reader:mal:updateMangaStatus") {
-                    malRepository.updateMangaStatus(malId = malId, status = "reading", numChaptersRead = chapter.chapterNumber.toInt())
-                }
+            push("mal:$malId", number, "reader:mal:updateMangaStatus") {
+                malRepository.updateMangaStatus(malId = malId, status = "reading", numChaptersRead = number)
             }
         }
         manga.kitsuId?.let { kitsuId ->
-            if (shouldPush("kitsu:$kitsuId", chapter.chapterNumber.toInt()))
-            launch { safely("reader:kitsu:updateProgress") { kitsuRepository.updateProgress(kitsuId, chapter.chapterNumber.toInt()) } }
+            push("kitsu:$kitsuId", number, "reader:kitsu:updateProgress") { kitsuRepository.updateProgress(kitsuId, number) }
         }
         manga.mangaUpdatesId?.let { seriesId ->
-            if (shouldPush("mu:$seriesId", chapter.chapterNumber.toInt()))
-            launch { safely("reader:mangaupdates:updateProgress") { muRepository.updateProgress(seriesId, chapter.chapterNumber.toInt()) } }
+            push("mu:$seriesId", number, "reader:mangaupdates:updateProgress") { muRepository.updateProgress(seriesId, number) }
         }
         manga.comickHid?.let { hid ->
             // x1000 -> fractional kapitoly ("12.5") zustanou monotonicke i v Int klici; ostatni
             // trackery dostavaji schvalne zaokrouhlene toInt() (jejich API fractional neumi).
-            if (shouldPush("comick:$hid", (chapter.chapterNumber * 1000).toInt()))
-            launch {
-                safely("reader:comick:updateProgress") {
-                    if (!canPushComick()) return@safely
-                    // Comick-source kapitoly maji v url chapter HID - presny zaznam i pres prejmenovani.
-                    val chapterHid = chapter.url.removePrefix(COMICK_CHAPTER_URL_PREFIX)
-                        .takeIf { it != chapter.url }
-                    comickRepository.updateProgress(hid, chapter.chapterNumber, chapterHid)
-                }
+            push("comick:$hid", (chapter.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
+                if (!canPushComick()) return@push false
+                // Comick-source kapitoly maji v url chapter HID - presny zaznam i pres prejmenovani.
+                val chapterHid = chapter.url.removePrefix(COMICK_CHAPTER_URL_PREFIX)
+                    .takeIf { it != chapter.url }
+                comickRepository.updateProgress(hid, chapter.chapterNumber, chapterHid)
             }
         }
     }
@@ -87,12 +108,9 @@ class TrackerSyncCoordinator @Inject constructor(
      */
     suspend fun syncComickParentProgress(targets: List<ComickProgressTarget>) = coroutineScope {
         for (target in targets) {
-            if (!shouldPush("comick:${target.mangaHid}", (target.chapterNumber * 1000).toInt())) continue
-            launch {
-                safely("reader:comick:updateProgress") {
-                    if (!canPushComick()) return@safely
-                    comickRepository.updateProgress(target.mangaHid, target.chapterNumber, target.chapterHid)
-                }
+            push("comick:${target.mangaHid}", (target.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
+                if (!canPushComick()) return@push false
+                comickRepository.updateProgress(target.mangaHid, target.chapterNumber, target.chapterHid)
             }
         }
     }
@@ -100,14 +118,4 @@ class TrackerSyncCoordinator @Inject constructor(
     /** Twoway + skutecne udeleny write scope (user ho mohl na consentu odmitnout). */
     private suspend fun canPushComick(): Boolean =
         settings.comickSyncMode.first() == ComickSyncMode.TWOWAY && comickAuthManager.hasWriteScope.first()
-
-    private suspend fun safely(context: String, block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            e.report(context)
-        }
-    }
 }
