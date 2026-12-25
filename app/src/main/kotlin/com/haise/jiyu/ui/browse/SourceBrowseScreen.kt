@@ -1,5 +1,8 @@
 package com.haise.jiyu.ui.browse
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
@@ -11,7 +14,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,7 +77,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
@@ -595,7 +596,8 @@ private fun BrowseMangaCard(manga: SManga, isLoading: Boolean = false, referer: 
         if (manga.coverUrl.isNullOrBlank()) onCoverMissing()
     }
 
-    var pressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(
@@ -612,12 +614,7 @@ private fun BrowseMangaCard(manga: SManga, isLoading: Boolean = false, referer: 
             .violetGlow(radius = 14f, alpha = 0.12f)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { if (!isLoading) onClick() },
-                )
-            },
+            .plainCombinedClickable(interaction) { if (!isLoading) onClick() },
     ) {
         val coverContext = LocalContext.current
         SubcomposeAsyncImage(

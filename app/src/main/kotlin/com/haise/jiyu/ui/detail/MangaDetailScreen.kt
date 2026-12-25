@@ -1,5 +1,7 @@
 package com.haise.jiyu.ui.detail
 
+import com.haise.jiyu.ui.components.plainClickable
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import java.util.Locale
 
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
@@ -14,7 +16,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +93,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -1012,7 +1012,7 @@ fun MangaDetailScreen(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(GlowViolet.copy(alpha = if (sortAscending) 0.18f else 0.08f))
-                                .pointerInput(Unit) { detectTapGestures(onTap = { viewModel.toggleSort() }) }
+                                .plainClickable { viewModel.toggleSort() }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -2067,12 +2067,7 @@ internal fun GlassChapterRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .glassCard()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { onOpen() },
-                        onLongPress = { showMenu = true },
-                    )
-                }
+                .plainCombinedClickable(onLongClick = { showMenu = true }) { onOpen() }
                 .padding(horizontal = 16.dp, vertical = 9.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2405,7 +2400,7 @@ private fun GlassGapRow(
                 .fillMaxWidth()
                 .then(
                     if (onOpen != null) {
-                        Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onOpen() }) }
+                        Modifier.plainClickable { onOpen() }
                     } else {
                         Modifier
                     },

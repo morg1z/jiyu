@@ -3,6 +3,7 @@ package com.haise.jiyu.ui.library
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 
 
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
@@ -22,7 +23,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,10 +77,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 
 import androidx.compose.ui.Alignment
@@ -90,7 +88,6 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
@@ -313,7 +310,7 @@ internal fun LibraryListRow(
                 .fillMaxWidth()
                 .then(if (useGlassStyle) Modifier.padding(horizontal = 6.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp)) else Modifier)
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
-                .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }, onLongPress = { onLongPress() }) }
+                .plainCombinedClickable(onLongClick = { onLongPress() }) { onClick() }
                 .padding(horizontal = if (useGlassStyle) 10.dp else 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

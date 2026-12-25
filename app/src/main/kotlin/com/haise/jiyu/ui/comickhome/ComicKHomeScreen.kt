@@ -1,5 +1,9 @@
 package com.haise.jiyu.ui.comickhome
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import com.haise.jiyu.ui.components.plainClickable
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import com.haise.jiyu.util.relativeTimeLabel
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -552,7 +556,7 @@ private fun SectionHeader(title: String, style: SectionTitleStyle, onViewAll: ()
             stringResource(R.string.comick_home_view_all),
             color = Violet,
             fontSize = 12.sp,
-            modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onViewAll() }) },
+            modifier = Modifier.plainClickable { onViewAll() },
         )
     }
 }
@@ -590,13 +594,13 @@ private fun ToggleSection(
                     Text(
                         leftLabel,
                         style = sectionTitleTextStyle(LatestTitleStyle.brush),
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
+                        modifier = Modifier.plainClickable { onToggle(false) },
                     )
                 } else {
                     Text(
                         leftLabel, color = TextSecondary.copy(alpha = 0.5f),
                         fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
+                        modifier = Modifier.plainClickable { onToggle(false) },
                     )
                 }
                 Text("/", color = TextSecondary, fontSize = 16.sp)
@@ -604,13 +608,13 @@ private fun ToggleSection(
                     Text(
                         rightLabel,
                         style = sectionTitleTextStyle(CompletedTitleStyle.brush),
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
+                        modifier = Modifier.plainClickable { onToggle(true) },
                     )
                 } else {
                     Text(
                         rightLabel, color = TextSecondary.copy(alpha = 0.5f),
                         fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
+                        modifier = Modifier.plainClickable { onToggle(true) },
                     )
                 }
                 Icon(
@@ -621,7 +625,7 @@ private fun ToggleSection(
             }
             Text(
                 stringResource(R.string.comick_home_view_all), color = Violet, fontSize = 12.sp,
-                modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onViewAll() }) },
+                modifier = Modifier.plainClickable { onViewAll() },
             )
         }
         MangaRow(comics, onOpenManga)
@@ -654,7 +658,7 @@ private fun WindowSection(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (selected) Violet.copy(alpha = 0.15f) else Color.Transparent)
-                        .pointerInput(value) { detectTapGestures(onTap = { onWindowChange(value) }) }
+                        .plainClickable { onWindowChange(value) }
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
@@ -754,7 +758,7 @@ private fun UpdatesOrderChip(
             .clip(RoundedCornerShape(50.dp))
             .background(if (selected) selectedColor.copy(alpha = 0.18f) else Color.Transparent)
             .border(1.dp, if (selected) selectedColor.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f), RoundedCornerShape(50.dp))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .plainClickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Icon(icon, contentDescription = null, tint = if (selected) selectedColor else TextSecondary, modifier = Modifier.size(14.dp))
@@ -775,7 +779,7 @@ internal fun ReviewCard(review: ReviewItem, onClick: () -> Unit, modifier: Modif
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, GlowCyan.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
             .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.4f))
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) }
+            .plainClickable { onClick() }
             .padding(12.dp),
     ) {
         Column {
@@ -817,7 +821,8 @@ internal fun ReviewCard(review: ReviewItem, onClick: () -> Unit, modifier: Modif
 /** Stejný vizuální střih jako `GroupScreen.GroupTitleCard`/`SourceBrowseScreen.BrowseMangaCard`, jen fixní šířka pro LazyRow místo mřížky (karty se v kódu nesdílí mezi soubory, zavedená konvence). */
 @Composable
 internal fun ComicKMangaCard(manga: SManga, onClick: () -> Unit) {
-    var pressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
@@ -831,12 +836,7 @@ internal fun ComicKMangaCard(manga: SManga, onClick: () -> Unit) {
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onClick() },
-                )
-            },
+            .plainCombinedClickable(interaction) { onClick() },
     ) {
         SubcomposeAsyncImage(
             model = manga.coverUrl,
@@ -878,7 +878,7 @@ private fun chapterNumLabel(n: Float): String =
 private fun UpdateGridCard(update: ChapterUpdate, onClick: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) },
+            .plainClickable { onClick() },
     ) {
         Box(
             modifier = Modifier
