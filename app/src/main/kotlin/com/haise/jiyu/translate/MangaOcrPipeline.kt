@@ -121,7 +121,8 @@ class MangaOcrPipeline @Inject constructor(
      * pro každou další pozici s JEN posledním vygenerovaným tokenem (ne celou dosavadní
      * sekvencí jako starší model bez cache) + rostoucím `self_k_cache`/`self_v_cache` (pevná
      * vyalokovaná vyrovnávací paměť [MAX_CACHE_LEN] pozic, volající zapisuje vrácený
-     * jednopoziční `self_k_slice`/`self_v_slice` na index `position_ids`) + stejnou
+     * jednopoziční `self_k_slice`/`self_v_slice` na místo aktuálního tokenu; `position_ids`
+     * je o jedna větší, viz [mangaOcrPositionId]) + stejnou
      * `cross_k_cache`/`cross_v_cache` z prvního kroku. Přesný tvar/název vstupů-výstupů
      * ověřen empiricky (`onnxruntime` v Pythonu) - viz assets/models/NOTICE.md.
      *
@@ -228,7 +229,7 @@ class MangaOcrPipeline @Inject constructor(
                         return@greedyDecode tokenizer.eosId
                     }
                     val idsTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(soFar.last().toLong())), longArrayOf(1, 1))
-                    val posTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(pos.toLong())), longArrayOf(1, 1))
+                    val posTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(mangaOcrPositionId(pos))), longArrayOf(1, 1))
                     val selfCacheShape = longArrayOf(NUM_LAYERS.toLong(), 1, NUM_HEADS.toLong(), MAX_CACHE_LEN.toLong(), HEAD_DIM.toLong())
                     val skTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfKCache), selfCacheShape)
                     val svTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(selfVCache), selfCacheShape)
