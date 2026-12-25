@@ -152,4 +152,58 @@ class CloudflareTypedErrorTest {
         assertTrue(client.networkInterceptors.any { it is CacheLimitInterceptor })
         assertEquals(15_000, client.connectTimeoutMillis)
     }
+
+    @Test
+    fun `suppressed background request fails fast without waiting on active host solve or poisoning cooldown`() = runBlocking {
+        val cf = interceptor()
+        val challengeSeen = java.util.concurrent.CountDownLatch(1)
+        val releaseChallenge = java.util.concurrent.CountDownLatch(1)
+        val collector = launch(Dispatchers.Default) {
+            CloudflareChallengeBridge.pending.collect { challenge ->
+                if (challenge != null) {
+                    challengeSeen.countDown()
+                    releaseChallenge.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                    CloudflareChallengeBridge.resolve(challenge.id, "cf_clearance=ok")
+                }
+            }
+        }
+        // Počkat, až collector přihlásí odběr a CloudflareChallengeBridge.hasUi je true.
+        val uiDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
+        while (!CloudflareChallengeBridge.hasUi && System.nanoTime() < uiDeadline) {
+            Thread.sleep(5)
+        }
+        try {
+            // 1) Foreground požadavek drží zámek hosta při řešení výzvy.
+            val fgResult = java.util.concurrent.atomic.AtomicInteger(0)
+            val fgThread = kotlin.concurrent.thread {
+                val (chain, _) = chainReturning(403, "x", "cf-mitigated" to "challenge")
+                every { chain.call().isCanceled() } returns false
+                every { chain.proceed(match { it.header("Cookie")?.contains("cf_clearance=ok") == true }) } answers {
+                    response(firstArg(), 200, "<html>ok</html>")
+                }
+                fgResult.set(cf.intercept(chain).use { it.code })
+            }
+            assertTrue("Foreground solve should reach bridge", challengeSeen.await(3, java.util.concurrent.TimeUnit.SECONDS))
+
+            // 2) Potlačený požadavek na pozadí na ten samý host musí okamžitě selhat (nečekat na 90s dialog).
+            val t0 = System.nanoTime()
+            val (bgChain, _) = chainReturning(403, "x", "cf-mitigated" to "challenge")
+            every { bgChain.call().isCanceled() } returns false
+            InteractiveChallengePolicy.suppressed {
+                assertThrows(CloudflareProtectedException::class.java) {
+                    cf.intercept(bgChain)
+                }
+            }
+            val bgMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)
+            assertTrue("Background caller should fail fast under contention, took ${bgMs}ms", bgMs < 500L)
+
+            // 3) Popředí v klidu dořeší výzvu a uspěje (pozadí nezaložilo failure cooldown).
+            releaseChallenge.countDown()
+            fgThread.join(5000)
+            assertEquals(200, fgResult.get())
+        } finally {
+            releaseChallenge.countDown()
+            collector.cancel()
+        }
+    }
 }
