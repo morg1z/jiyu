@@ -196,7 +196,8 @@ class WebViewDomScraper @Inject constructor(
                         }
                     }
                     cont.invokeOnCancellation {
-                        webView.post {
+                        // Ne webView.post: WebView není v okně, takže by se úklid nikdy neprovedl (audit CF-08).
+                        handler.post {
                             finish(null)
                         }
                     }

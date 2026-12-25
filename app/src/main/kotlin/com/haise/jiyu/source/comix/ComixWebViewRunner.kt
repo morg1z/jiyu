@@ -2,6 +2,8 @@ package com.haise.jiyu.source.comix
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -56,6 +58,9 @@ interface ComixPageRunner {
 class ComixWebViewRunner @Inject constructor(
     @param:ApplicationContext private val context: Context,
 ) : ComixPageRunner {
+
+    /** Ne `webView.post`: WebView není v okně a co si naplánuje přes sebe, se nikdy neprovede (audit CF-08). */
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val mutex = Mutex()
 
     override suspend fun capture(
@@ -103,7 +108,7 @@ class ComixWebViewRunner @Inject constructor(
                             }
                         }
                         // finish() bezi i z JavaBridge vlakna - WebView se musi rusit na main.
-                        webView.post { webView.destroy() }
+                        mainHandler.post { webView.destroy() }
                     }
 
                     val bridge = object : ComixBridge {
@@ -169,7 +174,7 @@ class ComixWebViewRunner @Inject constructor(
                             }
                         }
                     }
-                    cont.invokeOnCancellation { webView.post { webView.destroy() } }
+                    cont.invokeOnCancellation { mainHandler.post { webView.destroy() } }
 
                     webView.loadDataWithBaseURL(
                         url,
@@ -181,7 +186,7 @@ class ComixWebViewRunner @Inject constructor(
 
                     // Zalozni polling - kdyby JavascriptInterface nebyl dostupny,
                     // skripty vysledek ukladaji i do window.__jiyuComixResult/Error.
-                    webView.post(object : Runnable {
+                    mainHandler.post(object : Runnable {
                         override fun run() {
                             if (!cont.isActive) return
                             webView.evaluateJavascript(
@@ -196,7 +201,7 @@ class ComixWebViewRunner @Inject constructor(
                                     }
                                     return@evaluateJavascript
                                 }
-                                if (cont.isActive) webView.postDelayed(this, POLL_MS)
+                                if (cont.isActive) mainHandler.postDelayed(this, POLL_MS)
                             }
                         }
                     })

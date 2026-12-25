@@ -2,6 +2,8 @@ package com.haise.jiyu.util
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -49,7 +51,8 @@ class WebViewJsRunner @Inject constructor(
                             view.evaluateJavascript("(function(){\n$script\n})()") { raw -> finish(decodeJsResult(raw)) }
                         }
                     }
-                    cont.invokeOnCancellation { webView.post { webView.destroy() } }
+                    // Ne webView.post: WebView není v okně, takže by se zrušení nikdy neprovedlo (audit CF-08).
+                    cont.invokeOnCancellation { Handler(Looper.getMainLooper()).post { webView.destroy() } }
                     webView.loadDataWithBaseURL(baseUrl, "<html><body></body></html>", "text/html", "UTF-8", null)
                 }
             }
