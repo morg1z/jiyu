@@ -1,23 +1,21 @@
 package com.haise.jiyu.source
 
-import android.content.Context
-import com.haise.jiyu.data.db.CustomSourceDao
 import com.haise.jiyu.di.hotlinkRefererPrefixes
 import com.haise.jiyu.di.hotlinkRefererSuffixes
 import com.haise.jiyu.di.hotlinkReferers
-import com.haise.jiyu.settings.AppMode
-import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.source.LiveSourceHarness.NEGATIVE_SEARCH_QUERY
+import com.haise.jiyu.source.LiveSourceHarness.RegisteredSource
+import com.haise.jiyu.source.LiveSourceHarness.checkPageOrderMonotonicity
+import com.haise.jiyu.source.LiveSourceHarness.checkSearchRelevance
+import com.haise.jiyu.source.LiveSourceHarness.strippedLikeProduction
 import com.haise.jiyu.source.comic.ComicSiteSource
 import com.haise.jiyu.source.comix.ComixCapture
 import com.haise.jiyu.source.comix.ComixPageRunner
 import com.haise.jiyu.source.freewebnovel.FreeWebNovelEngine
 import com.haise.jiyu.source.ifreedom.IFreedomSource
-import com.haise.jiyu.source.interceptor.CloudflareInterceptor
-import com.haise.jiyu.source.interceptor.DomainOverrides
 import com.haise.jiyu.source.komaverse.KomaVerseSource
 import com.haise.jiyu.source.lightnovelwp.LightNovelWpSource
 import com.haise.jiyu.source.madara.MadaraSource
-import com.haise.jiyu.source.mangacloud.MangaCloudSession
 import com.haise.jiyu.source.mangathemesia.MangaThemesiaSource
 import com.haise.jiyu.source.meowingtoons.MeowingToonsSource
 import com.haise.jiyu.source.nextseries.NextSeriesSource
@@ -29,14 +27,10 @@ import com.haise.jiyu.source.vcomics.VComicsSource
 import com.haise.jiyu.source.wprest.WpRestNovelSource
 import com.haise.jiyu.source.zeistmanga.ZeistMangaSource
 import com.haise.jiyu.util.SourceParseException
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -82,11 +76,6 @@ import kotlin.system.measureTimeMillis
  * a hlavicku HTTP 429 / Retry-After. Vystup uklada do `build/reports/source-inventory-raw.json`.
  */
 class LiveSourceInventoryAuditTest {
-
-    private data class RegisteredSource(
-        val registry: String,
-        val source: MangaSource,
-    )
 
     private class HostTelemetry {
         @Volatile var lastHttpCode: Int? = null
@@ -172,92 +161,21 @@ class LiveSourceInventoryAuditTest {
         .followRedirects(false)
         .build()
 
-    private fun buildAllRegisteredSources(): List<RegisteredSource> {
-        val tempCacheDir = File(System.getProperty("java.io.tmpdir"), "jiyu-inventory-audit-cache").apply { mkdirs() }
-        val settings = mockk<SettingsRepository>(relaxed = true).apply {
-            every { showAdultSources } returns flowOf(true)
-            every { appMode } returns flowOf(AppMode.SOURCES)
-            every { sourceDomainOverrides } returns flowOf(emptyMap())
-            every { mangadexChapterLanguage } returns flowOf("English")
-            every { comickUpdatesCountries } returns flowOf(emptySet())
-            every { comickUpdatesDemographics } returns flowOf(emptySet())
-            every { comickUpdatesMatureFlags } returns flowOf(emptySet())
-        }
-        val dao = mockk<CustomSourceDao>(relaxed = true).apply {
-            every { observeAll() } returns emptyFlow()
-        }
-        val context = mockk<Context>(relaxed = true).apply {
-            every { cacheDir } returns tempCacheDir
-        }
-        val cfInterceptor = mockk<CloudflareInterceptor>(relaxed = true).apply {
-            every { intercept(any()) } answers {
-                val chain = firstArg<Interceptor.Chain>()
-                chain.proceed(chain.request())
-            }
-        }
-        val mangaCloudSession = object : MangaCloudSession {
-            override fun getCookie(): String? = null
-        }
-        val comixRunner = object : ComixPageRunner {
-            override suspend fun capture(
-                url: String,
-                html: String,
-                script: String,
-                contentFilter: String?,
-                timeoutMs: Long,
-                blockNetworkImages: Boolean,
-                tallViewport: Boolean,
-            ): ComixCapture = throw UnsupportedOperationException("WebView required in JVM harness")
-        }
-
-        fun resolveArg(type: Class<*>): Any? = when (type) {
-            OkHttpClient::class.java -> client
-            SettingsRepository::class.java -> settings
-            CustomSourceDao::class.java -> dao
-            DomainOverrides::class.java -> DomainOverrides()
-            Context::class.java -> context
-            CloudflareInterceptor::class.java -> cfInterceptor
-            MangaCloudSession::class.java -> mangaCloudSession
-            ComixPageRunner::class.java -> comixRunner
-            else -> null
-        }
-
-        fun buildSource(type: Class<*>): Any? {
-            for (c in type.constructors) {
-                val args = c.parameterTypes.map { resolveArg(it) }
-                if (args.all { it != null }) {
-                    return c.newInstance(*args.toTypedArray())
-                }
-            }
-            return null
-        }
-
-        fun instantiateManagerArg(type: Class<*>): Any {
-            resolveArg(type)?.let { return it }
-            if (MangaSource::class.java.isAssignableFrom(type)) {
-                buildSource(type)?.let { return it }
-                System.err.println("WARNING: Falling back to mock for MangaSource ${type.name}")
-                return io.mockk.mockkClass(type.kotlin, relaxed = true)
-            }
-            return io.mockk.mockkClass(type.kotlin, relaxed = true)
-        }
-
-        val ctor = SourceManager::class.java.constructors.single()
-        val manager = ctor.newInstance(*ctor.parameterTypes.map { instantiateManagerArg(it) }.toTypedArray())
-
-        @Suppress("UNCHECKED_CAST")
-        fun sourcesIn(fieldName: String): List<MangaSource> =
-            SourceManager::class.java.getDeclaredField(fieldName).apply { isAccessible = true }.get(manager) as List<MangaSource>
-
-        val all = buildList {
-            sourcesIn("staticSources").forEach { add(RegisteredSource("static", it)) }
-            sourcesIn("communitySources").forEach { add(RegisteredSource("community", it)) }
-            sourcesIn("novelCommunitySources").forEach { add(RegisteredSource("novel_community", it)) }
-        }
-        val mockCount = all.count { it.source.javaClass.name.contains("Subclass") }
-        require(mockCount == 0) { "Expected 0 mocked sources, found $mockCount" }
-        return all
-    }
+    private fun buildAllRegisteredSources(): List<RegisteredSource> =
+        LiveSourceHarness.buildAllRegisteredSources(
+            client = client,
+            comixRunner = object : ComixPageRunner {
+                override suspend fun capture(
+                    url: String,
+                    html: String,
+                    script: String,
+                    contentFilter: String?,
+                    timeoutMs: Long,
+                    blockNetworkImages: Boolean,
+                    tallViewport: Boolean,
+                ): ComixCapture = throw UnsupportedOperationException("WebView required in JVM harness")
+            },
+        )
 
     private fun engineName(src: MangaSource): String = when (src) {
         is MadaraSource -> "MadaraSource"
@@ -497,19 +415,30 @@ class LiveSourceInventoryAuditTest {
         )
     }
 
-    private suspend fun probeMediaUrl(url: String, fallbackReferer: String?): Pair<Int, String?> = withContext(Dispatchers.IO) {
+    private suspend fun probeMediaUrl(
+        url: String,
+        fallbackReferer: String?,
+        preferHead: Boolean = false,
+    ): Pair<Int, String?> = withContext(Dispatchers.IO) {
         runCatching {
             val host = url.toHttpUrlOrNull()?.host.orEmpty()
             val hotlink = hotlinkReferers[host]
                 ?: hotlinkRefererSuffixes.entries.find { (s, _) -> host == s || host.endsWith(".$s") }?.value
                 ?: hotlinkRefererPrefixes.entries.find { (p, _) -> host.startsWith(p) }?.value
             val effReferer = hotlink ?: fallbackReferer
-            client.newCall(
-                Request.Builder().url(url)
-                    .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
-                    .apply { if (effReferer != null) header("Referer", effReferer) }
-                    .get().build(),
-            ).execute().use { resp ->
+            fun req(head: Boolean) = Request.Builder().url(url)
+                .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+                .apply { if (effReferer != null) header("Referer", effReferer) }
+                .apply { if (head) head() else get() }
+                .build()
+            if (preferHead) {
+                val headRes = client.newCall(req(true)).execute().use { resp ->
+                    resp.code to resp.header("Content-Type")
+                }
+                if (headRes.first in 200..299) return@runCatching headRes
+                if (headRes.first !in setOf(403, 405, 501)) return@runCatching headRes
+            }
+            client.newCall(req(false)).execute().use { resp ->
                 resp.code to resp.header("Content-Type")
             }
         }.getOrDefault(-1 to null)
@@ -652,6 +581,8 @@ class LiveSourceInventoryAuditTest {
         var searchTerm: String? = null
         var searchCount: Int? = null
         var searchFoundProbe: Boolean? = null
+        var searchNegativeCount: Int? = null
+        var searchRelevanceIssue: String? = null
         var searchMs: Long? = null
 
         var tagsCount: Int? = null
@@ -676,6 +607,9 @@ class LiveSourceInventoryAuditTest {
 
         val coverChecks = mutableListOf<String>()
         var pageImageCheck: String? = null
+        var pageOrderIssue: String? = null
+        var pagesProbedCount: Int? = null
+        var pagesBrokenCount: Int? = null
         var diag: DiagResult? = null
         var thrownError: Throwable? = null
 
@@ -761,7 +695,7 @@ class LiveSourceInventoryAuditTest {
                         delay(200)
                     }
 
-                    // Step 4: Search
+                    // Step 4: Search (pozitivní + negativní kontrola relevance, SRC-16)
                     val probeTitle = pop1.first().title
                     val term = probeTitle.split(Regex("\\s+"))
                         .firstOrNull { it.length >= 4 && it.first().isLetter() }
@@ -776,6 +710,18 @@ class LiveSourceInventoryAuditTest {
                             searchCount = sr.size
                             searchFoundProbe = sr.any { it.title.equals(probeTitle, ignoreCase = true) }
                             if (sr.isEmpty()) notes += "search '$term' = 0 výsledků"
+                            checkSearchRelevance(sr, term, pop1UrlSet)?.let { issue ->
+                                searchRelevanceIssue = issue
+                                notes += issue
+                            }
+                            delay(200)
+                            runCatching { src.search(NEGATIVE_SEARCH_QUERY, 1, MangaFilter()) }
+                                .onSuccess { neg ->
+                                    searchNegativeCount = neg.size
+                                    if (neg.isNotEmpty()) {
+                                        notes += "negativní search vrátil ${neg.size} výsledků (zdroj ignoruje dotaz?)"
+                                    }
+                                }
                         } catch (_: UnsupportedOperationException) {
                             searchSupported = false
                             notes += "search není podporovaný"
@@ -858,13 +804,14 @@ class LiveSourceInventoryAuditTest {
                             break
                         }
 
-                        // Try up to 3 chapters (first, last, middle) to handle coin-locked latest chapters
+                        // Try up to 3 chapters (first, last, middle) to handle coin-locked latest chapters.
+                        // Produkční tvar SChapter (bez metadat, stejně jako MangaRepository.getChapterPages, SRC-16).
                         val candidates = listOf(chaps.first(), chaps.last(), chaps[chaps.size / 2]).distinctBy { it.url }
                         for (ch in candidates) {
                             delay(200)
                             val p = try {
                                 val t0 = System.currentTimeMillis()
-                                src.getPageList(ch).also { pagesMs = System.currentTimeMillis() - t0 }
+                                src.getPageList(ch.strippedLikeProduction()).also { pagesMs = System.currentTimeMillis() - t0 }
                             } catch (e: Throwable) {
                                 if (LiveSourceHarness.isCloudflare(e)) readerCfError = e else readerError = e
                                 notes += "pageList '${ch.name.take(30)}': ${e.javaClass.simpleName}: ${e.message?.take(80)}"
@@ -963,26 +910,39 @@ class LiveSourceInventoryAuditTest {
                             }
                             else -> {
                                 readingOk = true
-                                // Probe first page image URL
-                                val firstPage = bestPages.first()
-                                val imgUrl = runCatching { src.getImageUrl(firstPage) }.getOrElse { firstPage.url }
-                                if (imgUrl.startsWith("http")) {
-                                    val (ic, ict) = probeMediaUrl(imgUrl, src.homepageUrl ?: imgUrl)
-                                    pageImageCheck = "$ic/${ict ?: "?"}"
-                                    if (ic !in 200..299) notes += "obrázek stránky HTTP $ic"
-                                    else if (ict != null && !ict.startsWith("image/") && !ict.contains("octet-stream")) {
-                                        notes += "stránka není obrázek ($ict)"
-                                    }
-                                } else {
-                                    pageImageCheck = "non-http:${imgUrl.take(40)}"
-                                    notes += "stránka nemá http URL"
+                                // Kontrola duplicit a monotónnosti číselných názvů stránek (SRC-16).
+                                checkPageOrderMonotonicity(bestPages.map { it.imageUrl ?: it.url })?.let { issue ->
+                                    pageOrderIssue = issue
+                                    notes += issue
                                 }
+                                // Ověření všech stránek kapitoly (do 30 stránek šetrně přes HEAD s fallbackem na GET).
+                                val samplePages = bestPages.take(30)
+                                var broken = 0
+                                for ((idx, page) in samplePages.withIndex()) {
+                                    val imgUrl = runCatching { src.getImageUrl(page) }.getOrElse { page.url }
+                                    if (!imgUrl.startsWith("http")) {
+                                        if (idx == 0) pageImageCheck = "non-http:${imgUrl.take(40)}"
+                                        broken++
+                                        continue
+                                    }
+                                    val (ic, ict) = probeMediaUrl(
+                                        imgUrl,
+                                        src.homepageUrl ?: imgUrl,
+                                        preferHead = idx > 0,
+                                    )
+                                    if (idx == 0) pageImageCheck = "$ic/${ict ?: "?"}"
+                                    val validType = ict == null || ict.startsWith("image/") || ict.contains("octet-stream")
+                                    if (ic !in 200..299 || !validType) broken++
+                                }
+                                pagesProbedCount = samplePages.size
+                                pagesBrokenCount = broken
+                                if (broken > 0) notes += "rozbité stránky kapitoly ($broken/${samplePages.size})"
                             }
                         }
                     }
 
-                    // Step 7: Cover probe (up to 2 covers)
-                    val covers = pop1.mapNotNull { it.coverUrl?.takeIf { u -> u.startsWith("http") } }.distinct().take(2)
+                    // Step 7: Cover probe (vzorek až 5 obálek z listingu, SRC-16)
+                    val covers = pop1.mapNotNull { it.coverUrl?.takeIf { u -> u.startsWith("http") } }.distinct().take(5)
                     if (covers.isEmpty()) {
                         notes += "žádný coverUrl v listingu"
                     } else {
@@ -1067,6 +1027,8 @@ class LiveSourceInventoryAuditTest {
                 put("searchTerm", searchTerm ?: JSONObject.NULL)
                 put("searchCount", searchCount ?: JSONObject.NULL)
                 put("searchFoundProbe", searchFoundProbe ?: JSONObject.NULL)
+                put("searchNegativeCount", searchNegativeCount ?: JSONObject.NULL)
+                put("searchRelevanceIssue", searchRelevanceIssue ?: JSONObject.NULL)
                 put("searchMs", searchMs ?: JSONObject.NULL)
                 put("tagsCount", tagsCount ?: JSONObject.NULL)
                 put("tagUsed", tagUsed ?: JSONObject.NULL)
@@ -1080,6 +1042,9 @@ class LiveSourceInventoryAuditTest {
                 put("pagesCount", pagesCount ?: JSONObject.NULL)
                 put("coverChecks", JSONArray(coverChecks))
                 put("pageImageCheck", pageImageCheck ?: JSONObject.NULL)
+                put("pageOrderIssue", pageOrderIssue ?: JSONObject.NULL)
+                put("pagesProbedCount", pagesProbedCount ?: JSONObject.NULL)
+                put("pagesBrokenCount", pagesBrokenCount ?: JSONObject.NULL)
                 put("rateLimited429", hostTele?.rateLimited429 ?: false)
                 put("retryAfter", hostTele?.retryAfterRaw ?: JSONObject.NULL)
                 put("lastHttpCode", hostTele?.lastHttpCode ?: JSONObject.NULL)

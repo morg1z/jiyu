@@ -1,5 +1,9 @@
 package com.haise.jiyu.source
 
+import com.haise.jiyu.source.LiveSourceHarness.NEGATIVE_SEARCH_QUERY
+import com.haise.jiyu.source.LiveSourceHarness.checkPageOrderMonotonicity
+import com.haise.jiyu.source.LiveSourceHarness.checkSearchRelevance
+import com.haise.jiyu.source.LiveSourceHarness.strippedLikeProduction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -202,11 +206,14 @@ class LiveSourceSmokeTest {
                     if (chapters.isEmpty()) continue
                     anyChapters = true
                     // Krajní kapitoly bývají zamčené/placené (nejnovější) nebo preview
-                    // (nejstarší) - zkouší se postupně i prostřední.
-                    pages = timed("pages") { runCatching { src.getPageList(chapters.first()) }.getOrElse { emptyList() } }
+                    // (nejstarší) - zkouší se postupně i prostřední. Předává se produkční
+                    // tvar SChapter (bez metadat, stejně jako MangaRepository.getChapterPages).
+                    pages = timed("pages") {
+                        runCatching { src.getPageList(chapters.first().strippedLikeProduction()) }.getOrElse { emptyList() }
+                    }
                     if (pages.isEmpty() && chapters.size > 1) {
                         for (ch in listOf(chapters.last(), chapters[chapters.size / 2]).distinctBy { it.url }) {
-                            pages = try { src.getPageList(ch) }
+                            pages = try { src.getPageList(ch.strippedLikeProduction()) }
                                 catch (e: Throwable) { return@withTimeout failure(src, "stránky", e, timing()) }
                             if (pages.isNotEmpty()) break
                         }
@@ -219,22 +226,27 @@ class LiveSourceSmokeTest {
                 // Sanity kapitol - prazdne url/jmena znamenaji, ze parser vraci smeti.
                 if (chapters.any { it.url.isBlank() }) warnings += "kapitola s prázdným URL"
                 if (chapters.all { it.name.isBlank() }) warnings += "kapitoly bez názvů"
-                // Cover obalka - realny GET, ne jen pritomnost URL (hotlink/CDN umí
-                // vracet 403 na platne vypadajici adrese).
-                val cover = page1.firstNotNullOfOrNull { m -> m.coverUrl?.takeIf { it.startsWith("http") } }
-                if (cover == null) {
+                // Kontrola duplicit a číselného pořadí stránek (SRC-16).
+                if (src.contentType != "NOVEL") {
+                    checkPageOrderMonotonicity(pages.map { it.imageUrl ?: it.url })?.let { warnings += it }
+                }
+                // Cover obálky (vzorek až 5 karet z výpisu) - reálný GET, ne jen přítomnost URL.
+                val covers = page1.mapNotNull { m -> m.coverUrl?.takeIf { it.startsWith("http") } }.distinct().take(5)
+                if (covers.isEmpty()) {
                     warnings += "žádný titul bez coveru"
                 } else {
-                    val (cc, cct) = timed("cover") { probe(cover, src.homepageUrl) }
-                    if (cc !in 200..299) warnings += "cover HTTP $cc"
-                    else if (cct != null && !cct.startsWith("image/") && !cct.contains("octet-stream"))
-                        warnings += "cover není obrázek ($cct)"
+                    var brokenCovers = 0
+                    for (cover in covers) {
+                        val (cc, cct) = timed("cover") { probe(cover, src.homepageUrl) }
+                        if (cc !in 200..299) brokenCovers++
+                        else if (cct != null && !cct.startsWith("image/") && !cct.contains("octet-stream")) brokenCovers++
+                    }
+                    if (brokenCovers > 0) warnings += "cover selhal ($brokenCovers/${covers.size})"
                 }
-                // Strankove obrazky: prvni i prostredni (lazy getImageUrl u zdroju
-                // s virtualnimi URL - MangaHome chapterfun.ashx) + kontrola, ze
-                // odpoved je skutecne obrazek, ne jen HTTP 200 s HTML.
+                // Stránkové obrázky: první, prostřední i poslední (lazy getImageUrl u zdrojů
+                // s virtuálními URL) + kontrola, že odpověď je skutečně obrázek.
                 if (src.contentType != "NOVEL") {
-                    val probes = listOf(pages.first(), pages.getOrElse(pages.size / 2) { pages.last() }).distinctBy { it.url }
+                    val probes = listOf(pages.first(), pages[pages.size / 2], pages.last()).distinctBy { it.url }
                     for (p in probes) {
                         val imageUrl = runCatching { src.getImageUrl(p) }.getOrElse { p.url }
                         if (!imageUrl.startsWith("http")) { warnings += "stránka ${p.index} bez http URL"; continue }
@@ -244,10 +256,28 @@ class LiveSourceSmokeTest {
                             warnings += "stránka ${p.index} není obrázek ($ct)"
                     }
                 }
-                // Search sanity - na obycejnem dotazu nesmi hazet; prazdny vysledek
-                // je legalni (adult zdroje, cizojazycne weby), vyjimka ne.
-                runCatching { src.search("the", 1) }
-                    .onFailure { warnings += "search hází ${it.javaClass.simpleName}" }
+                // Search sanity: pozitivní (název z katalogu) + negativní kontrola (nesmyslný dotaz).
+                val popularUrls = page1.map { it.url }.toSet()
+                val probeTerm = page1.first().title.split(Regex("\\s+"))
+                    .firstOrNull { it.length >= 4 && it.first().isLetter() }
+                    ?: "the"
+                runCatching { src.search(probeTerm, 1) }
+                    .onSuccess { sr -> checkSearchRelevance(sr, probeTerm, popularUrls)?.let { warnings += it } }
+                    .onFailure { if (it !is UnsupportedOperationException) warnings += "search hází ${it.javaClass.simpleName}" }
+                runCatching { src.search(NEGATIVE_SEARCH_QUERY, 1) }
+                    .onSuccess { neg -> if (neg.isNotEmpty()) warnings += "negativní search vrátil ${neg.size} výsledků" }
+                // Kontrola filtru žánrů/tagů, pokud je zdroj deklaruje.
+                if (src.supportsTagFilter) {
+                    runCatching {
+                        val tag = src.getAvailableTags().firstOrNull()
+                        if (tag != null) {
+                            val filtered = src.getPopular(1, MangaFilter(genres = listOf(tag.id)))
+                            if (filtered.isNotEmpty() && filtered.map { it.url } == page1.map { it.url }) {
+                                warnings += "tag filtr '${tag.label}' vrací identický listing"
+                            }
+                        }
+                    }
+                }
                 if (warnings.isEmpty()) row("OK", "${page1.size} titulů, ${chapters.size} kapitol, ${pages.size} stránek")
                 else row("WARN", warnings.joinToString("; "))
             }
