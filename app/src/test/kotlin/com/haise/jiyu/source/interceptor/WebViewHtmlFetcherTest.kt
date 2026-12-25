@@ -26,6 +26,14 @@ class WebViewHtmlFetcherTest {
     }
 
     @Test
+    fun `large challenge in a language missing from the title list is detected`() {
+        val html = """<html lang="nl"><head><title>Een ogenblik geduld</title></head><body>
+            <script>(function(){window._cf_chl_opt = {cvId: '3'};})();</script>${"<p>x</p>".repeat(6_000)}</body></html>"""
+        assertTrue(html.length > 45_000)
+        assertTrue(WebViewHtmlFetcher.looksLikeChallengeHtml(html))
+    }
+
+    @Test
     fun `real large catalog pages are not challenges even with cf beacon scripts`() {
         // Skutecne stranky za CF casto obsahuji "challenge-platform" beacon (mangahub mereni) -
         // samotny vyskyt nesmi znamenat vyzvu, jinak by fallback nikdy nic neserviroval.

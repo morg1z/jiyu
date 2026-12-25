@@ -201,6 +201,9 @@ class WebViewHtmlFetcher(
             // shoda by realny obsah oznacila jako vyzvu - fetcher by pak polloval do
             // timeoutu a stranku zahodil.
             if (CHALLENGE_TITLE_REGEX.matches(title)) return true
+            // Nastavení výzvy zapisuje jen její vlastní stránka (beacon na běžných stránkách používá
+            // __CF$cv), takže platí v každém jazyce i u výzev nad 30 kB (změřeno 45 kB).
+            if (CHALLENGE_CONFIG_REGEX.containsMatchIn(html)) return true
             if (html.length > 30_000) return false
             val lower = html.lowercase()
             var markers = 0
@@ -210,6 +213,8 @@ class WebViewHtmlFetcher(
             if (CHALLENGE_TITLE_REGEX.containsMatchIn(lower)) markers++
             return markers >= 2
         }
+
+        private val CHALLENGE_CONFIG_REGEX = Regex("""window\._cf_chl_opt\s*=""")
 
         private val CHALLENGE_TITLE_REGEX = Regex(
             "(just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk|okamžik|okamzik)[.…\\s]*" +
