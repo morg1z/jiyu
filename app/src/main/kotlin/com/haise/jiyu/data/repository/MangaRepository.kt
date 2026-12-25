@@ -131,6 +131,7 @@ class MangaRepository @Inject constructor(
         chapterDao.getActiveDownloadIds().filterNot { it in liveIds }
             .chunked(500).forEach { chapterDao.resetActiveDownloads(it) }
     }
+    suspend fun hasActiveDownloads(): Boolean = chapterDao.getActiveDownloadIds().isNotEmpty()
     fun observeReadChaptersCount(): Flow<Int> = chapterDao.observeReadCount()
     suspend fun getAllLibraryChapters(): List<ChapterEntity> = chapterDao.getAllForLibrary()
 

@@ -119,6 +119,8 @@ object SettingsKeys {
     /** Per-page prepis stylu stranky (tužka v hlavičce) - klic "glass_page_<page>", viz StylePages. */
     fun glassPageKey(page: String) = booleanPreferencesKey("glass_page_$page")
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
+    /** Uživatel pozastavil frontu stahování - musí přežít zavření obrazovky i restart appky. */
+    val DOWNLOADS_PAUSED       = booleanPreferencesKey("downloads_paused")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
     /** DNS-over-HTTPS přes Cloudflare (výchozí zapnuto) - vypnutím jede resolving přes systémové DNS. */
@@ -1124,6 +1126,12 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setDownloadOnlyWifi(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] = enabled }
+
+    val downloadsPaused: Flow<Boolean> =
+        dataStore.data.map { it[SettingsKeys.DOWNLOADS_PAUSED] ?: false }
+
+    suspend fun setDownloadsPaused(paused: Boolean) =
+        dataStore.edit { it[SettingsKeys.DOWNLOADS_PAUSED] = paused }
 
     val onboardingCompleted: Flow<Boolean> =
         dataStore.data.map { it[SettingsKeys.ONBOARDING_COMPLETED] ?: false }

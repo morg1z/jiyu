@@ -101,7 +101,21 @@ class DownloadQueue @Inject constructor(
         WorkManager.getInstance(context).cancelAllWorkByTag("jiyu_download")
     }
 
-    fun pauseAll() = cancelAll()
+    /**
+     * WorkManager pozastavení neumí, takže se práce zruší a kapitoly zůstanou v DB ve frontě. Příznak je
+     * trvalý a zapisuje se první: bez něj by po restartu appky [MangaRepository.resetOrphanedDownloads]
+     * frontu bez práce za ní zahodil (audit DATA-15).
+     */
+    suspend fun pauseAll() {
+        settings.setDownloadsPaused(true)
+        cancelAll()
+    }
+
+    suspend fun isPaused(): Boolean = settings.downloadsPaused.first()
+
+    suspend fun clearPaused() {
+        settings.setDownloadsPaused(false)
+    }
 
     /**
      * `cancel()`/`cancelAll()` jen ODESLOU zruseni - WorkManager ho zpracuje asynchronne,
