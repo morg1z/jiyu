@@ -655,7 +655,7 @@ private fun ComicCatalog(
                 start = 12.dp,
                 top = 4.dp,
                 end = 12.dp,
-                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 12.dp,
+                bottom = dockContentBottomPadding(),
             ),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
