@@ -64,43 +64,12 @@ class DownloadManagerViewModel @Inject constructor(
             .sortedBy { it.manga.title }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /** Přepsatelné v unit testech pro deterministickou simulaci selhání mazání souborů (DATA-19). */
-    internal var deleteFiles: (Context, String) -> Boolean = ChapterStorage::deleteRecursively
-
-    /**
-     * Žurnálované mazání stažených kapitol (audit DATA-19): nejprve zapíše cesty do úklidového
-     * žurnálu, smaže soubory na IO a z DB resetuje jen kapitoly, jejichž soubory se skutečně
-     * smazaly. Při selhání (např. odebrané SAF oprávnění) zůstane `localPath` i položka žurnálu
-     * zachovaná, aby šlo mazání opakovat.
-     */
-    private suspend fun resetAndDeleteFiles(chapters: List<ChapterEntity>) {
-        val deletable = chapters.filter {
-            !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
-        }
-        if (deletable.isEmpty()) return
-        val pathById = deletable.mapNotNull { ch ->
-            ch.localPath?.takeIf { it.isNotBlank() }?.let { ch.id to it }
-        }.toMap()
-        if (pathById.isNotEmpty()) settings.addPendingDownloadCleanups(pathById)
-        val deletedIds = mutableListOf<String>()
-        for (chapter in deletable) {
-            val path = pathById[chapter.id]
-            val ok = if (path == null) true
-            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFiles(context, path) }
-            if (ok) {
-                repository.resetDownloadForChapter(chapter.id)
-                deletedIds += chapter.id
-            }
-        }
-        if (deletedIds.isNotEmpty()) settings.removePendingDownloadCleanups(deletedIds)
-    }
-
     fun deleteChapter(chapter: ChapterEntity) {
-        viewModelScope.launch { resetAndDeleteFiles(listOf(chapter)) }
+        viewModelScope.launch { repository.deleteDownloadedChapters(listOf(chapter)) }
     }
 
     fun deleteManga(chapters: List<ChapterEntity>) {
-        viewModelScope.launch { resetAndDeleteFiles(chapters) }
+        viewModelScope.launch { repository.deleteDownloadedChapters(chapters) }
     }
 
     fun cancelChapter(chapter: ChapterEntity) = cancelDownloads(listOf(chapter))
@@ -172,7 +141,7 @@ class DownloadManagerViewModel @Inject constructor(
     fun deleteReadChapters() {
         viewModelScope.launch {
             val allChapters = downloadGroups.value.flatMap { it.chapters }
-            resetAndDeleteFiles(
+            repository.deleteDownloadedChapters(
                 allChapters.filter {
                     it.read && it.downloadStatus == DownloadStatus.DOWNLOADED &&
                         !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)

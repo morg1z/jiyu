@@ -104,26 +104,12 @@ class DownloadManagerViewModelTest {
     }
 
     @Test
-    fun `deleteChapter preserves db row and cleanup journal when file deletion fails`() {
-        val ch = chapter("ch-fail", DownloadStatus.DOWNLOADED).copy(localPath = "/data/user/0/pkg/files/downloads/ch-fail")
-        viewModel.deleteFiles = { _, _ -> false }
-
+    fun `manual deletion uses the same durable repository path for a chapter and a group`() {
+        val ch = chapter("ch", DownloadStatus.DOWNLOADED).copy(localPath = "/test")
+        coEvery { repository.deleteDownloadedChapters(any(), false) } returns false
         viewModel.deleteChapter(ch)
-
-        coVerify(exactly = 1) { settings.addPendingDownloadCleanups(mapOf("ch-fail" to ch.localPath!!)) }
-        coVerify(exactly = 0) { repository.resetDownloadForChapter("ch-fail") }
-        coVerify(exactly = 0) { settings.removePendingDownloadCleanups(any()) }
-    }
-
-    @Test
-    fun `deleteChapter resets db row and clears journal when file deletion succeeds`() {
-        val ch = chapter("ch-ok", DownloadStatus.DOWNLOADED).copy(localPath = "/data/user/0/pkg/files/downloads/ch-ok")
-        viewModel.deleteFiles = { _, _ -> true }
-
-        viewModel.deleteChapter(ch)
-
-        coVerify(exactly = 1) { settings.addPendingDownloadCleanups(mapOf("ch-ok" to ch.localPath!!)) }
-        coVerify(exactly = 1) { repository.resetDownloadForChapter("ch-ok") }
-        coVerify(exactly = 1) { settings.removePendingDownloadCleanups(listOf("ch-ok")) }
+        viewModel.deleteManga(listOf(ch))
+        coVerify(exactly = 2) { repository.deleteDownloadedChapters(listOf(ch), false) }
+        coVerify(exactly = 0) { repository.resetDownloadForChapter(any()) }
     }
 }

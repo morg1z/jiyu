@@ -1,6 +1,12 @@
 package com.haise.jiyu.util
 
 import android.content.Context
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Bundle
+import android.provider.DocumentsContract
+import io.mockk.every
+import io.mockk.mockk
 import androidx.test.core.app.ApplicationProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -152,5 +158,47 @@ class ChapterStorageSecurityTest {
         assertTrue(ChapterStorage.isProtectedLocalImport(context, "local", null))
         assertTrue(ChapterStorage.isProtectedLocalImport(context, "other", localDir.absolutePath))
         assertFalse(ChapterStorage.isProtectedLocalImport(context, "other", downloadDir.absolutePath))
+    }
+
+    @Test
+    fun `SAF rejects unavailable incomplete and ambiguous listings and recognizes archives`() {
+        val ctx = mockk<Context>()
+        val resolver = mockk<android.content.ContentResolver>()
+        every { ctx.contentResolver } returns resolver
+        val id = "primary:Download/Jiyu/s/m/c"
+        val dir = DocumentsContract.buildDocumentUriUsingTree(
+            DocumentsContract.buildTreeDocumentUri("test.provider", "primary:Download/Jiyu"), id,
+        )
+        var cursor: MatrixCursor? = null
+        every { resolver.query(any<Uri>(), any(), null, null, null) } answers { cursor }
+        fun listing() = MatrixCursor(arrayOf("document_id", "_display_name", "mime_type"))
+        assertNull(ChapterStorage.listDeletionTargets(ctx, dir))
+        cursor = listing().apply { extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) } }
+        assertNull(ChapterStorage.listDeletionTargets(ctx, dir))
+        cursor = listing().apply { addRow(arrayOf("$id/cbz", null, "application/zip")) }
+        assertNull(ChapterStorage.listDeletionTargets(ctx, dir))
+        cursor = listing().apply { addRow(arrayOf("primary:Download/other", "001.jpg", "image/jpeg")) }
+        assertNull(ChapterStorage.listDeletionTargets(ctx, dir))
+        cursor = listing().apply { addRow(arrayOf("$id/1.cbz", "1.cbz", "application/zip")) }
+        assertEquals("1.cbz", ChapterStorage.listDeletionTargets(ctx, dir)!!.single().second)
+        cursor = listing()
+        assertTrue(ChapterStorage.listDeletionTargets(ctx, dir)!!.isEmpty())
+    }
+
+    @Test
+    fun `cleanup never follows a link inside the chapter and preserves uppercase archives`() {
+        val dir = File(context.filesDir, "downloads/security-src/Manga/Chapter").apply { mkdirs() }
+        val foreign = File(context.filesDir, "local/security-import").apply { mkdirs() }
+        val original = File(foreign, "image.jpg").apply { writeText("keep") }
+        val archive = File(dir, "chapter.CBZ").apply { writeText("keep") }
+        val link = File(dir, "other")
+        try {
+            Files.createSymbolicLink(link.toPath(), foreign.toPath())
+            assertFalse(ChapterStorage.deleteRecursively(context, dir.absolutePath))
+            assertTrue(original.isFile)
+            assertTrue(archive.isFile)
+        } finally {
+            link.delete()
+        }
     }
 }

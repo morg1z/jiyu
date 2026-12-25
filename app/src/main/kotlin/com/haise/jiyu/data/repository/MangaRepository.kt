@@ -17,6 +17,7 @@ import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
+import com.haise.jiyu.data.db.entity.PendingDownloadCleanup
 import com.haise.jiyu.util.ChapterStorage
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -41,6 +42,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
@@ -506,38 +511,26 @@ class MangaRepository @Inject constructor(
         // Zapisuje se PRED databazi: kdyz appka spadne mezi tim, push titul, ktery je porad v knihovne,
         // z cekajicich jen vyradi. Opacne poradi by odebrani navzdy zatajilo.
         if (announceToCloud) settings.addPendingRemovedMangaId(mangaId)
-        val preJournaled = chapterDao.getAllForManga(mangaId)
-            .filter {
+        // Záměr mazání i odpojení cesty patří do JEDNÉ transakce. Po rollbacku
+        // tak restart nemá co mazat. Samotné soubory se řeší až po commitu.
+        val pending = db.withTransaction {
+            val downloads = chapterDao.getAllForManga(mangaId).filter {
                 it.downloadStatus == DownloadStatus.DOWNLOADED &&
                     !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
             }
-            .mapNotNull { ch -> ch.localPath?.takeIf { it.isNotBlank() }?.let { ch.id to it } }
-            .toMap()
-        if (preJournaled.isNotEmpty()) settings.addPendingDownloadCleanups(preJournaled)
-        val downloadedTargets = db.withTransaction {
-            val downloadedChapters = chapterDao.getAllForManga(mangaId)
-                .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
-            val deletableDownloads = downloadedChapters.filter {
-                !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
+            val entries = downloads.mapNotNull { chapter ->
+                chapter.localPath?.takeIf { it.isNotBlank() }?.let {
+                    PendingDownloadCleanup(chapter.id, it, detached = true)
+                }
             }
+            if (entries.isNotEmpty()) chapterDao.journalCleanups(entries)
             mangaDao.setInLibrary(mangaId, false, stateChangedAt, writerId)
             mangaDao.resetReadProgress(mangaId)
             chapterDao.resetProgressForManga(mangaId)
-            // Bez tohohle zůstaly kapitoly "stažené" s localPath na smazané soubory.
-            deletableDownloads.forEach { chapterDao.resetDownloadForChapter(it.id) }
-            deletableDownloads.mapNotNull { ch -> ch.localPath?.takeIf { it.isNotBlank() }?.let { ch.id to it } }.toMap()
+            downloads.forEach { chapterDao.resetDownloadForChapter(it.id) }
+            entries
         }
-        val extraJournaled = downloadedTargets.filterKeys { it !in preJournaled }
-        if (extraJournaled.isNotEmpty()) settings.addPendingDownloadCleanups(extraJournaled)
-        // Soubory až PO úspěšné transakci - když spadne zápis do DB, o stažené kapitoly nepřijdeme.
-        // Ze žurnálu se vyřadí jen cesty, jejichž smazání skutečně vrátilo true; selhané cesty zůstanou
-        // v žurnálu a dočistí se při dalším startu (audit DATA-19).
-        val deletedIds = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            downloadedTargets.mapNotNull { (chapterId, path) ->
-                if (ChapterStorage.deleteRecursively(context, path)) chapterId else null
-            }
-        }
-        if (deletedIds.isNotEmpty()) settings.removePendingDownloadCleanups(deletedIds)
+        pending.forEach { finishCleanup(it) }
         runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
     }
 
@@ -1190,98 +1183,94 @@ class MangaRepository @Inject constructor(
     // a hotlink CDN vrati 403 (audit #28).
     fun sourceHomepage(sourceId: String): String? = sourceManager.getByIdSync(sourceId)?.homepageUrl
 
+    // Zámek pokrývá i mezeru mezi kontrolou řádku a I/O. Worker před
+    // zápisem souborů přechází do DOWNLOADING, takže se s mazáním nepředběhne.
+    private val downloadLocks = Array(64) { Mutex() }
+    private fun downloadLock(id: String) = downloadLocks[id.hashCode().and(Int.MAX_VALUE) % downloadLocks.size]
+
     suspend fun setDownloadStatus(chapterEntityId: String, status: DownloadStatus) =
-        chapterDao.setDownloadStatus(chapterEntityId, status)
-
-    suspend fun markDownloaded(chapterEntityId: String, localPath: String, pageCount: Int) {
-        chapterDao.markDownloaded(chapterEntityId, DownloadStatus.DOWNLOADED, localPath, pageCount)
-        // Znovu stažená kapitola nesmí zůstat ve frontě dřívějšího nedokončeného mazání (DATA-19).
-        settings.removePendingDownloadCleanups(listOf(chapterEntityId))
-    }
-
-    /** Výsledek žurnálovaného mazání stažených kapitol (audit DATA-19). */
-    data class DownloadDeleteOutcome(
-        val deletedIds: Set<String>,
-        val failedIds: Set<String>,
-    ) {
-        val allDeleted: Boolean get() = failedIds.isEmpty()
-    }
-
-    /**
-     * Smaže stažené soubory kapitol s trvalým úklidovým žurnálem (audit DATA-19):
-     * 1. Nejprve zapíše `(chapterId -> localPath)` do DataStore žurnálu.
-     * 2. Smaže soubory na IO vlákně a zkontroluje návratovou hodnotu [deleteFiles].
-     * 3. DB řádek resetuje a ze žurnálu smaže POUZE při úspěchu — při selhání zůstane
-     *    zachovaný `localPath` i položka žurnálu pro opakování / dočištění po startu.
-     */
-    suspend fun deleteDownloadedChapters(
-        chapters: List<ChapterEntity>,
-        deleteFiles: (Context, String) -> Boolean = ChapterStorage::deleteRecursively,
-    ): DownloadDeleteOutcome {
-        val deletable = chapters.filter {
-            !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
-        }
-        if (deletable.isEmpty()) return DownloadDeleteOutcome(emptySet(), emptySet())
-
-        val pathById = deletable.mapNotNull { ch ->
-            ch.localPath?.takeIf { it.isNotBlank() }?.let { ch.id to it }
-        }.toMap()
-        if (pathById.isNotEmpty()) settings.addPendingDownloadCleanups(pathById)
-
-        val deletedIds = linkedSetOf<String>()
-        val failedIds = linkedSetOf<String>()
-        for (chapter in deletable) {
-            val path = pathById[chapter.id]
-            val ok = if (path == null) true
-            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFiles(context, path) }
-            if (ok) {
-                chapterDao.resetDownloadForChapter(chapter.id)
-                deletedIds += chapter.id
-            } else {
-                failedIds += chapter.id
-            }
-        }
-        if (deletedIds.isNotEmpty()) settings.removePendingDownloadCleanups(deletedIds)
-        return DownloadDeleteOutcome(deletedIds, failedIds)
-    }
-
-    /**
-     * Dočistí při startu aplikace cesty ze žurnálu [SettingsKeys.PENDING_DOWNLOAD_CLEANUPS],
-     * které nedoběhly kvůli pádu procesu nebo dočasné nedostupnosti SAF/úložiště (audit DATA-19).
-     */
-    suspend fun reconcilePendingDownloadCleanups(
-        deleteFiles: (Context, String) -> Boolean = ChapterStorage::deleteRecursively,
-    ): Int {
-        val pending = settings.pendingDownloadCleanups.first()
-        if (pending.isEmpty()) return 0
-        val resolvedIds = mutableListOf<String>()
-        var cleaned = 0
-        for ((chapterId, path) in pending) {
-            val chapter = chapterDao.getById(chapterId)
-            // Kapitola se mezitím znovu stahuje - na její soubory nesahat a položku odhlásit.
-            if (chapter != null &&
-                (chapter.downloadStatus == DownloadStatus.QUEUED || chapter.downloadStatus == DownloadStatus.DOWNLOADING)
-            ) {
-                resolvedIds += chapterId
-                continue
-            }
-            if (ChapterStorage.isProtectedLocalImport(context, chapter?.sourceId.orEmpty(), path)) {
-                resolvedIds += chapterId
-                continue
-            }
-            val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFiles(context, path) }
-            if (ok) {
-                if (chapter != null &&
-                    (chapter.downloadStatus == DownloadStatus.DOWNLOADED || chapter.localPath == path)
-                ) {
-                    chapterDao.resetDownloadForChapter(chapterId)
+        downloadLock(chapterEntityId).withLock {
+            if (status == DownloadStatus.QUEUED || status == DownloadStatus.DOWNLOADING) {
+                db.withTransaction {
+                    chapterDao.cancelCleanup(chapterEntityId)
+                    chapterDao.setDownloadStatus(chapterEntityId, status)
                 }
-                resolvedIds += chapterId
-                cleaned++
+            } else chapterDao.setDownloadStatus(chapterEntityId, status)
+        }
+
+    suspend fun markDownloaded(chapterEntityId: String, localPath: String, pageCount: Int) =
+        downloadLock(chapterEntityId).withLock {
+            db.withTransaction {
+                chapterDao.cancelCleanup(chapterEntityId)
+                chapterDao.markDownloaded(chapterEntityId, DownloadStatus.DOWNLOADED, localPath, pageCount)
             }
         }
-        if (resolvedIds.isNotEmpty()) settings.removePendingDownloadCleanups(resolvedIds)
-        return cleaned
+
+    /** Jediná cesta pro správce, nastavení i automatické mazání. Vrací false při chybě úložiště. */
+    suspend fun deleteDownloadedChapters(chapters: List<ChapterEntity>, automatic: Boolean = false): Boolean {
+        val requested = chapters.associateBy { it.id }
+        val pending = db.withTransaction {
+            val entries = mutableListOf<PendingDownloadCleanup>()
+            for (chapter in getChaptersByIds(requested.keys.toList())) {
+                val snapshot = requested.getValue(chapter.id)
+                if (chapter.downloadStatus != snapshot.downloadStatus || chapter.localPath != snapshot.localPath) continue
+                if (chapter.downloadStatus != DownloadStatus.DOWNLOADED && chapter.downloadStatus != DownloadStatus.ERROR) continue
+                if (automatic && (!chapter.read || chapter.downloadStatus != DownloadStatus.DOWNLOADED)) continue
+                if (ChapterStorage.isProtectedLocalImport(context, chapter.sourceId, chapter.localPath)) continue
+                val path = chapter.localPath
+                if (path.isNullOrBlank()) {
+                    chapterDao.resetDownloadForChapter(chapter.id)
+                } else {
+                    val previous = if (automatic) chapterDao.pendingCleanup(chapter.id) else null
+                    // Automatická úloha nesmí oslabit dřívější ruční požadavek.
+                    entries += previous ?: PendingDownloadCleanup(chapter.id, path, automatic = automatic)
+                }
+            }
+            if (entries.isNotEmpty()) chapterDao.journalCleanups(entries)
+            entries
+        }
+        var success = true
+        for (entry in pending) if (finishCleanup(entry) == CleanupResult.FAILED) success = false
+        return success
+    }
+
+    private enum class CleanupResult { DELETED, SKIPPED, FAILED }
+
+    /** Po restartu zopakuje jen stále platné žádosti. Chyby SAF zůstanou v žurnálu. */
+    suspend fun reconcilePendingDownloadCleanups(): Int =
+        chapterDao.pendingCleanups().count { finishCleanup(it) == CleanupResult.DELETED }
+
+    private suspend fun finishCleanup(entry: PendingDownloadCleanup): CleanupResult = withContext(Dispatchers.IO) {
+        val id = entry.chapterId
+        downloadLock(id).withLock {
+            if (chapterDao.pendingCleanup(id) != entry) return@withLock CleanupResult.SKIPPED
+            val chapter = chapterDao.getById(id)
+            val stillCurrent = if (entry.detached) {
+                chapter == null || (chapter.downloadStatus == DownloadStatus.NOT_DOWNLOADED && chapter.localPath == null)
+            } else {
+                chapter != null && chapter.localPath == entry.path &&
+                    (chapter.downloadStatus == DownloadStatus.DOWNLOADED || chapter.downloadStatus == DownloadStatus.ERROR)
+            }
+            if (!stillCurrent || (entry.automatic && (chapter?.read != true || !settings.autoDeleteRead.first())) ||
+                ChapterStorage.isProtectedLocalImport(context, chapter?.sourceId.orEmpty(), entry.path) ||
+                chapterDao.hasOtherDownloadOwner(id, entry.path)
+            ) {
+                db.withTransaction {
+                    if (chapterDao.pendingCleanup(id) == entry) chapterDao.cancelCleanup(id)
+                }
+                return@withLock CleanupResult.SKIPPED
+            }
+            if (!ChapterStorage.deleteRecursively(context, entry.path)) return@withLock CleanupResult.FAILED
+            db.withTransaction {
+                if (chapterDao.pendingCleanup(id) != entry) return@withTransaction
+                val current = chapterDao.getById(id)
+                if (!entry.detached && current?.localPath == entry.path && current.downloadStatus == chapter?.downloadStatus) {
+                    chapterDao.resetDownloadForChapter(id)
+                }
+                chapterDao.cancelCleanup(id)
+            }
+            CleanupResult.DELETED
+        }
     }
 
     suspend fun setVerifiedPageCount(chapterEntityId: String, count: Int, isFallback: Boolean, fallbackChapterId: String? = null) =

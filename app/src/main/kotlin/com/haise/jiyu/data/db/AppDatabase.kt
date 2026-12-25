@@ -8,6 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.PendingDownloadCleanup
 import com.haise.jiyu.data.db.entity.ChapterFeedStateEntity
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
@@ -36,6 +37,7 @@ class Converters {
         MangaEntity::class,
         com.haise.jiyu.data.db.entity.CanonicalTitleEntity::class,
         ChapterEntity::class,
+        PendingDownloadCleanup::class,
         ChapterFeedStateEntity::class,
         TranslatedPageEntity::class,
         CategoryEntity::class,
@@ -51,7 +53,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 58,
+    version = 59,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -570,6 +572,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS pending_download_cleanup (" +
+                        "chapterId TEXT NOT NULL PRIMARY KEY, path TEXT NOT NULL, " +
+                        "automatic INTEGER NOT NULL, detached INTEGER NOT NULL)",
+                )
+            }
+        }
+
         /** A1.1b: navrhy kandidatu do glosare - strojove detekovana opakovana vlastni jmena
          * z OCR textu, cekajici na odsouhlaseni uzivatelem (viz GlossarySuggestionEntity). */
         val MIGRATION_57_58 = object : Migration(57, 58) {
@@ -729,6 +741,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_55_56,
             MIGRATION_56_57,
             MIGRATION_57_58,
+            MIGRATION_58_59,
         )
     }
 }

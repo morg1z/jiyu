@@ -1,34 +1,21 @@
 package com.haise.jiyu.data.repository
 
 import android.content.Context
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.haise.jiyu.data.db.AppDatabase
-import com.haise.jiyu.data.db.CategoryDao
-import com.haise.jiyu.data.db.ChapterDao
-import com.haise.jiyu.data.db.CustomSourceDao
-import com.haise.jiyu.data.db.MangaDao
-import com.haise.jiyu.data.db.ManualTranslationDao
-import com.haise.jiyu.data.db.ReadHistoryDao
-import com.haise.jiyu.data.db.TranslatedNovelDao
-import com.haise.jiyu.data.db.TranslatedPageDao
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
-import com.haise.jiyu.data.tracking.MangaUpdatesRepository
+import com.haise.jiyu.data.db.entity.MangaEntity
+import com.haise.jiyu.data.db.entity.PendingDownloadCleanup
+import com.haise.jiyu.settings.FakeDataStore
 import com.haise.jiyu.settings.SettingsRepository
-import com.haise.jiyu.settings.parsePendingCleanupMap
-import com.haise.jiyu.settings.serializePendingCleanupMap
-import com.haise.jiyu.source.PageGapFiller
-import com.haise.jiyu.source.SourceManager
-import com.haise.jiyu.source.mangadex.MangaDexSource
-import io.mockk.coEvery
-import io.mockk.coVerify
 import io.mockk.mockk
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -37,139 +24,168 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import java.util.UUID
 
-/**
- * Regresní testy trvalého úklidového žurnálu stažených kapitol (audit DATA-19):
- * selhání mazání neztratí `localPath`, simulovaný pád mezi mazáním a DB zápisem se
- * dočistí při restartu, aktivní opětovné stahování se nepřemaže a `.cbz` zůstane zachováno.
- */
+/** Skutečná souborová Room DB a soubory pod dočasným filesDir Robolectricu. */
 @RunWith(RobolectricTestRunner::class)
 class DownloadCleanupReconciliationTest {
-
-    private lateinit var context: Context
-    private lateinit var storeFile: File
-    private lateinit var settings: SettingsRepository
-    private lateinit var chapterDao: ChapterDao
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+    private val dbName = "cleanup-${UUID.randomUUID()}.db"
+    private val settings = SettingsRepository(FakeDataStore())
+    private val root = File(context.filesDir, "downloads/$dbName")
+    private lateinit var db: AppDatabase
     private lateinit var repository: MangaRepository
+    private val dao get() = db.chapterDao()
 
     @Before
-    fun setUp() {
-        context = ApplicationProvider.getApplicationContext()
-        storeFile = File(context.cacheDir, "cleanup-journal-${UUID.randomUUID()}.preferences_pb")
-        val dataStore = PreferenceDataStoreFactory.create { storeFile }
-        settings = SettingsRepository(dataStore)
-        chapterDao = mockk(relaxed = true)
+    fun open() {
+        db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).allowMainThreadQueries().build()
         repository = MangaRepository(
-            sourceManager = mockk<SourceManager>(relaxed = true),
-            mangaDao = mockk<MangaDao>(relaxed = true),
-            chapterDao = chapterDao,
-            categoryDao = mockk<CategoryDao>(relaxed = true),
-            customSourceDao = mockk<CustomSourceDao>(relaxed = true),
-            mangaDexSource = mockk<MangaDexSource>(relaxed = true),
-            mangaUpdatesRepository = mockk<MangaUpdatesRepository>(relaxed = true),
-            manualTranslationDao = mockk<ManualTranslationDao>(relaxed = true),
-            readHistoryDao = mockk<ReadHistoryDao>(relaxed = true),
-            translatedPageDao = mockk<TranslatedPageDao>(relaxed = true),
-            translatedNovelDao = mockk<TranslatedNovelDao>(relaxed = true),
-            settings = settings,
-            db = mockk<AppDatabase>(relaxed = true),
-            context = context,
-            contentCache = SourceContentCache(),
-            pageGapFiller = mockk<PageGapFiller>(relaxed = true),
+            sourceManager = mockk(), mangaDao = db.mangaDao(), chapterDao = dao,
+            categoryDao = db.categoryDao(), customSourceDao = db.customSourceDao(),
+            mangaDexSource = mockk(), mangaUpdatesRepository = mockk(),
+            manualTranslationDao = db.manualTranslationDao(), readHistoryDao = db.readHistoryDao(),
+            translatedPageDao = db.translatedPageDao(), translatedNovelDao = db.translatedNovelDao(),
+            settings = settings, db = db, context = context, contentCache = SourceContentCache(), pageGapFiller = mockk(),
         )
+    }
+
+    private fun reopen() {
+        db.close()
+        open()
     }
 
     @After
     fun tearDown() {
-        storeFile.delete()
-        File(context.filesDir, "downloads/reconcile-test").deleteRecursively()
+        db.close()
+        context.deleteDatabase(dbName)
+        root.deleteRecursively()
     }
 
-    private fun chapter(id: String, path: String, status: DownloadStatus = DownloadStatus.DOWNLOADED) =
-        ChapterEntity(
-            id = id,
-            mangaId = "m1",
-            sourceId = "src",
-            url = "/$id",
-            name = "Ch $id",
-            chapterNumber = 1f,
-            dateUpload = 0L,
-            downloadStatus = status,
-            localPath = path,
-            pageCount = 2,
+    private fun folder(id: String) = File(root, "Manga/$id")
+    private fun page(id: String) = File(folder(id), "001.jpg")
+    private suspend fun seed(id: String = "one"): ChapterEntity {
+        folder(id).mkdirs()
+        page(id).writeText("page")
+        val ch = ChapterEntity(
+            id, "m1", "src", "/$id", "Chapter $id", 1f, 0L,
+            downloadStatus = DownloadStatus.DOWNLOADED, localPath = folder(id).absolutePath, pageCount = 1, read = true,
         )
-
-    @Test
-    fun `failed delete keeps db row and persists journal until reconciliation succeeds`() = runBlocking {
-        val dir = File(context.filesDir, "downloads/reconcile-test/Manga/Ch1").apply {
-            mkdirs()
-            File(this, "001.jpg").writeBytes(byteArrayOf(1, 2, 3))
-        }
-        val ch = chapter("ch-1", dir.absolutePath)
-        coEvery { chapterDao.getById("ch-1") } returns ch
-
-        // 1) Initial deletion fails (e.g., transient SAF/storage error)
-        val outcome = repository.deleteDownloadedChapters(listOf(ch)) { _, _ -> false }
-        assertFalse(outcome.allDeleted)
-        assertEquals(setOf("ch-1"), outcome.failedIds)
-        coVerify(exactly = 0) { chapterDao.resetDownloadForChapter("ch-1") }
-        assertEquals(mapOf("ch-1" to dir.absolutePath), settings.pendingDownloadCleanups.first())
-
-        // 2) On restart reconciliation succeeds -> files deleted, DB reset, journal emptied
-        val cleaned = repository.reconcilePendingDownloadCleanups()
-        assertEquals(1, cleaned)
-        assertFalse(dir.exists())
-        coVerify(exactly = 1) { chapterDao.resetDownloadForChapter("ch-1") }
-        assertTrue(settings.pendingDownloadCleanups.first().isEmpty())
+        dao.upsertAll(listOf(ch))
+        return ch
     }
 
     @Test
-    fun `crash between partial file delete and db reset reconciles cleanly while preserving cbz`() = runBlocking {
-        val dir = File(context.filesDir, "downloads/reconcile-test/Manga/Ch2").apply {
-            mkdirs()
-            File(this, "001.jpg").writeBytes(byteArrayOf(1))
-            File(this, "Ch2.cbz").writeBytes(byteArrayOf(9, 9))
-        }
-        val ch = chapter("ch-2", dir.absolutePath)
-        coEvery { chapterDao.getById("ch-2") } returns ch
-
-        // Simulate crash: intent was journaled and one page deleted, but DB reset never ran
-        settings.addPendingDownloadCleanups(mapOf("ch-2" to dir.absolutePath))
-
-        val cleaned = repository.reconcilePendingDownloadCleanups()
-        assertEquals(1, cleaned)
-        assertFalse("page image must be deleted", File(dir, "001.jpg").exists())
-        assertTrue("user-requested .cbz archive must be preserved", File(dir, "Ch2.cbz").isFile)
-        coVerify(exactly = 1) { chapterDao.resetDownloadForChapter("ch-2") }
-        assertTrue(settings.pendingDownloadCleanups.first().isEmpty())
+    fun `failed removal transaction cannot delete a library download on restart`() = runBlocking {
+        db.mangaDao().upsert(MangaEntity("m1", "src", "/m1", "M", null, null, null, inLibrary = true))
+        val chapter = seed()
+        db.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_removal BEFORE UPDATE OF inLibrary ON manga BEGIN SELECT RAISE(ABORT, 'rollback'); END",
+        )
+        val failure = runCatching { repository.removeFromLibrary("m1", announceToCloud = false) }.exceptionOrNull()
+        assertTrue(failure?.message.orEmpty().contains("rollback"))
+        reopen()
+        assertTrue(db.mangaDao().getById("m1")!!.inLibrary)
+        assertTrue(dao.pendingCleanups().isEmpty())
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
+        assertEquals(chapter, dao.getById("one"))
+        assertTrue(page("one").isFile)
     }
 
     @Test
-    fun `active redownload cancels stale cleanup journal entry without touching files`() = runBlocking {
-        val dir = File(context.filesDir, "downloads/reconcile-test/Manga/Ch3").apply {
-            mkdirs()
-            File(this, "001.jpg").writeBytes(byteArrayOf(4, 5))
-        }
-        settings.addPendingDownloadCleanups(mapOf("ch-3" to dir.absolutePath))
-        coEvery { chapterDao.getById("ch-3") } returns chapter("ch-3", dir.absolutePath, DownloadStatus.DOWNLOADING)
-
-        val cleaned = repository.reconcilePendingDownloadCleanups()
-        assertEquals(0, cleaned)
-        assertTrue("re-downloading files must stay untouched", File(dir, "001.jpg").isFile)
-        assertTrue("stale journal entry must be cleared", settings.pendingDownloadCleanups.first().isEmpty())
+    fun `failed deletion keeps path and journal until the folder is accessible again`() = runBlocking {
+        val ch = seed()
+        // Simulace nedostupné složky. Správa úložiště odmítá mazat běžný soubor jako adresář.
+        folder(ch.id).deleteRecursively()
+        folder(ch.id).writeText("unavailable")
+        assertFalse(repository.deleteDownloadedChapters(listOf(ch)))
+        reopen()
+        assertEquals(ch, dao.getById(ch.id))
+        assertEquals(ch.localPath, dao.pendingCleanup(ch.id)?.path)
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
+        folder(ch.id).delete()
+        folder(ch.id).mkdirs()
+        page(ch.id).writeText("page")
+        assertEquals(1, repository.reconcilePendingDownloadCleanups())
+        assertFalse(folder(ch.id).exists())
+        assertNull(dao.getById(ch.id)?.localPath)
+        assertTrue(dao.pendingCleanups().isEmpty())
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
     }
 
     @Test
-    fun `markDownloaded clears any pending cleanup entry for that chapter`() = runBlocking {
-        settings.addPendingDownloadCleanups(mapOf("ch-4" to "/old/path"))
-        repository.markDownloaded("ch-4", "/new/path", 10)
-        assertTrue(settings.pendingDownloadCleanups.first().isEmpty())
+    fun `committed library removal retains detached cleanup on disk failure`() = runBlocking {
+        val ch = seed()
+        folder(ch.id).deleteRecursively()
+        folder(ch.id).writeText("unavailable")
+        repository.removeFromLibrary("m1", announceToCloud = false)
+        reopen()
+        assertNull(dao.getById(ch.id)!!.localPath)
+        assertTrue(dao.pendingCleanup(ch.id)!!.detached)
+        folder(ch.id).delete()
+        folder(ch.id).mkdirs()
+        page(ch.id).writeText("page")
+        assertEquals(1, repository.reconcilePendingDownloadCleanups())
+        assertFalse(folder(ch.id).exists())
     }
 
     @Test
-    fun `cleanup map json codec round-trips and ignores malformed payloads`() {
-        val sample = mapOf("c1" to "/a/b", "c2" to "content://tree/doc")
-        assertEquals(sample, parsePendingCleanupMap(serializePendingCleanupMap(sample)))
-        assertEquals(emptyMap<String, String>(), parsePendingCleanupMap(null))
-        assertEquals(emptyMap<String, String>(), parsePendingCleanupMap("{broken"))
+    fun `crash after deleting some or all pages is idempotent and keeps cbz`() = runBlocking {
+        val chapters = listOf(seed(), seed("two"))
+        dao.journalCleanups(chapters.map { PendingDownloadCleanup(it.id, it.localPath!!) })
+        val archive = File(folder("one"), "Ch1.cbz").apply { writeText("archive") }
+        folder("two").deleteRecursively()
+        reopen()
+        assertEquals(2, repository.reconcilePendingDownloadCleanups())
+        assertEquals("archive", archive.readText())
+        assertFalse(page("one").exists())
+        assertTrue(dao.pendingCleanups().isEmpty())
+        for (ch in chapters) assertEquals(DownloadStatus.NOT_DOWNLOADED, dao.getById(ch.id)!!.downloadStatus)
+    }
+
+    @Test
+    fun `active replacement changed path and completed redownload survive old requests`() = runBlocking {
+        val chapters = listOf(seed(), seed("two"), seed("three"), seed("four"))
+        dao.journalCleanups(chapters.map { PendingDownloadCleanup(it.id, it.localPath!!) })
+        dao.setDownloadStatus("one", DownloadStatus.DOWNLOADING)
+        dao.markDownloaded("two", DownloadStatus.DOWNLOADED, folder("new").absolutePath, 9)
+        repository.markDownloaded("three", folder("three").absolutePath, 10)
+        repository.setDownloadStatus("four", DownloadStatus.QUEUED)
+        reopen()
+        assertNull(dao.pendingCleanup("three"))
+        assertNull(dao.pendingCleanup("four"))
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
+        assertTrue(dao.pendingCleanups().isEmpty())
+        assertEquals(9, dao.getById("two")!!.pageCount)
+        assertEquals(10, dao.getById("three")!!.pageCount)
+        chapters.forEach { assertTrue(page(it.id).isFile) }
+    }
+
+    @Test
+    fun `automatic cleanup rechecks preferences and read state on restart`() = runBlocking {
+        val ch = seed()
+        settings.setAutoDeleteRead(false)
+        dao.journalCleanups(listOf(PendingDownloadCleanup(ch.id, ch.localPath!!, automatic = true)))
+        reopen()
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
+        settings.setAutoDeleteRead(true)
+        dao.journalCleanups(listOf(PendingDownloadCleanup(ch.id, ch.localPath!!, automatic = true)))
+        dao.upsertAll(listOf(ch.copy(read = false)))
+        assertEquals(0, repository.reconcilePendingDownloadCleanups())
+        assertTrue(page(ch.id).exists())
+        assertTrue(dao.pendingCleanups().isEmpty())
+        dao.upsertAll(listOf(ch))
+        assertTrue(repository.deleteDownloadedChapters(listOf(ch), automatic = true))
+        assertFalse(page(ch.id).exists())
+        assertNull(dao.getById(ch.id)!!.localPath)
+    }
+
+    @Test
+    fun `shared or locally imported files are never deleted`() = runBlocking {
+        val ch = seed()
+        val local = seed("import").copy(sourceId = "local")
+        dao.upsertAll(listOf(ch.copy(id = "shared"), local))
+        repository.deleteDownloadedChapters(listOf(ch, local))
+        assertTrue(page(ch.id).exists())
+        assertTrue(page(local.id).exists())
+        assertTrue(dao.pendingCleanups().isEmpty())
     }
 }
