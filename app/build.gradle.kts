@@ -95,8 +95,7 @@ android {
             )
             // Bez release.keystore.jks (cerstvy git clone bez local.properties) spadne na
             // DEBUG klic, aby ./gradlew assembleRelease porad slo spustit - jen vysledny APK
-            // pak neni ten, ktery appka skutecne distribuuje (viz GitHub Actions, ktery
-            // assembleRelease vubec nespousti).
+            // pak neni ten, ktery appka skutecne distribuuje (tak ho sestavuje i CI job release-build).
             signingConfig = if (releaseKeystoreFile != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
             ndk {
                 // JIYU-43: release balik sideloaduje osobne uzivatel na vlastni telefon -
