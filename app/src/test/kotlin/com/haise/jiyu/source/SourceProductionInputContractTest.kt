@@ -38,6 +38,27 @@ class SourceProductionInputContractTest {
             compareValuesBy(this, other, RecordedCall::method, RecordedCall::url, RecordedCall::body)
     }
 
+    /**
+     * `fetchPagesBatched` spouští stránky 1..4 paralelně a chyba na stránce 1 zruší rozběhnuté
+     * sourozence; podle plánovače tak některý běh stihne zalogovat stránky 1..3 a jiný 1..4.
+     * První (seřazený) požadavek (`page=1`) se musí shodovat bajtově a množina URL šablon bez
+     * čísla spekulativní stránky musí být shodná.
+     */
+    private fun callsMatch(a: List<RecordedCall>, b: List<RecordedCall>): Boolean {
+        if (a == b) return true
+        if (a.firstOrNull() != b.firstOrNull()) return false
+        return a.normalizeParallelPages() == b.normalizeParallelPages()
+    }
+
+    private fun List<RecordedCall>.normalizeParallelPages(): Set<RecordedCall> =
+        map { call ->
+            call.copy(
+                url = call.url
+                    .replace(Regex("""([?&]page=)\d+"""), "$1<N>")
+                    .replace(Regex("""(/page/)\d+"""), "$1<N>"),
+            )
+        }.toSet()
+
     private val recordedCalls = Collections.synchronizedList(mutableListOf<RecordedCall>())
 
     private val recordingClient: OkHttpClient = OkHttpClient.Builder()
@@ -111,7 +132,7 @@ class SourceProductionInputContractTest {
             val strippedResult = runCatching { source.getPageList(strippedChapter) }
             val strippedCalls = recordedCalls.sorted()
 
-            if (fullCalls != strippedCalls) {
+            if (!callsMatch(fullCalls, strippedCalls)) {
                 mismatches += "${source.id}: HTTP calls diverged (full=$fullCalls vs stripped=$strippedCalls)"
             } else if (fullResult.isSuccess != strippedResult.isSuccess ||
                 (fullResult.isSuccess && fullResult.getOrNull() != strippedResult.getOrNull())
@@ -164,7 +185,7 @@ class SourceProductionInputContractTest {
             runCatching { source.getChapterList(strippedManga) }
             val strippedChapterCalls = recordedCalls.sorted()
 
-            if (fullChapterCalls != strippedChapterCalls) {
+            if (!callsMatch(fullChapterCalls, strippedChapterCalls)) {
                 mismatches += "${source.id}.getChapterList: HTTP calls diverged (full=$fullChapterCalls vs stripped=$strippedChapterCalls)"
             }
 
@@ -176,7 +197,7 @@ class SourceProductionInputContractTest {
             runCatching { source.getMangaDetails(strippedManga) }
             val strippedDetailCalls = recordedCalls.sorted()
 
-            if (fullDetailCalls != strippedDetailCalls) {
+            if (!callsMatch(fullDetailCalls, strippedDetailCalls)) {
                 mismatches += "${source.id}.getMangaDetails: HTTP calls diverged (full=$fullDetailCalls vs stripped=$strippedDetailCalls)"
             }
         }
