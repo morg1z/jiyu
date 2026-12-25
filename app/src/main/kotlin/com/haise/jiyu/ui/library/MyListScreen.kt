@@ -116,6 +116,7 @@ import com.haise.jiyu.ui.theme.CyanLight
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassIconSegments
 import com.haise.jiyu.ui.theme.StyleTogglePencil
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.Pink
@@ -238,7 +239,7 @@ fun MyListScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
                 // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
                 // stavovou listou, jednotna referencni vyska jako Aktivita pres stejne
                 // metriky jako ScreenTitleRow).
@@ -271,17 +272,11 @@ fun MyListScreen(
                 // Drivejsi offset(y=8) hack zarovnival STRED nadpisu, coz pri jine vysce
                 // radku nikdy nemohlo sedet na zacatek textu - proto titulky pri prepinani
                 // tabu vizualne skakaly.
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    if (useGlassStyle) GlassHeading(
-                        stringResource(R.string.mylist_title), Modifier.weight(1f).padding(start = 6.dp).padding(vertical = 12.dp), page = true,
-                    ) else Column(modifier = Modifier.weight(1f).padding(start = 8.dp).padding(vertical = 12.dp)) {
-                        Text(
-                            text = stringResource(R.string.mylist_title),
-                            style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
-                            maxLines = 1,
-                        )
-                        Text(text = pluralStringResource(R.plurals.mylist_title_count, library.size, library.size), style = MaterialTheme.typography.labelMedium, color = TextSecondary, maxLines = 1)
-                    }
+                // Jednotny titulkovy radek pres sdilenou ScreenTitleRow - stejna pozice,
+                // typografie i vyska jako vsechny ostatni taby (pozadavek uzivatele:
+                // zadne per-screen ani per-style rozlozeni titulku). Pocet titulu se
+                // zobrazuje ve filter baru v obou stylech, ne jako podtitulek jen v klasiku.
+                ScreenTitleRow(stringResource(R.string.mylist_title)) {
                     StyleTogglePencil(StylePages.MY_LIST, tint = TextSecondary)
                     if (useGlassStyle) IconButton(onClick = onOpenStats) {
                         Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
@@ -421,7 +416,7 @@ fun MyListScreen(
                 Icon(TablerIcons.Filter, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(stringResource(R.string.mylist_filter_short), color = TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                if (useGlassStyle) Text(
+                Text(
                     pluralStringResource(R.plurals.mylist_title_count, library.size, library.size),
                     color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp),
                 )

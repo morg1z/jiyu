@@ -317,17 +317,25 @@ fun ScreenTitleRow(
     modifier: Modifier = Modifier,
     trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
+    // Jedina typografie pro oba styly - lisi se POUZE vypln (glass solid ink vs
+    // klasika gradient brush = chrome), metriky jsou z konstrukce identicke: stejny
+    // fontSize/fontWeight/letterSpacing/lineHeight, takze titulek sedi na stejnem
+    // miste a ma stejnou vysku bez ohledu na styl (pozadavek uzivatele 2026-12-25).
+    // Drive klasika pres screenTitleStyle dostala lineHeight=Unspecified (~28sp)
+    // zatimco glass headlineMedium (32sp) - titulky mely v klasiku jinou vysku radku.
+    val metrics = MaterialTheme.typography.headlineMedium.copy(
+        fontSize = 24.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 2.sp,
+    )
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (useGlassStyle) {
-            GlassHeading(title, Modifier.weight(1f).padding(vertical = 12.dp), page = true)
-        } else {
-            Text(
-                text = title,
-                style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
-            )
-        }
+        Text(
+            text = title,
+            style = if (useGlassStyle) metrics.copy(color = LibraryGlass.ink) else metrics.copy(brush = titleGradient),
+            maxLines = 1,
+            modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+                .semantics(mergeDescendants = true) { heading() },
+        )
         trailing()
     }
 }

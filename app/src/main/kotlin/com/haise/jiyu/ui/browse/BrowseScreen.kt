@@ -173,7 +173,7 @@ fun BrowseScreen(
     ) {
         LazyVerticalGrid(
             columns = if (effectiveListLayout) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = dockContentBottomPadding()),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxSize(),
@@ -189,14 +189,12 @@ fun BrowseScreen(
                         // Horni padding zde zamerne NENI - nese ho ScreenTitleRow (12.dp pod
                         // stavovou listou, referencni vyska titulku jako Aktivita). Spodni 16.dp
                         // oddeluje hlavicku od mrizky zdroju.
-                        .padding(horizontal = 12.dp)
                         .padding(bottom = 16.dp),
                 ) {
                     // Titulek v jednotne vysce napric appkou (reference Aktivita) - drive
                     // fixni 48dp box sedel o ~10dp niz nez ostatni obrazovky.
                     ScreenTitleRow(
                         stringResource(R.string.browse_title),
-                        Modifier.padding(start = 6.dp),
                     ) {
                         // Prepis rozlozeni list/mrizka - ikona ukazuje AKTUALNI efektivni
                         // rozlozeni, tap prepne na to druhe (zapise explicitni preferenci;
