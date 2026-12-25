@@ -112,17 +112,17 @@ class DownloadQueue @Inject constructor(
      * bez potreby DB migrace/generation counteru. Bounded timeout jako zachranna sit, kdyby
      * WorkManager stav z nejakeho duvodu nikdy nedorazil (UI akce nesmi viset navzdy).
      */
-    private suspend fun cancelTagAndAwait(tag: String, timeoutMs: Long = 5000) {
+    suspend fun cancelAndAwait(chapterIds: Collection<String>, timeoutMs: Long = 5000) {
+        if (chapterIds.isEmpty()) return
         val wm = WorkManager.getInstance(context)
-        wm.cancelAllWorkByTag(tag)
+        val tags = chapterIds.mapTo(HashSet()) { "download_$it" }
+        tags.forEach { wm.cancelAllWorkByTag(it) }
         withTimeoutOrNull(timeoutMs) {
-            wm.getWorkInfosByTagFlow(tag).first { infos -> infos.all { it.state.isFinished } }
+            wm.getWorkInfosByTagFlow("jiyu_download").first { infos ->
+                infos.none { info -> !info.state.isFinished && info.tags.any { it in tags } }
+            }
         }
     }
-
-    suspend fun cancelAndAwait(chapterId: String) = cancelTagAndAwait("download_$chapterId")
-
-    suspend fun cancelAllAndAwait() = cancelTagAndAwait("jiyu_download")
 
     private companion object {
         const val CHAPTER_TAG_PREFIX = "download_"

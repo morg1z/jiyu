@@ -86,20 +86,22 @@ class DownloadManagerViewModel @Inject constructor(
         viewModelScope.launch { resetAndDeleteFiles(chapters) }
     }
 
-    fun cancelChapter(chapter: ChapterEntity) {
+    fun cancelChapter(chapter: ChapterEntity) = cancelDownloads(listOf(chapter))
+
+    /** Zruší jen stahování tohohle titulu - ostatní ve frontě běží dál a stažené kapitoly zůstávají. */
+    fun cancelManga(chapters: List<ChapterEntity>) = cancelDownloads(chapters)
+
+    private fun cancelDownloads(chapters: List<ChapterEntity>) {
         viewModelScope.launch {
+            val ids = chapters.filter { it.downloadStatus != DownloadStatus.DOWNLOADED }.map { it.id }
             // cancelAndAwait pocka na skutecne zastaveni workeru - bez tohohle mohl worker
             // dokoncit stazeni PO resetu a svym markDownloaded() ho prepsat zpatky (nahlaseny
             // "cancel-vs-success race").
-            downloadQueue.cancelAndAwait(chapter.id)
-            repository.resetDownloadForChapter(chapter.id)
-        }
-    }
-
-    fun cancelAll(chapters: List<ChapterEntity>) {
-        viewModelScope.launch {
-            downloadQueue.cancelAllAndAwait()
-            chapters.forEach { repository.resetDownloadForChapter(it.id) }
+            downloadQueue.cancelAndAwait(ids)
+            // Stav se cte znovu z DB: kapitola, ktera se mezitim stihla dostahnout, ma soubory na disku a
+            // reset by na ne zapomnel (audit DATA-18).
+            ids.filter { repository.getChapter(it)?.downloadStatus != DownloadStatus.DOWNLOADED }
+                .forEach { repository.resetDownloadForChapter(it) }
         }
     }
 

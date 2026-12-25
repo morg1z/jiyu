@@ -210,7 +210,7 @@ fun DownloadManagerScreen(
                         onDeleteChapter = { viewModel.deleteChapter(it) },
                         onDeleteManga = { viewModel.deleteManga(group.chapters) },
                         onCancelChapter = { viewModel.cancelChapter(it) },
-                        onCancelManga = { viewModel.cancelAll(group.chapters) },
+                        onCancelManga = { viewModel.cancelManga(group.chapters) },
                     )
                 }
             }
