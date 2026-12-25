@@ -304,23 +304,18 @@ interface ChapterDao {
     // (tam je group by no-op). Kapitoly s číslem 0 (parser číslo nenašel) se NESLUČUJÍ -
     // každá je samostatná (klíč = id), jinak by se všechny "bezčíselné" kapitoly titulu
     // počítaly jako jedna.
-    // Atomická náhrada dřívějších observeUnreadCounts/observeTotalCounts (JIYU-21):
-    // jeden scan, stejná dedup sémantika (chapterNumber>0 -> exact číslo, jinak id;
-    // bezčíselné kapitoly se neslčují). unread = dedup klíče, kde ŽÁDNÁ verze není
-    // přečtená; total = všechny dedup klíče. Kromě atomičnosti je to i rychlejší -
-    // jeden průchod tabulkou místo dvou.
+    // Atomická náhrada dřívějších observeUnreadCounts/observeTotalCounts (JIYU-21) s plochým
+    // COUNT(DISTINCT) bez vnořeného GROUP BY poddotazu (audit DATA-07: na 300k řádcích ~1,95×
+    // rychlejší při shodném výsledku). Stejná dedup sémantika: chapterNumber>0 -> exact číslo,
+    // jinak id; bezčíselné kapitoly se neslučují. unread = všechny klíče minus klíče s alespoň
+    // jednou přečtenou verzí.
     @Query(
         """
         SELECT mangaId,
-               COUNT(*) AS total,
-               SUM(CASE WHEN anyRead = 0 THEN 1 ELSE 0 END) AS unread
-        FROM (
-            SELECT mangaId,
-                   (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey,
-                   MAX(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS anyRead
-            FROM chapter
-            GROUP BY mangaId, chapterKey
-        )
+               COUNT(DISTINCT (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END)) AS total,
+               COUNT(DISTINCT (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END))
+                 - COUNT(DISTINCT CASE WHEN read = 1 THEN (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) END) AS unread
+        FROM chapter
         GROUP BY mangaId
         """
     )
@@ -331,7 +326,9 @@ interface ChapterDao {
 
     // ── Download management ───────────────────────────────────────────────────
 
-    @Query("SELECT * FROM chapter WHERE downloadStatus != 'NOT_DOWNLOADED' ORDER BY mangaId ASC, chapterNumber DESC")
+    // Výčtem uzavřené IN místo `!= 'NOT_DOWNLOADED'` umožňuje využít index nad downloadStatus
+    // (audit DATA-07); úplnost výčtu hlídá test v ChapterDaoTest.
+    @Query("SELECT * FROM chapter WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING', 'DOWNLOADED', 'ERROR') ORDER BY mangaId ASC, chapterNumber DESC")
     fun observeNonEmptyDownloads(): Flow<List<ChapterEntity>>
 
     @Query("SELECT COUNT(*) FROM chapter WHERE downloadStatus = 'DOWNLOADED'")
