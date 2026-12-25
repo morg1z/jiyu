@@ -24,6 +24,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -437,5 +438,30 @@ class MangaRepositoryRefreshDetailsTest {
         )
 
         assertEquals(listOf(5f), newlyAdded.map { it.chapterNumber })
+    }
+
+    @Test
+    fun `text null from a source is treated as a missing value`() = runTest {
+        mangaDao.upsert(entity("m1").copy(description = "null", author = "null"))
+        val source = mockk<MangaSource>()
+        coEvery { source.getMangaDetails(any()) } returns sManga().copy(description = "null", status = "null")
+        coEvery { sourceManager.getById("comick") } returns source
+
+        repository.refreshMangaDetails("m1", sManga())
+
+        val saved = mangaDao.getById("m1")!!
+        assertNull(saved.description)
+        assertNull(saved.author)
+        assertEquals("Vychází", saved.status)
+    }
+
+    @Test
+    fun `opening a title from a listing clears a stored text null`() = runTest {
+        val id = repository.registerPreview(sManga().copy(description = "null"))
+        assertNull(mangaDao.getById(id)!!.description)
+
+        mangaDao.upsert(mangaDao.getById(id)!!.copy(description = "null"))
+        repository.registerPreview(sManga())
+        assertNull(mangaDao.getById(id)!!.description)
     }
 }

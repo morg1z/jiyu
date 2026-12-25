@@ -64,6 +64,12 @@ class HostedNovelSourceTest {
                 return when {
                     path.startsWith("/novel/test-novel/chapter-") -> MockResponse().setBody(chapterHtml)
                     path == "/novel/test-novel" -> MockResponse().setBody(detailHtml)
+                    path == "/novel/html-synopsis" -> MockResponse().setBody(
+                        inertiaScript(
+                            "Novels/Show",
+                            """{"novel":{"name":"X","description":null,"synopsis":"<p dir=\"ltr\">First &amp; second.</p><p></p><p>Third.</p>"}}""",
+                        ),
+                    )
                     path == "/novel/test-novel?page=2" -> MockResponse().setBody(detailPage2Html)
                     path.startsWith("/novels") -> MockResponse().setBody(listHtml)
                     else -> MockResponse().setResponseCode(404)
@@ -160,5 +166,14 @@ class HostedNovelSourceTest {
         server.start()
         val emptySource = HostedNovelSource(redirectingClient(server))
         assertTrue(emptySource.getPopular(1).isEmpty())
+    }
+
+    @Test
+    fun `an HTML synopsis is shown as plain paragraphs`() = runTest {
+        val details = source.getMangaDetails(
+            com.haise.jiyu.source.SManga(source.id, "https://hostednovel.com/novel/html-synopsis", "X", null),
+        )
+
+        assertEquals("First & second.\n\nThird.", details.description)
     }
 }
