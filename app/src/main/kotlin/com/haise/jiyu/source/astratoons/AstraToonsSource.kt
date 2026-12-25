@@ -9,6 +9,9 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
+import com.haise.jiyu.source.highestLinkedPage
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.util.lazySrc
@@ -147,8 +150,11 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         try {
             val url = normalizeMangaUrl(manga.url)
-            val doc = Jsoup.parse(get(url), url)
-            doc.select("a[href*=/capitulo/]").mapNotNull { a ->
+            // 25 kapitol na stránku, zbytek na ?page=N.
+            fetchLinkedPages { page ->
+                val doc = Jsoup.parse(get(if (page == 1) url else "$url?page=$page"), url)
+                LinkedPage(doc.select("a[href*=/capitulo/]"), doc.highestLinkedPage("#capitulos nav a[href*=page=]") ?: 1)
+            }.mapNotNull { a ->
                 val href = a.absUrl("href").trim().ifBlank { return@mapNotNull null }
                 val num = chapterNumRegex.find(href)?.groupValues?.get(1)?.toFloatOrNull()
                     ?: return@mapNotNull null

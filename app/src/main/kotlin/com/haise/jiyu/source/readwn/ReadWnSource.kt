@@ -7,6 +7,9 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
+import com.haise.jiyu.source.highestLinkedPage
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.lazySrc
@@ -145,23 +148,26 @@ class ReadWnSource(
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // Stránka titulu nese prvních 100 kapitol; další vydává EmpireCMS na /e/extend/fy.php, číslované od 0.
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            doc.select("ol.chapter-list li a, ul.chapter-list li a").mapIndexedNotNull { i, a ->
-                    val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = a.selectFirst(".chapter-title")?.text()?.trim()
-                        ?: a.text().trim().ifBlank { "Chapter ${i + 1}" },
-                    chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
-                        ?: (i + 1).toFloat(),
-                    dateUpload = parseChapterDate(a.selectFirst(".chapter-update")?.text()),
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = resolveSourceUrl(baseUrl, manga.url)
+        val slug = url.substringAfterLast('/').substringBefore(".html")
+        fetchLinkedPages { page ->
+            val doc = Jsoup.parse(get(if (page == 1) url else "$root/e/extend/fy.php?page=${page - 1}&wjm=$slug"))
+            val links = doc.select("ol.chapter-list li a, ul.chapter-list li a").filter { it.attr("href").isNotBlank() }
+            LinkedPage(links, (doc.highestLinkedPage(".pagination a[href*=fy.php]") ?: 0) + 1)
+        }.mapIndexed { i, a ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = a.attr("href"),
+                name = a.selectFirst(".chapter-title")?.text()?.trim()
+                    ?: a.text().trim().ifBlank { "Chapter ${i + 1}" },
+                chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
+                    ?: (i + 1).toFloat(),
+                dateUpload = parseChapterDate(a.selectFirst(".chapter-update")?.text()),
+            )
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

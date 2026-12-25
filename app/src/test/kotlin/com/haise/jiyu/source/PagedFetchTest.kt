@@ -123,4 +123,23 @@ class PagedFetchTest {
         }
         assertEquals(listOf(1, 2), out)
     }
+
+    @Test
+    fun `linked pages - kratky seznam stoji jediny pozadavek`() = runBlocking {
+        val calls = AtomicInteger()
+        assertEquals(listOf(1), fetchLinkedPages { calls.incrementAndGet(); LinkedPage(listOf(it), 1) })
+        assertEquals(1, calls.get())
+    }
+
+    @Test
+    fun `linked pages - strankovac s oknem deseti stranek se docte cely`() = runBlocking {
+        // Jako webtoons.com: stránka ukazuje čísla své desítky a odkaz na další.
+        val out = fetchLinkedPages { page -> LinkedPage(listOf(page), minOf(((page - 1) / 10 + 1) * 10 + 1, 73)) }
+        assertEquals((1..73).toList(), out)
+    }
+
+    @Test
+    fun `linked pages - strop poctu stranek plati`() = runBlocking {
+        assertEquals((1..5).toList(), fetchLinkedPages(maxPages = 5) { LinkedPage(listOf(it), 1000) })
+    }
 }

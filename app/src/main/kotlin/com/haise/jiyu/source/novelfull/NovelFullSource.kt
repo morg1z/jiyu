@@ -145,7 +145,7 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
         try {
             // Čísla kapitol se odvozují z pozice v seznamu - dávky stáhneme
             // souběžně jako URL+name a přečíslujeme až po složení v pořadí.
-            val raw = fetchPagesBatched(maxPages = 50) { page ->
+            val raw = fetchPagesBatched { page ->
                 val doc = Jsoup.parse(get("$base${manga.url}?page=$page"))
                 val items = doc.select("#list-chapter .row li a")
                     .map { a -> a.attr("href") to a.text().trim() }

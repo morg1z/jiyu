@@ -5,6 +5,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.jsoup.nodes.Document
 
 /**
  * Stáhne stránky [from]..[toInclusive] stránkovaného endpointu SOUBĚŽNĚ se stropem
@@ -89,5 +90,37 @@ internal suspend fun <T> fetchPagesBatched(
     }
     out
 }
+
+/** Položky jedné stránky seznamu a nejvyšší číslo stránky, na které z ní web odkazuje. */
+internal data class LinkedPage<T>(val items: List<T>, val highestPage: Int)
+
+/**
+ * Seznam, jehož délku web prozradí až stránkovačem: přečte první stránku, z ní zjistí nejvyšší číslo
+ * a zbytek stáhne souběžně. Krátký titul tak stojí jediný požadavek. Stránkovač, který ukazuje jen
+ * okno (1-10 a „další“), se dočte po oknech.
+ */
+internal suspend fun <T> fetchLinkedPages(
+    maxPages: Int = 200,
+    fetch: suspend (Int) -> LinkedPage<T>,
+): List<T> {
+    val first = fetch(1)
+    val out = ArrayList(first.items)
+    var fetched = 1
+    var highest = first.highestPage
+    while (fetched < minOf(highest, maxPages)) {
+        val pages = fetchPagesParallel(fetched + 1, minOf(highest, maxPages)) { listOf(fetch(it)) }
+        pages.forEach { out += it.items }
+        fetched += pages.size
+        highest = pages.last().highestPage
+    }
+    return out
+}
+
+private val PAGE_PARAM = Regex("""[?&]page=(\d+)""")
+
+/** Nejvyšší `page=N` v odkazech vybraných [selector]em; `null`, když stránkovač chybí. */
+internal fun Document.highestLinkedPage(selector: String): Int? =
+    select(selector).mapNotNull { PAGE_PARAM.find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull() }
+        .maxOrNull()
 
 private const val DEFAULT_PARALLELISM = 4

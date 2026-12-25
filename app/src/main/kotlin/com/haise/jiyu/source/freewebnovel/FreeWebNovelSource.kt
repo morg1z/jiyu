@@ -13,6 +13,8 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.LinkedPage
+import com.haise.jiyu.source.fetchLinkedPages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -146,20 +148,23 @@ open class FreeWebNovelEngine(
         } catch (e: Exception) { e.rethrowIfControl(); manga }
     }
 
+    // Stránka titulu nese jen první blok kapitol (40 nebo 50), počet bloků je v data-total-page.
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("ul#idData li a.con").mapIndexed { i, a ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = a.attr("href"),
-                    name = a.text().trim().ifBlank { "Chapter ${i + 1}" },
-                    chapterNumber = (i + 1).toFloat(),
-                    dateUpload = 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = resolveSourceUrl(base, manga.url)
+        fetchLinkedPages { page ->
+            val doc = Jsoup.parse(get(if (page == 1) url else "$url?page=$page"))
+            val links = doc.select("ul#idData li a.con").map { it.attr("href") to it.text().trim() }
+            LinkedPage(links, doc.selectFirst("[data-total-page]")?.attr("data-total-page")?.toIntOrNull() ?: 1)
+        }.mapIndexed { i, (href, name) ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name.ifBlank { "Chapter ${i + 1}" },
+                chapterNumber = (i + 1).toFloat(),
+                dateUpload = 0L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
