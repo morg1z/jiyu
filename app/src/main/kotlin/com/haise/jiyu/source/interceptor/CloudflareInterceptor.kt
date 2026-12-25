@@ -85,7 +85,8 @@ class CloudflareInterceptor @Inject constructor(
      * flow (probe fetch) a persistuje - opakovane zbytecne solve pokusy by staly 15-18s za
      * kazdy request.
      */
-    private val hostClasses = com.haise.jiyu.util.boundedLruMap<String, String>(MAX_HOSTS)
+    private val hostClasses = com.haise.jiyu.util.boundedLruMap<String, CachedHostClass>(MAX_HOSTS)
+    private val hostClassTtlMs = TimeUnit.DAYS.toMillis(7)
 
     /** Soubezne pozadavky na stejny host cekaji na JEDNO reseni, ne kazdy spousti vlastni WebView/dialog. */
     private val hostLocks = com.haise.jiyu.util.boundedLruMap<String, Any>(MAX_HOSTS)
@@ -129,22 +130,28 @@ class CloudflareInterceptor @Inject constructor(
     private fun loadPersistedHostClasses() {
         try {
             val json = runBlocking { dataStore.data.first()[SettingsKeys.CLOUDFLARE_HOST_CLASSES] }
-            if (json.isNullOrBlank()) return
-            val obj = JSONObject(json)
-            obj.keys().forEach { host ->
-                val klass = obj.optString(host)
-                if (klass.isNotBlank()) hostClasses[host] = klass
-            }
+            val (parsed, changed) = parsePersistedHostClasses(json, System.currentTimeMillis(), hostClassTtlMs)
+            parsed.forEach { (host, entry) -> hostClasses[host] = entry }
+            if (changed) persistHostClassesAsync()
         } catch (_: Exception) { /* poskozeny zaznam - klasifikace se zjisti znovu */ }
+    }
+
+    private fun activeHostClass(host: String, now: Long = System.currentTimeMillis()): String? {
+        val entry = hostClasses[host] ?: return null
+        if (entry.expiresAt <= now) {
+            hostClasses.remove(host)
+            persistHostClassesAsync()
+            return null
+        }
+        return entry.kind
     }
 
     private fun persistHostClassesAsync() {
         ioScope.launch {
             try {
-                val obj = JSONObject()
-                val entries = synchronized(hostClasses) { hostClasses.entries.map { it.key to it.value } }
-                entries.forEach { (host, klass) -> obj.put(host, klass) }
-                dataStore.edit { it[SettingsKeys.CLOUDFLARE_HOST_CLASSES] = obj.toString() }
+                val now = System.currentTimeMillis()
+                val entries = synchronized(hostClasses) { hostClasses.entries.associate { it.key to it.value } }
+                dataStore.edit { it[SettingsKeys.CLOUDFLARE_HOST_CLASSES] = serializeHostClasses(entries, now) }
             } catch (_: Exception) { /* perzistence je jen optimalizace */ }
         }
     }
@@ -255,7 +262,7 @@ class CloudflareInterceptor @Inject constructor(
             // Browser-trusted fast path: klasifikovany host preskoci solve flow cele (je mrtve
             // z principu, viz hostClasses) a stranka se stahne primo pres WebView. Kdyz fetch
             // vrati challenge html, klasifikace zastarala - zahodit a pokracovat normalne.
-            if (hostClasses[host] == HOST_CLASS_BROWSER_TRUSTED && request.method == "GET") {
+            if (activeHostClass(host) == HOST_CLASS_BROWSER_TRUSTED && request.method == "GET") {
                 fetchViaWebViewAsResponse(request)?.let { return it }
                 logCf(host, "browser_trusted revalidate - klasifikace zahozena")
                 hostClasses.remove(host)
@@ -293,9 +300,9 @@ class CloudflareInterceptor @Inject constructor(
                 // nasazeni) - pak solve z principu nemuze uspet, ale primo fetchovana stranka
                 // projde. Probe bezi jen jednou per host (vysledek se persistuje). Podminka
                 // hostClasses[host] == null: zahozena/zastarala klasifikace se zjisti znovu.
-                if (request.method == "GET" && hostClasses[host] == null) {
+                if (request.method == "GET" && activeHostClass(host) == null) {
                     fetchViaWebViewAsResponse(request)?.let {
-                        hostClasses[host] = HOST_CLASS_BROWSER_TRUSTED
+                        hostClasses[host] = CachedHostClass(HOST_CLASS_BROWSER_TRUSTED, System.currentTimeMillis() + hostClassTtlMs)
                         persistHostClassesAsync()
                         logCf(host, "classified browser_trusted")
                         return it
@@ -354,8 +361,8 @@ class CloudflareInterceptor @Inject constructor(
                         AndroidCookieEditor.flush()
                         clearanceCache[host] = CachedClearance(cookies, System.currentTimeMillis() + clearanceTtlMs)
                         persistCacheAsync()
-                        if (hostClasses[host] != HOST_CLASS_BROWSER_TRUSTED) {
-                            hostClasses[host] = HOST_CLASS_BROWSER_TRUSTED
+                        if (activeHostClass(host) != HOST_CLASS_BROWSER_TRUSTED) {
+                            hostClasses[host] = CachedHostClass(HOST_CLASS_BROWSER_TRUSTED, System.currentTimeMillis() + hostClassTtlMs)
                             persistHostClassesAsync()
                         }
                         logCf(host, "retry_rescued_by_webview")
@@ -434,11 +441,12 @@ class CloudflareInterceptor @Inject constructor(
         // i kdyz tenhle request selze, dalsi uz projdou s cerstvou clearance.
         if (kick) CloudflareWarmup.kick(host)
         if (recordedHosts.put(host, true) == true) return
+        val seenAt = System.currentTimeMillis()
         ioScope.launch {
             try {
                 dataStore.edit { prefs ->
                     val json = prefs[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]
-                    prefs[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS] = mergeWarmupHost(json, host)
+                    prefs[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS] = mergeWarmupHost(json, host, now = seenAt)
                 }
             } catch (_: Exception) { /* zaznam je jen proaktivni optimalizace */ }
         }
@@ -547,6 +555,7 @@ class CloudflareInterceptor @Inject constructor(
             webView = WebView(context).apply {
                 webViewRef.set(this)
                 com.haise.jiyu.util.WebViewHardening.layoutOffscreen(this) // 0x0 viewport je bot-detekcni signal
+                com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
@@ -645,7 +654,7 @@ class CloudflareInterceptor @Inject constructor(
                         val state = com.haise.jiyu.util.decodeJsResult(raw)
                         if (state != lastPollState) {
                             lastPollState = state
-                            Log.i("CfSolve", "$host: silent poll state=$state cookies=${cookies.take(50)}")
+                            Log.i("CfSolve", "$host: silent poll state=$state cookiesLen=${cookies.length}")
                         }
                         if (tracker.onPoll(true, state)) {
                             Log.i("CfSolve", "$host: silent ACCEPT state=$state")
@@ -766,6 +775,57 @@ private const val MAX_HOSTS = 256
 
 /** Klasifikace hostu v hostClasses mape - viz CloudflareInterceptor.hostClasses. */
 private const val HOST_CLASS_BROWSER_TRUSTED = "browser_trusted"
+
+/** Per-host klasifikace s expiraci (audit CF-04), aby se po zmene WAF host znovu proveril. */
+internal data class CachedHostClass(val kind: String, val expiresAt: Long)
+
+/**
+ * Nacte persistovane klasifikace hostu. Expirovane zaznamy vyhodi; legacy format
+ * (`{"host": "browser_trusted"}`) migruje na objekt s [defaultTtlMs] a vrati `changed = true`,
+ * aby se nova expirace zapsala zpet do DataStore a nezustala vecna.
+ */
+internal fun parsePersistedHostClasses(
+    json: String?,
+    now: Long,
+    defaultTtlMs: Long,
+): Pair<Map<String, CachedHostClass>, Boolean> {
+    if (json.isNullOrBlank()) return emptyMap<String, CachedHostClass>() to false
+    val obj = try { JSONObject(json) } catch (_: Exception) { return emptyMap<String, CachedHostClass>() to false }
+    val result = linkedMapOf<String, CachedHostClass>()
+    var changed = false
+    obj.keys().forEach { host ->
+        val raw = obj.opt(host)
+        when (raw) {
+            is JSONObject -> {
+                val kind = raw.optString("kind")
+                val expiresAt = raw.optLong("expiresAt", 0L)
+                if (kind.isNotBlank() && expiresAt > now) {
+                    result[host] = CachedHostClass(kind, expiresAt)
+                } else {
+                    changed = true
+                }
+            }
+            is String -> {
+                if (raw.isNotBlank()) {
+                    result[host] = CachedHostClass(raw, now + defaultTtlMs)
+                }
+                changed = true
+            }
+            else -> changed = true
+        }
+    }
+    return result to changed
+}
+
+internal fun serializeHostClasses(entries: Map<String, CachedHostClass>, now: Long): String {
+    val obj = JSONObject()
+    entries.forEach { (host, entry) ->
+        if (entry.kind.isNotBlank() && entry.expiresAt > now) {
+            obj.put(host, JSONObject().put("kind", entry.kind).put("expiresAt", entry.expiresAt))
+        }
+    }
+    return obj.toString()
+}
 
 
 /** Auto-tap konstanty silent solveru - zrcadli overlay solver (CloudflareChallengeDialog). */

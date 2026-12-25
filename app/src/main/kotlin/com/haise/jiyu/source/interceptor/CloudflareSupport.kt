@@ -99,9 +99,9 @@ internal const val CF_PAGE_STATE_JS = """
         // vyzvu po dvou pollech (~1s). window._cf_chl_opt nastavuje challenge
         // platforma vzdy, bez ohledu na jazyk nebo verzi markup.
         if (typeof window._cf_chl_opt !== 'undefined') return 'wait';
-        var title = (document.title || '').toLowerCase();
-        if (/attention required|access denied/.test(title)) return 'error';
-        if (/just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk|okamžik|okamzik/.test(title)) return 'wait';
+        var title = (document.title || '').trim().toLowerCase();
+        if (/^(attention required!?(\s*\|\s*cloudflare)?|access denied)$/.test(title)) return 'error';
+        if (/^(just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk[^\s.…]*|okamžik|okamzik)[.…\s]*$/.test(title)) return 'wait';
         if (document.readyState === 'loading') return 'wait';
         if (document.querySelector('script[src*="challenges.cloudflare.com"], iframe[src*="challenges.cloudflare.com"]')) return 'wait';
         var markers = document.querySelectorAll(

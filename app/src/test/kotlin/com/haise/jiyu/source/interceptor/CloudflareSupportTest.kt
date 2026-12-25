@@ -152,4 +152,31 @@ class CloudflareSupportTest {
         assertEquals(listOf("a.b.site.com", "b.site.com", "site.com"), CloudflareCookies.hostAndParents("a.b.site.com"))
         assertEquals(listOf("site.com"), CloudflareCookies.hostAndParents("site.com"))
     }
+
+    // ── CF_PAGE_STATE_JS full-match title regexes (audit CF-14) ──────────────
+
+    @Test
+    fun `CF_PAGE_STATE_JS title heuristics use full match and do not stall on legitimate localized titles`() {
+        val waitMatch = Regex("""if \(/([^/]+)/\.test\(title\)\) return 'wait';""").find(CF_PAGE_STATE_JS)
+        val errorMatch = Regex("""if \(/([^/]+)/\.test\(title\)\) return 'error';""").find(CF_PAGE_STATE_JS)
+        assertTrue("wait regex missing from CF_PAGE_STATE_JS", waitMatch != null)
+        assertTrue("error regex missing from CF_PAGE_STATE_JS", errorMatch != null)
+
+        val waitRegex = Regex(waitMatch!!.groupValues[1])
+        val errorRegex = Regex(errorMatch!!.groupValues[1])
+
+        // Genuine challenge titles must match
+        assertTrue(waitRegex.containsMatchIn("just a moment..."))
+        assertTrue(waitRegex.containsMatchIn("un instant…"))
+        assertTrue(waitRegex.containsMatchIn("okamžik…"))
+        assertTrue(waitRegex.containsMatchIn("chwileczkę..."))
+        assertTrue(errorRegex.containsMatchIn("attention required! | cloudflare"))
+        assertTrue(errorRegex.containsMatchIn("access denied"))
+
+        // Legitimate localized manga titles containing challenge phrases must NOT match
+        assertFalse(waitRegex.containsMatchIn("un instant de bonheur - scan vf"))
+        assertFalse(waitRegex.containsMatchIn("bir dakika - manga oku"))
+        assertFalse(waitRegex.containsMatchIn("just a moment ago chapter 1"))
+        assertFalse(errorRegex.containsMatchIn("access denied: the story of a hacker"))
+    }
 }

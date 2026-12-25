@@ -72,6 +72,7 @@ class CloudflareWarmup @Inject constructor(
 
     /** Hosti prave reseni (kick i kola sdili stejny WebView zdroj - dedup). */
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
+    private val networkRevalidateGate = NetworkRevalidateGate(NETWORK_REVALIDATE_DEBOUNCE_MS)
 
     /** Spusti automaticky warm-up - volat jednou z Application.onCreate. Idempotentni. */
     fun start() {
@@ -81,12 +82,15 @@ class CloudflareWarmup @Inject constructor(
             delay(INITIAL_DELAY_MS)
             warmupOnce()
         }
-        // 2) Zmena site = nova IP = clearance neplati (viz trida) - revalidace vsech hostu.
+        // 2) Zmena site = nova IP = clearance neplati (viz trida) - revalidace jen pri skutecne
+        // zmene site (ignoruje uvodni callback pri registraci i rychle prepinani < 15 min, audit CF-07).
         runCatching {
             context.getSystemService(ConnectivityManager::class.java)
                 ?.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
                     override fun onAvailable(network: Network) {
-                        scope.launch { warmupOnce(revalidate = true) }
+                        if (networkRevalidateGate.onNetworkAvailable(network.networkHandle, System.currentTimeMillis())) {
+                            scope.launch { warmupOnce(revalidate = true) }
+                        }
                     }
                 })
         }
@@ -118,7 +122,13 @@ class CloudflareWarmup @Inject constructor(
             if (!isOnline()) return
             val now = System.currentTimeMillis()
             val json = dataStore.data.first()[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]
-            val due = warmupHostsDue(json, now, RETRY_BACKOFF_MS)
+            val due = warmupHostsDue(
+                json = json,
+                now = now,
+                backoffMs = RETRY_BACKOFF_MS,
+                maxAgeMs = WARMUP_RECENCY_MS,
+                maxCount = MAX_HOSTS_PER_ROUND,
+            )
             for (host in due) {
                 if (!coroutineContext.isActive) break
                 if (!revalidate && interceptor.hasValidClearance(host)) continue
@@ -208,6 +218,12 @@ class CloudflareWarmup @Inject constructor(
         private val INITIAL_DELAY_MS = TimeUnit.SECONDS.toMillis(8)
         private val INTER_HOST_DELAY_MS = TimeUnit.SECONDS.toMillis(2)
         private val REWARM_INTERVAL_MS = TimeUnit.MINUTES.toMillis(45)
+        /** Debounce pro revalidaci po zmene site - casty handover WiFi/mobil/VPN nesmi spustit lavinu WebView (CF-07). */
+        private val NETWORK_REVALIDATE_DEBOUNCE_MS = TimeUnit.MINUTES.toMillis(15)
+        /** Stari hostu bez noveho pouziti, po kterem se uz v kolech neproveruje (CF-07). */
+        private val WARMUP_RECENCY_MS = TimeUnit.DAYS.toMillis(14)
+        /** Strop hostu na jedno kolo warm-upu (CF-07). */
+        private const val MAX_HOSTS_PER_ROUND = 10
         /** Po selhani warm-up pokusu se host zkusi znovu az za tohle - trvale blok se nedridi. */
         private val RETRY_BACKOFF_MS = TimeUnit.MINUTES.toMillis(30)
 
@@ -234,10 +250,36 @@ class CloudflareWarmup @Inject constructor(
     }
 }
 
+/**
+ * Filtruje callbacky [ConnectivityManager.NetworkCallback.onAvailable] pro warm-up revalidaci (CF-07):
+ * - prvni callback po registraci jen zaznamena vychozi sit (jinak by pri startu obesel [INITIAL_DELAY_MS]),
+ * - opakovany callback pro stejny [networkHandle] ignoruje,
+ * - skutecne prepnuti site debounceuje podle [debounceMs].
+ */
+internal class NetworkRevalidateGate(private val debounceMs: Long) {
+    private var lastNetworkHandle: Long? = null
+    private var lastTriggeredAtMs: Long = Long.MIN_VALUE
+
+    @Synchronized
+    fun onNetworkAvailable(networkHandle: Long, nowMs: Long): Boolean {
+        val previous = lastNetworkHandle
+        if (previous == null) {
+            lastNetworkHandle = networkHandle
+            return false
+        }
+        if (previous == networkHandle) return false
+        lastNetworkHandle = networkHandle
+        if (lastTriggeredAtMs != Long.MIN_VALUE && nowMs - lastTriggeredAtMs < debounceMs) {
+            return false
+        }
+        lastTriggeredAtMs = nowMs
+        return true
+    }
+}
+
 // ─── Ciste funkce nad persistovanym JSON (kvuli JVM testum bez Androidu) ──────
-// Format: {"host": lastFailAtMs} - klic = CF-chraneny host, hodnota = cas posledniho
-// neuspesneho warm-up pokusu (0 = jeste nikdy realne neselhalo). Hosty s platnou
-// clearance se preskakuji jeste predtim, nez se na backoff vubec koukne.
+// Format: legacy {"host": lastFailAtMs} nebo novy {"host": {"fail": lastFailAtMs, "seen": lastSeenAtMs}}.
+// Hosty s platnou clearance se preskakuji jeste predtim, nez se na backoff vubec koukne.
 
 /**
  * Prida host do sady (existujici lastFailAt zachova). Kapacita je omezena - naučene hosty
@@ -247,17 +289,31 @@ class CloudflareWarmup @Inject constructor(
  * nauceni zustavají.
  */
 internal const val MAX_WARMUP_HOSTS = 100
-internal fun mergeWarmupHost(json: String?, host: String): String {
+internal fun mergeWarmupHost(json: String?, host: String, now: Long = 0L): String {
     val obj = json.toWarmupJson()
     if (!obj.has(host) && obj.length() >= MAX_WARMUP_HOSTS) return obj.toString()
-    if (!obj.has(host)) obj.put(host, 0L)
+    if (!obj.has(host)) {
+        if (now > 0L) {
+            obj.put(host, JSONObject().put("fail", 0L).put("seen", now))
+        } else {
+            obj.put(host, 0L)
+        }
+    } else if (now > 0L) {
+        val (fail, seen) = readWarmupEntry(obj, host)
+        obj.put(host, JSONObject().put("fail", fail).put("seen", maxOf(seen, now)))
+    }
     return obj.toString()
 }
 
-/** Zapise cas neuspesneho warm-up pokusu (ridici backoff). */
+/** Zapise cas neuspesneho warm-up pokusu (ridici backoff), zachova cas posledniho pouziti. */
 internal fun markWarmupFailed(json: String?, host: String, now: Long): String {
     val obj = json.toWarmupJson()
-    obj.put(host, now)
+    val (_, seen) = readWarmupEntry(obj, host)
+    if (seen > 0L) {
+        obj.put(host, JSONObject().put("fail", now).put("seen", seen))
+    } else {
+        obj.put(host, now)
+    }
     return obj.toString()
 }
 
@@ -270,17 +326,47 @@ internal fun removeWarmupHost(json: String?, host: String): String {
 
 /** Je host po neuspesnem pokusu jeste v backoffu? */
 internal fun isWarmupBackedOff(json: String?, host: String, now: Long, backoffMs: Long): Boolean {
-    val lastFail = json.toWarmupJson().optLong(host, 0L)
+    val obj = json.toWarmupJson()
+    if (!obj.has(host)) return false
+    val (lastFail, _) = readWarmupEntry(obj, host)
     return lastFail > 0L && now - lastFail < backoffMs
 }
 
 /**
- * Hosty ke spracovani v tomto kole (abecedne, deterministicky - JSONObject.keys() poradi nedrzi).
- * Hosty v backoffu po selhani se preskakuji.
+ * Hosty ke zpracovani v tomto kole: nejdriv nejnoveji pouzite (u stejneho casu abecedne,
+ * deterministicky). Preskakuje hosty v backoffu a hosty s casem pouziti starsim nez [maxAgeMs]
+ * (legacy zaznamy bez `seen` maji `seen == 0` a neexpiruji). Omezuje pocet v jednom kole na [maxCount].
  */
-internal fun warmupHostsDue(json: String?, now: Long, backoffMs: Long): List<String> =
-    json.toWarmupJson().keys().asSequence().toList().sorted()
-        .filterNot { isWarmupBackedOff(json, it, now, backoffMs) }
+internal fun warmupHostsDue(
+    json: String?,
+    now: Long,
+    backoffMs: Long,
+    maxAgeMs: Long = Long.MAX_VALUE,
+    maxCount: Int = Int.MAX_VALUE,
+): List<String> {
+    val obj = json.toWarmupJson()
+    return obj.keys().asSequence()
+        .map { host -> host to readWarmupEntry(obj, host) }
+        .filter { (_, entry) ->
+            val (lastFail, lastSeen) = entry
+            val backedOff = lastFail > 0L && now - lastFail < backoffMs
+            val stale = maxAgeMs < Long.MAX_VALUE && lastSeen > 0L && now - lastSeen > maxAgeMs
+            !backedOff && !stale
+        }
+        .sortedWith(compareByDescending<Pair<String, Pair<Long, Long>>> { it.second.second }.thenBy { it.first })
+        .take(maxCount)
+        .map { it.first }
+        .toList()
+}
+
+private fun readWarmupEntry(obj: JSONObject, host: String): Pair<Long, Long> {
+    if (!obj.has(host)) return 0L to 0L
+    val entryObj = obj.optJSONObject(host)
+    if (entryObj != null) {
+        return entryObj.optLong("fail", 0L) to entryObj.optLong("seen", 0L)
+    }
+    return obj.optLong(host, 0L) to 0L
+}
 
 private fun String?.toWarmupJson(): JSONObject =
     if (isNullOrBlank()) JSONObject() else try { JSONObject(this) } catch (_: Exception) { JSONObject() }
