@@ -201,9 +201,9 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
 
     /** "3 hour ago", "1 week ago", "2 mth ago", "1 yr ago" apod. */
     private fun parseRelativeDate(text: String?): Long {
-        if (text.isNullOrBlank()) return System.currentTimeMillis()
+        if (text.isNullOrBlank()) return 0L
         val m = Regex("""(\d+)\s*(min|hour|day|week|mth|month|yr|year)""", RegexOption.IGNORE_CASE).find(text)
-            ?: return System.currentTimeMillis()
+            ?: return 0L
         val value = m.groupValues[1].toLongOrNull() ?: 1L
         val unit = m.groupValues[2].lowercase()
         val deltaMs = when {

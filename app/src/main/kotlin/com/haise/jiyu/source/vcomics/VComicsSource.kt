@@ -189,7 +189,7 @@ class VComicsSource(
     private fun parseIsoDate(text: String): Long = try {
         java.time.Instant.parse(text).toEpochMilli()
     } catch (e: Exception) { e.rethrowIfControl();
-        System.currentTimeMillis()
+        0L
     }
 
     private val pageImageRegex = Regex("""https://storage\.[a-zA-Z0-9.-]+/[^"'\s]+?\.(?:jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)

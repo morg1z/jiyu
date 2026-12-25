@@ -234,7 +234,7 @@ class HidamarisouTranslationsSource @Inject constructor(private val client: OkHt
         java.time.LocalDateTime.parse(iso)
             .atZone(java.time.ZoneOffset.UTC)
             .toInstant().toEpochMilli()
-    } catch (e: Exception) { e.rethrowIfControl(); System.currentTimeMillis() }
+    } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {

@@ -310,7 +310,7 @@ class MangaDexSource @Inject constructor(
         return try {
             java.time.Instant.parse(iso).toEpochMilli()
         } catch (e: Exception) {
-            System.currentTimeMillis()
+            0L
         }
     }
 }

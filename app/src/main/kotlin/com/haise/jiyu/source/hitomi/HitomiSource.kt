@@ -212,7 +212,7 @@ class HitomiSource @Inject constructor(
                 url = "/galleries/${galleryIdOf(manga.url)}",
                 name = manga.title,
                 chapterNumber = 1f,
-                dateUpload = System.currentTimeMillis(),
+                dateUpload = 0L,
             )
         )
     }

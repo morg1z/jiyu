@@ -190,7 +190,7 @@ class OmegaScansSource @Inject constructor(
     private fun parseIso(iso: String): Long = try {
         java.time.Instant.parse(iso).toEpochMilli()
     } catch (e: Exception) { e.rethrowIfControl();
-        System.currentTimeMillis()
+        0L
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =

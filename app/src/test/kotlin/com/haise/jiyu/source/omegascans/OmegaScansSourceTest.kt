@@ -33,7 +33,7 @@ class OmegaScansSourceTest {
     private val chapterQueryJson = """
         {"meta":{"total":2,"per_page":999,"current_page":1,"last_page":1},"data":[
             {"id":14022,"chapter_name":"Chapter 2","chapter_slug":"chapter-2","index":"2.0","created_at":"2026-01-02T00:00:00Z"},
-            {"id":10673,"chapter_name":"Chapter 1","chapter_slug":"chapter-1","index":"1.0","created_at":"2026-01-01T00:00:00Z"}
+            {"id":10673,"chapter_name":"Chapter 1","chapter_slug":"chapter-1","index":"1.0","created_at":null}
         ]}
     """.trimIndent()
 
@@ -94,6 +94,8 @@ class OmegaScansSourceTest {
         assertEquals(2, chapters.size)
         assertEquals(2f, chapters[0].chapterNumber)
         assertEquals(1f, chapters[1].chapterNumber)
+        assertEquals(java.time.Instant.parse("2026-01-02T00:00:00Z").toEpochMilli(), chapters[0].dateUpload)
+        assertEquals("unknown date must stay unknown, not become today", 0L, chapters[1].dateUpload)
     }
 
     @Test

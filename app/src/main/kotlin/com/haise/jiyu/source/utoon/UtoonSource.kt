@@ -134,7 +134,7 @@ class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaS
         val href = link.absUrl("href").ifBlank { return null }
         val num = Regex("""chapter-([\d.]+)\.html""").find(href)?.groupValues?.get(1)?.toFloatOrNull() ?: return null
         val name = link.selectFirst("h3.chapter-title")?.text()?.trim()?.ifBlank { null } ?: "Chapter $num"
-        return SChapter(sourceId = id, mangaUrl = mangaUrl, url = href, name = name, chapterNumber = num, dateUpload = System.currentTimeMillis())
+        return SChapter(sourceId = id, mangaUrl = mangaUrl, url = href, name = name, chapterNumber = num, dateUpload = 0L)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
