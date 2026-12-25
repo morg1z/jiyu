@@ -700,8 +700,10 @@ class MangaDetailViewModel @Inject constructor(
     }
 
     fun unlinkMal() = viewModelScope.launch {
+        val oldId = malId.value ?: manga.value?.malId
         repository.setMalId(mangaId, null)
         repository.setMalScore(mangaId, null)
+        if (oldId != null) settings.clearTrackerHighWatermark("${com.haise.jiyu.settings.TrackerWatermarkPrefix.MAL}$oldId")
     }
 
     fun openMalPage(context: Context) {
@@ -818,8 +820,10 @@ class MangaDetailViewModel @Inject constructor(
     }
 
     fun unlinkKitsu() = viewModelScope.launch {
+        val oldId = kitsuId.value ?: manga.value?.kitsuId
         repository.setKitsuId(mangaId, null)
         repository.setKitsuScore(mangaId, null)
+        if (oldId != null) settings.clearTrackerHighWatermark("${com.haise.jiyu.settings.TrackerWatermarkPrefix.KITSU}$oldId")
     }
 
     fun openKitsuPage(context: Context) {
@@ -881,7 +885,9 @@ class MangaDetailViewModel @Inject constructor(
     }
 
     fun unlinkMu() = viewModelScope.launch {
+        val oldId = muId.value ?: manga.value?.mangaUpdatesId
         repository.setMangaUpdatesId(mangaId, null)
+        if (oldId != null) settings.clearTrackerHighWatermark("${com.haise.jiyu.settings.TrackerWatermarkPrefix.MANGA_UPDATES}$oldId")
     }
 
     fun openMuPage(context: Context) {

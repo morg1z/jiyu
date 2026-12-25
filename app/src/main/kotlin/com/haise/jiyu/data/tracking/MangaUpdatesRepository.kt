@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.haise.jiyu.security.SecureCredentialStore
+import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import com.haise.jiyu.util.report
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -84,6 +86,7 @@ internal fun combineMuStatus(listId: Int?, rating: Float?): MuUserStatus? =
 class MangaUpdatesRepository @Inject constructor(
     private val httpClient: OkHttpClient,
     private val secureStore: SecureCredentialStore,
+    private val settings: SettingsRepository,
 ) {
     companion object {
         private const val KEY_SESSION = "mu_session_token"
@@ -103,11 +106,12 @@ class MangaUpdatesRepository @Inject constructor(
      * 401 = expirovaný session token - bez tohohle se uložený token držel napořád, UI tvrdilo
      * "připojeno" a každý další push tichě selhal (audit). Vrátí true, když session zahodil.
      */
-    private fun dropSessionIfUnauthorized(resp: okhttp3.Response): Boolean {
+    private suspend fun dropSessionIfUnauthorized(resp: okhttp3.Response): Boolean {
         if (resp.code != 401) return false
         secureStore.remove(KEY_SESSION, KEY_USER)
         _session.value = null
         _username.value = ""
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.MANGA_UPDATES)
         return true
     }
 
@@ -130,6 +134,7 @@ class MangaUpdatesRepository @Inject constructor(
             secureStore.set(KEY_USER, user)
             _session.value = token
             _username.value = user
+            settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.MANGA_UPDATES)
             true
         } catch (e: Exception) {
             e.report("tracking:mangaupdates:login")
@@ -141,6 +146,7 @@ class MangaUpdatesRepository @Inject constructor(
         secureStore.remove(KEY_SESSION, KEY_USER)
         _session.value = null
         _username.value = ""
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.MANGA_UPDATES)
     }
 
     suspend fun searchManga(query: String): List<MuManga> = withContext(Dispatchers.IO) {

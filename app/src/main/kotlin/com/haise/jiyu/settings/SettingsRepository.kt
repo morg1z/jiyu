@@ -46,6 +46,8 @@ object SettingsKeys {
     val AUTO_DELETE_READ       = booleanPreferencesKey("auto_delete_read")
     val AUTO_DELETE_DELAY_DAYS = intPreferencesKey("auto_delete_delay_days")
     val ANILIST_ID_MAP         = stringPreferencesKey("anilist_id_map")
+    /** Per-tracker high-watermarks posledně úspěšně odeslané kapitoly (JSON mapa `tracker:id -> int`) — audit DATA-09. */
+    val TRACKER_HIGH_WATERMARKS = stringPreferencesKey("tracker_high_watermarks")
     val FULLSCREEN_ENABLED     = booleanPreferencesKey("fullscreen_enabled")
     val READER_THEME           = stringPreferencesKey("reader_theme")
     val OLED_MODE              = booleanPreferencesKey("oled_mode")
@@ -294,6 +296,40 @@ internal fun decodeDomainOverrides(raw: String?): Map<String, String> =
         val i = line.indexOf('\t')
         if (i <= 0 || i == line.length - 1) null else line.substring(0, i) to line.substring(i + 1)
     }.toMap()
+
+/** Prefixy klíčů v [SettingsKeys.TRACKER_HIGH_WATERMARKS] — sdílené mezi koordinátorem a odhlášením jednotlivých trackerů. */
+object TrackerWatermarkPrefix {
+    const val ANILIST = "anilist:"
+    const val MAL = "mal:"
+    const val KITSU = "kitsu:"
+    const val MANGA_UPDATES = "mu:"
+    const val COMICK = "comick:"
+}
+
+internal fun decodeTrackerHighWatermarks(raw: String?): Map<String, Int> {
+    if (raw.isNullOrBlank()) return emptyMap()
+    return try {
+        val obj = org.json.JSONObject(raw)
+        val out = LinkedHashMap<String, Int>(obj.length())
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = obj.optInt(k, -1)
+            if (k.isNotEmpty() && v >= 0) out[k] = v
+        }
+        out
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+internal fun encodeTrackerHighWatermarks(map: Map<String, Int>): String {
+    val obj = org.json.JSONObject()
+    for ((k, v) in map) {
+        if (k.isNotEmpty() && v >= 0) obj.put(k, v)
+    }
+    return obj.toString()
+}
 
 @Singleton
 class SettingsRepository @Inject constructor(
@@ -580,6 +616,59 @@ class SettingsRepository @Inject constructor(
     val aniListIdMap: Flow<String>  = dataStore.data.map { it[SettingsKeys.ANILIST_ID_MAP] ?: "{}" }
 
     suspend fun saveAniListIdMap(json: String) = dataStore.edit { it[SettingsKeys.ANILIST_ID_MAP] = json }
+
+    private val _trackerWatermarksResetVersion = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Monotónně roste při každém vymazání tracker watermarků (odhlášení / přepnutí účtu / odpojení titulu). */
+    fun trackerWatermarksResetVersion(): Long = _trackerWatermarksResetVersion.get()
+
+    val trackerHighWatermarks: Flow<Map<String, Int>> =
+        dataStore.data.map { decodeTrackerHighWatermarks(it[SettingsKeys.TRACKER_HIGH_WATERMARKS]) }
+
+    suspend fun getTrackerHighWatermarks(): Map<String, Int> = trackerHighWatermarks.first()
+
+    /**
+     * Atomicky uloží potvrzený postup do DataStore (jen když je vyšší než dosud uložený).
+     * Pokud mezitím došlo k resetu účtu ([expectedResetVersion] se už neshoduje), zápis se
+     * zahodí, aby dobíhající push starého účtu nezanesl watermark do nového účtu.
+     */
+    suspend fun recordTrackerHighWatermark(
+        key: String,
+        value: Int,
+        expectedResetVersion: Long? = null,
+    ) {
+        if (key.isEmpty() || value < 0) return
+        dataStore.edit { prefs ->
+            if (expectedResetVersion != null && _trackerWatermarksResetVersion.get() != expectedResetVersion) {
+                return@edit
+            }
+            val current = decodeTrackerHighWatermarks(prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS])
+            val existing = current[key]
+            if (existing != null && value <= existing) return@edit
+            prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS] = encodeTrackerHighWatermarks(current + (key to value))
+        }
+    }
+
+    /** Vymaže uložené high-watermarky pro jeden tracker (např. při odhlášení nebo změně účtu). */
+    suspend fun clearTrackerHighWatermarksForPrefix(prefix: String) {
+        dataStore.edit { prefs ->
+            _trackerWatermarksResetVersion.incrementAndGet()
+            val updated = decodeTrackerHighWatermarks(prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS])
+                .filterKeys { !it.startsWith(prefix) }
+            if (updated.isEmpty()) prefs.remove(SettingsKeys.TRACKER_HIGH_WATERMARKS)
+            else prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS] = encodeTrackerHighWatermarks(updated)
+        }
+    }
+
+    /** Vymaže high-watermark pro jeden konkrétní klíč (např. při ručním přepojení titulu na tracker). */
+    suspend fun clearTrackerHighWatermark(key: String) {
+        dataStore.edit { prefs ->
+            _trackerWatermarksResetVersion.incrementAndGet()
+            val updated = decodeTrackerHighWatermarks(prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS]) - key
+            if (updated.isEmpty()) prefs.remove(SettingsKeys.TRACKER_HIGH_WATERMARKS)
+            else prefs[SettingsKeys.TRACKER_HIGH_WATERMARKS] = encodeTrackerHighWatermarks(updated)
+        }
+    }
 
     val fullscreenEnabled: Flow<Boolean> =
         dataStore.data.map { it[SettingsKeys.FULLSCREEN_ENABLED] ?: true }

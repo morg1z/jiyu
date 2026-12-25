@@ -2,6 +2,8 @@ package com.haise.jiyu.data.tracking
 
 import android.net.Uri
 import com.haise.jiyu.security.SecureCredentialStore
+import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,7 @@ import javax.inject.Singleton
 class ComickAuthManager @Inject constructor(
     private val secureStore: SecureCredentialStore,
     private val client: OkHttpClient,
+    private val settings: SettingsRepository,
 ) {
     companion object {
         private const val KEY_AUTH          = "comick_auth"            // JSON blob viz StoredAuth
@@ -151,6 +154,7 @@ class ComickAuthManager @Inject constructor(
             )
             _needsReconnect.value = false
             secureStore.remove(KEY_CODE_VERIFIER, KEY_OAUTH_STATE)
+            settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.COMICK)
             true
         } catch (_: Exception) {
             // Neponechat polotovar PKCE par - pristi startOAuthFlow ho stejne prepise,
@@ -230,13 +234,14 @@ class ComickAuthManager @Inject constructor(
     }
 
     /** Smaze lokalni credentials bez nastaveni [needsReconnect] - pro vedomy logout. */
-    private fun clearAuth() {
+    private suspend fun clearAuth() {
         secureStore.remove(KEY_AUTH, KEY_CODE_VERIFIER, KEY_OAUTH_STATE)
         _auth.value = null
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.COMICK)
     }
 
     /** Nedobrovolne odpojeni (revokovany/expirovany refresh) - UI pozada o reconnect. */
-    private fun markDisconnected() {
+    private suspend fun markDisconnected() {
         clearAuth()
         _needsReconnect.value = true
     }

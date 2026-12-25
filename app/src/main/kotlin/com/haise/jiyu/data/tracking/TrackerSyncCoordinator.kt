@@ -6,12 +6,17 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.data.repository.ComickProgressTarget
 import com.haise.jiyu.settings.ComickSyncMode
 import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import com.haise.jiyu.util.report
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -31,38 +36,71 @@ class TrackerSyncCoordinator @Inject constructor(
     private val settings: SettingsRepository,
 ) {
     /**
-     * Nejvetsi postup odeslany behem teto session per tracker+manga. Bez nej by soubezne pushy
-     * (oznacit ch10, pak ch5 - nebo dva requesty doleti v opacnem poradi) mohly na trackeru
-     * SNIZIT progress: posledni dokonceny zapis vyhrava. Guard propusti jen vyssi cislo;
-     * pri selhani se zaznam vrati zpet (viz [push]), jinak by se posledni kapitola titulu uz
-     * nikdy neodeslala - zadna vyssi, ktera by to dorovnala, neprijde (audit DATA-09).
+     * Pruhované zámky per tracker+manga klíč (pevná velikost bez neomezeného růstu paměti):
+     * dva souběžné zápisy pro stejný tracker+titul se vždy provedou postupně, takže nemůže
+     * starší požadavek dorazit až po novějším a snížit na serveru progres, ani nemůže selhání
+     * jednoho požadavku zkazit návratový stav druhého (audit DATA-09).
      */
-    private val lastPushed = java.util.Collections.synchronizedMap(mutableMapOf<String, Int>())
+    private val keyLocks = Array(64) { Mutex() }
+    private val stateLock = Any()
 
     /**
-     * Spustí [block], jen když je [value] vyšší než dosud odeslaná hodnota. [block] vrací, jestli tracker postup
-     * opravdu přijal - repozitáře chyby sítě a odhlášení samy polykají; neúspěch hodnotu zase uvolní.
+     * In-memory zrcadlo potvrzených high-watermarků pro aktuální účtovou epochu. Trvalý stav
+     * žije v [SettingsRepository.trackerHighWatermarks], takže ani restart aplikace nepustí
+     * starší kapitolu (např. znovuotevření kap. 5 po dočtení kap. 20) dolů na tracker.
+     */
+    private val confirmedWatermarks = mutableMapOf<String, Int>()
+    private var observedResetVersion: Long = Long.MIN_VALUE
+
+    private fun lockFor(key: String): Mutex = keyLocks[(key.hashCode() and Int.MAX_VALUE) % keyLocks.size]
+
+    /**
+     * Spustí [block] pod per-key zámkem jen tehdy, když je [value] vyšší než dosud potvrzený
+     * high-watermark (z DataStore i běžící relace). Watermark se zapisuje až PO úspěchu
+     * (`block() == true`); selhání ani zrušení korutiny ho neposune, takže příští pokus projde.
      */
     private fun CoroutineScope.push(key: String, value: Int, context: String, block: suspend () -> Boolean) {
-        val previous = synchronized(lastPushed) {
-            val last = lastPushed[key]
-            if (value <= (last ?: -1)) return
-            lastPushed[key] = value
-            last
-        }
+        if (value < 0) return
         launch {
-            var sent = false
-            try {
-                sent = block()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                e.report(context)
-            } finally {
-                if (!sent) synchronized(lastPushed) {
-                    // Mezitím mohl odejít vyšší postup - ten se nevrací.
-                    if (lastPushed[key] == value) {
-                        if (previous == null) lastPushed.remove(key) else lastPushed[key] = previous
+            lockFor(key).withLock {
+                val resetVersion = settings.trackerWatermarksResetVersion()
+                val persisted = settings.getTrackerHighWatermarks()[key]
+                val currentHigh = synchronized(stateLock) {
+                    if (observedResetVersion != resetVersion) {
+                        confirmedWatermarks.clear()
+                        observedResetVersion = resetVersion
+                    }
+                    val inMemory = confirmedWatermarks[key]
+                    when {
+                        persisted != null && inMemory != null -> maxOf(persisted, inMemory)
+                        persisted != null -> persisted
+                        else -> inMemory
+                    }
+                }
+                if (value <= (currentHigh ?: -1)) return@withLock
+
+                var sent = false
+                try {
+                    sent = block()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report(context)
+                }
+
+                if (sent) {
+                    // Jakmile vzdálený tracker aktualizaci přijal, uložení watermarku nesmí
+                    // zahodit bezprostřední zavření obrazovky (zrušení caller scope).
+                    withContext(NonCancellable) {
+                        settings.recordTrackerHighWatermark(key, value, expectedResetVersion = resetVersion)
+                        synchronized(stateLock) {
+                            if (settings.trackerWatermarksResetVersion() == resetVersion && observedResetVersion == resetVersion) {
+                                val prev = confirmedWatermarks[key]
+                                if (prev == null || value > prev) {
+                                    confirmedWatermarks[key] = value
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -72,24 +110,28 @@ class TrackerSyncCoordinator @Inject constructor(
     /** Odešle číslo přečtené [chapter] do všech trackerů, na které je [manga] napojená; běží souběžně. */
     suspend fun syncReadProgress(manga: MangaEntity, chapter: ChapterEntity) = coroutineScope {
         val number = chapter.chapterNumber.toInt()
-        push("anilist:${manga.id}", number, "reader:anilist:updateProgress") {
+        push("${TrackerWatermarkPrefix.ANILIST}${manga.id}", number, "reader:anilist:updateProgress") {
             aniListRepository.updateProgress(chapter.mangaId, manga.title, chapter.chapterNumber)
         }
         manga.malId?.let { malId ->
-            push("mal:$malId", number, "reader:mal:updateMangaStatus") {
+            push("${TrackerWatermarkPrefix.MAL}$malId", number, "reader:mal:updateMangaStatus") {
                 malRepository.updateMangaStatus(malId = malId, status = "reading", numChaptersRead = number)
             }
         }
         manga.kitsuId?.let { kitsuId ->
-            push("kitsu:$kitsuId", number, "reader:kitsu:updateProgress") { kitsuRepository.updateProgress(kitsuId, number) }
+            push("${TrackerWatermarkPrefix.KITSU}$kitsuId", number, "reader:kitsu:updateProgress") {
+                kitsuRepository.updateProgress(kitsuId, number)
+            }
         }
         manga.mangaUpdatesId?.let { seriesId ->
-            push("mu:$seriesId", number, "reader:mangaupdates:updateProgress") { muRepository.updateProgress(seriesId, number) }
+            push("${TrackerWatermarkPrefix.MANGA_UPDATES}$seriesId", number, "reader:mangaupdates:updateProgress") {
+                muRepository.updateProgress(seriesId, number)
+            }
         }
         manga.comickHid?.let { hid ->
             // x1000 -> fractional kapitoly ("12.5") zustanou monotonicke i v Int klici; ostatni
             // trackery dostavaji schvalne zaokrouhlene toInt() (jejich API fractional neumi).
-            push("comick:$hid", (chapter.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
+            push("${TrackerWatermarkPrefix.COMICK}$hid", (chapter.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
                 if (!canPushComick()) return@push false
                 // Comick-source kapitoly maji v url chapter HID - presny zaznam i pres prejmenovani.
                 val chapterHid = chapter.url.removePrefix(COMICK_CHAPTER_URL_PREFIX)
@@ -108,7 +150,7 @@ class TrackerSyncCoordinator @Inject constructor(
      */
     suspend fun syncComickParentProgress(targets: List<ComickProgressTarget>) = coroutineScope {
         for (target in targets) {
-            push("comick:${target.mangaHid}", (target.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
+            push("${TrackerWatermarkPrefix.COMICK}${target.mangaHid}", (target.chapterNumber * 1000).toInt(), "reader:comick:updateProgress") {
                 if (!canPushComick()) return@push false
                 comickRepository.updateProgress(target.mangaHid, target.chapterNumber, target.chapterHid)
             }
