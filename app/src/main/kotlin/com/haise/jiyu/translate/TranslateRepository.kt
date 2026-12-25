@@ -3238,6 +3238,9 @@ class TranslateRepository @Inject constructor(
          * v78: manga-ocr dostával pozici tokenu o jedna menší (viz [mangaOcrPositionId]) -
          *   každá japonská bublina měla zdvojený první znak a místy opakované úseky.
          *   Přečtený originál se peče do cachovaných bloků → invalidace.
+         *   Zároveň japonský blok nese rámeček písma místo celé bubliny (viz
+         *   [textBoxInsideBubble]) - z rámečku bubliny vycházela barva pozadí z okolní
+         *   kresby a žádný obrys. Obojí se také cachuje.
          */
         internal const val PIPELINE_VERSION = 78
 

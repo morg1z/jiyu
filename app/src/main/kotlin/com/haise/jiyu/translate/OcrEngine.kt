@@ -1413,6 +1413,7 @@ class OcrEngine @Inject constructor(
         /** Každá dokončená bublina - pro průběžné částečné výsledky (audit OCR-3). */
         onBubbleDone: ((RawTextBlock) -> Unit)? = null,
     ): List<RawTextBlock> {
+        val pixelSource = PixelSource { x, y -> bitmap.getPixel(x, y) }
         val out = mutableListOf<RawTextBlock>()
         var mangaOk = 0
         var mlKitOk = 0
@@ -1443,12 +1444,14 @@ class OcrEngine @Inject constructor(
                 ?: mlKitText.takeUnless { it.isNullOrBlank() }
                 ?: visionText
             if (!text.isNullOrBlank()) {
+                // Blok nese rámeček PÍSMA jako na ML Kit cestě, ne celé bubliny.
+                val textBox = textBoxInsideBubble(pixelSource, bitmap.width, bitmap.height, box)
                 val block = RawTextBlock(
                     text = text,
-                    leftF = box.leftF,
-                    topF = box.topF,
-                    rightF = box.rightF,
-                    bottomF = box.bottomF,
+                    leftF = textBox?.leftF ?: box.leftF,
+                    topF = textBox?.topF ?: box.topF,
+                    rightF = textBox?.rightF ?: box.rightF,
+                    bottomF = textBox?.bottomF ?: box.bottomF,
                     lineCount = lineCountForBox(box, mlKitLines),
                 )
                 out += block
