@@ -170,6 +170,7 @@ class NovelHomeViewModel @Inject constructor(
     fun setShowLatest(latest: Boolean) { _showLatest.value = latest }
 
     fun loadFeed(force: Boolean = false) {
+        searchJob?.cancel()
         feedJob?.cancel()
         latestJob?.cancel()
         updatesJob?.cancel()
@@ -380,6 +381,8 @@ class NovelHomeViewModel @Inject constructor(
         if (q.isBlank()) return
         _query.value = q
         searchJob?.cancel()
+        // Feed zapisuje do stejného seznamu - pomalý zdroj by výsledky hledání přepsal populárními tituly.
+        feedJob?.cancel()
         enrichJob?.cancel()
         // Vynulovat items - jinak se behem hledani ukazuje jako "vysledky" stary
         // popular feed, a kdyz nic nematchuje, zustane viset misto empty stavu.
