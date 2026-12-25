@@ -959,6 +959,7 @@ class MangaRepository @Inject constructor(
 
         val oldChapters = chapterDao.getAllForManga(mangaId)
         val plan = planChapterMigration(oldChapters, newChapters)
+        if (plan.relink.isEmpty() && plan.newOnly.isEmpty()) return false
 
         // Cela prestavba (relink + vlozeni novych kapitol + aktualizace mangy) v JEDNE
         // transakci - drive bezelo jako rada nezavislych zapisu, takze pad/preruseni uprostred
@@ -1034,6 +1035,7 @@ class MangaRepository @Inject constructor(
         val takenIds = allChapters.filter { it.isFallbackSource }.mapTo(HashSet()) { it.id }
         val nonFallback = allChapters.filter { !it.isFallbackSource }
         val plan = planChapterMigration(nonFallback, newChapters)
+        if (plan.relink.isEmpty() && plan.newOnly.isEmpty()) return false
         db.withTransaction {
             // Nové id obsazené fallback kapitolou = ta kapitola na cílovém zdroji už existuje;
             // relink by narazil na PK kolizi a shodil celou transakci. Taková dvojice se prostě

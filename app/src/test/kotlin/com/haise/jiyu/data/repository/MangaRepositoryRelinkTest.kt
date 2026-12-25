@@ -230,4 +230,26 @@ class MangaRepositoryRelinkTest {
         assertNull(db.chapterDao().getById("src::/ch1"))
         assertEquals("dst::/ch1", db.chapterDao().getById("dst::/ch2")!!.fallbackChapterId)
     }
+
+    @Test
+    fun `relink is refused without touching manga or chapters when target chapters collapse to duplicate zeros`() = runTest {
+        db.mangaDao().upsert(manga())
+        db.chapterDao().upsertAll(listOf(oldChapter(1f), oldChapter(2f)))
+
+        val collapsed = listOf(
+            newChapter(0f).copy(url = "/a"),
+            newChapter(0f).copy(url = "/b"),
+            newChapter(0f).copy(url = "/c"),
+        )
+
+        assertEquals(false, repository.relinkMangaToSource("src::/dead", target, collapsed))
+
+        val afterManga = db.mangaDao().getById("src::/dead")!!
+        assertEquals("src", afterManga.sourceId)
+        assertEquals("/dead", afterManga.url)
+        assertEquals(
+            setOf("src::/ch1", "src::/ch2"),
+            db.chapterDao().getAllForManga("src::/dead").mapTo(HashSet()) { it.id },
+        )
+    }
 }
