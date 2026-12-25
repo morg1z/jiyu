@@ -200,14 +200,10 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         try {
             val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base)
-            // POZOR na tečky bez mezery: skutečný RR markup je JEDEN div s oběma třídami
-            // najednou (".chapter-inner.chapter-content") - původní descendant varianta
-            // ".chapter-inner .chapter-content" na něj nikdy nematchla, takže se použil
-            // fallback ".chapter-page", což je široký wrapper včetně navigačního junku
-            // ("Chapter Advertisement Remove Chapter" v extrahovaném textu). Autorské
-            // poznámky a reklama jsou mimo content div (viz RR struktura), takže uvnitř
-            // je čistý příběh v <p> odstavcích.
-            val content = doc.selectFirst(".chapter-inner.chapter-content, .chapter-content, .chapter-page")
+            // Text je v ".chapter-inner.chapter-content"; ".chapter-page" kolem něj obsahuje i navigaci
+            // a reklamu, takže je to jen záloha. Musí to být dva dotazy: "a, b" vrací první shodu
+            // v pořadí DOKUMENTU, a tou je vždycky vnější obal.
+            val content = doc.selectFirst(".chapter-content") ?: doc.selectFirst(".chapter-page")
                 ?: return@withContext emptyList()
             content.select("script, style, .ads-holder, .portlet-body .hidden").remove()
             // novelText zachovává odstavce (text() je slepil do jednoho blobu - nečitelné
