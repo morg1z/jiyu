@@ -31,6 +31,8 @@ import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.mangadex.MangaDexSource
+import com.haise.jiyu.source.unlessJsonNull
+import com.haise.jiyu.source.withoutJsonNulls
 import com.haise.jiyu.util.normalizeMangaTitle
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
@@ -193,7 +195,7 @@ class MangaRepository @Inject constructor(
     // ── Manga CRUD ───────────────────────────────────────────────────────────
 
     suspend fun addToLibrary(manga: SManga) {
-        val id = upsertMangaMetadata(manga, forceInLibrary = true)
+        val id = upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = true)
         // Ověření typu (až 2 síťové dotazy na katalogy) běží SOUBĚŽNĚ s fetchi
         // kapitol - jinak by přidání titulu zbytečně čekalo sériově na oboje.
         // Pred refreshChapters - kdyby fetch kapitol selhal, tag se stejne opravi.
@@ -211,7 +213,7 @@ class MangaRepository @Inject constructor(
      * knihovny samostatně tlačítkem v detailu.
      */
     suspend fun openPreview(manga: SManga): String {
-        val id = upsertMangaMetadata(manga, forceInLibrary = false)
+        val id = upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = false)
         coroutineScope {
             val verify = async { runCatching { verifyContentType(id) } }
             refreshChapters(id, manga)
@@ -231,7 +233,7 @@ class MangaRepository @Inject constructor(
      * getAllChapters), musí použít plný [openPreview].
      */
     suspend fun registerPreview(manga: SManga): String =
-        upsertMangaMetadata(manga, forceInLibrary = false)
+        upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = false)
 
     /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny.
      *  `stateChangedAt`/`writerId` předává jen sync pull s hodnotami vzdálené změny -
@@ -262,10 +264,10 @@ class MangaRepository @Inject constructor(
                     // prázdná hodnota nesmí přepsat to, co už detail jednou dodal (viz refreshMangaDetails).
                     title = manga.title.ifBlank { existing.title },
                     coverUrl = manga.coverUrl ?: existing.coverUrl,
-                    description = manga.description ?: existing.description,
-                    status = manga.status ?: existing.status,
-                    author = manga.author ?: existing.author,
-                    artist = manga.artist ?: existing.artist,
+                    description = manga.description ?: existing.description.unlessJsonNull(),
+                    status = manga.status ?: existing.status.unlessJsonNull(),
+                    author = manga.author ?: existing.author.unlessJsonNull(),
+                    artist = manga.artist ?: existing.artist.unlessJsonNull(),
                     genres = manga.genres.joinToString(",").ifBlank { existing.genres },
                     year = manga.year ?: existing.year,
                     // "MANGA" je jen výchozí hodnota SManga - nesmí zpětně přepsat konkrétnější typ (MANHWA...).
@@ -544,7 +546,7 @@ class MangaRepository @Inject constructor(
             // force = true: tohle je ruční obnovení (pull-to-refresh, refresh na detailu) - má ukázat čerstvá data.
             contentCache.getOrLoad("details", "${manga.sourceId}|${manga.url}", DETAILS_TTL_MS, DETAILS_MAX, force = true) {
                 source.getMangaDetails(manga)
-            }
+            }.withoutJsonNulls()
         } catch (_: Exception) { return false }
         // Razitko i kdyz se data nezmenila - backfill tak odlisi "nikdy zkouseno" od
         // "zkuseno a nic" a nepokousi se o neexistujici detail donekonecna.
@@ -555,10 +557,11 @@ class MangaRepository @Inject constructor(
             // ComicKSource.getMangaDetails) - timhle se do knihovny propasle i oprava
             // drive ulozenych titulu s japonskym nazvem.
             title = detail.title.ifBlank { existing.title },
-            description = detail.description ?: existing.description,
-            status = detail.status ?: existing.status,
-            author = detail.author ?: existing.author,
-            artist = detail.artist ?: existing.artist,
+            // unlessJsonNull i u uložené hodnoty: starší verze text "null" do databáze zapsaly.
+            description = detail.description ?: existing.description.unlessJsonNull(),
+            status = detail.status ?: existing.status.unlessJsonNull(),
+            author = detail.author ?: existing.author.unlessJsonNull(),
+            artist = detail.artist ?: existing.artist.unlessJsonNull(),
             genres = detail.genres.takeIf { it.isNotEmpty() }?.joinToString(",") ?: existing.genres,
             year = detail.year ?: existing.year,
             // Stejna pravidla jako v upsertMangaMetadata: source-default "MANGA" ani

@@ -5,6 +5,7 @@ import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.ChapterPreviewOnlyException
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.source.unlessJsonNull
 
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
@@ -134,6 +135,13 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 
+    /** Popis chodí jednou jako prostý text, jindy jako HTML odstavce. */
+    private fun plainText(raw: String): String? {
+        val text = raw.unlessJsonNull() ?: return null
+        val paragraphs = Jsoup.parse(text).select("p").map { it.text().trim() }.filter { it.isNotEmpty() }
+        return paragraphs.joinToString("\n\n").ifBlank { null } ?: text.trim().ifBlank { null }
+    }
+
     private fun ddFor(doc: Document, label: String): String? =
         doc.select("dt").firstOrNull { it.text().trim().trimEnd(':').equals(label, ignoreCase = true) }
             ?.nextElementSibling()?.text()?.trim()
@@ -145,8 +153,7 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
             if (novel != null) {
                 return@withContext manga.copy(
                     title = novel.optString("name").ifBlank { manga.title },
-                    description = novel.optString("description").ifBlank { novel.optString("synopsis") }
-                        .ifBlank { null },
+                    description = plainText(novel.optString("description")) ?: plainText(novel.optString("synopsis")),
                     author = novel.optString("author").ifBlank { null },
                     status = novel.optString("status").ifBlank { null }
                         ?.replaceFirstChar { it.uppercase() },
