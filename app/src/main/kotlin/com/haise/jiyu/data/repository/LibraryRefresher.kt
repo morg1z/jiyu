@@ -4,6 +4,7 @@ import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.download.DownloadQueue
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.report
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -97,11 +98,14 @@ class LibraryRefresher @Inject constructor(
     }
 
     /** Sdílená davkova smycka - az 5 soubezne, chyby izolovane per titul (jeden
-     * pomaly/Cloudflare-chraneny zdroj nezdrzi ostatni a nevycanceluje davku). */
-    suspend fun refreshBatch(candidates: List<MangaEntity>): List<TitleResult> = coroutineScope {
-        val semaphore = Semaphore(5)
-        candidates.map { manga ->
-            async { semaphore.withPermit { refreshTitle(manga) } }
-        }.map { it.await() }
+     * pomaly/Cloudflare-chraneny zdroj nezdrzi ostatni a nevycanceluje davku). Vyzvy se
+     * resi jen tise: davka jde pres desitky webu a dialog za dialogem by zablokoval appku. */
+    suspend fun refreshBatch(candidates: List<MangaEntity>): List<TitleResult> = InteractiveChallengePolicy.suppressed {
+        coroutineScope {
+            val semaphore = Semaphore(5)
+            candidates.map { manga ->
+                async { semaphore.withPermit { refreshTitle(manga) } }
+            }.map { it.await() }
+        }
     }
 }

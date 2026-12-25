@@ -1,6 +1,9 @@
 package com.haise.jiyu.data.repository
 
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
+import com.haise.jiyu.util.CloudflareProtectedException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
@@ -103,5 +106,43 @@ class SourceContentCacheTest {
         cache.clear()
         load("c")
         assertEquals(5, loads.get())
+    }
+
+    /** Načítání běží ve vlastním scope - potlačení se tam dřív ztratilo a stahování na pozadí otevíralo dialog. */
+    @Test
+    fun `background load keeps its no-prompt restriction`() = runBlocking {
+        val suppressed = InteractiveChallengePolicy.suppressed {
+            cache.getOrLoad("s", "k", 60_000, 4) { InteractiveChallengePolicy.isSuppressed }
+        }
+        val interactive = cache.getOrLoad("s", "other", 60_000, 4) { InteractiveChallengePolicy.isSuppressed }
+
+        assertTrue(suppressed)
+        assertEquals(false, interactive)
+    }
+
+    @Test
+    fun `user joining a silent prefetch still gets their own attempt`() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val gate = CompletableDeferred<Unit>()
+        val loads = AtomicInteger()
+        val loader: suspend () -> String = {
+            loads.incrementAndGet()
+            if (InteractiveChallengePolicy.isSuppressed) {
+                started.complete(Unit)
+                gate.await()
+                throw CloudflareProtectedException("example.com", "https://example.com/")
+            }
+            "pages"
+        }
+        val prefetch = async {
+            runCatching { InteractiveChallengePolicy.suppressed { cache.getOrLoad("s", "k", 60_000, 4, loader = loader) } }
+        }
+        started.await()
+        val user = async(start = CoroutineStart.UNDISPATCHED) { cache.getOrLoad("s", "k", 60_000, 4, loader = loader) }
+        gate.complete(Unit)
+
+        assertEquals("pages", user.await())
+        assertTrue(prefetch.await().exceptionOrNull() is CloudflareProtectedException)
+        assertEquals(2, loads.get())
     }
 }

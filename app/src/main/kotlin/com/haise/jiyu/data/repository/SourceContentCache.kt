@@ -1,5 +1,7 @@
 package com.haise.jiyu.data.repository
 
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
+import com.haise.jiyu.util.CloudflareProtectedException
 import com.haise.jiyu.util.boundedLruMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -18,12 +20,14 @@ import javax.inject.Singleton
  * - Načítání běží v aplikačním scope, takže zrušení jednoho volajícího (zavřená obrazovka) neshodí ostatní.
  * - Do cache se nezapíše neúspěch ani prázdný seznam (zdroj po chybě často vrací prázdno) - další volání zkusí znovu.
  * - Položky vyprší po [ttlMs]; [force] přeskočí cache a nahradí ji čerstvým výsledkem.
+ * - Načítání přebírá omezení výzev od toho, kdo ho spustil. Když kvůli němu selže, volající s menším omezením
+ *   (uživatel otevřel kapitolu, která se zrovna předstahovala) ho zopakuje pod svým.
  * - [clear] a [trim] volá aplikace při nedostatku paměti.
  */
 @Singleton
 class SourceContentCache @Inject constructor() {
 
-    private class Entry(val deferred: Deferred<Any>, val createdAtMs: Long)
+    private class Entry(val deferred: Deferred<Any>, val createdAtMs: Long, val restriction: Int)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
@@ -41,6 +45,7 @@ class SourceContentCache @Inject constructor() {
         force: Boolean = false,
         loader: suspend () -> T,
     ): T {
+        val restriction = InteractiveChallengePolicy.restriction
         val entry = synchronized(lock) {
             val map = spaces.getOrPut(space) { boundedLruMap(maxEntries) }
             val existing = map[key]
@@ -48,7 +53,7 @@ class SourceContentCache @Inject constructor() {
             if (usable) {
                 existing!!
             } else {
-                Entry(scope.async { loader() as Any }, nowMs()).also { map[key] = it }
+                Entry(scope.async(InteractiveChallengePolicy.asContext()) { loader() as Any }, nowMs(), restriction).also { map[key] = it }
             }
         }
         try {
@@ -61,6 +66,9 @@ class SourceContentCache @Inject constructor() {
             throw e
         } catch (e: Throwable) {
             remove(space, key, entry)
+            if (e is CloudflareProtectedException && entry.restriction > restriction) {
+                return getOrLoad(space, key, ttlMs, maxEntries, loader = loader)
+            }
             throw e
         }
     }
