@@ -109,7 +109,10 @@ class MangaDetailViewModel @Inject constructor(
     private val duplicateVerifier: DuplicateContentVerifier,
 ) : ViewModel() {
 
-    private val mangaId: String = checkNotNull(savedStateHandle["mangaId"])
+    // Navigation převádí text "null" v odkazu na skutečný null, takže jiyu://…?mangaId=null z cizí
+    // appky nebo QR kódu projde i jako "povinný" argument. Neznámé id smí skončit prázdnou
+    // obrazovkou, ne pádem.
+    private val mangaId: String = savedStateHandle.get<String>("mangaId").orEmpty()
 
     init {
         // Načtení lokální cache výsledků obsahové verifikace duplicit (JIYU-36) –

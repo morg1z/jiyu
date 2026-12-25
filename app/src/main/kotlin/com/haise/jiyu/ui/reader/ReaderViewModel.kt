@@ -160,7 +160,10 @@ class ReaderViewModel @Inject constructor(
     private val canonicalChapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
 ) : ViewModel() {
 
-    private val chapterEntityId: String = checkNotNull(savedStateHandle["chapterId"])
+    // Navigation převádí text "null" v odkazu na skutečný null, takže jiyu://…?chapterId=null z cizí
+    // appky nebo QR kódu projde i jako "povinný" argument. Neznámé id smí skončit prázdnou
+    // obrazovkou, ne pádem.
+    private val chapterEntityId: String = savedStateHandle.get<String>("chapterId").orEmpty()
 
     /** Akce k selhání načtení kapitoly (Vyřešit ověření, nová adresa) - viz [com.haise.jiyu.util.ErrorAction]. */
     private val _chapterErrorAction = MutableStateFlow<com.haise.jiyu.util.ErrorAction?>(null)
