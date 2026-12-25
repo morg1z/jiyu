@@ -269,7 +269,7 @@ fun UpdatesScreen(
 }
 
 @Composable
-private fun UpdateRow(
+internal fun UpdateRow(
     item: UpdateItem,
     sourceName: String,
     onDownload: () -> Unit,
@@ -319,11 +319,12 @@ private fun UpdateRow(
                     .background(GlowViolet, RoundedCornerShape(4.dp)),
             )
         }
-        if (useGlassStyle && item.sourceId != "comick") {
+        if (item.sourceId != "comick") {
+            val downloadedTint = if (useGlassStyle) LibraryGlass.tint else Violet
             when (item.downloadStatus) {
                 DownloadStatus.DOWNLOADED -> Icon(
                     TablerIcons.CircleCheck, stringResource(R.string.detail_chapter_downloaded),
-                    Modifier.padding(12.dp), tint = LibraryGlass.tint,
+                    Modifier.padding(12.dp), tint = downloadedTint,
                 )
                 DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> Icon(
                     TablerIcons.Clock, stringResource(if (item.downloadStatus == DownloadStatus.QUEUED) R.string.downloads_manager_queued_status else R.string.downloads_manager_downloading_status),
