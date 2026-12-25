@@ -10,14 +10,28 @@ import com.haise.jiyu.di.ImageHttpClient
 import com.haise.jiyu.source.interceptor.ImageProxyConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /**
  * Zdrojové BAJTY stránky jako soubor - sdílený stroj pro všechny cesty, které potřebují
@@ -38,11 +52,91 @@ import okhttp3.Request
  */
 @Singleton
 @OptIn(ExperimentalCoilApi::class) // openSnapshot/openEditor - stabilní v praxi, Coil 2.x je takto označuje
-class PageImageSource @Inject constructor(
-    @param:ApplicationContext private val context: Context,
-    @param:ImageHttpClient private val httpClient: OkHttpClient,
+class PageImageSource internal constructor(
+    private val cacheDirProvider: () -> File,
+    private val diskCacheProvider: () -> DiskCache?,
+    private val httpClient: OkHttpClient,
     private val imageProxyConfig: ImageProxyConfig,
 ) {
+
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        @ImageHttpClient httpClient: OkHttpClient,
+        imageProxyConfig: ImageProxyConfig,
+    ) : this(
+        cacheDirProvider = { context.cacheDir },
+        diskCacheProvider = { Coil.imageLoader(context).diskCache },
+        httpClient = httpClient,
+        imageProxyConfig = imageProxyConfig,
+    )
+
+    private val downloadLocks = Array(LOCK_STRIPES) { Mutex() }
+
+    /**
+     * Koordinuje souběžné síťové stahování téže [pageUrl] mezi [PageImageSource],
+     * [PageSlicer] a přednačítáním v `ReaderViewModel` (READER-03): jen jeden volající
+     * táhne bajty ze sítě a zapíše je do Coil disk cache, druhý po uvolnění zámku čte
+     * přímo z disku bez duplicitního downloadu a bez kolize Coil editoru.
+     *
+     * Pozor: `Mutex` není reentrantní — blok uvnitř nesmí znovu volat `withUrlLock` pro
+     * stejnou URL. Pořadí zámků je vždy `PageSlicer.planLocks -> PageImageSource.downloadLocks`.
+     */
+    suspend fun <T> withUrlLock(pageUrl: String, block: suspend () -> T): T =
+        downloadLocks[(pageUrl.hashCode() and Int.MAX_VALUE) % LOCK_STRIPES].withLock { block() }
+
+    /**
+     * Spustí OkHttp [call] s okamžitou propagací zrušení korutiny (např. opuštění čtečky
+     * nebo `withTimeoutOrNull`): při čekání na hlavičky přes `suspendCancellableCoroutine`
+     * i při čtení těla odpovědi okamžitě zavolá `call.cancel()` a uvolní vlákno (READER-03).
+     */
+    internal suspend fun <T> executeCancellable(
+        call: Call,
+        block: (Response) -> T,
+    ): T {
+        val response = suspendCancellableCoroutine<Response> { cont ->
+            cont.invokeOnCancellation { call.cancel() }
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (cont.isActive) {
+                        cont.resume(response) { _, res, _ ->
+                            res.close()
+                            call.cancel()
+                        }
+                    } else {
+                        response.close()
+                    }
+                }
+            })
+        }
+        val finished = AtomicBoolean(false)
+        return coroutineScope {
+            val cancelWatcher = launch(Dispatchers.Unconfined) {
+                try {
+                    awaitCancellation()
+                } finally {
+                    if (!finished.get()) call.cancel()
+                }
+            }
+            try {
+                withContext(Dispatchers.IO) {
+                    response.use(block)
+                }.also {
+                    finished.set(true)
+                }
+            } catch (e: IOException) {
+                ensureActive()
+                throw e
+            } finally {
+                finished.set(true)
+                cancelWatcher.cancel()
+            }
+        }
+    }
 
     /**
      * Otevře zdrojový soubor stránky a zavolá [block] dokud je přístup platný (u Coil
@@ -65,7 +159,7 @@ class PageImageSource @Inject constructor(
             if (pageUrl.startsWith("/")) return@withContext runCatching { block(File(pageUrl)) }.getOrNull()
             if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
 
-            val diskCache = Coil.imageLoader(context).diskCache ?: return@withContext null
+            val diskCache = diskCacheProvider() ?: return@withContext null
             diskCache.openSnapshot(diskKey ?: diskKeyFor(pageUrl, imageProxyConfig.enabled))?.use {
                 return@withContext runCatching { block(it.data.toFile()) }.getOrNull()
             }
@@ -81,20 +175,27 @@ class PageImageSource @Inject constructor(
      * nedostupný/selhal. POZOR: downloadToCache přes rethrowIfControl přehazuje 429 i
      * cancellation - bez catch by 429 probublala do Compose LaunchedEffect = crash na
      * main vlákně (reálně zaznamenáno). "Zdroj nedostupný" = volající spadne na jinou cestu.
+     *
+     * Pod zámkem [withUrlLock] nejdřív znovu zkontroluje disk (jiný souběžný volající
+     * nebo prefetch mohl soubor mezitím uložit do cache) — tím eliminuje duplicitní
+     * stahování téže stránky (READER-03).
      */
-    suspend fun <T> withDownloadedFile(pageUrl: String, referer: String?, block: (File) -> T): T? =
-        withContext(Dispatchers.IO) {
-            if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
-            val diskCache = Coil.imageLoader(context).diskCache ?: return@withContext null
+    suspend fun <T> withDownloadedFile(pageUrl: String, referer: String?, block: (File) -> T): T? {
+        if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return null
+        val diskKey = diskKeyFor(pageUrl, imageProxyConfig.enabled)
+        return withUrlLock(pageUrl) {
+            withExistingFile(pageUrl, diskKey = diskKey, block = block)?.let { return@withUrlLock it }
+            val diskCache = diskCacheProvider() ?: return@withUrlLock null
             val file = try {
-                downloadToCache(pageUrl, diskKeyFor(pageUrl, imageProxyConfig.enabled), referer, diskCache)
+                downloadToCache(pageUrl, diskKey, referer, diskCache)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                return@withContext null
-            } ?: return@withContext null
-            runCatching { block(file) }.getOrNull()
+                return@withUrlLock null
+            } ?: return@withUrlLock null
+            withContext(Dispatchers.IO) { runCatching { block(file) }.getOrNull() }
         }
+    }
 
     /** `BitmapRegionDecoder` nad souborem; null = soubor nečitelný/nejde dekódovat. */
     fun openRegionDecoder(file: File): BitmapRegionDecoder? = try {
@@ -109,7 +210,7 @@ class PageImageSource @Inject constructor(
     fun isLazyUrl(pageUrl: String): Boolean =
         LazyPageUrl.decodeFragment(runCatching { Uri.parse(pageUrl) }.getOrNull()?.fragment) != null
 
-    private fun downloadToCache(pageUrl: String, diskKey: String, referer: String?, diskCache: DiskCache): File? {
+    private suspend fun downloadToCache(pageUrl: String, diskKey: String, referer: String?, diskCache: DiskCache): File? {
         val request = Request.Builder().url(pageUrl).apply {
             if (!referer.isNullOrBlank()) header("Referer", referer)
             // Originální bajty vždy - přes proxy by se stáhla degradovaná kopie
@@ -119,9 +220,9 @@ class PageImageSource @Inject constructor(
             header(com.haise.jiyu.source.interceptor.SlowdownInterceptor.HEADER_PRIORITY, "1")
         }.build()
         return try {
-            httpClient.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body ?: return null
+            executeCancellable(httpClient.newCall(request)) { resp ->
+                if (!resp.isSuccessful) return@executeCancellable null
+                val body = resp.body ?: return@executeCancellable null
                 persistBodyToCache(pageUrl, body, diskKey, diskCache)
             }
         } catch (e: Exception) {
@@ -161,14 +262,14 @@ class PageImageSource @Inject constructor(
 
     /** Vlastní soubor mimo Coil cache - jen když je disk-cache entry obsazená souběžným editem. */
     private fun ownSliceSourceFile(pageUrl: String): File {
-        val dir = File(context.cacheDir, OWN_SLICE_DIR).apply { mkdirs() }
+        val dir = File(cacheDirProvider(), OWN_SLICE_DIR).apply { mkdirs() }
         val md5 = MessageDigest.getInstance("MD5").digest(pageUrl.toByteArray())
             .joinToString("") { "%02x".format(it) }
         return File(dir, "$md5.bin")
     }
 
     private fun pruneOwnSliceDir() {
-        val dir = File(context.cacheDir, OWN_SLICE_DIR)
+        val dir = File(cacheDirProvider(), OWN_SLICE_DIR)
         val files = dir.listFiles() ?: return
         // Siřelé .tmp (crash/zrušení uprostřed zápisu) - bez úklidu by se hromadily
         // navždy, protože se do počtu souborů nezapočítávají.
@@ -183,6 +284,7 @@ class PageImageSource @Inject constructor(
     }
 
     companion object {
+        private const val LOCK_STRIPES = 64
         private const val OWN_SLICE_DIR = "tall_page_src"
         private const val OWN_SLICE_MAX_FILES = 48
 

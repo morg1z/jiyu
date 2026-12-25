@@ -162,6 +162,7 @@ class ReaderViewModel @Inject constructor(
     private val canonicalChapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
     // Nullable ze stejného důvodu jako glossarySuggestionRepository.
     private val authRepository: com.haise.jiyu.auth.AuthRepository? = null,
+    private val pageImageSource: com.haise.jiyu.util.PageImageSource? = null,
 ) : ViewModel() {
 
     // Navigation převádí text "null" v odkazu na skutečný null, takže jiyu://…?chapterId=null z cizí
@@ -2147,6 +2148,19 @@ class ReaderViewModel @Inject constructor(
      * na každé otočení stránky, aby se nestahovalo něco, co čtenář třeba neotevře.
      * Totéž platí na zpoplatněné síti při zapnutém "prefetch jen na WiFi" (viz [shouldLimitPrefetch]).
      */
+    /**
+     * Provede Coil prefetch request pod sdíleným per-URL zámkem [PageImageSource.withUrlLock],
+     * aby se stejná stránka nestahovala dvakrát souběžně z `PageSlicer.plan()` a prefetch
+     * workeru (READER-03).
+     */
+    private suspend fun executePrefetchRequest(
+        imageLoader: coil.ImageLoader,
+        url: String,
+        request: coil.request.ImageRequest,
+    ): coil.request.ImageResult =
+        pageImageSource?.withUrlLock(url) { imageLoader.execute(request) }
+            ?: imageLoader.execute(request)
+
     private fun startChapterPrefetch(centerIndex: Int = _currentPage.value) {
         chapterPrefetchJob?.cancel()
         chapterPrefetchJob = viewModelScope.launch {
@@ -2202,7 +2216,7 @@ class ReaderViewModel @Inject constructor(
                                     .newBuilder()
                                     .size(PREFETCH_DECODE_SIZE)
                                     .build()
-                                val result = imageLoader.execute(request)
+                                val result = executePrefetchRequest(imageLoader, url, request)
                                 if (result is coil.request.ErrorResult) {
                                     prefetchedPageIndices -= index
                                     failed += index
@@ -2270,7 +2284,7 @@ class ReaderViewModel @Inject constructor(
                                 .newBuilder()
                                 .size(PREFETCH_DECODE_SIZE)
                                 .build()
-                            imageLoader.execute(request)
+                            executePrefetchRequest(imageLoader, url, request)
                         }
                     }
                 }
@@ -2300,7 +2314,7 @@ class ReaderViewModel @Inject constructor(
                 .size(PREFETCH_DECODE_SIZE)
                 .build()
             viewModelScope.launch {
-                if (Coil.imageLoader(context).execute(request) is coil.request.ErrorResult) {
+                if (executePrefetchRequest(Coil.imageLoader(context), url, request) is coil.request.ErrorResult) {
                     prefetchedPageIndices -= index
                 }
             }
