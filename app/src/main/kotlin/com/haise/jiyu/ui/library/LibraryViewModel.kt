@@ -20,6 +20,7 @@ import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
@@ -108,7 +110,8 @@ class LibraryViewModel @Inject constructor(
     // debouncované dotazy uměly emitnout čerstvý total se starým unread.
     val chapterCounts: StateFlow<Map<String, com.haise.jiyu.data.db.MangaChapterCount>?> =
         repository.observeChapterCounts()
-            .map { list -> list.associate { it.mangaId to it } }
+            .map { list -> list.associateBy { it.mangaId } }
+            .flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
@@ -130,7 +133,7 @@ class LibraryViewModel @Inject constructor(
         combine(sortOption, sortAscending, ::Pair),
     ) { list, query, counts, (sort, ascending) ->
         filterAndSortLibrary(list, query, counts, sort, ascending)
-    }
+    }.flowOn(Dispatchers.Default)
 
     /**
      * Výsledky hledání pro klasický layout knihovny: hledá napříč celou knihovnou bez
@@ -145,7 +148,7 @@ class LibraryViewModel @Inject constructor(
         combine(sortOption, sortAscending, ::Pair),
     ) { list, query, counts, (sort, ascending) ->
         filterAndSortLibrary(list, query, counts, sort, ascending)
-    }
+    }.flowOn(Dispatchers.Default)
 
     private fun filterAndSortLibrary(
         list: List<MangaEntity>,
@@ -168,7 +171,7 @@ class LibraryViewModel @Inject constructor(
         // Az po filtrech: hledani nazvu jakekoli edice vytahne celou skupinu.
         val deduped = dedupeCanonicalLibrary(filtered)
         val sorted = when (sort) {
-            LibrarySortOption.TITLE        -> deduped.sortedBy { it.title.lowercase() }
+            LibrarySortOption.TITLE        -> deduped.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             LibrarySortOption.LAST_UPDATED -> deduped.sortedByDescending { it.lastUpdated }
             LibrarySortOption.UNREAD_COUNT -> deduped.sortedByDescending { counts?.get(it.id)?.unread ?: 0 }
             LibrarySortOption.DATE_ADDED   -> deduped.sortedByDescending { it.addedAt }
@@ -200,6 +203,7 @@ class LibraryViewModel @Inject constructor(
 
     val downloadedPerManga: StateFlow<Map<String, Int>> = repository.observeDownloadedCountPerManga()
         .map { list -> list.associate { it.mangaId to it.count } }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     // ── Statistiky pro dashboard hlavičku ────────────────────────────────────
