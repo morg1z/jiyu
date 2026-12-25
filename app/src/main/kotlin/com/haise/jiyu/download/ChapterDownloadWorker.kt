@@ -294,7 +294,11 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 // se sem dostane, dřív zdroj vrátil prázdný seznam stránek) je taky přechodný.
                 // SourceRateLimitedException je IOException - prvni kontrola staci
                 // (druha vetev `e is ...` kvuli retryAfterMs zustava nize).
-                if (e is java.io.IOException && e !is com.haise.jiyu.util.ChapterPreviewOnlyException && runAttemptCount < 3) {
+                if (e is java.io.IOException &&
+                    e !is com.haise.jiyu.util.ChapterPreviewOnlyException &&
+                    e !is com.haise.jiyu.util.ImageTooLargeException &&
+                    runAttemptCount < 3
+                ) {
                     repository.setDownloadStatus(chapterEntityId, DownloadStatus.DOWNLOADING)
                     // Web řekl, jak dlouho počkat (Retry-After) - vyčká se aspoň tak, ne jen pevných 30 s backoffu
                     // WorkManageru, který by limit znovu narazil. Delší čekání než 5 min se nedrží ve workeru.
@@ -382,13 +386,14 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         }
                         return@use
                     }
-                    val bytes = response.body?.bytes()
+                    val body = response.body
                     // Vsechny resumy hlidat isCancelled - zruseni mezi dokoncenim site a
                     // resumem by jinak hodilo IllegalStateException MIMO cancel vetev
                     // (audit) a kapitola by padla do ERROR misto cisteho storna.
-                    if (bytes == null) {
+                    if (body == null) {
                         if (!cont.isCancelled) cont.resumeWithException(java.io.IOException("Prázdná odpověď: $url"))
                     } else {
+                        val bytes = com.haise.jiyu.util.ImageDecodeGuards.readBoundedBytes(body)
                         if (!cont.isCancelled) cont.resume(bytes)
                     }
                 }
@@ -421,11 +426,17 @@ class ChapterDownloadWorker @AssistedInject constructor(
                         }
                         return@use
                     }
-                    val stream = response.body?.byteStream()
-                    if (stream == null) {
+                    val body = response.body
+                    if (body == null) {
                         if (!cont.isCancelled) cont.resumeWithException(java.io.IOException("Prázdná odpověď: $url"))
                     } else {
-                        stream.use(sink)
+                        val declared = body.contentLength()
+                        if (declared > com.haise.jiyu.util.ImageDecodeGuards.MAX_COMPRESSED_IMAGE_BYTES) {
+                            throw com.haise.jiyu.util.ImageTooLargeException(
+                                "Obrázek je příliš velký ($declared B, limit ${com.haise.jiyu.util.ImageDecodeGuards.MAX_COMPRESSED_IMAGE_BYTES} B)",
+                            )
+                        }
+                        com.haise.jiyu.util.ImageDecodeGuards.boundedInputStream(body.byteStream()).use(sink)
                         if (!cont.isCancelled) cont.resume(Unit)
                     }
                 }
@@ -444,12 +455,21 @@ class ChapterDownloadWorker @AssistedInject constructor(
     private fun descrambleToJpeg(bytes: ByteArray, grid: Int, seed: Long): ByteArray {
         // IOException misto IllegalStateException - usekly/poskozeny download je prechodna
         // chyba a ma dostat retry stejne jako sitovy vypadek, ne trvale ERROR (audit).
-        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        // Bounds kontrola pred plnou alokaci zastavi decompression bombu drive, nez spadne OOM (SEC-05).
+        val bitmap = com.haise.jiyu.util.ImageDecodeGuards.decodeBoundedByteArrayOrNull(bytes)
             ?: throw java.io.IOException("Nepodařilo se dekódovat obrázek pro rozskládání dlaždic")
-        val descrambled = TileScrambleBitmap.descramble(bitmap, grid, seed)
-        val output = ByteArrayOutputStream()
-        descrambled.compress(Bitmap.CompressFormat.JPEG, 92, output)
-        return output.toByteArray()
+        var descrambled: android.graphics.Bitmap? = null
+        try {
+            descrambled = TileScrambleBitmap.descramble(bitmap, grid, seed)
+            val output = ByteArrayOutputStream()
+            descrambled.compress(Bitmap.CompressFormat.JPEG, 92, output)
+            return output.toByteArray()
+        } catch (oom: OutOfMemoryError) {
+            throw com.haise.jiyu.util.ImageTooLargeException("Nedostatek paměti při rozskládání dlaždic", oom)
+        } finally {
+            if (descrambled != null && descrambled !== bitmap) descrambled.recycle()
+            bitmap.recycle()
+        }
     }
 
     companion object {
