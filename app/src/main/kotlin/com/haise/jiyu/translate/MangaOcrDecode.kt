@@ -17,6 +17,14 @@ package com.haise.jiyu.translate
 internal const val MANGA_OCR_MAX_DECODE_TOKENS = 96
 
 /**
+ * `position_ids` pro `manga_ocr_decoder_step.onnx`, když aktuální token patří na místo [slot] v KV-cache.
+ * Pozice se číslují od 1: `decoder_init` má pro BOS natvrdo pozici 1 a `decoder_step` si místo v cache
+ * počítá jako `position_ids - 1`. Se samotným [slot] si model hned v prvním kroku přepsal BOS a celou dobu
+ * viděl posunutou cache - zdvojil první znak ("ややめろ") a opakoval úseky ("カイドウイドウ").
+ */
+internal fun mangaOcrPositionId(slot: Int): Long = slot + 1L
+
+/**
  * @param maxTokens bezpečnostní strop proti nekonečné smyčce - jedna bublina manga textu
  *   je pár slov, early-stop přes [eosId] je normální cesta.
  * @param nextToken (dosavadní ID tokeny, VČETNĚ [bosId] na začátku) -> ID dalšího tokenu.
