@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -33,12 +34,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+
+private val PAGE_PADDING = 20.dp
 
 /**
  * Novel čtečka s efektem ohýbané stránky ("page curl") - propojuje paginaci (Task 2), stav
@@ -55,17 +59,27 @@ fun PageCurlNovelReader(
     bgColor: Color,
     onChapterBoundary: (TurnDirection) -> Unit,
     curlStyle: String = com.haise.jiyu.settings.CurlStyleSetting.CLASSIC,
+    fontFamily: FontFamily? = null,
+    /** Odstavec, u kterého se má číst dál - stejná jednotka jako v běžném (scroll) režimu. */
+    initialParagraph: Int = 0,
     // Report pozice pro persistenci postupu (audit RD-6) - novela bez tohohle nikdy
-    // nezapisovala read/historii/lastPageRead.
-    onProgressChanged: (pageIndex: Int, totalPages: Int) -> Unit = { _, _ -> },
+    // nezapisovala read/historii/lastPageRead. Hlásí se odstavec, ne číslo stránky: to závisí
+    // na písmu a displeji a po vypnutí listování by ukazovalo úplně jinam.
+    onProgressChanged: (paragraphIndex: Int, totalParagraphs: Int) -> Unit = { _, _ -> },
 ) {
     val resolvedCurlStyle = resolveCurlStyle(curlStyle)
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
+    val inheritedStyle = LocalTextStyle.current
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize().background(bgColor)) {
         val widthPx = with(density) { maxWidth.toPx() }
         val heightPx = with(density) { maxHeight.toPx() }
+        // Text se kreslí uvnitř okraje, takže se do stejné plochy musí i stránkovat - jinak
+        // se poslední řádky stránky nevešly a uříznuly.
+        val paddingPx = with(density) { PAGE_PADDING.toPx() }
+        val textWidthPx = widthPx - 2 * paddingPx
+        val textHeightPx = heightPx - 2 * paddingPx
 
         // Znovu vytvořeno pokaždé, když se změní cokoliv, co ovlivňuje zalomení textu (fix
         // review nálezu č. 2) - dřív byl klíč jen `textMeasurer` (ten je sám o sobě
@@ -73,8 +87,13 @@ fun PageCurlNovelReader(
         // zamrzlý `lineHeight` vznikly jen JEDNOU a další změna velikosti písma/řádkování
         // uživatelem v NovelContent je nikdy nedostihla - paginace pak počítala s jiným
         // řádkováním, než jaké se skutečně vykreslovalo.
-        val layoutProvider = remember(textMeasurer, fontSize, lineSpacing, textColor) {
-            val baseStyle = TextStyle(color = textColor, fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp)
+        val layoutProvider = remember(textMeasurer, fontSize, lineSpacing, textColor, inheritedStyle, fontFamily) {
+            // Stejné dědění jako u Text() níž (rozpal písmen, řez...), ať zalomení sedí s vykreslením.
+            val baseStyle = inheritedStyle.merge(
+                TextStyle(
+                    color = textColor, fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp, fontFamily = fontFamily,
+                ),
+            )
             ComposeTextLayoutProvider(textMeasurer, baseStyle)
         }
 
@@ -84,17 +103,20 @@ fun PageCurlNovelReader(
         // proti NOVÉMU `text` ještě předtím, než `LaunchedEffect` doběhl, a `text.substring(...)`
         // mohl spadnout s `StringIndexOutOfBoundsException`. Teď je `pages` vždy odvozeno přímo
         // z aktuálního `text` v rámci jednoho `remember` - nemůže nikdy patřit jinému textu.
-        val pages = remember(text, fontSize, lineSpacing, widthPx, heightPx, layoutProvider) {
-            paginateNovelText(text, layoutProvider, widthPx, heightPx, fontSize)
+        val pages = remember(text, fontSize, lineSpacing, textWidthPx, textHeightPx, layoutProvider) {
+            paginateNovelText(text, layoutProvider, textWidthPx, textHeightPx, fontSize)
         }
 
         // Pozice čtenáře jako znakový offset do `text`, ne jako index stránky - přežije
         // repaginaci (zmena fontu/řádkování v RÁMCI stejné kapitoly) přes
-        // `findPageIndexForOffset`, a resetuje se na 0 pokaždé, když se `text` sám změní
+        // `findPageIndexForOffset`, a nastaví se na uložený odstavec pokaždé, když se `text` sám změní
         // (přechod na jinou kapitolu) díky klíči `remember(text)` - nemůže tak nikdy zůstat
         // ukazovat na offset z PŘEDCHOZÍ kapitoly nad stránkami nově napaginovanými z textu
         // kapitoly aktuální.
-        var readingOffset by remember(text) { mutableStateOf(0) }
+        val paragraphOffsets = remember(text) { novelParagraphOffsets(text) }
+        var readingOffset by remember(text) {
+            mutableStateOf(paragraphOffsets.getOrNull(initialParagraph.coerceIn(0, maxOf(0, paragraphOffsets.lastIndex))) ?: 0)
+        }
         var dragProgress by remember(text) { mutableStateOf(0f) }
         // Fix regrese po Critical 1 - `PageCurlState.onDragEnd()` teď spravne cte
         // `rawDragProgress` (nezaclampovany pokus o smer), ale ta hodnota se musi
@@ -116,7 +138,9 @@ fun PageCurlNovelReader(
         // Report zmeny stranky nahoru (RD-6) - LaunchedEffect na indexu, takze se
         // vola jen pri skutecnem otoceni stranky, ne na kazdy pixel tazeni.
         LaunchedEffect(currentPageIndex, pages.size) {
-            if (pages.isNotEmpty()) onProgressChanged(currentPageIndex, pages.size)
+            if (paragraphOffsets.isNotEmpty()) {
+                onProgressChanged(paragraphForPage(pages, currentPageIndex, paragraphOffsets), paragraphOffsets.size)
+            }
         }
         val currentPage = pages[currentPageIndex.coerceIn(pages.indices)]
         // Bezpečnostní pojistka navíc (i když `pages` je vždy odvozeno ze stejného `text`,
@@ -146,9 +170,12 @@ fun PageCurlNovelReader(
                     }
                     drawContent()
                 }
-                .padding(20.dp),
+                .padding(PAGE_PADDING),
         ) {
-            Text(text = currentPageText, color = textColor, fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp)
+            Text(
+                text = currentPageText, color = textColor, fontFamily = fontFamily,
+                fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp,
+            )
         }
 
         LaunchedEffect(currentPage, fontSize, lineSpacing, textColor, widthPx, heightPx) {
@@ -183,14 +210,17 @@ fun PageCurlNovelReader(
                     // Zámerně BEZ drawContent() - tahle vrstva se jen rasterizuje pro
                     // revealedBitmap, na obrazovku samu o sobě nekreslí nic.
                 }
-                .padding(20.dp)
+                .padding(PAGE_PADDING)
                 .clearAndSetSemantics { },
         ) {
             if (revealedPage != null) {
                 val revealedSafeStart = revealedPage.startIndex.coerceIn(0, text.length)
                 val revealedSafeEnd = revealedPage.endIndex.coerceIn(revealedSafeStart, text.length)
                 val revealedText = text.substring(revealedSafeStart, revealedSafeEnd)
-                Text(text = revealedText, color = textColor, fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp)
+                Text(
+                    text = revealedText, color = textColor, fontFamily = fontFamily,
+                    fontSize = fontSize.sp, lineHeight = (fontSize * lineSpacing).sp,
+                )
             }
         }
 
