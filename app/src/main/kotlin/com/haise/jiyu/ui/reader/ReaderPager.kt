@@ -726,9 +726,10 @@ internal suspend fun saveBitmapToGallery(context: android.content.Context, url: 
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { saveBitmapToGalleryImpl(context, url, referer) }
 
 private suspend fun saveBitmapToGalleryImpl(context: android.content.Context, url: String, referer: String?): Boolean {
-    val bitmap: android.graphics.Bitmap? = if (url.startsWith("/") || url.startsWith("file://")) {
+    val isLocal = url.startsWith("/") || url.startsWith("file://")
+    val bitmap: android.graphics.Bitmap? = if (isLocal) {
         val path = url.removePrefix("file://")
-        android.graphics.BitmapFactory.decodeFile(path)
+        com.haise.jiyu.util.ImageDecodeGuards.decodeBoundedFile(path)
     } else {
         // Stejny Referer/descramble jako hlavni zobrazovaci cesta - bez nich by ulozeny
         // obrazek na zdroji s hotlink-ochranou/dlazdicovym scramblingem byl bud nedostupny,
@@ -740,28 +741,32 @@ private suspend fun saveBitmapToGalleryImpl(context: android.content.Context, ur
         }
     }
     bitmap ?: return false
-    val filename = "jiyu_${System.currentTimeMillis()}.jpg"
-    val values = android.content.ContentValues().apply {
-        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
-        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-            android.os.Environment.DIRECTORY_PICTURES + "/Jiyu")
-        put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+    try {
+        val filename = "jiyu_${System.currentTimeMillis()}.jpg"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                android.os.Environment.DIRECTORY_PICTURES + "/Jiyu")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val resolver = context.contentResolver
+        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        // Navratovou hodnotu compress i null stream kontrolovat - drive se pri selhani zapisu
+        // stejne vratilo true a v galerii zustala prazdna 0B polozka (audit). Pri chybe radek
+        // z MediaStore smazat, at nevisi.
+        val written = resolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+        } == true
+        if (!written) {
+            runCatching { resolver.delete(uri, null, null) }
+            return false
+        }
+        val updateValues = android.content.ContentValues()
+        updateValues.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, updateValues, null, null)
+        return true
+    } finally {
+        if (isLocal) bitmap.recycle()
     }
-    val resolver = context.contentResolver
-    val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-    // Navratovou hodnotu compress i null stream kontrolovat - drive se pri selhani zapisu
-    // stejne vratilo true a v galerii zustala prazdna 0B polozka (audit). Pri chybe radek
-    // z MediaStore smazat, at nevisi.
-    val written = resolver.openOutputStream(uri)?.use { out ->
-        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
-    } == true
-    if (!written) {
-        runCatching { resolver.delete(uri, null, null) }
-        return false
-    }
-    val updateValues = android.content.ContentValues()
-    updateValues.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-    resolver.update(uri, updateValues, null, null)
-    return true
 }

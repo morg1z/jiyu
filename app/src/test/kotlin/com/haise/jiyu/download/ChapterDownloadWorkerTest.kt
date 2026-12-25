@@ -144,4 +144,21 @@ class ChapterDownloadWorkerTest {
         assertThrows(IOException::class.java) { requireImage(ByteArray(0).inputStream()) }
         assertThrows(IOException::class.java) { requireImage("""{"error":"rate limited"}""".byteInputStream()) }
     }
+
+    @Test
+    fun `oversized image response fails permanently without retries`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody(Buffer().write(JPEG))
+                    .setHeader("Content-Length", (com.haise.jiyu.util.ImageDecodeGuards.MAX_COMPRESSED_IMAGE_BYTES + 1).toString()),
+            )
+            stubRemotePage(server)
+
+            assertEquals(ListenableWorker.Result.failure(), worker(foregroundAllowed = true).doWork())
+            coVerify(exactly = 0) { repository.markDownloaded(any(), any(), any()) }
+            coVerify { repository.setDownloadStatus(CHAPTER_ID, DownloadStatus.ERROR) }
+        }
+    }
 }

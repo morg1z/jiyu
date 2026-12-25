@@ -1,10 +1,11 @@
 package com.haise.jiyu.source.interceptor
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Rect
 import com.haise.jiyu.source.comix.ComixScramble
+import com.haise.jiyu.util.ImageDecodeGuards
+import com.haise.jiyu.util.ImageTooLargeException
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -47,27 +48,32 @@ class ComixImageInterceptor : Interceptor {
         val plan = ComixScramble.planFromHeaders { name -> response.header(name) }
             ?: return response
 
-        var bytes = response.body?.bytes() ?: return response
+        val body = response.body ?: return response
+        var bytes = ImageDecodeGuards.readBoundedBytes(body)
         if (plan.hasXor) {
             bytes = ComixScramble.decodeXor(bytes, plan.encSeed, plan.encLen, plan.encAlgo)
         }
 
         var contentType = response.header("Content-Type") ?: "image/webp"
         if (plan.hasGrid) {
-            val scrambled = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            val scrambled = ImageDecodeGuards.decodeBoundedByteArrayOrNull(bytes)
             if (scrambled != null) {
-                val restored = restoreTiles(scrambled, plan.gridSeed, plan.gridAlgo)
-                if (restored != null) {
-                    val out = ByteArrayOutputStream(bytes.size)
-                    restored.compress(Bitmap.CompressFormat.PNG, 100, out)
-                    bytes = out.toByteArray()
-                    contentType = "image/png"
-                    restored.recycle()
+                var restored: Bitmap? = null
+                try {
+                    restored = restoreTiles(scrambled, plan.gridSeed, plan.gridAlgo)
+                    if (restored != null) {
+                        val out = ByteArrayOutputStream(bytes.size.coerceAtMost(1024 * 1024))
+                        restored.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        bytes = out.toByteArray()
+                        contentType = "image/png"
+                    }
+                } catch (oom: OutOfMemoryError) {
+                    throw ImageTooLargeException("Nedostatek paměti při rozskládání obrázku", oom)
+                } finally {
+                    // scrambled i restored se recykluji VZDY - i pri selhani/OOM.
+                    if (restored != null && restored !== scrambled) restored.recycle()
+                    scrambled.recycle()
                 }
-                // scrambled se recykluje VZDY - drive se recyklovala jen pri uspechu, takze
-                // kdyz restoreTiles vratil null (maly rozmer/chybejici seed), zustala
-                // viset nativni alokace na kazdem obraku (audit - pomaly leak).
-                if (restored != scrambled) scrambled.recycle()
             }
         }
 
