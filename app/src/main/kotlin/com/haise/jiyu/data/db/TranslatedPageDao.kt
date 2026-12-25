@@ -23,11 +23,11 @@ interface TranslatedPageDao {
      *  retranslaci něčeho, co uživatel před týdny zapnul v jiné pipeline erře.
      *  [langVersionSuffix] je tvaru "::$sourceLanguage::$targetLanguage::v$PIPELINE_VERSION"
      *  (viz pageCacheKey) - sedí na konec klíče v nesfx variantě; sfx varianta končí "::sfx".
-     *  Prefix match přes substr místo LIKE - chapterId obsahuje URL s %/_ (viz relinkChapter). */
+     *  Prefix match rozsahem místo LIKE - chapterId obsahuje URL s %/_ (viz relinkChapter). */
     @Query(
         """
         SELECT COUNT(*) FROM translated_page
-        WHERE substr(id, 1, length(:chapterId) + 2) = :chapterId || '::'
+        WHERE id >= :chapterId || '::' AND id < :chapterId || ':;'
           AND (
             substr(id, -length(:langVersionSuffix)) = :langVersionSuffix
             OR substr(id, -length(:langVersionSuffix || '::sfx')) = :langVersionSuffix || '::sfx'
@@ -49,21 +49,23 @@ interface TranslatedPageDao {
      * sloupec neexistuje, takže se přemapuje `substr`-ovým odříznutím staré předpony. Bez
      * tohohle by po relinku (viz MangaRepository.recoverMangaLink) cache přeložených stránek
      * ukazovala na neexistující staré id kapitoly.
-     * Porovnání přes `substr(...) = ...` místo `LIKE` schválně - chapterId je "$sourceId::$url"
-     * (viz MangaRepository.chapterId) a URL běžně obsahuje `%`/`_`, což by LIKE vyhodnotil jako
-     * wildcard místo doslovného znaku a match by byl špatný. */
+     * `LIKE` schválně ne - chapterId je "$sourceId::$url" (viz MangaRepository.chapterId) a URL
+     * běžně obsahuje `%`/`_`, což by LIKE vyhodnotil jako wildcard místo doslovného znaku.
+     * Rozsah `>= 'X::' AND < 'X:;'` je přesně "začíná na X::" (`;` je v bajtovém řazení SQLite
+     * hned za `:`) a na rozdíl od `substr(id, …) = …` umí použít index primárního klíče - čte
+     * jen řádky kapitoly, ne celou cache. */
     // OR REPLACE - viz ChapterDao.relink (audit DB-2): kolize noveho id by jinak
     // shodila celou transakci; cacha stranka se da vzdy pregenerovat.
     @Query("""
         UPDATE OR REPLACE translated_page
         SET id = :newChapterId || substr(id, length(:oldChapterId) + 1)
-        WHERE substr(id, 1, length(:oldChapterId) + 2) = :oldChapterId || '::'
+        WHERE id >= :oldChapterId || '::' AND id < :oldChapterId || ':;'
     """)
     suspend fun relinkChapter(oldChapterId: String, newChapterId: String)
 
     /** Smaže všechny překlady kapitoly - id má předponu "$chapterId::" (viz relinkChapter).
      * Používá PageGapFiller: vložené stránky posunou pageIndex uprostřed seznamu,
      * takže strojové překlady starého uspořádání by se aplikovaly na špatné obrázky. */
-    @Query("DELETE FROM translated_page WHERE substr(id, 1, length(:chapterId) + 2) = :chapterId || '::'")
+    @Query("DELETE FROM translated_page WHERE id >= :chapterId || '::' AND id < :chapterId || ':;'")
     suspend fun deleteForChapter(chapterId: String)
 }

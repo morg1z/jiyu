@@ -29,12 +29,12 @@ interface TranslatedNovelDao {
     suspend fun deleteOlderThan(cutoff: Long)
 
     /** Viz [com.haise.jiyu.data.db.TranslatedPageDao.relinkChapter] - stejná úvaha (`id` je
-     * "$chapterId::$sourceLang::$targetLang", `substr` porovnání místo `LIKE` kvůli `%`/`_` v URL). */
+     * "$chapterId::$sourceLang::$targetLang", rozsah místo `LIKE` kvůli `%`/`_` v URL). */
     // OR REPLACE - viz ChapterDao.relink (audit DB-2).
     @Query("""
         UPDATE OR REPLACE translated_novel
         SET id = :newChapterId || substr(id, length(:oldChapterId) + 1)
-        WHERE substr(id, 1, length(:oldChapterId) + 2) = :oldChapterId || '::'
+        WHERE id >= :oldChapterId || '::' AND id < :oldChapterId || ':;'
     """)
     suspend fun relinkChapter(oldChapterId: String, newChapterId: String)
 }
