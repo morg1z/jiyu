@@ -303,7 +303,8 @@ fun NovelContent(
                     }
                 },
                 curlStyle = curlStyle,
-                // Curl strankuje interne - hlasi (index stranky, 0, pocet stranek).
+                fontFamily = fontFamily,
+                initialParagraph = initialIndex,
                 onProgressChanged = { idx, total -> onProgressChanged(idx, 0, total) },
             )
         } else {

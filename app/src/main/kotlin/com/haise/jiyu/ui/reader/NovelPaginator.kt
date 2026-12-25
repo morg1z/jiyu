@@ -75,6 +75,35 @@ fun findPageIndexForOffset(pages: List<NovelPage>, offset: Int): Int {
     return pages.lastIndex
 }
 
+/**
+ * Začátky odstavců v [text] - neprázdné řádky, tedy stejné odstavce, jaké ukazuje běžný (scroll)
+ * režim novel. Pozice čtení se ukládá jako index odstavce v obou režimech.
+ */
+fun novelParagraphOffsets(text: String): List<Int> {
+    val offsets = mutableListOf<Int>()
+    var start = 0
+    for (line in text.split("\n")) {
+        if (line.isNotBlank()) offsets += start
+        start += line.length + 1
+    }
+    return offsets
+}
+
+/**
+ * Odstavec, který zastupuje stránku [pageIndex]: první, který na ní začíná (po obnovení se otevře
+ * tatáž stránka), jinak ten, který na ní pokračuje. Poslední odstavec znamená dočtenou kapitolu,
+ * proto ho smí nahlásit jen poslední stránka.
+ */
+fun paragraphForPage(pages: List<NovelPage>, pageIndex: Int, paragraphOffsets: List<Int>): Int {
+    val last = paragraphOffsets.lastIndex
+    if (pages.size <= 1) return 0 // otevření krátké kapitoly ještě není dočtení
+    if (last <= 0 || pageIndex >= pages.lastIndex) return maxOf(0, last)
+    val page = pages[pageIndex]
+    val startsHere = paragraphOffsets.indexOfFirst { it >= page.startIndex && it < page.endIndex }
+    val paragraph = if (startsHere >= 0) startsHere else paragraphOffsets.indexOfLast { it < page.startIndex }
+    return paragraph.coerceIn(0, last - 1)
+}
+
 /** Reálná implementace [TextLayoutProvider] přes Compose [TextMeasurer] - běží jen na
  * zařízení/emulátoru (potřebuje reálný font-resolving engine Androidu). */
 class ComposeTextLayoutProvider(

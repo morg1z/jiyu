@@ -85,4 +85,40 @@ class NovelPaginatorTest {
     fun `findPageIndexForOffset on empty pages list returns 0`() {
         assertEquals(0, findPageIndexForOffset(emptyList(), 0))
     }
+
+    // "Aaaa\n\nBbbb\nCccc\nDddd": odstavce na 0, 6, 11, 16
+    private val chapter = "Aaaa\n\nBbbb\nCccc\nDddd"
+
+    @Test
+    fun `paragraph offsets match the paragraphs of the scrolling reader`() {
+        val offsets = novelParagraphOffsets(chapter)
+        assertEquals(listOf(0, 6, 11, 16), offsets)
+        val paragraphs = chapter.split("\n").filter { it.isNotBlank() }
+        assertEquals(paragraphs, offsets.map { chapter.substring(it).substringBefore("\n") })
+    }
+
+    @Test
+    fun `reopening a saved page lands on the same page`() {
+        val pages = listOf(NovelPage(0, 8), NovelPage(8, 13), NovelPage(13, 20))
+        val offsets = novelParagraphOffsets(chapter)
+        for (page in pages.indices) {
+            val saved = paragraphForPage(pages, page, offsets)
+            assertEquals(page, findPageIndexForOffset(pages, offsets[saved]))
+        }
+    }
+
+    @Test
+    fun `only the last page reports the last paragraph`() {
+        // Poslední odstavec začíná už na předposlední stránce - kapitola ještě není dočtená.
+        val pages = listOf(NovelPage(0, 11), NovelPage(11, 18), NovelPage(18, 20))
+        val offsets = novelParagraphOffsets(chapter)
+        assertEquals(listOf(0, 2, 3), pages.indices.map { paragraphForPage(pages, it, offsets) })
+    }
+
+    @Test
+    fun `page in the middle of a long paragraph reports that paragraph`() {
+        val text = "Intro\n" + "x".repeat(40) + "\nEnd"
+        val pages = listOf(NovelPage(0, 20), NovelPage(20, 40), NovelPage(40, text.length))
+        assertEquals(1, paragraphForPage(pages, 1, novelParagraphOffsets(text)))
+    }
 }
