@@ -877,6 +877,7 @@
     <string name="reader_error_translation_failed">Échec de la traduction du chapitre, réessayez</string>
     <string name="reader_fallback_source_notice">Ce chapitre a été récupéré depuis une autre source car la version originale était incomplète.</string>
     <string name="reader_error_rate_limited">Limite quotidienne de traduction IA atteinte, réessayez plus tard</string>
+    <string name="reader_translation_basic_only">Sans connexion, seule une traduction de base est disponible. Une fois connecté, une IA plus précise traduit.</string>
     <string name="reader_translation_degraded">Qualité de traduction réduite (quota du modèle principal épuisé)</string>
     <string name="reader_error_language_unsupported_offline">Le mode hors ligne (sans clé API) ne prend pas en charge cette langue cible - essayez une autre langue ou configurez une clé dans les Paramètres</string>
     <string name="reader_on_device_warning">Aucune clé API cloud configurée — aperçu local approximatif affiché.</string>

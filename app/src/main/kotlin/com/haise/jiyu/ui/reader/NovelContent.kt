@@ -78,6 +78,7 @@ fun NovelContent(
     translating: Boolean = false,
     onToggleTranslate: () -> Unit = {},
     onRetranslate: () -> Unit = {},
+    onSignInForTranslation: (() -> Unit)? = null,
     onEditParagraph: (paragraphIndex: Int, newText: String) -> Unit = { _, _ -> },
     sourceLanguage: String = "Auto",
     targetLanguage: String = "Czech",
@@ -209,6 +210,7 @@ fun NovelContent(
                             }
                         }
                     }
+                    onSignInForTranslation?.let { BasicTranslationNotice(onSignIn = it) }
                 }
             }
         }

@@ -37,10 +37,18 @@ internal fun SessionStatus.toJiyuUser(): JiyuUser? = when (this) {
     else -> null
 }
 
+/**
+ * Jen skutečné odhlášení. Načítání relace a výpadek sítě se nepočítají - přihlášenému by jinak
+ * problikla výzva k přihlášení.
+ */
+internal fun SessionStatus.isSignedOut(): Boolean = this == SessionStatus.NotAuthenticated
+
 @Singleton
 class AuthRepository @Inject constructor(private val supabase: SupabaseClient) {
 
     val currentUser: Flow<JiyuUser?> = supabase.auth.sessionStatus.map { it.toJiyuUser() }
+
+    val signedOut: Flow<Boolean> = supabase.auth.sessionStatus.map { it.isSignedOut() }
 
     fun currentUserId(): String? = supabase.auth.currentSessionOrNull()?.user?.id
 

@@ -29,14 +29,17 @@ import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -93,14 +96,20 @@ class ReaderViewModelUrlRefreshTest {
     @After
     fun tearDown() = Dispatchers.resetMain()
 
-    private fun viewModel(chapterId: String = "ch1") = ReaderViewModel(
+    private fun viewModel(
+        chapterId: String = "ch1",
+        signedOut: Boolean = false,
+        byokUrl: String = "",
+    ) = ReaderViewModel(
         savedStateHandle = SavedStateHandle(mapOf("chapterId" to chapterId)),
         context = context,
         repository = repository,
-        translateRepository = mockk<TranslateRepository>(relaxed = true),
+        translateRepository = mockk<TranslateRepository>(relaxed = true) { every { isApiKeyConfigured } returns true },
         settings = mockk<SettingsRepository>(relaxed = true) {
             every { sourceLanguage } returns flowOf("Auto")
             every { targetLanguage } returns flowOf("Czech")
+            every { byokEnabled } returns flowOf(byokUrl.isNotEmpty())
+            every { byokBaseUrl } returns flowOf(byokUrl)
         },
         historyRepository = mockk<HistoryRepository>(relaxed = true),
         trackerSyncCoordinator = TrackerSyncCoordinator(
@@ -121,7 +130,16 @@ class ReaderViewModelUrlRefreshTest {
         pageGapFiller = pageGapFiller,
         comicKResolver = mockk(relaxed = true),
         canonicalChapterAnalyzer = mockk(relaxed = true),
+        authRepository = mockk { every { this@mockk.signedOut } returns flowOf(signedOut) },
     )
+
+    @Test
+    fun `signed out reader is told that only basic translation is available`() = runBlocking {
+        withTimeout(5_000) { viewModel(signedOut = true).basicTranslationOnly.first { it } }
+        // Přihlášený a uživatel s vlastním AI serverem výzvu vidět nesmí.
+        assertNull(withTimeoutOrNull(300) { viewModel(signedOut = false).basicTranslationOnly.first { it } })
+        assertNull(withTimeoutOrNull(300) { viewModel(signedOut = true, byokUrl = "http://lan").basicTranslationOnly.first { it } })
+    }
 
     @Test
     fun `chapter that the source only previews tells the reader why it is empty`() = runBlocking {

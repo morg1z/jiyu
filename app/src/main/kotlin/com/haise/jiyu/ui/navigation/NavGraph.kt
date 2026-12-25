@@ -321,6 +321,7 @@ fun JiyuNavGraph(
                         launchSingleTop = true
                     }
                 },
+                onOpenAccount = { navController.navigate(Routes.ACCOUNT) },
             )
         }
 

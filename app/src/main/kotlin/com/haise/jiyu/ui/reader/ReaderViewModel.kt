@@ -65,6 +65,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -159,6 +160,8 @@ class ReaderViewModel @Inject constructor(
     private val pageGapFiller: com.haise.jiyu.source.PageGapFiller,
     private val comicKResolver: com.haise.jiyu.source.comick.ComicKChapterResolver,
     private val canonicalChapterAnalyzer: com.haise.jiyu.data.repository.CanonicalChapterAnalyzer,
+    // Nullable ze stejného důvodu jako glossarySuggestionRepository.
+    private val authRepository: com.haise.jiyu.auth.AuthRepository? = null,
 ) : ViewModel() {
 
     // Navigation převádí text "null" v odkazu na skutečný null, takže jiyu://…?chapterId=null z cizí
@@ -248,6 +251,18 @@ class ReaderViewModel @Inject constructor(
 
     /** true pokud je nastavený Supabase/Groq/Gemini klíč - jinak překlad jede jen přes on-device ML Kit. */
     val isApiKeyConfigured = translateRepository.isApiKeyConfigured
+
+    /**
+     * AI překlad přes proxy je jen pro přihlášené, odhlášený dostane tiše základní překlad - UI mu to
+     * řekne. S vlastním AI serverem (BYOK) přihlášení nepotřebuje.
+     */
+    val basicTranslationOnly: StateFlow<Boolean> = combine(
+        authRepository?.signedOut ?: flowOf(false),
+        settings.byokEnabled,
+        settings.byokBaseUrl,
+    ) { signedOut, byokEnabled, byokUrl ->
+        isApiKeyConfigured && signedOut && !(byokEnabled && byokUrl.isNotBlank())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _loading = MutableStateFlow(true)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()

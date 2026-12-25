@@ -156,6 +156,7 @@ fun ReaderContent(
     commentsLoading: Boolean = false,
     commentsSupported: Boolean = false,
     onShowComments: () -> Unit = {},
+    onSignInForTranslation: (() -> Unit)? = null,
     flippedBubbles: Set<String> = emptySet(),
     // chapterId v callbacku - v nekonecnem webtoon scrollu muze bublina patrit
     // odscrollanemu segmentu jine kapitoly, nez je aktualni (audit RD-4/RD-10).
@@ -544,6 +545,7 @@ fun ReaderContent(
                     incognitoMode = incognitoMode,
                     onToggleIncognito = onToggleIncognito,
                     onAdvancedSheetVisibilityChanged = onAdvancedSheetVisibilityChanged,
+                    onSignInForTranslation = onSignInForTranslation,
                 )
             }
         }
