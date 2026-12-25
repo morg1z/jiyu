@@ -657,6 +657,7 @@
     <string name="detail_error_no_internet">No estás conectado a internet</string>
     <string name="detail_chapters_loading">Cargando capítulos…</string>
     <string name="detail_error_refresh_failed">Fallo al actualizar: %1$s</string>
+    <string name="detail_no_readable_chapters_title">La fuente no devolvió ningún capítulo legible</string>
     <string name="detail_relink_offer_title">La fuente no responde</string>
     <string name="detail_relink_offer_body">Prueba a encontrar el mismo título en otra fuente</string>
     <string name="detail_relink_sheet_title">Mover a otra fuente</string>

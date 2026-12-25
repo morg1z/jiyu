@@ -660,6 +660,7 @@
     <string name="detail_error_no_internet">You\'re not connected to the internet</string>
     <string name="detail_chapters_loading">Loading chapters…</string>
     <string name="detail_error_refresh_failed">Update failed: %1$s</string>
+    <string name="detail_no_readable_chapters_title">The source returned no readable chapters</string>
     <string name="detail_relink_offer_title">Source not responding</string>
     <string name="detail_relink_offer_body">Try finding the same title on another source</string>
     <string name="detail_relink_sheet_title">Move to another source</string>
