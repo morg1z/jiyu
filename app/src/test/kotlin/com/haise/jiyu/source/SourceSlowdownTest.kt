@@ -83,6 +83,9 @@ class SourceSlowdownTest {
         val s1 = SourceSlowdown(ctx)
         repeat(3) { s1.noteRateLimited("site.test") } // 1600 -> 3200 -> 6400
         val s2 = SourceSlowdown(ctx)
+        // Se skutečnými hodinami by mezi dvěma reserve() mohla uplynout milisekunda (6399 místo 6400).
+        val frozen = System.currentTimeMillis()
+        s2.nowMs = { frozen }
         assertEquals(6_400L, s2.currentIntervalMs("site.test"))
         // Hydratovaný host je zpomalený - sloty drží naučený odstup.
         assertEquals(0L, s2.reserve("site.test")) // první slot volný
