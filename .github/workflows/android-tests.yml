@@ -88,6 +88,11 @@ jobs:
           echo "SUPABASE_URL=https://ci-test.supabase.co" > local.properties
           echo "SUPABASE_ANON_KEY=ci-test-anon-key" >> local.properties
 
+      # Host knihovna pro NativeParityTest - bez ni by se testy shody Kotlin/Rust preskocily.
+      - name: Build native core for the host
+        run: cargo build --release
+        working-directory: native/jiyu-core
+
       - name: Run unit tests
         run: ./gradlew testDebugUnitTest --stacktrace
 

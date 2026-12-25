@@ -16,8 +16,8 @@ import kotlin.random.Random
  * Parity testy Kotlin implementace vs Rust nativecore (native/jiyu-core).
  *
  * Testy běží na desktop JVM a načítají HOST build .so (cargo build --release bez
- * --target). Když .so neexistuje, testy se PŘESKOČÍ (Assume) - v CI bez Rust
- * toolchainu neblokují, ale lokálně s toolchainem se vždy ověří.
+ * --target). Když .so neexistuje, lokálně se testy PŘESKOČÍ (Assume). V CI se knihovna
+ * sestavuje před testy, takže její absence je tam chyba - jinak by shoda tiše přestala platit.
  *
  * Standard parity:
  * - decode + NMS: BIT-EXACT (čistá aritmetika bez transcendentálních funkcí -
@@ -47,6 +47,7 @@ class NativeParityTest {
                 System.load(so.absolutePath)
                 loaded = true
             }
+            check(loaded || System.getenv("CI") != "true") { "V CI musí být host libjiyu_core.so sestavená (cargo build --release)" }
         }
     }
 
