@@ -88,6 +88,8 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
+import androidx.compose.foundation.shape.CircleShape
+import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.ScreenTitleRow
@@ -335,9 +337,12 @@ fun BrowseScreen(
             }
 
             // ── Mřížka zdrojů ─────────────────────────────────────────────────────
-            if (useGlassStyle && sources.isNotEmpty()) {
+            // Nadpis sekce je soucasti rozlozeni stranky -> stejny v obou stylech
+            // (pozadavek uzivatele 2026-12-25: stranky jsou strukturalne identicke,
+            // lisi se pouze vizualni chrome). Drive glass-only, v klasiku chybel.
+            if (sources.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    GlassHeading(stringResource(R.string.browse_sources_heading), Modifier.padding(vertical = 6.dp))
+                    BrowseSectionHeading(stringResource(R.string.browse_sources_heading), Modifier.padding(vertical = 6.dp))
                 }
             }
             if (sources.isEmpty()) {
@@ -797,5 +802,31 @@ private fun SourceCard(
                 showReportDialog = false
             },
         )
+    }
+}
+
+/**
+ * Nadpis sekce v Prochazet - existuje v OBou stylech (struktura stranky je
+ * style-invariantni), lisi se pouze chrome: glass varianta je sdileny GlassHeading,
+ * klasika tenka fialova carecka + bold text v klasickych barvach.
+ */
+@Composable
+private fun BrowseSectionHeading(text: String, modifier: Modifier = Modifier) {
+    if (useGlassStyle) {
+        GlassHeading(text, modifier)
+    } else {
+        Row(
+            modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Spacer(Modifier.size(4.dp, 18.dp).background(GlowViolet, CircleShape))
+            Text(
+                text = text,
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.padding(start = 9.dp),
+            )
+        }
     }
 }
