@@ -2,17 +2,14 @@ package com.haise.jiyu.source.mangaplus
 
 import android.net.Uri
 import coil.ImageLoader
-import coil.decode.DataSource
-import coil.decode.ImageSource
 import coil.fetch.FetchResult
 import coil.fetch.Fetcher
-import coil.fetch.SourceResult
 import coil.request.Options
+import com.haise.jiyu.source.PageDiskCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okio.Buffer
 
 /**
  * Coil Fetcher pro XOR-šifrované obrázky z MANGA Plus.
@@ -21,11 +18,12 @@ import okio.Buffer
  */
 class MangaPlusImageFetcher(
     private val uri: Uri,
-    private val options: Options,
     private val httpClient: OkHttpClient,
+    private val diskCache: PageDiskCache,
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
+        withContext(Dispatchers.IO) { diskCache.read() }?.let { return it }
         val key = (uri.fragment ?: throw java.io.IOException("missing mplus_key fragment")).removePrefix("mplus_key=")
         val cleanUrl = uri.toString().substringBeforeLast("#")
 
@@ -63,17 +61,13 @@ class MangaPlusImageFetcher(
             (bytes[i].toInt() xor keyBytes[i % keyBytes.size].toInt()).toByte()
         }
 
-        return SourceResult(
-            source = ImageSource(Buffer().also { it.write(decrypted) }, options.context),
-            mimeType = "image/jpeg",
-            dataSource = DataSource.NETWORK,
-        )
+        return withContext(Dispatchers.IO) { diskCache.store(decrypted, mimeType = "image/jpeg") }
     }
 
     class Factory(private val httpClient: OkHttpClient) : Fetcher.Factory<Uri> {
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             return if (data.fragment?.startsWith("mplus_key=") == true)
-                MangaPlusImageFetcher(data, options, httpClient)
+                MangaPlusImageFetcher(data, httpClient, PageDiskCache(imageLoader, options, data.toString()))
             else null
         }
     }
