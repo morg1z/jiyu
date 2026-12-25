@@ -217,7 +217,7 @@ class WebViewHtmlFetcher(
         private val CHALLENGE_CONFIG_REGEX = Regex("""window\._cf_chl_opt\s*=""")
 
         private val CHALLENGE_TITLE_REGEX = Regex(
-            "(just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk|okamžik|okamzik)[.…\\s]*" +
+            "(just a moment|un instant|einen moment|un momento|um momento|один момент|bir dakika|chwileczk[^\\s.…]*|okamžik|okamzik)[.…\\s]*" +
                 "|attention required!?\\s*(\\|\\s*cloudflare)?\\s*" +
                 "|access denied\\s*"
         )

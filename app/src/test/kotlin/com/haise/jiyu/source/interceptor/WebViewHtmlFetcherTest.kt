@@ -11,6 +11,7 @@ class WebViewHtmlFetcherTest {
         assertTrue(WebViewHtmlFetcher.looksLikeChallengeHtml("""<html><head><title>Just a moment...</title></head><body>x</body></html>"""))
         assertTrue(WebViewHtmlFetcher.looksLikeChallengeHtml("""<html><head><title>Okamžik…</title></head><body>x</body></html>"""))
         assertTrue(WebViewHtmlFetcher.looksLikeChallengeHtml("""<html><head><title>Un instant...</title></head><body>x</body></html>"""))
+        assertTrue(WebViewHtmlFetcher.looksLikeChallengeHtml("""<html><head><title>Chwileczkę…</title></head><body>x</body></html>"""))
     }
 
     @Test
