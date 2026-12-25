@@ -185,7 +185,7 @@ fun MangaReader(
     var showShareSheet by remember { mutableStateOf(false) }
     var sharePageUrl by remember { mutableStateOf("") }
     if (showShareSheet) {
-        SharePageBottomSheet(pageUrl = sharePageUrl, referer = referer, onDismiss = { showShareSheet = false })
+        SharePageBottomSheet(pageUrl = sharePageUrl, referer = referer, onShareLink = onSharePage, onDismiss = { showShareSheet = false })
     }
 
     // Tracks the single page index across recompositions and spread-mode resets.
@@ -649,11 +649,14 @@ fun MangaGroupContent(
     }
 }
 
-/** Poznámka: "Sdílet odkaz" volá jen [onDismiss] - `onSharePage` z `MangaReaderu` do sem
- * nikdy nebylo napojeno (viz `ReaderContent.kt`), takže tlačítko i dřív jen zavřelo sheet. */
+/** Odkaz, který má smysl poslat dál: jen webová adresa, bez interního fragmentu (klíč, dlaždice).
+ *  Stažená stránka je cesta k souboru v telefonu - příjemci k ničemu, proto `null`. */
+internal fun shareablePageLink(pageUrl: String): String? =
+    pageUrl.substringBefore('#').takeIf { it.startsWith("https://") || it.startsWith("http://") }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SharePageBottomSheet(pageUrl: String, referer: String? = null, onDismiss: () -> Unit) {
+fun SharePageBottomSheet(pageUrl: String, referer: String? = null, onShareLink: (String) -> Unit, onDismiss: () -> Unit) {
     val saveContext = androidx.compose.ui.platform.LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -663,16 +666,21 @@ fun SharePageBottomSheet(pageUrl: String, referer: String? = null, onDismiss: ()
     ) {
         Column(modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp)) {
             Text(stringResource(R.string.reader_share_page_chooser), color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(bottom = 16.dp))
-            OutlinedButton(
-                onClick = { onDismiss() },
-                modifier = Modifier.fillMaxWidth(),
-                border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.6f)),
-            ) {
-                Icon(TablerIcons.Share, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.reader_share_link), color = Color(0xFF4FC3F7))
+            shareablePageLink(pageUrl)?.let { link ->
+                OutlinedButton(
+                    onClick = {
+                        onShareLink(link)
+                        onDismiss()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, Color(0xFF4FC3F7).copy(alpha = 0.6f)),
+                ) {
+                    Icon(TablerIcons.Share, contentDescription = null, tint = Color(0xFF4FC3F7), modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.reader_share_link), color = Color(0xFF4FC3F7))
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(8.dp))
             OutlinedButton(
                 onClick = {
                     // Scope sheetu by se zrušil hned po onDismiss() (kompozice zmizí) a uložení by

@@ -159,7 +159,7 @@ fun MangaPageCurlReader(
     var showShareSheet by remember { mutableStateOf(false) }
     var sharePageUrl by remember { mutableStateOf("") }
     if (showShareSheet) {
-        SharePageBottomSheet(pageUrl = sharePageUrl, referer = referer, onDismiss = { showShareSheet = false })
+        SharePageBottomSheet(pageUrl = sharePageUrl, referer = referer, onShareLink = onSharePage, onDismiss = { showShareSheet = false })
     }
 
     // Musí žít MIMO `key(useSpread)` níže - `useSpread = doublePageSpread && isLandscape`, takže
