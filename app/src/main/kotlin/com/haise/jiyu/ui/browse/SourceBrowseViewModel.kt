@@ -10,6 +10,7 @@ import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.NetworkMonitor
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.rethrowIfControl
@@ -249,7 +250,7 @@ class SourceBrowseViewModel @Inject constructor(
         val key = manga.sourceId + manga.url
         if (!coverFetchInFlight.add(key)) return
         viewModelScope.launch {
-            val cover = repository.fetchCover(manga)
+            val cover = InteractiveChallengePolicy.suppressed { repository.fetchCover(manga) }
             if (!cover.isNullOrBlank()) {
                 _results.value = _results.value.map {
                     if (it.sourceId == manga.sourceId && it.url == manga.url) it.copy(coverUrl = cover) else it

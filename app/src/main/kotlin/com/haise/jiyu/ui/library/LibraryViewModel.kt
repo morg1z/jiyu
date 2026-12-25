@@ -16,6 +16,7 @@ import com.haise.jiyu.download.DownloadQueue
 import com.haise.jiyu.local.LocalMangaImporter
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -364,7 +365,7 @@ class LibraryViewModel @Inject constructor(
                                 try {
                                     val manga = result.manga
                                     val sManga = SManga(manga.sourceId, manga.url, manga.title, manga.coverUrl, manga.description, manga.status, contentType = manga.contentType)
-                                    repository.refreshMangaDetails(manga.id, sManga)
+                                    InteractiveChallengePolicy.suppressed { repository.refreshMangaDetails(manga.id, sManga) }
                                 } catch (e: Exception) {
                                     if (e is kotlinx.coroutines.CancellationException) throw e
                                 }

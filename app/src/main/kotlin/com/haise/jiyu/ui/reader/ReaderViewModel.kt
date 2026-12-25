@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.reader
 
+import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.translate.GlossaryRepository
 import com.haise.jiyu.data.tracking.TrackerSyncCoordinator
 import com.haise.jiyu.data.repository.HistoryRepository
@@ -2020,7 +2021,9 @@ class ReaderViewModel @Inject constructor(
         preloadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val manga = repository.getManga(nextChapter.mangaId) ?: return@launch
-                val rawPages = repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                val rawPages = InteractiveChallengePolicy.suppressed {
+                    repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                }
                 val urls = rawPages.map { pageDisplayUrl(it, nextChapter.sourceId) }.filter { it.isNotBlank() }
                 if (urls.isNotEmpty()) {
                     adjacentChapterCache[nextChapter.id] = urls
@@ -2064,7 +2067,9 @@ class ReaderViewModel @Inject constructor(
         prevPreloadJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val manga = repository.getManga(prevChapter.mangaId) ?: return@launch
-                val rawPages = repository.getChapterPages(prevChapter.sourceId, prevChapter.url, manga.url)
+                val rawPages = InteractiveChallengePolicy.suppressed {
+                    repository.getChapterPages(prevChapter.sourceId, prevChapter.url, manga.url)
+                }
                 val urls = rawPages.map { pageDisplayUrl(it, prevChapter.sourceId) }.filter { it.isNotBlank() }
                 if (urls.isNotEmpty()) {
                     adjacentChapterCache[prevChapter.id] = urls
@@ -2968,7 +2973,9 @@ class ReaderViewModel @Inject constructor(
             if (translateRepository.getCachedNovel(nextChapter.id, targetLanguage, sourceLanguage) != null) return@launch
             try {
                 val manga = repository.getManga(nextChapter.mangaId) ?: return@launch
-                val rawPages = repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                val rawPages = InteractiveChallengePolicy.suppressed {
+                    repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                }
                 if (rawPages.none { it.imageUrl == "novel://text" }) return@launch
                 val text = rawPages.firstOrNull()?.url?.takeIf { it.isNotBlank() } ?: return@launch
                 translateRepository.translateNovelChapter(
@@ -3018,7 +3025,9 @@ class ReaderViewModel @Inject constructor(
             if (!translateRepository.hasPrimaryProviderCapacity(targetLanguage)) return@launch
             try {
                 val manga = repository.getManga(nextChapter.mangaId) ?: return@launch
-                val rawPages = repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                val rawPages = InteractiveChallengePolicy.suppressed {
+                    repository.getChapterPages(nextChapter.sourceId, nextChapter.url, manga.url)
+                }
                 if (rawPages.any { it.imageUrl == "novel://text" }) return@launch // novela - viz preloadNextNovelChapter
                 val urls = rawPages.map { pageDisplayUrl(it, nextChapter.sourceId) }.filter { it.isNotBlank() }
                 if (urls.isEmpty()) return@launch

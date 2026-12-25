@@ -2,6 +2,7 @@ package com.haise.jiyu.source.interceptor
 
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Smí `CloudflareInterceptor` ukázat uživateli interaktivní výzvu (WebView dialog až 90 s)? Pozadí (stahování,
@@ -25,6 +26,16 @@ object InteractiveChallengePolicy {
     val isNoSolve: Boolean get() = noSolveInThread.get() == true
 
     val isSuppressed: Boolean get() = suppressedInThread.get() == true
+
+    /** Jak přísně je řešení výzev omezené: 0 = smí se zeptat uživatele, 1 = jen tiše, 2 = neřeší se. */
+    val restriction: Int get() = if (isNoSolve) 2 else if (isSuppressed) 1 else 0
+
+    /**
+     * Omezení volajícího pro práci spuštěnou v JINÉM scope (viz SourceContentCache). Ten příznak sám nezdědí,
+     * takže by se stahování na pozadí najednou ptalo uživatele.
+     */
+    fun asContext(): CoroutineContext =
+        suppressedInThread.asContextElement(isSuppressed) + noSolveInThread.asContextElement(isNoSolve)
 
     suspend fun <T> suppressed(block: suspend () -> T): T =
         withContext(suppressedInThread.asContextElement(true)) { block() }
