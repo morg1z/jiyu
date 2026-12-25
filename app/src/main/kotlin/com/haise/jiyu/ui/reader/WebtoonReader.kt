@@ -88,7 +88,6 @@ import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.ArrowRight
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -411,6 +410,8 @@ fun WebtoonReader(
     // Append segmentu zmeni `maxFlatIndex` na novou hodnotu - closury gesto-bloku by
     // jinak cetly stale a tap navigace by se po appendu clampovala na stary konec.
     val latestMaxFlatIndex by rememberUpdatedState(maxFlatIndex)
+    // Cte se az v TiledWebtoonPage (snapshotFlow), aby zmena posunu nerecomposovala stranky.
+    val zoomTransform: () -> Any = remember { { scale to panOffset } }
     fun webtoonNavStep(delta: Int) {
         val target = ((webtoonNavTarget ?: listState.firstVisibleItemIndex) + delta)
             .coerceIn(0, latestMaxFlatIndex)
@@ -526,6 +527,7 @@ fun WebtoonReader(
             webtoonSegmentItems(
                 segment = seg,
                 zoomActive = scale > 1f,
+                zoomTransform = zoomTransform,
                 translateMode = translateMode,
                 translatedPagesByChapter = translatedPagesByChapter,
                 textScale = textScale,
@@ -584,6 +586,7 @@ fun WebtoonReader(
 private fun LazyListScope.webtoonSegmentItems(
     segment: WebtoonSegment,
     zoomActive: Boolean,
+    zoomTransform: () -> Any,
     translateMode: Boolean,
     translatedPagesByChapter: Map<String, Map<Int, List<TranslatedBlock>>>,
     textScale: Float,
@@ -610,6 +613,7 @@ private fun LazyListScope.webtoonSegmentItems(
             pageUrl = pageUrl,
             pageIndex = index,
             zoomActive = zoomActive,
+            zoomTransform = zoomTransform,
             translateMode = translateMode,
             translatedBlocks = chapterTranslations[index] ?: emptyList(),
             textScale = textScale,
@@ -852,6 +856,7 @@ private fun WebtoonPage(
     pageUrl: String,
     pageIndex: Int,
     zoomActive: Boolean,
+    zoomTransform: () -> Any,
     translateMode: Boolean,
     translatedBlocks: List<TranslatedBlock>,
     textScale: Float,
@@ -987,6 +992,7 @@ private fun WebtoonPage(
                 referer = referer,
                 cropBorders = cropBorders,
                 zoomActive = zoomActive,
+                zoomTransform = zoomTransform,
                 onSizeChanged = { size = it },
                 onPermanentFailure = onPermanentFailure,
             )
@@ -1104,6 +1110,7 @@ private fun TiledWebtoonPage(
     referer: String?,
     cropBorders: Boolean,
     zoomActive: Boolean,
+    zoomTransform: () -> Any,
     onSizeChanged: (IntSize) -> Unit,
     /** Trvale mrtvý řez = celá stránka je u zdroje poškozená - nahoru pro donor splice
      *  (granularita doplnění je stránka, ne řez - splice změní pageUrl a plán se přepočte). */
@@ -1120,13 +1127,15 @@ private fun TiledWebtoonPage(
     }
 
     // Pinch-zoom posouvá stránku přes graphicsLayer předka - onGloballyPositioned na
-    // transformace předků na starších Compose verzích nemusí dobíhat, takže dokud je
-    // zoom aktivní, rozsah přepočítáváme každý frame (bez zoomu loop netiká - vsync
-    // by jinak držel CPU vzhůru i na statické obrazovce).
+    // transformace předků na starších Compose verzích nemusí dobíhat, takže se rozsah
+    // přepočítá po každé změně přiblížení/posunu. Ne každý frame: zoom zůstává zapnutý i po
+    // zvednutí prstů a smyčka by na stojící obrazovce držela CPU vzhůru za každou složenou
+    // stránku (audit READER-01).
     LaunchedEffect(zoomActive, plan) {
         if (!zoomActive) return@LaunchedEffect
-        while (isActive) {
-            withFrameNanos { }
+        snapshotFlow(zoomTransform).collect {
+            // Callback framu běží PŘED jeho vykreslením - nová transformace platí až od dalšího.
+            repeat(2) { withFrameNanos { } }
             lastCoords?.takeIf { it.isAttached }?.let(::updateVisibleSlices)
         }
     }
