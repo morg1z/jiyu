@@ -55,7 +55,7 @@ class BackupRoundTripTest {
         chapterNumber = 1.5f, dateUpload = 999L, read = true, lastPageRead = 4, lastReadAt = 333L,
         lastScrollOffset = 77, downloadStatus = DownloadStatus.DOWNLOADED, localPath = "/dl/1", pageCount = 12,
         verifiedPageCount = 12, isFallbackSource = false,
-        progressUpdatedAt = 444L, progressWriterId = "device-bbb",
+        progressUpdatedAt = 444L, progressWriterId = "device-bbb", discoveredAt = 500L, seenAt = 600L,
     )
 
     @Before
@@ -155,5 +155,18 @@ class BackupRoundTripTest {
 
         assertEquals("PREVIOUS BACKUP", file.readText())
         assertFalse(File(file.parentFile, file.name + ".tmp").exists())
+    }
+
+    @Test
+    fun `unseen chapter stays unseen and an older backup counts as seen`() = runTest {
+        coEvery { repository.getAllLibraryChapters() } returns listOf(chapter.copy(seenAt = null))
+        assertTrue(manager.exportToFile(file).isSuccess)
+        val json = file.readText()
+
+        assertEquals(null, parseBackupJson(json).chapters.single().seenAt)
+
+        val old = org.json.JSONObject(json)
+        old.getJSONArray("chapters").getJSONObject(0).remove("seenAt")
+        assertEquals(500L, parseBackupJson(old.toString()).chapters.single().seenAt)
     }
 }

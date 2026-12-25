@@ -328,4 +328,15 @@ class BackupManagerTest {
         assertEquals(listOf("b2"), toWrite.map { it.id })
         assertEquals(listOf("m1" to "l1", "m2" to "b2"), mapped)
     }
+
+    @Test
+    fun `a chapter already seen here is not turned back to unseen by a restore`() {
+        val backup = listOf(chapter("c1", read = false, lastReadAt = 100L), chapter("c2", read = false, lastReadAt = 100L).copy(seenAt = 70L))
+        val local = mapOf("c1" to backup[0].copy(seenAt = 50L), "c2" to backup[1].copy(seenAt = null))
+
+        val merged = keepNewerLocalProgress(backup, local).associateBy { it.id }
+
+        assertEquals(50L, merged.getValue("c1").seenAt)
+        assertEquals(70L, merged.getValue("c2").seenAt)
+    }
 }

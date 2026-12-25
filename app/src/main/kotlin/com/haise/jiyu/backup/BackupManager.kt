@@ -245,6 +245,7 @@ class BackupManager @Inject constructor(
                 f("volume",           c.volume ?: "")
                 f("groupsJson",       c.groupsJson ?: "")
                 f("discoveredAt",     c.discoveredAt)
+                f("seenAt",           c.seenAt ?: -1L)
                 f("verifiedPageCount", c.verifiedPageCount ?: -1)
                 f("isFallbackSource", c.isFallbackSource)
                 f("fallbackChapterId", c.fallbackChapterId ?: "")
@@ -451,8 +452,10 @@ internal fun mergeCategoriesByName(
 internal fun keepNewerLocalProgress(
     backupChapters: List<ChapterEntity>,
     localById: Map<String, ChapterEntity>,
-): List<ChapterEntity> = backupChapters.map { b ->
-    val local = localById[b.id]
+): List<ChapterEntity> = backupChapters.map { backup ->
+    val local = localById[backup.id]
+    // Co už uživatel v Novinkách viděl, se starší zálohou neodvidí.
+    val b = backup.copy(seenAt = local?.seenAt ?: backup.seenAt)
     if (local != null && local.progressUpdatedAt > b.progressUpdatedAt) {
         b.copy(
             read = local.read,
@@ -627,6 +630,9 @@ internal fun parseBackupJson(json: String): ParsedBackup {
             volume           = c.optString("volume").ifBlank { null },
             groupsJson       = c.optString("groupsJson").ifBlank { null },
             discoveredAt     = c.optLong("discoveredAt", 0L),
+            // -1 = neviděno. Starší zálohy pole nemají - berou se jako viděné (stejně jako v MIGRATION_53_54),
+            // jinak by obnova zaplavila odznak Novinek celou knihovnou.
+            seenAt           = c.optLong("seenAt", c.optLong("discoveredAt", 0L)).takeIf { it > 0L },
             verifiedPageCount = c.optInt("verifiedPageCount", -1).takeIf { it >= 0 },
             isFallbackSource = c.optBoolean("isFallbackSource", false),
             fallbackChapterId = c.optString("fallbackChapterId").ifBlank { null },
