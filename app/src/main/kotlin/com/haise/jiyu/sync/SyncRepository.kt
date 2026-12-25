@@ -369,7 +369,10 @@ class SyncRepository @Inject constructor(
         val mangaRows = buildMangaPushRows(libraryManga, removedManga, now, removedAtById, writerId)
 
         val lastPushAt = settings.syncLastChapterPushAt.first()
-        val chapters = chaptersToPush(mangaRepository.getAllLibraryChapters(), lastPushAt)
+        // Odebrání vynulovalo i postup čtení. Kapitoly odebraného titulu už v knihovně nejsou, takže se
+        // musí přidat zvlášť - jinak v cloudu zůstanou přečtené a po znovu-přidání se vrátí.
+        val removedChapters = removedManga.flatMap { mangaRepository.getAllChapters(it.id) }
+        val chapters = chaptersToPush(mangaRepository.getAllLibraryChapters() + removedChapters, lastPushAt)
         // Skutečný čas POSLEDNÍ SÉMANTICKÉ ZMĚNY progresu (progressUpdatedAt - JIYU-02), NE čas
         // tohohle push volání. Kdyby se sem posílalo `now`, periodický push by na serveru "posunul
         // čas" i u kapitol, které se od posledního pushe vůbec nezměnily - a pull (LWW porovnání)

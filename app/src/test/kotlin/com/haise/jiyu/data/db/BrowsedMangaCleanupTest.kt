@@ -71,6 +71,14 @@ class BrowsedMangaCleanupTest {
     }
 
     @Test
+    fun `a removed title waiting to be announced to the cloud survives`() = runTest {
+        dao.upsert(manga("removed"))
+        dao.upsert(manga("browsed"))
+        assertEquals(1, db.deleteBrowsedManga(keepIds = setOf("removed")))
+        assertNotNull(dao.getById("removed"))
+    }
+
+    @Test
     fun `a manga in the library survives`() = runTest {
         dao.upsert(manga("lib", inLibrary = true))
         assertEquals(0, db.deleteBrowsedManga())
