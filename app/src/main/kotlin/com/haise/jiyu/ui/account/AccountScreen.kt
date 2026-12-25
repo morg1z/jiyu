@@ -20,7 +20,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,15 +31,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -48,30 +44,22 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -191,9 +179,6 @@ fun AccountScreen(
                 SignedOutContent(
                     isLoading = authState is AuthUiState.Loading,
                     onSignInGoogle = { viewModel.signInWithGoogle(context) },
-                    onSignInEmail = { email, pwd -> viewModel.signInWithEmail(email, pwd) },
-                    onSignUpEmail = { email, pwd -> viewModel.signUpWithEmail(email, pwd) },
-                    onResetPassword = { email -> viewModel.sendPasswordReset(email) },
                 )
             } else {
                 SignedInContent(
@@ -300,16 +285,7 @@ private fun AniListSection(
 private fun SignedOutContent(
     isLoading: Boolean,
     onSignInGoogle: () -> Unit,
-    onSignInEmail: (String, String) -> Unit,
-    onSignUpEmail: (String, String) -> Unit,
-    onResetPassword: (String) -> Unit,
 ) {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var isSignUp by rememberSaveable { mutableStateOf(false) }
-    val focusManager = LocalFocusManager.current
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 48.dp),
@@ -330,124 +306,20 @@ private fun SignedOutContent(
             stringResource(R.string.account_sync_subtitle),
             color = TextSecondary, fontSize = 13.sp, textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
 
-        // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byl
-        // Material TabRow s vysokymi taby).
-        GlassSegments(
-            "Google", stringResource(R.string.account_email), selectedTab == 1,
-            { selectedTab = if (it) 1 else 0 }, Modifier.fillMaxWidth(.85f),
-        )
-
-        Spacer(Modifier.height(4.dp))
-
+        // E-mailové přihlašování skončilo (2026-12-25): potvrzovací e-maily nešlo bez
+        // placené služby nebo vlastní domény spolehlivě doručit. Zůstává jen Google.
         if (isLoading) {
             JiyuLoadingIndicator(size = 48.dp)
-        } else when (selectedTab) {
-            0 -> {
-                Button(
-                    onClick = onSignInGoogle,
-                    colors = ButtonDefaults.buttonColors(containerColor = Violet),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(0.82f).height(52.dp),
-                ) {
-                    Text(stringResource(R.string.account_signin_google), color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            1 -> {
-                Column(
-                    modifier = Modifier.fillMaxWidth(0.88f),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it.trim() },
-                        label = { Text(stringResource(R.string.account_email)) },
-                        leadingIcon = { Icon(TablerIcons.Mail, null, tint = TextSecondary, modifier = Modifier.size(18.dp)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
-                        keyboardActions = KeyboardActions(onNext = { focusManager.moveFocus(FocusDirection.Down) }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Violet,
-                            unfocusedIndicatorColor = TextSecondary.copy(alpha = 0.3f),
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedLabelColor = Violet,
-                            unfocusedLabelColor = TextSecondary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.account_password)) },
-                        leadingIcon = { Icon(TablerIcons.Lock, null, tint = TextSecondary, modifier = Modifier.size(18.dp)) },
-                        singleLine = true,
-                        visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            focusManager.clearFocus()
-                            if (isSignUp) onSignUpEmail(email, password) else onSignInEmail(email, password)
-                        }),
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    if (passwordVisible) TablerIcons.EyeOff else TablerIcons.Eye,
-                                    contentDescription = stringResource(
-                                        if (passwordVisible) R.string.account_hide_password else R.string.account_show_password
-                                    ),
-                                    tint = TextSecondary, modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        },
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Violet,
-                            unfocusedIndicatorColor = TextSecondary.copy(alpha = 0.3f),
-                            focusedTextColor = TextPrimary,
-                            unfocusedTextColor = TextPrimary,
-                            focusedLabelColor = Violet,
-                            unfocusedLabelColor = TextSecondary,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Button(
-                        onClick = {
-                            if (isSignUp) onSignUpEmail(email, password) else onSignInEmail(email, password)
-                        },
-                        enabled = email.isNotBlank() && password.length >= 6,
-                        colors = ButtonDefaults.buttonColors(containerColor = Violet),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text(
-                            if (isSignUp) stringResource(R.string.account_signup_button) else stringResource(R.string.account_signin_button),
-                            color = Color.White, fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        TextButton(onClick = { isSignUp = !isSignUp }, contentPadding = PaddingValues(0.dp)) {
-                            Text(
-                                if (isSignUp) stringResource(R.string.account_have_account) else stringResource(R.string.account_new_account),
-                                color = Cyan, fontSize = 12.sp,
-                            )
-                        }
-                        if (!isSignUp) {
-                            TextButton(
-                                onClick = { if (email.isNotBlank()) onResetPassword(email) },
-                                contentPadding = PaddingValues(0.dp),
-                            ) {
-                                Text(stringResource(R.string.account_forgot_password), color = TextSecondary, fontSize = 12.sp)
-                            }
-                        }
-                    }
-                }
+        } else {
+            Button(
+                onClick = onSignInGoogle,
+                colors = ButtonDefaults.buttonColors(containerColor = Violet),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(0.82f).height(52.dp),
+            ) {
+                Text(stringResource(R.string.account_signin_google), color = Color.White, fontWeight = FontWeight.SemiBold)
             }
         }
     }
