@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.teamshadowi
 
+import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
@@ -121,7 +122,8 @@ class TeamShadowiSourceTest {
         val manga = source.getPopular(1).first { it.url == "alpha" }
         val chapters = source.getChapterList(manga)
         val unlocked = chapters.first { it.chapterNumber == 1f }
-        val pages = source.getPageList(unlocked)
+        // Přesně to, co posílá MangaRepository.getChapterPages - jen adresy, žádná metadata.
+        val pages = source.getPageList(SChapter(unlocked.sourceId, unlocked.mangaUrl, unlocked.url, "", 0f, 0L))
         assertEquals(
             listOf(
                 "https://images.team-shadowi.com/x/1/1.webp",
