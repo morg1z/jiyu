@@ -34,6 +34,8 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -116,9 +118,9 @@ class ReaderViewModelIncognitoTest {
 
     private fun viewModel(incognito: Boolean) = build(incognito).also { created += it }
 
-    private fun build(incognito: Boolean) = ReaderViewModel(
+    private fun build(incognito: Boolean, chapterId: String? = "ch1") = ReaderViewModel(
         savedStateHandle = SavedStateHandle(
-            mapOf("chapterId" to "ch1", "incognito" to incognito),
+            mapOf("chapterId" to chapterId, "incognito" to incognito),
         ),
         context = context,
         repository = repository,
@@ -144,6 +146,17 @@ class ReaderViewModelIncognitoTest {
             comicKResolver = mockk(relaxed = true),
         canonicalChapterAnalyzer = mockk(relaxed = true),
     )
+
+    // Odkaz jiyu://reader?chapterId=null: Navigation z textu "null" udělá skutečný null.
+    @Test
+    fun `reader opened from a link without a usable chapter id does not crash`() = runBlocking {
+        coEvery { repository.getChapter("") } returns null
+
+        val vm = build(incognito = false, chapterId = null).also { created += it }
+
+        assertFalse(vm.loading.value)
+        assertTrue(vm.pages.value.isEmpty())
+    }
 
     @Test
     fun `incognito does not mark the chapter read or move last-read`() = runBlocking {

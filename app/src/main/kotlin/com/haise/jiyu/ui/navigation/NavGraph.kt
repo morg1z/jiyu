@@ -54,6 +54,22 @@ import com.haise.jiyu.ui.stats.ExtendedStatsScreen
 import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.updates.UpdatesHistoryScreen
 
+// Argumenty cílů, které jde otevřít odkazem zvenčí (notifikace, widget, QR kód, jiná appka).
+// Navigation převádí text "null" v odkazu na skutečný null a u nenulovatelného argumentu na něm
+// spadne ještě před vytvořením obrazovky - proto nullable; prázdné id řeší ViewModely.
+internal val detailArguments = listOf(navArgument("mangaId") { type = NavType.StringType; nullable = true })
+internal val detailDeepLinks = listOf(navDeepLink { uriPattern = "jiyu://manga?mangaId={mangaId}" })
+
+internal val readerArguments = listOf(
+    navArgument("chapterId") { type = NavType.StringType; nullable = true },
+    navArgument("incognito") { type = NavType.BoolType; defaultValue = false },
+)
+
+// Notifikace o nove kapitole i "pokracovat ve cteni" widget dosud vedly vzdy jen
+// na detail mangy, i kdyz uz presne vedely, kterou konkretni kapitolu chteji
+// otevrit (nahlaseno v auditu).
+internal val readerDeepLinks = listOf(navDeepLink { uriPattern = "jiyu://reader?chapterId={chapterId}" })
+
 internal object Routes {
     const val ONBOARDING    = "onboarding"
     const val LIBRARY       = "library"
@@ -260,8 +276,8 @@ fun JiyuNavGraph(
 
         composable(
             route = Routes.DETAIL,
-            arguments = listOf(navArgument("mangaId") { type = NavType.StringType }),
-            deepLinks = listOf(navDeepLink { uriPattern = "jiyu://manga?mangaId={mangaId}" }),
+            arguments = detailArguments,
+            deepLinks = detailDeepLinks,
         ) { backStackEntry ->
             val mangaId = backStackEntry.arguments?.getString("mangaId")
             MangaDetailScreen(
@@ -292,14 +308,8 @@ fun JiyuNavGraph(
 
         composable(
             route = Routes.READER,
-            arguments = listOf(
-                navArgument("chapterId") { type = NavType.StringType },
-                navArgument("incognito") { type = NavType.BoolType; defaultValue = false },
-            ),
-            // Notifikace o nove kapitole i "pokracovat ve cteni" widget dosud vedly vzdy jen
-            // na detail mangy, i kdyz uz presne vedely, kterou konkretni kapitolu chteji
-            // otevrit (nahlaseno v auditu).
-            deepLinks = listOf(navDeepLink { uriPattern = "jiyu://reader?chapterId={chapterId}" }),
+            arguments = readerArguments,
+            deepLinks = readerDeepLinks,
         ) { backStackEntry ->
             val chapterId = backStackEntry.arguments?.getString("chapterId")
             ReaderScreen(
