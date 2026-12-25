@@ -44,6 +44,7 @@ import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.Star
 import com.haise.jiyu.R
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.source.comick.ResolvedCandidate
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.GlowViolet
@@ -136,7 +137,7 @@ fun SourceResolverScreen(
                         start = 16.dp,
                         top = 0.dp,
                         end = 16.dp,
-                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                        bottom = dockContentBottomPadding(),
                     ),
                 ) {
                     item {
