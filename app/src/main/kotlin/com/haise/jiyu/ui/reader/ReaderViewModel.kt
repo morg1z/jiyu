@@ -2385,7 +2385,9 @@ class ReaderViewModel @Inject constructor(
                     referer = repository.sourceHomepage(nextChapter.sourceId),
                 )
                 _webtoonEndGap.value = null
-                _webtoonSegments.value = _webtoonSegments.value + newSegment
+                // update {}, ne value = value + x: predchozi a dalsi kapitola se pripojuji soubezne a jedna by
+                // druhou prepsala (audit READER-05).
+                _webtoonSegments.update { it + newSegment }
                 // LazyColumn komponuje jen ~1-2 stranky predem - rychly scroll by drive
                 // dojel na nepreddstazene stranky a kazda dalsi cekala na sit.
                 prefetchChapterStart(pages, nextChapter.sourceId)
@@ -2472,7 +2474,7 @@ class ReaderViewModel @Inject constructor(
                     editionTitle = crossEditionLabel,
                     referer = repository.sourceHomepage(prevChapter.sourceId),
                 )
-                _webtoonSegments.value = listOf(newSegment) + _webtoonSegments.value
+                _webtoonSegments.update { listOf(newSegment) + it }
                 prefetchChapterStart(pages, prevChapter.sourceId)
                 if (_translateMode.value) {
                     preloadCachedTranslations(prevChapter.id, pages)
@@ -2634,7 +2636,7 @@ class ReaderViewModel @Inject constructor(
                 changed = true
             }
         }
-        _webtoonSegments.value = _webtoonSegments.value.map { seg ->
+        _webtoonSegments.update { segments -> segments.map { seg ->
             if (seg.chapterId != chapterId || pageIndex !in seg.pages.indices) {
                 seg
             } else {
@@ -2646,7 +2648,7 @@ class ReaderViewModel @Inject constructor(
                     seg
                 }
             }
-        }
+        } }
         return changed
     }
 
@@ -2751,10 +2753,10 @@ class ReaderViewModel @Inject constructor(
         if (_currentChapterId.value == chapterId && pageIndex in _pages.value.indices) {
             _pages.value = _pages.value.toMutableList().also { it[pageIndex] = replacement }
         }
-        _webtoonSegments.value = _webtoonSegments.value.map { seg ->
+        _webtoonSegments.update { segments -> segments.map { seg ->
             if (seg.chapterId != chapterId || pageIndex !in seg.pages.indices) seg
             else seg.copy(pages = seg.pages.toMutableList().also { it[pageIndex] = replacement })
-        }
+        } }
     }
 
     /** Sdílená logika stažení stránek jedné kapitoly (offline i online) - viz stejné větvení v loadChapter. */
