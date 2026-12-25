@@ -39,7 +39,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -707,7 +706,7 @@ fun MyListScreen(
 
     SnackbarHost(
         hostState = snackbarHostState,
-        modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockContentBottomPadding(8.dp)),
     ) { data -> Snackbar(snackbarData = data) }
     } // end Box
 }

@@ -55,6 +55,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
@@ -149,7 +150,7 @@ fun ResetPasswordScreen(
 
         SnackbarHost(
             hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockContentBottomPadding(8.dp)),
         )
     }
 }

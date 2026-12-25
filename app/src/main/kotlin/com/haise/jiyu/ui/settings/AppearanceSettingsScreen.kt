@@ -122,7 +122,7 @@ fun AppearanceSettingsScreen(
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
 
-    Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { androidx.compose.material3.SnackbarHost(fontImportSnack) }) { innerPadding ->
+    Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { androidx.compose.material3.SnackbarHost(fontImportSnack, Modifier.padding(bottom = dockContentBottomPadding(8.dp))) }) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -108,7 +108,7 @@ fun BackupSettingsScreen(
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHost) },
+        snackbarHost = { SnackbarHost(snackbarHost, Modifier.padding(bottom = dockContentBottomPadding(8.dp))) },
     ) { innerPadding ->
         Column(
             modifier = Modifier
