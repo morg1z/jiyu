@@ -174,15 +174,22 @@ fun WebtoonReader(
     endGap: GapInterstitialState? = null,
     onSkipEndGap: () -> Unit = {},
     onStayAtEndGap: () -> Unit = {},
+    /** True při úsporném režimu nebo zpoplatněné síti s Wi-Fi-only prefetchem (READER-07). */
+    limitPrefetch: Boolean = false,
 ) {
+    val appContext = LocalContext.current.applicationContext
+    val currentLimitPrefetch by androidx.compose.runtime.rememberUpdatedState(limitPrefetch)
     // Vlastni prefetch strategie misto vychoziho (ta sklada jen ~1 polozku dopredu):
     // slozeni WebtoonPage spousti PageSlicer.plan() + Coil load, takze kdyz se sklada
     // az tesne pred viditelnym okrajem, stranka pri plynulem scrollu jeste neni hotova
-    // a blikne indikator i kdyz jsou bajty davno v disk cache. Lookahead ~5 dopredu /
-    // 2 zpet = dekodovane bitmapy v memory cache jeste pred doskrolovanim - viz
-    // paralelni sitovy prefetch cele kapitoly v ReaderViewModel.startChapterPrefetch,
-    // ktery pokryva zbytek dopredu.
-    val listState = rememberLazyListState(prefetchStrategy = rememberWebtoonPrefetchStrategy())
+    // a blikne indikator i kdyz jsou bajty davno v disk cache. V beznem rezimu sklada
+    // 5 dopredu / 4 zpet; v omezenem rezimu (baterie/RAM nebo zpoplatnena sit s WiFi-only,
+    // READER-07) dynamicky stahne okno na 1/1 bez resetu LazyListState.
+    val listState = rememberLazyListState(
+        prefetchStrategy = rememberWebtoonPrefetchStrategy {
+            currentLimitPrefetch || com.haise.jiyu.util.DeviceResourcePolicy.isSavingResources(appContext)
+        },
+    )
     val scope = rememberCoroutineScope()
 
     // Pinch-to-zoom stav pro celý souvislý pás - na rozdíl od MangaReaderu (jedna
@@ -526,6 +533,7 @@ fun WebtoonReader(
         segments.forEachIndexed { segIdx, seg ->
             webtoonSegmentItems(
                 segment = seg,
+                listState = listState,
                 zoomActive = scale > 1f,
                 zoomTransform = zoomTransform,
                 translateMode = translateMode,
@@ -585,6 +593,7 @@ fun WebtoonReader(
 
 private fun LazyListScope.webtoonSegmentItems(
     segment: WebtoonSegment,
+    listState: androidx.compose.foundation.lazy.LazyListState,
     zoomActive: Boolean,
     zoomTransform: () -> Any,
     translateMode: Boolean,
@@ -609,9 +618,16 @@ private fun LazyListScope.webtoonSegmentItems(
     // chapterId segmentu (audit RD-4/RD-10).
     val segmentFlipped = flippedKeysForChapter(flippedBubbles, segment.chapterId)
     itemsIndexed(segment.pages, key = { i, _ -> "${segment.chapterId}:$i" }) { index, pageUrl ->
+        val itemKey = "${segment.chapterId}:$index"
+        // READER-07: předkomponované položky mimo viewport mají isVisible=false, takže
+        // neběží jejich nekonečné Lottie animace ani během retry prodlevy.
+        val isVisible by remember(listState, itemKey) {
+            derivedStateOf { listState.layoutInfo.visibleItemsInfo.any { it.key == itemKey } }
+        }
         WebtoonPage(
             pageUrl = pageUrl,
             pageIndex = index,
+            isVisible = isVisible,
             zoomActive = zoomActive,
             zoomTransform = zoomTransform,
             translateMode = translateMode,
@@ -855,6 +871,7 @@ private fun UnavailableGapBoundaryCard(
 private fun WebtoonPage(
     pageUrl: String,
     pageIndex: Int,
+    isVisible: Boolean = true,
     zoomActive: Boolean,
     zoomTransform: () -> Any,
     translateMode: Boolean,
@@ -1015,6 +1032,7 @@ private fun WebtoonPage(
                 disableCrossfade = true,
                 referer = referer,
                 onPermanentFailure = onPermanentFailure,
+                animateLoading = isVisible,
             )
         } else if (planTimedOut) {
             // Watchdog z produceState výše - plan() nedodal výsledek do
@@ -1044,7 +1062,7 @@ private fun WebtoonPage(
             // jen černá díra - před řezáním stránek tu běžel Lottie spinner od složení
             // (hlášeno: "část se nenačte, kolečko zmizí, musím čekat než se objeví").
             Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                ReaderPageLoadingIndicator()
+                ReaderPageLoadingIndicator(isPlaying = isVisible)
             }
         }
         // ContentScale.FillWidth nemá letterbox - vykreslený obrázek VŽDY přesně
@@ -1350,29 +1368,47 @@ internal fun medianPlaceholderAspect(samples: List<Float>): Float {
 
 // ── Look-ahead prefetch strategie LazyColumn ─────────────────────────────────
 
-/** Kolik položek LazyColumn se komponuje dopředu za poslední viditelnou - každá
- *  položka = 1 stránka (nebo hranice kapitoly), takže ~5 stran dopředu ≈ 2-3 obrazovky. */
+/** Kolik položek LazyColumn se komponuje dopředu za poslední viditelnou v běžném režimu. */
 private const val WEBTOON_PREFETCH_AHEAD = 5
 
-/** Kolik položek se drží složených ZA první viditelnou - návrat zpět pak čte z paměti.
- *  4 ≈ ~2 obrazovky zpět bez přeskládání; dál zpět se servíruje z Coil memory/disk cache. */
+/** Kolik položek se drží složených ZA první viditelnou v běžném režimu. */
 private const val WEBTOON_PREFETCH_BEHIND = 4
 
+/** Konzervativní okno pro úsporný režim / mobilní data (READER-07). */
+private const val WEBTOON_PREFETCH_LIMITED_AHEAD = 1
+private const val WEBTOON_PREFETCH_LIMITED_BEHIND = 1
+
+internal data class WebtoonPrefetchWindow(val ahead: Int, val behind: Int)
+
+internal fun webtoonPrefetchWindow(limitPrefetch: Boolean): WebtoonPrefetchWindow =
+    if (limitPrefetch) WebtoonPrefetchWindow(WEBTOON_PREFETCH_LIMITED_AHEAD, WEBTOON_PREFETCH_LIMITED_BEHIND)
+    else WebtoonPrefetchWindow(WEBTOON_PREFETCH_AHEAD, WEBTOON_PREFETCH_BEHIND)
+
+internal fun computeWebtoonPrefetchIndices(
+    firstVisible: Int,
+    lastVisible: Int,
+    totalItems: Int,
+    limitPrefetch: Boolean,
+): List<Int> {
+    if (totalItems <= 0 || firstVisible < 0 || lastVisible < firstVisible) return emptyList()
+    val window = webtoonPrefetchWindow(limitPrefetch)
+    val result = ArrayList<Int>(window.ahead + window.behind)
+    val upper = minOf(lastVisible + window.ahead, totalItems - 1)
+    for (i in (lastVisible + 1)..upper) result.add(i)
+    val lower = maxOf(firstVisible - window.behind, 0)
+    for (i in (firstVisible - 1) downTo lower) result.add(i)
+    return result
+}
+
 /**
- * Prefetch strategie pro webtoon LazyColumn: skládá položky [WEBTOON_PREFETCH_AHEAD]
- * před viewportem a [WEBTOON_PREFETCH_BEHIND] za ním. Složená položka rovnou spustí
- * `PageSlicer.plan()` a Coil load (viz WebtoonPage), takže při plynułem scrollu je
- * bitmapa v memory cache ještě než stránka vjede na obrazovku - "vsechno nactene"
- * misto spinneru na kazde nove strance. Vychozi DefaultLazyListPrefetchStrategy sklada
- * jen ~1 polozku dopredu, coz stacilo na lehke obsahy, ale na ~2270 px vysoke stranky
- * s decode byl vzdycky pozadu (live test: po jednom swipu vyletel spinner).
- *
- * schedulePrefetch na uz slozeny index je levny no-op; handly se nemusi drzet - prefetch
- * framework sam rusit nepotrebuje (zpozdene slozeni stranky, pres kterou se preflinglo,
- * jen predstahne jeji bajty do cache, coz je pozadovane chovani).
+ * Prefetch strategie pro webtoon LazyColumn: v běžném režimu skládá 5 položek dopředu
+ * a 4 zpět, v omezeném režimu (úsporný režim / zpoplatněná síť s Wi-Fi-only, READER-07)
+ * zúží okno dynamicky na 1 dopředu / 1 zpět bez znovuvytváření `LazyListState`.
  */
 @Composable
-private fun rememberWebtoonPrefetchStrategy(): LazyListPrefetchStrategy = remember {
+private fun rememberWebtoonPrefetchStrategy(
+    isPrefetchLimited: () -> Boolean = { false },
+): LazyListPrefetchStrategy = remember {
     object : LazyListPrefetchStrategy {
         override fun LazyListPrefetchScope.onScroll(
             delta: Float,
@@ -1390,12 +1426,13 @@ private fun rememberWebtoonPrefetchStrategy(): LazyListPrefetchStrategy = rememb
         private fun LazyListPrefetchScope.scheduleAroundViewport(layoutInfo: LazyListLayoutInfo) {
             val visible = layoutInfo.visibleItemsInfo
             if (visible.isEmpty()) return
-            val first = visible.first().index
-            val last = visible.last().index
-            val upper = minOf(last + WEBTOON_PREFETCH_AHEAD, layoutInfo.totalItemsCount - 1)
-            for (i in (last + 1)..upper) schedulePrefetch(i)
-            val lower = maxOf(first - WEBTOON_PREFETCH_BEHIND, 0)
-            for (i in (first - 1) downTo lower) schedulePrefetch(i)
+            val indices = computeWebtoonPrefetchIndices(
+                firstVisible = visible.first().index,
+                lastVisible = visible.last().index,
+                totalItems = layoutInfo.totalItemsCount,
+                limitPrefetch = isPrefetchLimited(),
+            )
+            for (i in indices) schedulePrefetch(i)
         }
     }
 }

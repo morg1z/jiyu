@@ -413,6 +413,19 @@ class ReaderViewModel @Inject constructor(
     private val prefetchPagesWifiOnly: StateFlow<Boolean> = settings.prefetchPagesWifiOnly
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
+    /**
+     * Reaktivní stav omezeného přednačítání pro UI čtečky (např. look-ahead okno ve
+     * `WebtoonReader`, READER-07): true při úsporném režimu / nízké paměti nebo na
+     * zpoplatněné síti se zapnutým `prefetchPagesWifiOnly`.
+     */
+    val limitPrefetch: StateFlow<Boolean> = combine(
+        prefetchPagesWifiOnly,
+        networkMonitor.unmeteredState,
+    ) { wifiOnly, unmetered ->
+        com.haise.jiyu.util.DeviceResourcePolicy.isSavingResources(context) ||
+            (wifiOnly && !unmetered)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun setReaderOrientation(orientation: String) { viewModelScope.launch { settings.setReaderOrientation(orientation) } }
 
     // ── Settery pro sheet nastavení čtečky ───────────────────────────────────

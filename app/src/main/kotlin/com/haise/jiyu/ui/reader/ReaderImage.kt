@@ -49,10 +49,14 @@ import compose.icons.tablericons.AlertCircle
  * [com.haise.jiyu.ui.components.JiyuLoadingIndicator].
  */
 @Composable
-internal fun ReaderPageLoadingIndicator(modifier: Modifier = Modifier) {
+internal fun ReaderPageLoadingIndicator(
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = true,
+) {
     val composition by rememberLottieComposition(LottieCompositionSpec.RawRes(R.raw.reader_page_loading))
     val progress by animateLottieCompositionAsState(
         composition = composition,
+        isPlaying = isPlaying,
         iterations = LottieConstants.IterateForever,
     )
     LottieAnimation(
@@ -181,6 +185,8 @@ fun RetryableAsyncImage(
     // v trvalém error stavu (error chip s "Zkusit znovu"). Čtečka tím zkusí
     // doplnit stránku z jiného zdroje (viz ReaderViewModel.onPagePermanentlyFailed).
     onPermanentFailure: (() -> Unit)? = null,
+    // Pozastaví nekonečnou Lottie animaci u předkomponovaných stránek mimo viewport (READER-07).
+    animateLoading: Boolean = true,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var retryTrigger by remember(url) { mutableStateOf(0) }
@@ -283,7 +289,7 @@ fun RetryableAsyncImage(
         // (nahlášeno: "page je černá, za ní vše načtené").
         if ((isLoading && !isError) || (isError && autoRetries < pageAutoRetryCount(errorCause))) {
             Box(modifier = Modifier.matchParentSize(), contentAlignment = Alignment.Center) {
-                ReaderPageLoadingIndicator()
+                ReaderPageLoadingIndicator(isPlaying = animateLoading)
             }
         }
         // Během automatického opakování (viz výše) se chyba neukazuje, ať stránka neblikne s tlačítkem.

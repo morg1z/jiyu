@@ -158,6 +158,7 @@ fun ReaderScreen(
     val webtoonSegments      by viewModel.webtoonSegments.collectAsStateWithLifecycle()
     val webtoonAppending     by viewModel.webtoonAppendingNext.collectAsStateWithLifecycle()
     val webtoonPrepending    by viewModel.webtoonPrependingPrev.collectAsStateWithLifecycle()
+    val limitPrefetch        by viewModel.limitPrefetch.collectAsStateWithLifecycle()
     val webtoonEpoch         by viewModel.webtoonEpoch.collectAsStateWithLifecycle()
     // "Nekonecne cteni" - sdilene nastaveni webtoonu i paged rezimu (segmenty se
     // seskládaji na jeden plochy proud stranek, viz ReaderContent.useInfinitePaged).
@@ -519,6 +520,7 @@ fun ReaderScreen(
                 webtoonEndGap = webtoonEndGap,
                 onSkipWebtoonEndGap = { viewModel.confirmSkipWebtoonEndGap() },
                 onStayAtWebtoonEndGap = { viewModel.acknowledgeStayAtWebtoonEndGap() },
+                limitPrefetch = limitPrefetch,
             )
         }
 
