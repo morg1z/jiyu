@@ -35,3 +35,14 @@ fun primaryContentType(type: String): String = type.substringBefore('|')
  */
 fun contentTypeIncludes(type: String, token: String): Boolean =
     type.split('|').any { it.trim().equals(token, ignoreCase = true) }
+
+/**
+ * Typ, který web napsal přímo do názvu: "Kingdom (Manga)" -> "MANGA". Null, když tam není.
+ *
+ * Je to nejsilnější důkaz, jaký o titulu máme - na rozdíl od shody názvu s katalogem ho nemůže
+ * splést jiné dílo stejného jména ("Pirate King (Manga)" vs. korejská manhwa "Pirate King").
+ */
+fun contentTypeFromTitle(title: String): String? =
+    TITLE_TYPE_MARKER.find(title)?.groupValues?.get(1)?.uppercase()
+
+private val TITLE_TYPE_MARKER = Regex("""[(\[](manga|manhwa|manhua)[)\]]""", RegexOption.IGNORE_CASE)

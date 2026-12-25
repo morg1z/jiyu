@@ -97,6 +97,31 @@ class MangaRepositoryContentTypeTest {
     @After
     fun tearDown() { db.close() }
 
+    // ── Typ napsaný v názvu ──────────────────────────────────────────────────
+
+    @Test
+    fun `type written in the title beats a different work with the same name`() = runTest {
+        // NihonKuni vede One Piece jako "Pirate King (Manga)"; katalogy znají korejskou manhwu
+        // "Pirate King" a titul pak dostal typ MANHWA.
+        mangaDao.upsert(entity(title = "Pirate King (Manga)", type = "MANGA"))
+        coEvery { comickSource.search(any(), any(), any()) } returns listOf(comickResult("Pirate King", "kr"))
+
+        repository.verifyContentType("somesite::/m")
+
+        val saved = mangaDao.getById("somesite::/m")!!
+        assertEquals("MANGA", saved.contentType)
+        assertTrue(saved.contentTypeVerified)
+    }
+
+    @Test
+    fun `an earlier wrong verdict is corrected from the title`() = runTest {
+        mangaDao.upsert(entity(title = "Pirate King (Manga)", type = "MANHWA", verified = true))
+
+        repository.verifyContentType("somesite::/m")
+
+        assertEquals("MANGA", mangaDao.getById("somesite::/m")!!.contentType)
+    }
+
     // ── ComicK oracle ────────────────────────────────────────────────────────
 
     @Test
