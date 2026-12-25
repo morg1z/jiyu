@@ -650,7 +650,7 @@ private fun ComicCatalog(
             }
         }
         else -> LazyVerticalGrid(
-            columns = GridCells.Fixed(3),
+            columns = GridCells.Adaptive(minSize = 110.dp),
             contentPadding = PaddingValues(
                 start = 12.dp,
                 top = 4.dp,
