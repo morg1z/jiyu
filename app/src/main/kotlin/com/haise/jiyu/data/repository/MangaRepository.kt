@@ -482,11 +482,20 @@ class MangaRepository @Inject constructor(
      * same mangy (mangaId/chapterId jsou deterministicke ze zdroje+URL, viz mangaId()/
      * chapterId() nize) nezdedilo stary stav z doby pred odebranim - viz nahlaseny bug,
      * kdy cerstve pridany titul vypadal jako uz kompletne precteny.
+     *
+     * [announceToCloud] = false, kdyz odebrani neni rozhodnuti tohoto zarizeni (prislo z cloudu, nebo se jen
+     * vyprazdnuje lokalni knihovna). Prevzate odebrani se jinak poslalo zpet s casem "ted" a prebilo novejsi
+     * znovu-pridani z jineho zarizeni (audit DATA-03).
      */
     // db.withTransaction - 3 nezavisle zapisy bez ni mohly pri pádu appky uprostred nechat
     // nekonzistentni stav (napr. inLibrary=false, ale stary read progress nesmazany -
     // nahlaseno v auditu).
-    suspend fun removeFromLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
+    suspend fun removeFromLibrary(
+        mangaId: String,
+        stateChangedAt: Long = System.currentTimeMillis(),
+        writerId: String = "",
+        announceToCloud: Boolean = true,
+    ) {
         val downloadedPaths = db.withTransaction {
             val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
@@ -507,7 +516,7 @@ class MangaRepository @Inject constructor(
         runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
         // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
         // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
-        settings.addPendingRemovedMangaId(mangaId)
+        if (announceToCloud) settings.addPendingRemovedMangaId(mangaId)
     }
 
     /**
