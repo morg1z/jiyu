@@ -118,13 +118,11 @@ class HentaiPawSource @Inject constructor(
         doc.select("a[href^=/$path/]").mapNotNull { it.text().trim().ifBlank { null } }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val artist = tagLinks(doc, "artists").firstOrNull()
-            val genres = tagLinks(doc, "tags")
-            manga.copy(title = title, artist = artist, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val artist = tagLinks(doc, "artists").firstOrNull()
+        val genres = tagLinks(doc, "tags")
+        manga.copy(title = title, artist = artist, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -147,15 +145,13 @@ class HentaiPawSource @Inject constructor(
     private val nextFImageRegex = Regex("""src\\":\\"(https://cdn\.imagedeliveries\.com/\d+/[a-zA-Z0-9]+/(\d+)\.webp)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val articleId = articleIdRegex.find(chapter.url)?.groupValues?.get(1) ?: return@withContext emptyList()
-            val html = fetchHtml("$base/viewer?articleId=$articleId&page=1")
-            nextFImageRegex.findAll(html)
-                .map { it.groupValues[1] to it.groupValues[2].toInt() }
-                .distinctBy { it.second }
-                .sortedBy { it.second }
-                .mapIndexed { i, (url, _) -> Page(index = i, url = url, imageUrl = url) }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val articleId = articleIdRegex.find(chapter.url)?.groupValues?.get(1) ?: return@withContext emptyList()
+        val html = fetchHtml("$base/viewer?articleId=$articleId&page=1")
+        nextFImageRegex.findAll(html)
+            .map { it.groupValues[1] to it.groupValues[2].toInt() }
+            .distinctBy { it.second }
+            .sortedBy { it.second }
+            .mapIndexed { i, (url, _) -> Page(index = i, url = url, imageUrl = url) }
+            .toList()
     }
 }

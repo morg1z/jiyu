@@ -102,13 +102,11 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val author = doc.selectFirst("a.btn-info[href^=/l/]")?.text()?.trim()
-            val genres = doc.select("a.btn-danger[href^=/l/]").map { it.text().trim() }.filter { it.isNotBlank() }
-            val status = doc.selectFirst("a.btn-success[href^=/manga-]")?.text()?.trim()
-            manga.copy(author = author?.takeIf { it.isNotBlank() }, genres = genres, status = status)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val author = doc.selectFirst("a.btn-info[href^=/l/]")?.text()?.trim()
+        val genres = doc.select("a.btn-danger[href^=/l/]").map { it.text().trim() }.filter { it.isNotBlank() }
+        val status = doc.selectFirst("a.btn-success[href^=/manga-]")?.text()?.trim()
+        manga.copy(author = author?.takeIf { it.isNotBlank() }, genres = genres, status = status)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -126,16 +124,14 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.chapter-img[data-img]").mapIndexedNotNull { i, img ->
-                val encoded = img.attr("data-img").ifBlank { return@mapIndexedNotNull null }
-                val url = try {
-                    String(java.util.Base64.getDecoder().decode(encoded))
-                } catch (e: Exception) { e.rethrowIfControl(); return@mapIndexedNotNull null }
-                if (!url.startsWith("http")) return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.chapter-img[data-img]").mapIndexedNotNull { i, img ->
+            val encoded = img.attr("data-img").ifBlank { return@mapIndexedNotNull null }
+            val url = try {
+                String(java.util.Base64.getDecoder().decode(encoded))
+            } catch (e: Exception) { e.rethrowIfControl(); return@mapIndexedNotNull null }
+            if (!url.startsWith("http")) return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

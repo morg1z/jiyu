@@ -141,21 +141,19 @@ class LightNovelWpSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            manga.copy(
-                description = doc.selectFirst("div[itemprop='description']")?.text()?.trim()
-                    ?: doc.selectFirst(".entry-content")?.text()?.trim()
-                    ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
-                author = doc.selectFirst(".spe span:contains(Author), .serl span:contains(Author)")?.ownText()
-                    ?: doc.selectFirst("[itemprop='author']")?.text()?.trim(),
-                status = doc.selectFirst(".spe span:contains(Status), .serl span:contains(Status)")
-                    ?.ownText()?.trim(),
-                genres = doc.select(".sertogenre a, a[rel='tag']").map { it.text().trim() }
-                    .filter { it.isNotBlank() }.distinct(),
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        manga.copy(
+            description = doc.selectFirst("div[itemprop='description']")?.text()?.trim()
+                ?: doc.selectFirst(".entry-content")?.text()?.trim()
+                ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
+            author = doc.selectFirst(".spe span:contains(Author), .serl span:contains(Author)")?.ownText()
+                ?: doc.selectFirst("[itemprop='author']")?.text()?.trim(),
+            status = doc.selectFirst(".spe span:contains(Status), .serl span:contains(Status)")
+                ?.ownText()?.trim(),
+            genres = doc.select(".sertogenre a, a[rel='tag']").map { it.text().trim() }
+                .filter { it.isNotBlank() }.distinct(),
+            contentType = "NOVEL",
+        )
     }
 
     // Téma kolnovel.com vypíše jen prvních 24 kapitol a počet stránek nese v atributu; ostatní weby
@@ -190,16 +188,14 @@ class LightNovelWpSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
-            // Nektere weby (teamchman/dakesu tema) pouzivaji <article class="epcontent">,
-            // takze selektor nesmi byt vazany na div.
-            val content = doc.selectFirst(".epcontent")
-                ?: doc.selectFirst(".entry-content")
-                ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, div[itemtype], .dakesu-ad-wrapper").remove()
-            val text = content.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
+        // Nektere weby (teamchman/dakesu tema) pouzivaji <article class="epcontent">,
+        // takze selektor nesmi byt vazany na div.
+        val content = doc.selectFirst(".epcontent")
+            ?: doc.selectFirst(".entry-content")
+            ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, div[itemtype], .dakesu-ad-wrapper").remove()
+        val text = content.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

@@ -172,19 +172,17 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val termId = manga.url.removePrefix("/")
-            val arr = JSONArray(get("$api/ck_comic?ck_feature_taxonomy=$termId&per_page=1&orderby=date&order=desc"))
-            if (arr.length() == 0) return@withContext manga
-            val post = arr.getJSONObject(0)
-            manga.copy(
-                coverUrl = assetUrl(post) ?: manga.coverUrl,
-                author = post.optString("ck_comic_byline").ifBlank { null },
-                description = "Denní komiksový pásek ${manga.title} (King Features Syndicate).",
-                status = "Ongoing",
-                contentType = "COMIC",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val termId = manga.url.removePrefix("/")
+        val arr = JSONArray(get("$api/ck_comic?ck_feature_taxonomy=$termId&per_page=1&orderby=date&order=desc"))
+        if (arr.length() == 0) return@withContext manga
+        val post = arr.getJSONObject(0)
+        manga.copy(
+            coverUrl = assetUrl(post) ?: manga.coverUrl,
+            author = post.optString("ck_comic_byline").ifBlank { null },
+            description = "Denní komiksový pásek ${manga.title} (King Features Syndicate).",
+            status = "Ongoing",
+            contentType = "COMIC",
+        )
     }
 
     // WP REST vraci max. 100 polozek na stranku - u dlouho bezicich pasku
@@ -227,10 +225,8 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val post = JSONObject(get("$api/ck_comic/${chapter.url}?_fields=assets"))
-            val url = assetUrl(post) ?: return@withContext emptyList()
-            listOf(Page(0, url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val post = JSONObject(get("$api/ck_comic/${chapter.url}?_fields=assets"))
+        val url = assetUrl(post) ?: return@withContext emptyList()
+        listOf(Page(0, url))
     }
 }

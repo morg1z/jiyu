@@ -129,9 +129,7 @@ class MangaFreakSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            parseDetails(Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base), manga)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        parseDetails(Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base), manga)
     }
 
     internal fun parseDetails(doc: org.jsoup.nodes.Document, manga: SManga): SManga {
@@ -182,9 +180,7 @@ class MangaFreakSource @Inject constructor(private val client: OkHttpClient) : M
 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            parsePages(Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parsePages(Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base))
     }
 
     internal fun parsePages(doc: org.jsoup.nodes.Document): List<Page> =

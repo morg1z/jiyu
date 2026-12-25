@@ -128,21 +128,19 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusText = doc.selectFirst("p:contains(Status:)")?.ownText()?.trim()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("p.hide")?.text()?.trim(),
-                author = doc.selectFirst("p:contains(Author(s)) a")?.text()?.trim(),
-                genres = doc.select("p:contains(Genre(s)) a").map { it.text() },
-                status = when {
-                    statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
-                    statusText.equals("Completed", ignoreCase = true) -> "Completed"
-                    else -> statusText
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusText = doc.selectFirst("p:contains(Status:)")?.ownText()?.trim()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("p.hide")?.text()?.trim(),
+            author = doc.selectFirst("p:contains(Author(s)) a")?.text()?.trim(),
+            genres = doc.select("p:contains(Genre(s)) a").map { it.text() },
+            status = when {
+                statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
+                statusText.equals("Completed", ignoreCase = true) -> "Completed"
+                else -> statusText
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -230,20 +228,18 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
     // dm5 JS). Katalog/detail/seznam kapitol funguji; pro cteni tehoz obsahu
     // slouzi zdroj FanFox (stejna mangafox databaze, plne funkcni na zarizeni).
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val readerUrl = resolveSourceUrl(base, chapter.url)
-            val html = get(readerUrl)
-            val count = Regex("""imagecount\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@withContext emptyList()
-            val chapterId = Regex("""chapter_id\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            // chapterBase = adresar ctecky (/manga/{slug}) - chapterfun.ashx
-            // staci na libovolne ceste, cid urcuje obsah.
-            val chapterBase = readerUrl.trimEnd('/').substringBeforeLast("/")
-            (1..count).map { p ->
-                Page(index = p - 1, url = "$chapterBase/chapterfun.ashx?cid=$chapterId&page=$p&key=")
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val readerUrl = resolveSourceUrl(base, chapter.url)
+        val html = get(readerUrl)
+        val count = Regex("""imagecount\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@withContext emptyList()
+        val chapterId = Regex("""chapter_id\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)
+            ?: return@withContext emptyList()
+        // chapterBase = adresar ctecky (/manga/{slug}) - chapterfun.ashx
+        // staci na libovolne ceste, cid urcuje obsah.
+        val chapterBase = readerUrl.trimEnd('/').substringBeforeLast("/")
+        (1..count).map { p ->
+            Page(index = p - 1, url = "$chapterBase/chapterfun.ashx?cid=$chapterId&page=$p&key=")
+        }
     }
 
     override suspend fun getImageUrl(page: Page): String = withContext(Dispatchers.IO) {

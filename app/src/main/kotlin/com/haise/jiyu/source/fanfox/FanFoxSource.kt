@@ -129,18 +129,16 @@ class FanFoxSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val genres = doc.select("p.detail-info-right-tag-list a").map { it.text().trim() }
-            val authorLine = doc.selectFirst("p.detail-info-right-say")
-            manga.copy(
-                title = doc.selectFirst("span.detail-info-right-title-font")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("p.detail-info-right-content")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                author = authorLine?.select("a")?.joinToString(", ") { it.text().trim() }?.takeIf { it.isNotBlank() },
-                status = doc.selectFirst("span.detail-info-right-title-tip")?.text()?.trim(),
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val genres = doc.select("p.detail-info-right-tag-list a").map { it.text().trim() }
+        val authorLine = doc.selectFirst("p.detail-info-right-say")
+        manga.copy(
+            title = doc.selectFirst("span.detail-info-right-title-font")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("p.detail-info-right-content")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            author = authorLine?.select("a")?.joinToString(", ") { it.text().trim() }?.takeIf { it.isNotBlank() },
+            status = doc.selectFirst("span.detail-info-right-title-tip")?.text()?.trim(),
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -158,27 +156,23 @@ class FanFoxSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val readerUrl = resolveSourceUrl(base, chapter.url)
-            val html = get(readerUrl)
-            val count = Regex("""var\s+imagecount\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)?.toIntOrNull()
-                ?: return@withContext emptyList()
-            val chapterId = Regex("""var\s+chapterid\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            val chapterBase = readerUrl.substringBeforeLast("/")
-            (1..count).map { p ->
-                Page(index = p - 1, url = "$chapterBase/chapterfun.ashx?cid=$chapterId&page=$p&key=")
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val readerUrl = resolveSourceUrl(base, chapter.url)
+        val html = get(readerUrl)
+        val count = Regex("""var\s+imagecount\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)?.toIntOrNull()
+            ?: return@withContext emptyList()
+        val chapterId = Regex("""var\s+chapterid\s*=\s*(\d+)""").find(html)?.groupValues?.get(1)
+            ?: return@withContext emptyList()
+        val chapterBase = readerUrl.substringBeforeLast("/")
+        (1..count).map { p ->
+            Page(index = p - 1, url = "$chapterBase/chapterfun.ashx?cid=$chapterId&page=$p&key=")
+        }
     }
 
     override suspend fun getImageUrl(page: Page): String = withContext(Dispatchers.IO) {
-        try {
-            val readerUrl = page.url.substringBefore("/chapterfun.ashx")
-            val body = get(page.url, referer = "$readerUrl/")
-            val decoded = JsPacker.unpackEval(body) ?: return@withContext page.url
-            extractFirstImageUrl(decoded) ?: page.url
-        } catch (e: Exception) { e.rethrowIfControl(); page.url }
+        val readerUrl = page.url.substringBefore("/chapterfun.ashx")
+        val body = get(page.url, referer = "$readerUrl/")
+        val decoded = JsPacker.unpackEval(body) ?: return@withContext page.url
+        extractFirstImageUrl(decoded) ?: page.url
     }
 
     private fun extractFirstImageUrl(decodedJs: String): String? {

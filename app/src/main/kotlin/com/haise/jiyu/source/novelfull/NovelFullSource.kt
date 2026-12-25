@@ -122,19 +122,17 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                title = doc.selectFirst("h3.title")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst(".book img")?.attr("src")?.let {
-                    resolveSourceUrl(base, it)
-                } ?: manga.coverUrl,
-                description = doc.selectFirst(".desc-text")?.text(),
-                author = doc.selectFirst(".info a[href*='author']")?.text(),
-                genres = doc.select(".info a[href*='genre']").map { it.text() },
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            title = doc.selectFirst("h3.title")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst(".book img")?.attr("src")?.let {
+                resolveSourceUrl(base, it)
+            } ?: manga.coverUrl,
+            description = doc.selectFirst(".desc-text")?.text(),
+            author = doc.selectFirst(".info a[href*='author']")?.text(),
+            genres = doc.select(".info a[href*='genre']").map { it.text() },
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -159,13 +157,11 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("#chapter-content script, #chapter-content .ads-holder").remove()
-            val content = doc.selectFirst("#chapter-content")
-            val text = content?.novelText()?.ifBlank { content.text().trim() } ?: ""
-            if (text.isBlank()) emptyList()
-            else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("#chapter-content script, #chapter-content .ads-holder").remove()
+        val content = doc.selectFirst("#chapter-content")
+        val text = content?.novelText()?.ifBlank { content.text().trim() } ?: ""
+        if (text.isBlank()) emptyList()
+        else listOf(Page(0, text, "novel://text"))
     }
 }

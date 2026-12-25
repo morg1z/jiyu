@@ -185,24 +185,22 @@ class HitomiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val json = galleryInfo(galleryIdOf(manga.url)) ?: return@withContext manga
-            val tags = json.optJSONArray("tags")?.let { arr ->
-                (0 until arr.length()).map { arr.getJSONObject(it).optString("tag") }.filter { it.isNotBlank() }
-            } ?: emptyList()
-            val type = json.optString("type").takeIf { it.isNotBlank() }
-            val language = json.optString("language_localname").takeIf { it.isNotBlank() }
-            val description = buildString {
-                if (!type.isNullOrBlank()) append("Type: $type\n")
-                if (!language.isNullOrBlank()) append("Language: $language\n")
-                if (tags.isNotEmpty()) append("Tags: ${tags.joinToString(", ")}")
-            }.trim()
-            manga.copy(
-                title = json.optString("title").takeIf { it.isNotBlank() } ?: manga.title,
-                description = description.takeIf { it.isNotBlank() },
-                genres = tags.take(20),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val json = galleryInfo(galleryIdOf(manga.url)) ?: return@withContext manga
+        val tags = json.optJSONArray("tags")?.let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).optString("tag") }.filter { it.isNotBlank() }
+        } ?: emptyList()
+        val type = json.optString("type").takeIf { it.isNotBlank() }
+        val language = json.optString("language_localname").takeIf { it.isNotBlank() }
+        val description = buildString {
+            if (!type.isNullOrBlank()) append("Type: $type\n")
+            if (!language.isNullOrBlank()) append("Language: $language\n")
+            if (tags.isNotEmpty()) append("Tags: ${tags.joinToString(", ")}")
+        }.trim()
+        manga.copy(
+            title = json.optString("title").takeIf { it.isNotBlank() } ?: manga.title,
+            description = description.takeIf { it.isNotBlank() },
+            genres = tags.take(20),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -246,16 +244,14 @@ class HitomiSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val galleryId = chapter.url.substringAfterLast("/")
-            val json = galleryInfo(galleryId) ?: return@withContext emptyList()
-            val files = json.optJSONArray("files") ?: return@withContext emptyList()
-            val gg = fetchGg()
-            (0 until files.length()).map { i ->
-                val hash = files.getJSONObject(i).optString("hash")
-                val url = fullImageUrl(hash, gg)
-                Page(index = i, url = url, imageUrl = url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val galleryId = chapter.url.substringAfterLast("/")
+        val json = galleryInfo(galleryId) ?: return@withContext emptyList()
+        val files = json.optJSONArray("files") ?: return@withContext emptyList()
+        val gg = fetchGg()
+        (0 until files.length()).map { i ->
+            val hash = files.getJSONObject(i).optString("hash")
+            val url = fullImageUrl(hash, gg)
+            Page(index = i, url = url, imageUrl = url)
+        }
     }
 }

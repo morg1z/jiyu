@@ -110,19 +110,17 @@ class WebtoonSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val title = doc.selectFirst(".detail_header .subj, h1.subj, .info .subj")?.text()?.trim() ?: manga.title
-            val cover = doc.selectFirst(".detail_header .thmb img, .thumb img, .pic img")?.let {
-                it.attr("data-url").takeIf { s -> s.isNotBlank() }
-                    ?: it.attr("src").takeIf { s -> s.isNotBlank() }
-            } ?: manga.coverUrl
-            val desc = doc.selectFirst(".summary, .detail_body .summary")?.text()?.trim()
-            val author = doc.selectFirst(".author, .author_area .author, .info .author")?.text()?.trim()
-            val genres = doc.select(".genre, .info .genre, .detail_body .genre")
-                .map { it.text().trim() }.filter { it.isNotBlank() }
-            manga.copy(title = title, coverUrl = cover, description = desc, author = author, genres = genres, contentType = "MANHWA")
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val title = doc.selectFirst(".detail_header .subj, h1.subj, .info .subj")?.text()?.trim() ?: manga.title
+        val cover = doc.selectFirst(".detail_header .thmb img, .thumb img, .pic img")?.let {
+            it.attr("data-url").takeIf { s -> s.isNotBlank() }
+                ?: it.attr("src").takeIf { s -> s.isNotBlank() }
+        } ?: manga.coverUrl
+        val desc = doc.selectFirst(".summary, .detail_body .summary")?.text()?.trim()
+        val author = doc.selectFirst(".author, .author_area .author, .info .author")?.text()?.trim()
+        val genres = doc.select(".genre, .info .genre, .detail_body .genre")
+            .map { it.text().trim() }.filter { it.isNotBlank() }
+        manga.copy(title = title, coverUrl = cover, description = desc, author = author, genres = genres, contentType = "MANHWA")
     }
 
     // Seznam epizod je po 10 na stránku a stránkovač ukazuje jen okno deseti stránek.
@@ -154,15 +152,13 @@ class WebtoonSource @Inject constructor(
         }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("#content .viewer_lst img, .viewer_img img, #_imageList img").mapIndexedNotNull { i, img ->
-                val url = img.attr("data-url").takeIf { it.isNotBlank() }
-                    ?: img.attr("data-src").takeIf { it.isNotBlank() }
-                    ?: img.attr("src").takeIf { it.isNotBlank() }
-                    ?: return@mapIndexedNotNull null
-                if (url.startsWith("http")) Page(i, url, url) else null
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("#content .viewer_lst img, .viewer_img img, #_imageList img").mapIndexedNotNull { i, img ->
+            val url = img.attr("data-url").takeIf { it.isNotBlank() }
+                ?: img.attr("data-src").takeIf { it.isNotBlank() }
+                ?: img.attr("src").takeIf { it.isNotBlank() }
+                ?: return@mapIndexedNotNull null
+            if (url.startsWith("http")) Page(i, url, url) else null
+        }
     }
 }

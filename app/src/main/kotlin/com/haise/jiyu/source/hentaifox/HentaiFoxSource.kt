@@ -121,23 +121,21 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
         doc.select("ul.$cssClass li a.tag_btn").map { it.ownText().trim() }.filter { it.isNotBlank() }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDoc(resolveSourceUrl(base, manga.url))
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val artists = parseTagGroup(doc, "artists")
-            val tags = parseTagGroup(doc, "tags")
-            val categories = parseTagGroup(doc, "categories")
-            val pages = doc.selectFirst("span.i_text.pages")?.text()?.trim()
+        val doc = fetchDoc(resolveSourceUrl(base, manga.url))
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val artists = parseTagGroup(doc, "artists")
+        val tags = parseTagGroup(doc, "tags")
+        val categories = parseTagGroup(doc, "categories")
+        val pages = doc.selectFirst("span.i_text.pages")?.text()?.trim()
 
-            manga.copy(
-                title = title,
-                author = artists.firstOrNull(),
-                artist = artists.firstOrNull(),
-                genres = tags,
-                description = pages,
-                status = categories.firstOrNull(),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = title,
+            author = artists.firstOrNull(),
+            artist = artists.firstOrNull(),
+            genres = tags,
+            description = pages,
+            status = categories.firstOrNull(),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -154,25 +152,21 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDoc(resolveSourceUrl(base, chapter.url))
-            val galleryId = chapter.url.trim('/').substringAfterLast('/')
-            // "Pages: N" v span.i_text.pages je autoritativni soucet - thumby se
-            // renderuji jen pro prvnich ~10 stran (audit 2026-11: Pages: 70 pri
-            // 10 gallery_thumb divech), pocitat je stranky usekne.
-            val count = doc.selectFirst("span.i_text.pages")?.text()?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
-                ?: doc.select("div#append_thumbs div.gallery_thumb").size.takeIf { it > 0 }
-                ?: return@withContext emptyList()
-            (1..count).map { n -> Page(index = n - 1, url = "$base/g/$galleryId/$n/") }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = fetchDoc(resolveSourceUrl(base, chapter.url))
+        val galleryId = chapter.url.trim('/').substringAfterLast('/')
+        // "Pages: N" v span.i_text.pages je autoritativni soucet - thumby se
+        // renderuji jen pro prvnich ~10 stran (audit 2026-11: Pages: 70 pri
+        // 10 gallery_thumb divech), pocitat je stranky usekne.
+        val count = doc.selectFirst("span.i_text.pages")?.text()?.let { Regex("""\d+""").find(it)?.value?.toIntOrNull() }
+            ?: doc.select("div#append_thumbs div.gallery_thumb").size.takeIf { it > 0 }
+            ?: return@withContext emptyList()
+        (1..count).map { n -> Page(index = n - 1, url = "$base/g/$galleryId/$n/") }
     }
 
     override suspend fun getImageUrl(page: Page): String = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDoc(page.url)
-            doc.selectFirst("img#gimg")?.let { img ->
-                img.lazySrc().orEmpty()
-            }?.trim()?.let { absoluteMediaUrl(base, it) } ?: page.url
-        } catch (e: Exception) { e.rethrowIfControl(); page.url }
+        val doc = fetchDoc(page.url)
+        doc.selectFirst("img#gimg")?.let { img ->
+            img.lazySrc().orEmpty()
+        }?.trim()?.let { absoluteMediaUrl(base, it) } ?: page.url
     }
 }

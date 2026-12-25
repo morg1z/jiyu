@@ -182,22 +182,20 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val props = pageProps(nextData(get(manga.url)) ?: return@withContext manga)
-            val im = props.getJSONObject("initialManga")
-            val genresArr = im.optJSONArray("genres")
-            val genres = genresArr?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
-            } ?: emptyList()
-            manga.copy(
-                title = im.optString("name", manga.title),
-                coverUrl = im.optString("cover").takeIf { it.isNotBlank() } ?: manga.coverUrl,
-                description = im.optString("summary").takeIf { it.isNotBlank() },
-                status = im.optString("status").takeIf { it.isNotBlank() },
-                genres = genres,
-                contentType = "MANHWA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val props = pageProps(nextData(get(manga.url)) ?: return@withContext manga)
+        val im = props.getJSONObject("initialManga")
+        val genresArr = im.optJSONArray("genres")
+        val genres = genresArr?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
+        } ?: emptyList()
+        manga.copy(
+            title = im.optString("name", manga.title),
+            coverUrl = im.optString("cover").takeIf { it.isNotBlank() } ?: manga.coverUrl,
+            description = im.optString("summary").takeIf { it.isNotBlank() },
+            status = im.optString("status").takeIf { it.isNotBlank() },
+            genres = genres,
+            contentType = "MANHWA",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -235,11 +233,9 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val props = pageProps(nextData(get(resolveSourceUrl(base, chapter.url))) ?: return@withContext emptyList())
-            val ic = props.optJSONObject("initialChapter") ?: return@withContext emptyList()
-            extractPageUrls(ic).mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val props = pageProps(nextData(get(resolveSourceUrl(base, chapter.url))) ?: return@withContext emptyList())
+        val ic = props.optJSONObject("initialChapter") ?: return@withContext emptyList()
+        extractPageUrls(ic).mapIndexed { i, url -> Page(i, url, url) }
     }
 
     override suspend fun getChapterComments(chapter: SChapter): List<com.haise.jiyu.source.comments.ChapterComment> =

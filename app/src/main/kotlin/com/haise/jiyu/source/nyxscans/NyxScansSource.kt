@@ -165,26 +165,24 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
     private fun slugFromMangaUrl(mangaUrl: String) = mangaUrl.removePrefix("/series/")
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            val root = JSONObject(get("$api/api/post/public?postSlug=$slug"))
-            val p = root.optJSONObject("post") ?: return@withContext manga
-            val genres = p.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
-            } ?: manga.genres
-            val descriptionHtml = p.optString("postContent")
-            manga.copy(
-                title = p.optString("postTitle").ifBlank { manga.title },
-                coverUrl = p.optString("featuredImage").ifBlank { null } ?: manga.coverUrl,
-                description = if (descriptionHtml.isBlank()) null else Jsoup.parse(descriptionHtml).text().trim().ifBlank { null },
-                status = p.optString("seriesStatus").ifBlank { null }?.lowercase() ?: manga.status,
-                author = p.optString("author").ifBlank { null },
-                artist = p.optString("artist").ifBlank { null },
-                genres = genres,
-                contentType = if (p.optBoolean("isNovel")) "NOVEL" else normalizeContentType(p.optString("seriesType").ifBlank { null }, default = "MANHWA"),
-                alternateTitles = p.optString("alternativeTitles").ifBlank { null }?.let { listOf(it.trim()) } ?: manga.alternateTitles,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val slug = slugFromMangaUrl(manga.url)
+        val root = JSONObject(get("$api/api/post/public?postSlug=$slug"))
+        val p = root.optJSONObject("post") ?: return@withContext manga
+        val genres = p.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
+        } ?: manga.genres
+        val descriptionHtml = p.optString("postContent")
+        manga.copy(
+            title = p.optString("postTitle").ifBlank { manga.title },
+            coverUrl = p.optString("featuredImage").ifBlank { null } ?: manga.coverUrl,
+            description = if (descriptionHtml.isBlank()) null else Jsoup.parse(descriptionHtml).text().trim().ifBlank { null },
+            status = p.optString("seriesStatus").ifBlank { null }?.lowercase() ?: manga.status,
+            author = p.optString("author").ifBlank { null },
+            artist = p.optString("artist").ifBlank { null },
+            genres = genres,
+            contentType = if (p.optBoolean("isNovel")) "NOVEL" else normalizeContentType(p.optString("seriesType").ifBlank { null }, default = "MANHWA"),
+            alternateTitles = p.optString("alternativeTitles").ifBlank { null }?.let { listOf(it.trim()) } ?: manga.alternateTitles,
+        )
     }
 
     private fun parseIsoDate(iso: String): Long = try {

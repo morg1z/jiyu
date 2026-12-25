@@ -147,21 +147,19 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val s = fetchSeriesJson(manga.url)
-            manga.copy(
-                title = s.optString("title").trim().ifBlank { manga.title },
-                coverUrl = s.optString("thumbnail_url").trim().ifBlank { null } ?: manga.coverUrl,
-                description = s.optString("description").trim().ifBlank { null },
-                genres = s.optJSONArray("genres")?.toStringList() ?: manga.genres,
-                alternateTitles = s.optJSONArray("alt_titles")?.toStringList() ?: manga.alternateTitles,
-                status = s.optString("status").trim().lowercase().ifBlank { null },
-                contentType = normalizeContentType(s.optString("origination"), default = "MANHWA"),
-                author = s.optJSONArray("authors")?.toStringList()?.joinToString(", ")?.ifBlank { null },
-                artist = s.optJSONArray("artists")?.toStringList()?.joinToString(", ")?.ifBlank { null },
-                rating = if (s.has("average_rating")) s.optDouble("average_rating") else null,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val s = fetchSeriesJson(manga.url)
+        manga.copy(
+            title = s.optString("title").trim().ifBlank { manga.title },
+            coverUrl = s.optString("thumbnail_url").trim().ifBlank { null } ?: manga.coverUrl,
+            description = s.optString("description").trim().ifBlank { null },
+            genres = s.optJSONArray("genres")?.toStringList() ?: manga.genres,
+            alternateTitles = s.optJSONArray("alt_titles")?.toStringList() ?: manga.alternateTitles,
+            status = s.optString("status").trim().lowercase().ifBlank { null },
+            contentType = normalizeContentType(s.optString("origination"), default = "MANHWA"),
+            author = s.optJSONArray("authors")?.toStringList()?.joinToString(", ")?.ifBlank { null },
+            artist = s.optJSONArray("artists")?.toStringList()?.joinToString(", ")?.ifBlank { null },
+            rating = if (s.has("average_rating")) s.optDouble("average_rating") else null,
+        )
     }
 
     /** Kapitola vytezena z RSC payloadu detailu serie (escapovany JSON v __next_f). */
@@ -228,15 +226,13 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            // Číslo z URL, ne z chapter.chapterNumber: MangaRepository.getChapterPages předává kapitolu jen
-            // s adresami (číslo 0, prázdný název), takže se podle čísla nikdy nic nenašlo (audit SRC-01).
-            val number = chapter.url.substringAfterLast('/').toFloatOrNull()
-            val match = fetchEmbeddedChapters(chapter.mangaUrl)
-                .firstOrNull { it.number == number }
-                ?: return@withContext emptyList()
-            if (match.isLocked) return@withContext emptyList()
-            match.imagePaths.mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Číslo z URL, ne z chapter.chapterNumber: MangaRepository.getChapterPages předává kapitolu jen
+        // s adresami (číslo 0, prázdný název), takže se podle čísla nikdy nic nenašlo (audit SRC-01).
+        val number = chapter.url.substringAfterLast('/').toFloatOrNull()
+        val match = fetchEmbeddedChapters(chapter.mangaUrl)
+            .firstOrNull { it.number == number }
+            ?: return@withContext emptyList()
+        if (match.isLocked) return@withContext emptyList()
+        match.imagePaths.mapIndexed { i, url -> Page(i, url, url) }
     }
 }

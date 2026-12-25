@@ -288,22 +288,20 @@ class MangaCloudSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val mangaId = manga.url.removePrefix("/")
-            val json = JSONObject(apiGet("/comic/$mangaId")).getJSONObject("data")
-            val genres = json.optJSONArray("tags")?.let { arr ->
-                (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }
-            } ?: emptyList()
+        val mangaId = manga.url.removePrefix("/")
+        val json = JSONObject(apiGet("/comic/$mangaId")).getJSONObject("data")
+        val genres = json.optJSONArray("tags")?.let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it).optString("name") }
+        } ?: emptyList()
 
-            manga.copy(
-                title = json.optString("title").ifBlank { manga.title },
-                coverUrl = coverUrl(mangaId, json.optJSONObject("cover")) ?: manga.coverUrl,
-                description = json.optString("description").ifBlank { null },
-                author = json.optString("authors").ifBlank { null },
-                genres = genres,
-                status = json.optString("status").ifBlank { null },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = json.optString("title").ifBlank { manga.title },
+            coverUrl = coverUrl(mangaId, json.optJSONObject("cover")) ?: manga.coverUrl,
+            description = json.optString("description").ifBlank { null },
+            author = json.optString("authors").ifBlank { null },
+            genres = genres,
+            status = json.optString("status").ifBlank { null },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -333,18 +331,16 @@ class MangaCloudSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val (mangaId, chapterId) = chapter.url.removePrefix("/").split("/", limit = 2)
-                .let { it[0] to it[1] }
-            val json = JSONObject(apiGet("/chapters/$chapterId")).getJSONObject("data")
-            val images = json.optJSONArray("images") ?: JSONArray()
-            (0 until images.length()).mapNotNull { i ->
-                val img = images.getJSONObject(i)
-                val imgId = img.optString("id").ifBlank { return@mapNotNull null }
-                val format = img.optString("f").ifBlank { return@mapNotNull null }
-                val url = "$cdnBase/$mangaId/$chapterId/$imgId.$format"
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val (mangaId, chapterId) = chapter.url.removePrefix("/").split("/", limit = 2)
+            .let { it[0] to it[1] }
+        val json = JSONObject(apiGet("/chapters/$chapterId")).getJSONObject("data")
+        val images = json.optJSONArray("images") ?: JSONArray()
+        (0 until images.length()).mapNotNull { i ->
+            val img = images.getJSONObject(i)
+            val imgId = img.optString("id").ifBlank { return@mapNotNull null }
+            val format = img.optString("f").ifBlank { return@mapNotNull null }
+            val url = "$cdnBase/$mangaId/$chapterId/$imgId.$format"
+            Page(i, url, url)
+        }
     }
 }

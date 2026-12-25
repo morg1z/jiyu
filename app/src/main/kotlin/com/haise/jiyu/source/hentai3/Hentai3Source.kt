@@ -114,24 +114,22 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val cover = doc.selectFirst("a.cover img")?.let { img -> img.lazySrc().orEmpty() }
-                ?.trim()?.ifBlank { null } ?: manga.coverUrl
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val cover = doc.selectFirst("a.cover img")?.let { img -> img.lazySrc().orEmpty() }
+            ?.trim()?.ifBlank { null } ?: manga.coverUrl
 
-            var artist: String? = null
-            var genres: List<String> = emptyList()
-            doc.select("div.tag-container.field-name").forEach { row ->
-                val label = row.ownText().trim().removeSuffix(":")
-                val names = row.select("span.filter-elem a.name").mapNotNull { it.text().trim().ifBlank { null } }
-                when (label) {
-                    "Tags" -> genres = names
-                    "Artists" -> artist = names.firstOrNull()
-                }
+        var artist: String? = null
+        var genres: List<String> = emptyList()
+        doc.select("div.tag-container.field-name").forEach { row ->
+            val label = row.ownText().trim().removeSuffix(":")
+            val names = row.select("span.filter-elem a.name").mapNotNull { it.text().trim().ifBlank { null } }
+            when (label) {
+                "Tags" -> genres = names
+                "Artists" -> artist = names.firstOrNull()
             }
-            manga.copy(title = title, coverUrl = cover, artist = artist, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        }
+        manga.copy(title = title, coverUrl = cover, artist = artist, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -150,15 +148,13 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
     private val thumbRegex = Regex("""^(.*/)(\d+)t\.(\w+)$""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(chapter.url)
-            doc.select("div.single-thumb img").mapIndexedNotNull { i, img ->
-                val src = img.lazySrc().orEmpty().trim().ifBlank { return@mapIndexedNotNull null }
-                val match = thumbRegex.find(src) ?: return@mapIndexedNotNull null
-                val (dir, num, ext) = match.destructured
-                val full = "$dir$num.$ext"
-                Page(index = i, url = full, imageUrl = full)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = fetchDocument(chapter.url)
+        doc.select("div.single-thumb img").mapIndexedNotNull { i, img ->
+            val src = img.lazySrc().orEmpty().trim().ifBlank { return@mapIndexedNotNull null }
+            val match = thumbRegex.find(src) ?: return@mapIndexedNotNull null
+            val (dir, num, ext) = match.destructured
+            val full = "$dir$num.$ext"
+            Page(index = i, url = full, imageUrl = full)
+        }
     }
 }

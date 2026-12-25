@@ -201,25 +201,23 @@ class MangaDeniziSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val item = mangaJson(manga.url)
-            val genres = item.optJSONArray("categories")?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
-            } ?: emptyList()
-            val author = item.optJSONArray("authors")?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
-                    .joinToString(", ").takeIf { it.isNotBlank() }
-            }
-            manga.copy(
-                title = item.optString("title", manga.title),
-                coverUrl = item.optString("cover_url").takeIf { it.isNotBlank() } ?: manga.coverUrl,
-                description = item.optString("description").takeIf { it.isNotBlank() },
-                status = item.optString("status").takeIf { it.isNotBlank() },
-                author = author,
-                genres = genres,
-                contentType = contentTypeOf(item),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val item = mangaJson(manga.url)
+        val genres = item.optJSONArray("categories")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
+        } ?: emptyList()
+        val author = item.optJSONArray("authors")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.getJSONObject(it).optString("name").takeIf(String::isNotBlank) }
+                .joinToString(", ").takeIf { it.isNotBlank() }
+        }
+        manga.copy(
+            title = item.optString("title", manga.title),
+            coverUrl = item.optString("cover_url").takeIf { it.isNotBlank() } ?: manga.coverUrl,
+            description = item.optString("description").takeIf { it.isNotBlank() },
+            status = item.optString("status").takeIf { it.isNotBlank() },
+            author = author,
+            genres = genres,
+            contentType = contentTypeOf(item),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -252,20 +250,18 @@ class MangaDeniziSource @Inject constructor(private val client: OkHttpClient) : 
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val root = getJson(chapter.url)
-            val pages = root.optJSONArray("pages") ?: return@withContext emptyList()
-            (0 until pages.length()).mapNotNull { i ->
-                val p = pages.getJSONObject(i)
-                val imageUrl = p.optString("image_url").ifBlank { return@mapNotNull null }
-                val scramble = p.optJSONObject("scramble")
-                val finalUrl = if (scramble?.optString("method") == "tiled-v1") {
-                    val grid = scramble.optInt("grid", 0)
-                    val seed = scramble.optLong("seed", 0L)
-                    if (grid > 0) ScrambledImageUrl.encode(imageUrl, grid, seed) else imageUrl
-                } else imageUrl
-                Page(i, finalUrl, finalUrl)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val root = getJson(chapter.url)
+        val pages = root.optJSONArray("pages") ?: return@withContext emptyList()
+        (0 until pages.length()).mapNotNull { i ->
+            val p = pages.getJSONObject(i)
+            val imageUrl = p.optString("image_url").ifBlank { return@mapNotNull null }
+            val scramble = p.optJSONObject("scramble")
+            val finalUrl = if (scramble?.optString("method") == "tiled-v1") {
+                val grid = scramble.optInt("grid", 0)
+                val seed = scramble.optLong("seed", 0L)
+                if (grid > 0) ScrambledImageUrl.encode(imageUrl, grid, seed) else imageUrl
+            } else imageUrl
+            Page(i, finalUrl, finalUrl)
+        }
     }
 }

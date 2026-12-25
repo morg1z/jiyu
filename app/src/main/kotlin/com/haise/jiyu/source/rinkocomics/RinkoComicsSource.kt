@@ -136,26 +136,24 @@ class RinkoComicsSource @Inject constructor(private val client: OkHttpClient) : 
             ?.nextElementSibling()?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val url = resolveSourceUrl(base, manga.url)
-            val doc = Jsoup.parse(get(url), url)
-            val typeText = doc.select("div.comic-graph span, a[href*='type=']").map { it.text().trim() }
-                .firstOrNull { it.equals("Manga", true) || it.equals("Manhwa", true) || it.equals("Manhua", true) || it.equals("Novel", true) }
-            val genres = doc.select("a[href*='genres'], div.comic-genres .genres .genre")
-                .map { it.text().trim() }
-                .filter { it.isNotBlank() && it.length < 40 }
-                .distinct()
-            val description = doc.selectFirst("#cwSynopsis, div.comic-synopsis")?.text()?.trim()?.ifBlank { null }
-                ?: doc.selectFirst("meta[name='description']")?.attr("content")?.trim()?.ifBlank { null }
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
-                description = description ?: manga.description,
-                genres = genres.ifEmpty { manga.genres },
-                status = statValue(doc, "Status")?.lowercase() ?: manga.status,
-                contentType = normalizeContentType(typeText, default = "MANHWA"),
-                alternateTitles = doc.select("span.alt-title").map { it.text().trim() }.filter { it.isNotBlank() },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = resolveSourceUrl(base, manga.url)
+        val doc = Jsoup.parse(get(url), url)
+        val typeText = doc.select("div.comic-graph span, a[href*='type=']").map { it.text().trim() }
+            .firstOrNull { it.equals("Manga", true) || it.equals("Manhwa", true) || it.equals("Manhua", true) || it.equals("Novel", true) }
+        val genres = doc.select("a[href*='genres'], div.comic-genres .genres .genre")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() && it.length < 40 }
+            .distinct()
+        val description = doc.selectFirst("#cwSynopsis, div.comic-synopsis")?.text()?.trim()?.ifBlank { null }
+            ?: doc.selectFirst("meta[name='description']")?.attr("content")?.trim()?.ifBlank { null }
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
+            description = description ?: manga.description,
+            genres = genres.ifEmpty { manga.genres },
+            status = statValue(doc, "Status")?.lowercase() ?: manga.status,
+            contentType = normalizeContentType(typeText, default = "MANHWA"),
+            alternateTitles = doc.select("span.alt-title").map { it.text().trim() }.filter { it.isNotBlank() },
+        )
     }
 
     private fun chapterFromLegacyElement(el: Element, mangaUrl: String): SChapter? {

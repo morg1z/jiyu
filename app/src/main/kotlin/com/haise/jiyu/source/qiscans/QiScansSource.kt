@@ -146,23 +146,21 @@ class QiScansSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val o = JSONObject(get("$api/series/${manga.url}"))
-            val genres = o.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
-            } ?: manga.genres
-            val descriptionHtml = o.optString("description").ifBlank { null }
-            manga.copy(
-                title = o.optString("title").ifBlank { manga.title },
-                coverUrl = o.optString("cover").ifBlank { manga.coverUrl },
-                description = descriptionHtml?.let { Jsoup.parse(it).text().trim().ifBlank { null } },
-                genres = genres,
-                author = o.optString("author").ifBlank { null },
-                artist = o.optString("artist").ifBlank { null },
-                status = o.optString("status").ifBlank { null }?.lowercase(),
-                contentType = normalizeContentType(o.optString("type")),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val o = JSONObject(get("$api/series/${manga.url}"))
+        val genres = o.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
+        } ?: manga.genres
+        val descriptionHtml = o.optString("description").ifBlank { null }
+        manga.copy(
+            title = o.optString("title").ifBlank { manga.title },
+            coverUrl = o.optString("cover").ifBlank { manga.coverUrl },
+            description = descriptionHtml?.let { Jsoup.parse(it).text().trim().ifBlank { null } },
+            genres = genres,
+            author = o.optString("author").ifBlank { null },
+            artist = o.optString("artist").ifBlank { null },
+            status = o.optString("status").ifBlank { null }?.lowercase(),
+            contentType = normalizeContentType(o.optString("type")),
+        )
     }
 
     private fun parseIsoDate(iso: String): Long = try {
@@ -198,15 +196,13 @@ class QiScansSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterSlug = chapter.url.removePrefix("${chapter.mangaUrl}/")
-            val o = JSONObject(get("$api/series/${chapter.mangaUrl}/chapters/$chapterSlug"))
-            val images = o.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapIndexedNotNull { i, _ ->
-                val url = images.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }
-                    ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val chapterSlug = chapter.url.removePrefix("${chapter.mangaUrl}/")
+        val o = JSONObject(get("$api/series/${chapter.mangaUrl}/chapters/$chapterSlug"))
+        val images = o.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapIndexedNotNull { i, _ ->
+            val url = images.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() }
+                ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

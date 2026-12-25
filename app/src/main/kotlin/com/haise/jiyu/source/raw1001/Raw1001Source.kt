@@ -116,10 +116,8 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(genres = doc.select("a[href*=/genres/]").map { it.text().trim() }.filter { it.isNotBlank() })
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        manga.copy(genres = doc.select("a[href*=/genres/]").map { it.text().trim() }.filter { it.isNotBlank() })
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -137,15 +135,13 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$base/ajax/image/list/chap/${chapter.url}"))
-            if (!json.optBoolean("status")) return@withContext emptyList()
-            val fragmentHtml = json.optString("html")
-            val doc = Jsoup.parse(fragmentHtml)
-            doc.select("a.readImg").mapIndexedNotNull { i, a ->
-                val url = a.attr("href").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val json = JSONObject(get("$base/ajax/image/list/chap/${chapter.url}"))
+        if (!json.optBoolean("status")) return@withContext emptyList()
+        val fragmentHtml = json.optString("html")
+        val doc = Jsoup.parse(fragmentHtml)
+        doc.select("a.readImg").mapIndexedNotNull { i, a ->
+            val url = a.attr("href").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

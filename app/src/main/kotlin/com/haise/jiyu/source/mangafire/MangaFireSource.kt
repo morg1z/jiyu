@@ -174,53 +174,48 @@ class MangaFireSource @Inject constructor(
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val hid = hidOf(manga)
-            if (hid.isBlank()) return@withContext manga
-            val url = apiBaseUrl.newBuilder()
-                .addPathSegment("titles")
-                .addPathSegment(hid)
-                .build()
-            val data = JSONObject(getApi(url)).optJSONObject("data") ?: return@withContext manga
+        val hid = hidOf(manga)
+        if (hid.isBlank()) return@withContext manga
+        val url = apiBaseUrl.newBuilder()
+            .addPathSegment("titles")
+            .addPathSegment(hid)
+            .build()
+        val data = JSONObject(getApi(url)).optJSONObject("data") ?: return@withContext manga
 
-            val cover = extractCoverUrl(data) ?: manga.coverUrl
-            val genres = extractNamedList(data, "genres")
-            val author = extractNamedList(data, "authors").joinToString(", ").ifBlank { null }
-            val artist = extractNamedList(data, "artists").joinToString(", ").ifBlank { null }
-            val demographic = extractNamedList(data, "demographics").firstOrNull()
-            val description = data.optStringOrNull("synopsis_html")?.let { Jsoup.parse(it).text() }
-            val title = data.optStringOrNull("title") ?: manga.title
-            val altTitles = data.optJSONArray("alt_titles")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i ->
-                    if (arr.isNull(i)) null else arr.optString(i).takeIf { it.isNotBlank() && it != title }
-                }.distinct().take(8)
-            }.orEmpty()
-            val rating = data.optJSONObject("rating")?.optDouble("average", Double.NaN)
-                ?.takeUnless { it.isNaN() || it <= 0.0 }
-                ?: data.optDouble("rated_avg", Double.NaN).takeUnless { it.isNaN() || it <= 0.0 }
+        val cover = extractCoverUrl(data) ?: manga.coverUrl
+        val genres = extractNamedList(data, "genres")
+        val author = extractNamedList(data, "authors").joinToString(", ").ifBlank { null }
+        val artist = extractNamedList(data, "artists").joinToString(", ").ifBlank { null }
+        val demographic = extractNamedList(data, "demographics").firstOrNull()
+        val description = data.optStringOrNull("synopsis_html")?.let { Jsoup.parse(it).text() }
+        val title = data.optStringOrNull("title") ?: manga.title
+        val altTitles = data.optJSONArray("alt_titles")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                if (arr.isNull(i)) null else arr.optString(i).takeIf { it.isNotBlank() && it != title }
+            }.distinct().take(8)
+        }.orEmpty()
+        val rating = data.optJSONObject("rating")?.optDouble("average", Double.NaN)
+            ?.takeUnless { it.isNaN() || it <= 0.0 }
+            ?: data.optDouble("rated_avg", Double.NaN).takeUnless { it.isNaN() || it <= 0.0 }
 
-            manga.copy(
-                title = title,
-                coverUrl = cover,
-                description = description ?: manga.description,
-                status = mapStatus(data.optStringOrNull("status")) ?: manga.status,
-                author = author ?: manga.author,
-                artist = artist ?: manga.artist,
-                genres = genres.ifEmpty { manga.genres },
-                demographic = demographic ?: manga.demographic,
-                year = data.optInt("year", 0).takeIf { it > 0 } ?: manga.year,
-                contentType = mapContentType(data.optStringOrNull("type")) ?: manga.contentType,
-                rating = rating ?: manga.rating,
-                followCount = data.optInt("follows", 0).takeIf { it > 0 } ?: manga.followCount,
-                rank = data.optInt("rank", 0).takeIf { it > 0 } ?: manga.rank,
-                alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
-                lastChapter = data.optDouble("latest_chapter", Double.NaN)
-                    .takeUnless { it.isNaN() }?.toFloat() ?: manga.lastChapter,
-            )
-        } catch (e: Exception) {
-            e.rethrowIfControl()
-            manga
-        }
+        manga.copy(
+            title = title,
+            coverUrl = cover,
+            description = description ?: manga.description,
+            status = mapStatus(data.optStringOrNull("status")) ?: manga.status,
+            author = author ?: manga.author,
+            artist = artist ?: manga.artist,
+            genres = genres.ifEmpty { manga.genres },
+            demographic = demographic ?: manga.demographic,
+            year = data.optInt("year", 0).takeIf { it > 0 } ?: manga.year,
+            contentType = mapContentType(data.optStringOrNull("type")) ?: manga.contentType,
+            rating = rating ?: manga.rating,
+            followCount = data.optInt("follows", 0).takeIf { it > 0 } ?: manga.followCount,
+            rank = data.optInt("rank", 0).takeIf { it > 0 } ?: manga.rank,
+            alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
+            lastChapter = data.optDouble("latest_chapter", Double.NaN)
+                .takeUnless { it.isNaN() }?.toFloat() ?: manga.lastChapter,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
@@ -241,25 +236,20 @@ class MangaFireSource @Inject constructor(
         }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterId = chapter.url.substringBefore("?").trimEnd('/').substringAfterLast("/")
-            if (chapterId.isBlank()) return@withContext emptyList()
-            val url = apiBaseUrl.newBuilder()
-                .addPathSegment("chapters")
-                .addPathSegment(chapterId)
-                .build()
-            val data = JSONObject(getApi(url)).optJSONObject("data") ?: return@withContext emptyList()
-            val items = data.optJSONObject("pages")?.optJSONArray("items")
-                ?: return@withContext emptyList()
-            (0 until items.length()).mapNotNull { i ->
-                val item = items.optJSONObject(i) ?: return@mapNotNull null
-                absoluteMediaUrl(BASE, item.optStringOrNull("url"))
-            }.mapIndexed { idx, imgUrl ->
-                Page(index = idx, url = imgUrl, imageUrl = imgUrl)
-            }
-        } catch (e: Exception) {
-            e.rethrowIfControl()
-            emptyList()
+        val chapterId = chapter.url.substringBefore("?").trimEnd('/').substringAfterLast("/")
+        if (chapterId.isBlank()) return@withContext emptyList()
+        val url = apiBaseUrl.newBuilder()
+            .addPathSegment("chapters")
+            .addPathSegment(chapterId)
+            .build()
+        val data = JSONObject(getApi(url)).optJSONObject("data") ?: return@withContext emptyList()
+        val items = data.optJSONObject("pages")?.optJSONArray("items")
+            ?: return@withContext emptyList()
+        (0 until items.length()).mapNotNull { i ->
+            val item = items.optJSONObject(i) ?: return@mapNotNull null
+            absoluteMediaUrl(BASE, item.optStringOrNull("url"))
+        }.mapIndexed { idx, imgUrl ->
+            Page(index = idx, url = imgUrl, imageUrl = imgUrl)
         }
     }
 

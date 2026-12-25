@@ -139,19 +139,17 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
             ?.selectFirst("i")?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(
-                title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("div.thumb img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl,
-                description = doc.selectFirst("div.entry-content.entry-content-single")?.text()?.trim(),
-                genres = doc.select("span.mgen a").map { it.text().trim() }.filter { it.isNotBlank() },
-                author = infoCard(doc, "Author"),
-                artist = infoCard(doc, "Artist"),
-                status = infoCard(doc, "Status")?.lowercase(),
-                contentType = normalizeContentType(infoCard(doc, "Type")),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        manga.copy(
+            title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst("div.thumb img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl,
+            description = doc.selectFirst("div.entry-content.entry-content-single")?.text()?.trim(),
+            genres = doc.select("span.mgen a").map { it.text().trim() }.filter { it.isNotBlank() },
+            author = infoCard(doc, "Author"),
+            artist = infoCard(doc, "Artist"),
+            status = infoCard(doc, "Status")?.lowercase(),
+            contentType = normalizeContentType(infoCard(doc, "Type")),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -173,19 +171,17 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            // Obrazky nejsou v markupu (#readerarea je prazdne) - dodava je JS blob
-            // `ts_reader.run({"sources":[{"images":[...]}], ...});` na strance kapitoly.
-            val json = Regex("""ts_reader\.run\((\{.*?\})\);""").find(html)?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            val sources = JSONObject(json).optJSONArray("sources") ?: return@withContext emptyList()
-            val images = sources.optJSONObject(0)?.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).map { i ->
-                val url = images.getString(i)
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(chapter.url)
+        // Obrazky nejsou v markupu (#readerarea je prazdne) - dodava je JS blob
+        // `ts_reader.run({"sources":[{"images":[...]}], ...});` na strance kapitoly.
+        val json = Regex("""ts_reader\.run\((\{.*?\})\);""").find(html)?.groupValues?.get(1)
+            ?: return@withContext emptyList()
+        val sources = JSONObject(json).optJSONArray("sources") ?: return@withContext emptyList()
+        val images = sources.optJSONObject(0)?.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).map { i ->
+            val url = images.getString(i)
+            Page(i, url, url)
+        }
     }
 
     override suspend fun getChapterComments(chapter: SChapter): List<com.haise.jiyu.source.comments.ChapterComment> =

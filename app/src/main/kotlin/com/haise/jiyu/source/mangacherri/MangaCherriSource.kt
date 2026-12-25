@@ -124,21 +124,19 @@ class MangaCherriSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = parseDoc(resolveSourceUrl(base, manga.url))
-            manga.copy(
-                description = doc.selectFirst(".cherri-detail__description")
-                    ?.text()?.trim()?.ifBlank { null },
-                genres = doc.select(".cherri-detail__chips a[href*=/genre/]")
-                    .map { it.text().trim() }.filter { it.isNotBlank() },
-                // Autor je obycejny <p><strong>jmeno</strong></p> za description blokem.
-                author = doc.selectFirst(".cherri-detail__description ~ p strong")
-                    ?.text()?.trim()?.ifBlank { null },
-                // "ROSE LIBRARY . ONGOING" - status je za oddelovacem.
-                status = doc.selectFirst(".cherri-detail__copy .eyebrow")?.text()
-                    ?.substringAfter('·')?.trim()?.lowercase()?.ifBlank { null },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = parseDoc(resolveSourceUrl(base, manga.url))
+        manga.copy(
+            description = doc.selectFirst(".cherri-detail__description")
+                ?.text()?.trim()?.ifBlank { null },
+            genres = doc.select(".cherri-detail__chips a[href*=/genre/]")
+                .map { it.text().trim() }.filter { it.isNotBlank() },
+            // Autor je obycejny <p><strong>jmeno</strong></p> za description blokem.
+            author = doc.selectFirst(".cherri-detail__description ~ p strong")
+                ?.text()?.trim()?.ifBlank { null },
+            // "ROSE LIBRARY . ONGOING" - status je za oddelovacem.
+            status = doc.selectFirst(".cherri-detail__copy .eyebrow")?.text()
+                ?.substringAfter('·')?.trim()?.lowercase()?.ifBlank { null },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -155,12 +153,10 @@ class MangaCherriSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img[data-page]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img[data-page]").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

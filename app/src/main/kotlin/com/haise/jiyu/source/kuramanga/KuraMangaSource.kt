@@ -144,25 +144,23 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            // Vazba na strong tag s presnym textem "Status:"/"Author:" a jeho
-            // primy rodic (ne obecne div:contains, ktere by nasly i predky
-            // vyssi v DOM stromu a vratily text celeho zbytku stranky).
-            val status = doc.select("strong").firstOrNull { it.text().trim() == "Status:" }
-                ?.parent()?.text()?.substringAfter("Status:")?.trim()
-            val author = doc.select("strong").firstOrNull { it.text().trim() == "Author:" }
-                ?.parent()?.text()?.substringAfter("Author:")?.trim()
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        // Vazba na strong tag s presnym textem "Status:"/"Author:" a jeho
+        // primy rodic (ne obecne div:contains, ktere by nasly i predky
+        // vyssi v DOM stromu a vratily text celeho zbytku stranky).
+        val status = doc.select("strong").firstOrNull { it.text().trim() == "Status:" }
+            ?.parent()?.text()?.substringAfter("Status:")?.trim()
+        val author = doc.select("strong").firstOrNull { it.text().trim() == "Author:" }
+            ?.parent()?.text()?.substringAfter("Author:")?.trim()
 
-            manga.copy(
-                title = doc.selectFirst("h1.manga-title")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("div.summary-inner")?.text()?.trim(),
-                genres = doc.select(".genre-list a.genre-chip").map { it.text().trim() },
-                status = status,
-                author = author,
-                contentType = "MANHWA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = doc.selectFirst("h1.manga-title")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("div.summary-inner")?.text()?.trim(),
+            genres = doc.select(".genre-list a.genre-chip").map { it.text().trim() },
+            status = status,
+            author = author,
+            contentType = "MANHWA",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -189,12 +187,10 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("div.reader-width img[src*=/chapters/]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("div.reader-width img[src*=/chapters/]").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

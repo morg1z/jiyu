@@ -160,34 +160,32 @@ class NhentaiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val galleryId = manga.url.substringAfterLast("/")
-            val json = fetch("$apiBase/galleries/$galleryId")
+        val galleryId = manga.url.substringAfterLast("/")
+        val json = fetch("$apiBase/galleries/$galleryId")
 
-            val titleObj = json.optJSONObject("title")
-            val title = titleObj?.optString("english")?.takeIf { it.isNotBlank() }
-                ?: titleObj?.optString("pretty")?.takeIf { it.isNotBlank() }
-                ?: titleObj?.optString("japanese")?.takeIf { it.isNotBlank() }
-                ?: manga.title
-            val cover = json.optJSONObject("cover")?.optString("path")?.takeIf { it.isNotBlank() }
-                ?.let { "$thumbBase/$it" } ?: manga.coverUrl
+        val titleObj = json.optJSONObject("title")
+        val title = titleObj?.optString("english")?.takeIf { it.isNotBlank() }
+            ?: titleObj?.optString("pretty")?.takeIf { it.isNotBlank() }
+            ?: titleObj?.optString("japanese")?.takeIf { it.isNotBlank() }
+            ?: manga.title
+        val cover = json.optJSONObject("cover")?.optString("path")?.takeIf { it.isNotBlank() }
+            ?.let { "$thumbBase/$it" } ?: manga.coverUrl
 
-            val tagsArr = json.optJSONArray("tags") ?: JSONArray()
-            val tagObjs = (0 until tagsArr.length()).map { tagsArr.getJSONObject(it) }
-            val byType  = tagObjs.groupBy { it.optString("type") }
-            val artist  = byType["artist"]?.firstOrNull()?.optString("name")
-            val genres  = byType["tag"]?.map { it.optString("name") }?.filter { it.isNotBlank() } ?: emptyList()
+        val tagsArr = json.optJSONArray("tags") ?: JSONArray()
+        val tagObjs = (0 until tagsArr.length()).map { tagsArr.getJSONObject(it) }
+        val byType  = tagObjs.groupBy { it.optString("type") }
+        val artist  = byType["artist"]?.firstOrNull()?.optString("name")
+        val genres  = byType["tag"]?.map { it.optString("name") }?.filter { it.isNotBlank() } ?: emptyList()
 
-            val desc = buildString {
-                byType["parody"]?.let    { append("Parody: ${it.joinToString { t -> t.optString("name") }}\n") }
-                byType["character"]?.let { append("Characters: ${it.joinToString { t -> t.optString("name") }}\n") }
-                byType["language"]?.let  { append("Language: ${it.joinToString { t -> t.optString("name") }}\n") }
-                byType["category"]?.let  { append("Category: ${it.joinToString { t -> t.optString("name") }}\n") }
-                append("Pages: ${json.optInt("num_pages")}")
-            }.trim()
+        val desc = buildString {
+            byType["parody"]?.let    { append("Parody: ${it.joinToString { t -> t.optString("name") }}\n") }
+            byType["character"]?.let { append("Characters: ${it.joinToString { t -> t.optString("name") }}\n") }
+            byType["language"]?.let  { append("Language: ${it.joinToString { t -> t.optString("name") }}\n") }
+            byType["category"]?.let  { append("Category: ${it.joinToString { t -> t.optString("name") }}\n") }
+            append("Pages: ${json.optInt("num_pages")}")
+        }.trim()
 
-            manga.copy(title = title, coverUrl = cover, description = desc, author = artist, genres = genres.take(15))
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(title = title, coverUrl = cover, description = desc, author = artist, genres = genres.take(15))
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -204,16 +202,14 @@ class NhentaiSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val galleryId = chapter.url.substringAfterLast("/")
-            val json = fetch("$apiBase/galleries/$galleryId")
-            val pages = json.optJSONArray("pages") ?: return@withContext emptyList()
-            (0 until pages.length()).map { i ->
-                val path = pages.getJSONObject(i).optString("path")
-                val url = "$imgBase/$path"
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val galleryId = chapter.url.substringAfterLast("/")
+        val json = fetch("$apiBase/galleries/$galleryId")
+        val pages = json.optJSONArray("pages") ?: return@withContext emptyList()
+        (0 until pages.length()).map { i ->
+            val path = pages.getJSONObject(i).optString("path")
+            val url = "$imgBase/$path"
+            Page(i, url, url)
+        }
     }
 
     private companion object {

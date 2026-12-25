@@ -146,30 +146,28 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
     // ─── Detail mangy ────────────────────────────────────────────────────────
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            val ld = doc.select("script[type=application/ld+json]").firstNotNullOfOrNull { el ->
-                try {
-                    JSONObject(el.data()).takeIf { it.optString("@type") == "ComicSeries" }
-                } catch (e: Exception) { e.rethrowIfControl(); null }
-            } ?: return@withContext manga
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        val ld = doc.select("script[type=application/ld+json]").firstNotNullOfOrNull { el ->
+            try {
+                JSONObject(el.data()).takeIf { it.optString("@type") == "ComicSeries" }
+            } catch (e: Exception) { e.rethrowIfControl(); null }
+        } ?: return@withContext manga
 
-            val genres = ld.optJSONArray("genre")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
-            val authors = ld.optJSONArray("author")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
-            // Stav vydavani ("on-going"/"completed"/...) neni v JSON-LD, jen v barevnem
-            // stitku vedle nazvu - hleda se primo podle textu stitku, ne podle (nestabilni) Tailwind tridy.
-            val status = doc.select("div:matchesOwn((?i)^on-?going$|^completed$|^hiatus$|^dropped$|^cancelled$)")
-                .firstOrNull()?.text()?.trim()
+        val genres = ld.optJSONArray("genre")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
+        val authors = ld.optJSONArray("author")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } }.orEmpty()
+        // Stav vydavani ("on-going"/"completed"/...) neni v JSON-LD, jen v barevnem
+        // stitku vedle nazvu - hleda se primo podle textu stitku, ne podle (nestabilni) Tailwind tridy.
+        val status = doc.select("div:matchesOwn((?i)^on-?going$|^completed$|^hiatus$|^dropped$|^cancelled$)")
+            .firstOrNull()?.text()?.trim()
 
-            manga.copy(
-                title = ld.optString("name").ifBlank { manga.title },
-                description = ld.optString("description").takeIf { it.isNotBlank() },
-                coverUrl = ld.optString("image").takeIf { it.isNotBlank() } ?: manga.coverUrl,
-                genres = genres,
-                author = authors.filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() },
-                status = status,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = ld.optString("name").ifBlank { manga.title },
+            description = ld.optString("description").takeIf { it.isNotBlank() },
+            coverUrl = ld.optString("image").takeIf { it.isNotBlank() } ?: manga.coverUrl,
+            genres = genres,
+            author = authors.filter { it.isNotBlank() }.joinToString(", ").takeIf { it.isNotBlank() },
+            status = status,
+        )
     }
 
     // ─── Kapitoly ────────────────────────────────────────────────────────────
@@ -215,16 +213,14 @@ class ManhwaSusuSource @Inject constructor(private val client: OkHttpClient) : M
     // ─── Stránky kapitoly ────────────────────────────────────────────────────
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url), chapter.url)
-            // Stranky jsou <img data-src="https://s*.manhwature.com/..."> - src je jen
-            // lazy placeholder (/readerarea.svg). Cesta stranek se lisi podle serie
-            // (/chapters/{id}/ vs /images/), proto se filtruje jen host CDN a
-            // vylouci covery (/covers/). Poradi = DOM poradi.
-            doc.select("img[data-src]")
-                .mapNotNull { it.attr("data-src").takeIf { u -> u.contains("manhwature.com") && !u.contains("/covers/") } }
-                .distinct()
-                .mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(chapter.url), chapter.url)
+        // Stranky jsou <img data-src="https://s*.manhwature.com/..."> - src je jen
+        // lazy placeholder (/readerarea.svg). Cesta stranek se lisi podle serie
+        // (/chapters/{id}/ vs /images/), proto se filtruje jen host CDN a
+        // vylouci covery (/covers/). Poradi = DOM poradi.
+        doc.select("img[data-src]")
+            .mapNotNull { it.attr("data-src").takeIf { u -> u.contains("manhwature.com") && !u.contains("/covers/") } }
+            .distinct()
+            .mapIndexed { i, url -> Page(i, url, url) }
     }
 }

@@ -136,20 +136,18 @@ class KenComicsSource(
             .trim()
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            val obj = JSONObject(get("$root/api/v1/manga/${URLEncoder.encode(slug, "UTF-8")}"))
-            manga.copy(
-                title = obj.optString("title").ifBlank { null } ?: manga.title,
-                coverUrl = obj.optString("cover").ifBlank { null } ?: manga.coverUrl,
-                description = obj.optString("description").ifBlank { null }?.let { stripHtml(it) },
-                status = obj.optString("status").ifBlank { null }?.replaceFirstChar { it.uppercase() } ?: manga.status,
-                genres = obj.optJSONArray("genres")?.let { arr ->
-                    (0 until arr.length()).map { arr.getString(it) }.filter { it.isNotBlank() }
-                } ?: manga.genres,
-                rating = obj.optDouble("rate").takeIf { it > 0 } ?: manga.rating,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val slug = slugFromMangaUrl(manga.url)
+        val obj = JSONObject(get("$root/api/v1/manga/${URLEncoder.encode(slug, "UTF-8")}"))
+        manga.copy(
+            title = obj.optString("title").ifBlank { null } ?: manga.title,
+            coverUrl = obj.optString("cover").ifBlank { null } ?: manga.coverUrl,
+            description = obj.optString("description").ifBlank { null }?.let { stripHtml(it) },
+            status = obj.optString("status").ifBlank { null }?.replaceFirstChar { it.uppercase() } ?: manga.status,
+            genres = obj.optJSONArray("genres")?.let { arr ->
+                (0 until arr.length()).map { arr.getString(it) }.filter { it.isNotBlank() }
+            } ?: manga.genres,
+            rating = obj.optDouble("rate").takeIf { it > 0 } ?: manga.rating,
+        )
     }
 
     // ─── kapitoly ────────────────────────────────────────────────────────────

@@ -113,15 +113,13 @@ class MangackSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(
-                title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
-                author = doc.select("a[href*=/authors/]").firstOrNull()?.text()?.trim()?.takeIf { it.isNotBlank() },
-                genres = doc.select("a[href*=/genres/]").map { it.text().trim() }.filter { it.isNotBlank() },
-                status = doc.select("a[href*=/manga-status/]").firstOrNull()?.text()?.trim(),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        manga.copy(
+            title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
+            author = doc.select("a[href*=/authors/]").firstOrNull()?.text()?.trim()?.takeIf { it.isNotBlank() },
+            genres = doc.select("a[href*=/genres/]").map { it.text().trim() }.filter { it.isNotBlank() },
+            status = doc.select("a[href*=/manga-status/]").firstOrNull()?.text()?.trim(),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -135,19 +133,17 @@ class MangackSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url))
-            doc.select(".entry-content img").mapIndexedNotNull { i, img ->
-                // CDN host se meni (imgur -> black-clover.org) - bere se kazdy
-                // obrazek v obsahu kapitoly s http(s) src a priponou obrazku.
-                val url = img.attr("src").trim().let { absoluteMediaUrl(base, it) }
-                    ?: return@mapIndexedNotNull null
-                if (!url.startsWith("http") ||
-                    !url.substringBefore('?').substringAfterLast('.').lowercase()
-                        .let { it in setOf("webp", "jpg", "jpeg", "png", "gif", "avif") }
-                ) return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(chapter.url))
+        doc.select(".entry-content img").mapIndexedNotNull { i, img ->
+            // CDN host se meni (imgur -> black-clover.org) - bere se kazdy
+            // obrazek v obsahu kapitoly s http(s) src a priponou obrazku.
+            val url = img.attr("src").trim().let { absoluteMediaUrl(base, it) }
+                ?: return@mapIndexedNotNull null
+            if (!url.startsWith("http") ||
+                !url.substringBefore('?').substringAfterLast('.').lowercase()
+                    .let { it in setOf("webp", "jpg", "jpeg", "png", "gif", "avif") }
+            ) return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

@@ -49,7 +49,10 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .header("Referer", base)
             .build()
-        return client.newCall(req).execute().use { it.request.url.toString() }
+        return client.newCall(req).execute().use { response ->
+            if (!response.isSuccessful) throw java.io.IOException("HTTP ${response.code} ($url)")
+            response.request.url.toString()
+        }
     }
 
     private fun parseCard(a: Element): SManga? {
@@ -128,18 +131,16 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val fields = doc.select("div.strong").associate { label ->
-                label.text().trim().trimEnd(':') to (label.nextElementSibling()?.text()?.trim().orEmpty())
-            }
-            manga.copy(
-                author = fields["Author"]?.takeIf { it.isNotBlank() },
-                artist = fields["Artist"]?.takeIf { it.isNotBlank() },
-                status = fields["Status"]?.takeIf { it.isNotBlank() },
-                genres = doc.select("div[itemprop=genre] a").map { it.text().trim() }.filter { it.isNotBlank() },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val fields = doc.select("div.strong").associate { label ->
+            label.text().trim().trimEnd(':') to (label.nextElementSibling()?.text()?.trim().orEmpty())
+        }
+        manga.copy(
+            author = fields["Author"]?.takeIf { it.isNotBlank() },
+            artist = fields["Artist"]?.takeIf { it.isNotBlank() },
+            status = fields["Status"]?.takeIf { it.isNotBlank() },
+            genres = doc.select("div[itemprop=genre] a").map { it.text().trim() }.filter { it.isNotBlank() },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -153,20 +154,16 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val lastPageUrl = resolvedUrl("$base${chapter.url}/9999")
-            val lastPage = lastPageUrl.trimEnd('/').substringAfterLast('/').toIntOrNull() ?: return@withContext emptyList()
-            (1..lastPage).map { p ->
-                Page(index = p - 1, url = "$base${chapter.url}/$p")
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val lastPageUrl = resolvedUrl("$base${chapter.url}/9999")
+        val lastPage = lastPageUrl.trimEnd('/').substringAfterLast('/').toIntOrNull() ?: return@withContext emptyList()
+        (1..lastPage).map { p ->
+            Page(index = p - 1, url = "$base${chapter.url}/$p")
+        }
     }
 
     override suspend fun getImageUrl(page: Page): String = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(page.url))
-            doc.selectFirst("img.img-fluid.center-block[src*=/images/gallery/]")?.attr("src")?.let { absoluteMediaUrl(base, it) }
-                ?: page.url
-        } catch (e: Exception) { e.rethrowIfControl(); page.url }
+        val doc = Jsoup.parse(get(page.url))
+        doc.selectFirst("img.img-fluid.center-block[src*=/images/gallery/]")?.attr("src")?.let { absoluteMediaUrl(base, it) }
+            ?: page.url
     }
 }

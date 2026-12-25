@@ -140,29 +140,27 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$apiBase/api/series/${mangaSlug(manga.url)}"))
-            val s = json.optJSONObject("series") ?: return@withContext manga
-            val genresArr = s.optJSONArray("genres")
-            val genres = if (genresArr != null) (0 until genresArr.length()).mapNotNull { i ->
-                genresArr.optJSONObject(i)?.optString("name")?.ifBlank { null }
-            } else emptyList()
-            manga.copy(
-                title = s.optString("title").ifBlank { manga.title },
-                coverUrl = s.optString("cover").ifBlank { manga.coverUrl },
-                description = s.optString("description").ifBlank { null },
-                genres = genres,
-                author = s.optString("author").ifBlank { null },
-                artist = s.optString("artist").ifBlank { null },
-                status = s.optString("status").lowercase().ifBlank { null },
-                contentType = when (s.optString("type").uppercase()) {
-                    "MANHWA" -> "MANHWA"
-                    "MANHUA" -> "MANHUA"
-                    "NOVEL" -> "NOVEL"
-                    else -> "MANGA"
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val json = JSONObject(get("$apiBase/api/series/${mangaSlug(manga.url)}"))
+        val s = json.optJSONObject("series") ?: return@withContext manga
+        val genresArr = s.optJSONArray("genres")
+        val genres = if (genresArr != null) (0 until genresArr.length()).mapNotNull { i ->
+            genresArr.optJSONObject(i)?.optString("name")?.ifBlank { null }
+        } else emptyList()
+        manga.copy(
+            title = s.optString("title").ifBlank { manga.title },
+            coverUrl = s.optString("cover").ifBlank { manga.coverUrl },
+            description = s.optString("description").ifBlank { null },
+            genres = genres,
+            author = s.optString("author").ifBlank { null },
+            artist = s.optString("artist").ifBlank { null },
+            status = s.optString("status").lowercase().ifBlank { null },
+            contentType = when (s.optString("type").uppercase()) {
+                "MANHWA" -> "MANHWA"
+                "MANHUA" -> "MANHUA"
+                "NOVEL" -> "NOVEL"
+                else -> "MANGA"
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -186,18 +184,16 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val (slug, num) = chapterApiSlug(chapter.mangaUrl, chapter.url)
-            if (slug.isBlank() || num.isBlank()) return@withContext emptyList()
-            val json = JSONObject(get("$apiBase/api/series/$slug/chapters/$num"))
-            val ch = json.optJSONObject("data")?.optJSONObject("chapter") ?: return@withContext emptyList()
-            val pages = ch.optJSONArray("pages") ?: return@withContext emptyList()
-            (0 until pages.length()).mapNotNull { i ->
-                val p = pages.getJSONObject(i)
-                val url = p.optString("url").ifBlank { return@mapNotNull null }
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val (slug, num) = chapterApiSlug(chapter.mangaUrl, chapter.url)
+        if (slug.isBlank() || num.isBlank()) return@withContext emptyList()
+        val json = JSONObject(get("$apiBase/api/series/$slug/chapters/$num"))
+        val ch = json.optJSONObject("data")?.optJSONObject("chapter") ?: return@withContext emptyList()
+        val pages = ch.optJSONArray("pages") ?: return@withContext emptyList()
+        (0 until pages.length()).mapNotNull { i ->
+            val p = pages.getJSONObject(i)
+            val url = p.optString("url").ifBlank { return@mapNotNull null }
+            Page(i, url, url)
+        }
     }
 
     private fun parseIsoDate(raw: String): Long {

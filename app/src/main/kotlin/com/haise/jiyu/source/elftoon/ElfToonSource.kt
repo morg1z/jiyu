@@ -126,29 +126,27 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get("$base${mangaUrlPath(manga.url)}")
-            val doc = Jsoup.parse(html, base)
-            val genres = doc.select("a[href^=/genres/]").mapNotNull {
-                it.text().trim().ifBlank { null }
-            }.distinct()
-            // Status/typ jsou renderovane v specifickych chipech (overeno zive):
-            // status text bezprostredne za </svg> uvnitr spanu, typ v data-kind chipu.
-            val status = STATUS_REGEX.find(html)?.groupValues?.get(1)?.lowercase()
-            manga.copy(
-                title = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()?.ifBlank { null } ?: manga.title,
-                coverUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")?.ifBlank { null } ?: manga.coverUrl,
-                description = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()?.ifBlank { null },
-                genres = genres,
-                status = status,
-                contentType = when (TYPE_REGEX.find(html)?.groupValues?.get(1)?.trim()?.uppercase()) {
-                    "MANHWA" -> "MANHWA"
-                    "MANHUA" -> "MANHUA"
-                    "NOVEL" -> "NOVEL"
-                    else -> manga.contentType
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val html = get("$base${mangaUrlPath(manga.url)}")
+        val doc = Jsoup.parse(html, base)
+        val genres = doc.select("a[href^=/genres/]").mapNotNull {
+            it.text().trim().ifBlank { null }
+        }.distinct()
+        // Status/typ jsou renderovane v specifickych chipech (overeno zive):
+        // status text bezprostredne za </svg> uvnitr spanu, typ v data-kind chipu.
+        val status = STATUS_REGEX.find(html)?.groupValues?.get(1)?.lowercase()
+        manga.copy(
+            title = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()?.ifBlank { null } ?: manga.title,
+            coverUrl = doc.selectFirst("meta[property=og:image]")?.attr("content")?.ifBlank { null } ?: manga.coverUrl,
+            description = doc.selectFirst("meta[property=og:description]")?.attr("content")?.trim()?.ifBlank { null },
+            genres = genres,
+            status = status,
+            contentType = when (TYPE_REGEX.find(html)?.groupValues?.get(1)?.trim()?.uppercase()) {
+                "MANHWA" -> "MANHWA"
+                "MANHUA" -> "MANHUA"
+                "NOVEL" -> "NOVEL"
+                else -> manga.contentType
+            },
+        )
     }
 
     private fun mangaUrlPath(mangaUrl: String): String =
@@ -179,21 +177,19 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     // ── Stranky (SSR img + RSC payload) ──────────────────────────────────────
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(if (chapter.url.startsWith("http")) chapter.url else "$base${chapter.url}")
-            // Vsechny /uploads/series/...p{NNNN}-hash.webp cesty - v HTML jsou jak
-            // v prvnich <img src>, tak zbyvajici v RSC payloadu (self.__next_f).
-            // Regex celesi oboje; razeni podle cisla stranky, deduplikace.
-            PAGE_URL_REGEX.findAll(html)
-                .map { it.groupValues[1] to (it.groupValues[2].toIntOrNull() ?: 0) }
-                .distinctBy { it.first }
-                .sortedBy { it.second }
-                .toList()
-                .mapIndexed { index, pair ->
-                    val abs = if (pair.first.startsWith("http")) pair.first else "$mediaBase${pair.first}"
-                    Page(index, abs, abs)
-                }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(if (chapter.url.startsWith("http")) chapter.url else "$base${chapter.url}")
+        // Vsechny /uploads/series/...p{NNNN}-hash.webp cesty - v HTML jsou jak
+        // v prvnich <img src>, tak zbyvajici v RSC payloadu (self.__next_f).
+        // Regex celesi oboje; razeni podle cisla stranky, deduplikace.
+        PAGE_URL_REGEX.findAll(html)
+            .map { it.groupValues[1] to (it.groupValues[2].toIntOrNull() ?: 0) }
+            .distinctBy { it.first }
+            .sortedBy { it.second }
+            .toList()
+            .mapIndexed { index, pair ->
+                val abs = if (pair.first.startsWith("http")) pair.first else "$mediaBase${pair.first}"
+                Page(index, abs, abs)
+            }
     }
 
     companion object {

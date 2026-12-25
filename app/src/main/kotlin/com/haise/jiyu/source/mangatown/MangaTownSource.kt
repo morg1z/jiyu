@@ -126,21 +126,19 @@ class MangaTownSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusText = doc.selectFirst("li:contains(Status(s))")?.ownText()?.trim()
-            manga.copy(
-                title = doc.selectFirst("h1.title-top")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("p#hide")?.text()?.trim(),
-                author = doc.selectFirst("li:contains(Author(s)) a")?.text()?.trim(),
-                genres = doc.select("li:contains(Genre(s)) a").map { it.text() },
-                status = when {
-                    statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
-                    statusText.equals("Completed", ignoreCase = true) -> "Completed"
-                    else -> statusText
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusText = doc.selectFirst("li:contains(Status(s))")?.ownText()?.trim()
+        manga.copy(
+            title = doc.selectFirst("h1.title-top")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("p#hide")?.text()?.trim(),
+            author = doc.selectFirst("li:contains(Author(s)) a")?.text()?.trim(),
+            genres = doc.select("li:contains(Genre(s)) a").map { it.text() },
+            status = when {
+                statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
+                statusText.equals("Completed", ignoreCase = true) -> "Completed"
+                else -> statusText
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -157,21 +155,19 @@ class MangaTownSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val firstHtml = get(resolveSourceUrl(base, chapter.url))
-            val firstImg = Jsoup.parse(firstHtml).selectFirst("img#image")?.attr("src")?.let { normalizeImgUrl(it) }
-                ?: return@withContext emptyList()
-            val totalPages = Regex("""total_pages\s*=\s*(\d+)""").find(firstHtml)?.groupValues?.get(1)?.toIntOrNull() ?: 1
-            // totalPages znám předem - HTML každé reader stránky dotáhneme souběžně
-            // (30 stran = 30 RTT -> ~8 RTT, v pořadí se zachovává přes rozsah).
-            val rest = fetchPagesParallel(2, totalPages) { p ->
-                Jsoup.parse(get("$base${chapter.url}$p.html"))
-                    .selectFirst("img#image")?.attr("src")?.let { normalizeImgUrl(it) }
-                    ?.let { img -> listOf(Page(p - 1, img, img)) }
-                    .orEmpty()
-            }
-            listOf(Page(0, firstImg, firstImg)) + rest
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val firstHtml = get(resolveSourceUrl(base, chapter.url))
+        val firstImg = Jsoup.parse(firstHtml).selectFirst("img#image")?.attr("src")?.let { normalizeImgUrl(it) }
+            ?: return@withContext emptyList()
+        val totalPages = Regex("""total_pages\s*=\s*(\d+)""").find(firstHtml)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+        // totalPages znám předem - HTML každé reader stránky dotáhneme souběžně
+        // (30 stran = 30 RTT -> ~8 RTT, v pořadí se zachovává přes rozsah).
+        val rest = fetchPagesParallel(2, totalPages) { p ->
+            Jsoup.parse(get("$base${chapter.url}$p.html"))
+                .selectFirst("img#image")?.attr("src")?.let { normalizeImgUrl(it) }
+                ?.let { img -> listOf(Page(p - 1, img, img)) }
+                .orEmpty()
+        }
+        listOf(Page(0, firstImg, firstImg)) + rest
     }
 
     private fun normalizeImgUrl(url: String): String = if (url.startsWith("//")) "https:$url" else url

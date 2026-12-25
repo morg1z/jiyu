@@ -176,13 +176,11 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         if (!manga.coverUrl.isNullOrBlank()) return@withContext manga
         // manga.url je label-filtrovany feed - prvni polozka nese thumbnail.
-        try {
-            val thumb = JSONObject(get("${manga.url}&max-results=1"))
-                .optJSONObject("feed")?.optJSONArray("entry")?.optJSONObject(0)
-                ?.optJSONObject("media\$thumbnail")?.optString("url")
-                ?.takeIf { it.isNotBlank() }?.let(::upgradeThumbnail)
-            if (thumb != null) manga.copy(coverUrl = thumb) else manga
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val thumb = JSONObject(get("${manga.url}&max-results=1"))
+            .optJSONObject("feed")?.optJSONArray("entry")?.optJSONObject(0)
+            ?.optJSONObject("media\$thumbnail")?.optString("url")
+            ?.takeIf { it.isNotBlank() }?.let(::upgradeThumbnail)
+        if (thumb != null) manga.copy(coverUrl = thumb) else manga
     }
 
     private fun selfLink(entry: JSONObject): String? {
@@ -233,11 +231,9 @@ class SkythewoodSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val entry = JSONObject(get(chapter.url)).optJSONObject("entry") ?: return@withContext emptyList()
-            val html = entry.optJSONObject("content")?.optString("\$t").orEmpty()
-            val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val entry = JSONObject(get(chapter.url)).optJSONObject("entry") ?: return@withContext emptyList()
+        val html = entry.optJSONObject("content")?.optString("\$t").orEmpty()
+        val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

@@ -171,18 +171,16 @@ class WoopReadSource @Inject constructor(private val client: OkHttpClient) : Man
             ?.nextElementSibling()?.text()?.trim()
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            val genresSibling = doc.select("span").firstOrNull { it.text().trim() == "Genres:" }?.nextElementSibling()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() },
-                author = labelValue(doc, "Author"),
-                status = labelValue(doc, "Status"),
-                genres = genresSibling?.select("a")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: emptyList(),
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = get(manga.url)
+        val genresSibling = doc.select("span").firstOrNull { it.text().trim() == "Genres:" }?.nextElementSibling()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() },
+            author = labelValue(doc, "Author"),
+            status = labelValue(doc, "Status"),
+            genres = genresSibling?.select("a")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: emptyList(),
+            contentType = "NOVEL",
+        )
     }
 
     // Web v 2026-12 pridal mezi "slug" a "publishDate" pole "groupId"/"groupNumber"

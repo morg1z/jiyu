@@ -274,16 +274,14 @@ class WpRestNovelSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = categorySlug(resolveUrl(manga.url))
-            val arr = JSONArray(getJson("$api/categories?slug=${URLEncoder.encode(slug, "UTF-8")}"))
-            val c = arr.optJSONObject(0) ?: return@withContext manga
-            manga.copy(
-                title = Jsoup.parse(c.optString("name")).text().trim().ifBlank { manga.title },
-                description = Jsoup.parse(c.optString("description")).text().trim().ifBlank { manga.description },
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val slug = categorySlug(resolveUrl(manga.url))
+        val arr = JSONArray(getJson("$api/categories?slug=${URLEncoder.encode(slug, "UTF-8")}"))
+        val c = arr.optJSONObject(0) ?: return@withContext manga
+        manga.copy(
+            title = Jsoup.parse(c.optString("name")).text().trim().ifBlank { manga.title },
+            description = Jsoup.parse(c.optString("description")).text().trim().ifBlank { manga.description },
+            contentType = "NOVEL",
+        )
     }
 
     private fun resolveUrl(url: String): String =
@@ -327,16 +325,14 @@ class WpRestNovelSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            // chapter.url je permalink příspěvku - post najdeme přes ?slug=.
-            val slug = chapter.url.trimEnd('/').substringAfterLast('/')
-            val arr = JSONArray(getJson("$api/posts?slug=${URLEncoder.encode(slug, "UTF-8")}&_fields=content"))
-            val html = arr.optJSONObject(0)?.optJSONObject("content")?.optString("rendered") ?: ""
-            if (html.isBlank()) return@withContext emptyList()
-            val doc = Jsoup.parse(html)
-            doc.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form, .sharedaddy").remove()
-            val text = doc.body()?.novelText() ?: doc.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // chapter.url je permalink příspěvku - post najdeme přes ?slug=.
+        val slug = chapter.url.trimEnd('/').substringAfterLast('/')
+        val arr = JSONArray(getJson("$api/posts?slug=${URLEncoder.encode(slug, "UTF-8")}&_fields=content"))
+        val html = arr.optJSONObject(0)?.optJSONObject("content")?.optString("rendered") ?: ""
+        if (html.isBlank()) return@withContext emptyList()
+        val doc = Jsoup.parse(html)
+        doc.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form, .sharedaddy").remove()
+        val text = doc.body()?.novelText() ?: doc.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

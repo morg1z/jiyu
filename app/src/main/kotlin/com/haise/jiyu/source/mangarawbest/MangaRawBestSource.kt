@@ -96,10 +96,8 @@ class MangaRawBestSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -113,13 +111,11 @@ class MangaRawBestSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.chapter-image").mapIndexedNotNull { i, img ->
-                val url = img.attr("data-original").ifBlank { img.attr("src") }.let { absoluteMediaUrl(base, it) }
-                    ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.chapter-image").mapIndexedNotNull { i, img ->
+            val url = img.attr("data-original").ifBlank { img.attr("src") }.let { absoluteMediaUrl(base, it) }
+                ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

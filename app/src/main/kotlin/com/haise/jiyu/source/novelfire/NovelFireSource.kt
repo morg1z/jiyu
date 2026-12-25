@@ -173,19 +173,17 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val description = doc.select("div.summary div.content p").joinToString("\n\n") { it.text().trim() }
-                .ifBlank { null }
-            manga.copy(
-                title = doc.selectFirst("h1.novel-title")?.text()?.trim() ?: manga.title,
-                author = doc.selectFirst("div.author span[itemprop=author]")?.text()?.trim(),
-                genres = doc.select("div.categories a.property-item").map { it.text().trim() },
-                description = description,
-                status = doc.selectFirst("strong.ongoing, strong.completed, strong.hiatus")?.text()?.trim(),
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val description = doc.select("div.summary div.content p").joinToString("\n\n") { it.text().trim() }
+            .ifBlank { null }
+        manga.copy(
+            title = doc.selectFirst("h1.novel-title")?.text()?.trim() ?: manga.title,
+            author = doc.selectFirst("div.author span[itemprop=author]")?.text()?.trim(),
+            genres = doc.select("div.categories a.property-item").map { it.text().trim() },
+            description = description,
+            status = doc.selectFirst("strong.ongoing, strong.completed, strong.hiatus")?.text()?.trim(),
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -237,24 +235,30 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val url = resolveSourceUrl(base, chapter.url)
-            var text = try {
-                Jsoup.parse(get(url)).selectFirst("div#content")?.let { c ->
-                    c.novelText().ifBlank { c.text().trim() }
-                }.orEmpty()
-            } catch (e: Exception) { e.rethrowIfControl(); "" }
-            if (text.isBlank()) {
-                // Stejny CF fallback jako getChapterList - challenge stranka se
-                // sparsuje, ale #content v ni neni, takze vysledek je prazdny.
-                text = try {
-                    Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID))
-                        .selectFirst("div#content")?.let { c ->
-                            c.novelText().ifBlank { c.text().trim() }
-                        }.orEmpty()
-                } catch (e: Exception) { e.rethrowIfControl(); "" }
+        val url = resolveSourceUrl(base, chapter.url)
+        var firstError: Exception? = null
+        var text = try {
+            Jsoup.parse(get(url)).selectFirst("div#content")?.let { c ->
+                c.novelText().ifBlank { c.text().trim() }
+            }.orEmpty()
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            firstError = e
+            ""
+        }
+        if (text.isBlank()) {
+            // Stejny CF fallback jako getChapterList - challenge stranka se
+            // sparsuje, ale #content v ni neni, takze vysledek je prazdny.
+            text = try {
+                Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID))
+                    .selectFirst("div#content")?.let { c ->
+                        c.novelText().ifBlank { c.text().trim() }
+                    }.orEmpty()
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                throw firstError ?: e
             }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

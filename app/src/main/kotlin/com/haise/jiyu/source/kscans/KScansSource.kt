@@ -117,22 +117,20 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            val description = doc.selectFirst("div.nd-description")?.let { htmlToText(it) }?.ifBlank { null }
-            val author = doc.selectFirst("div.nd-author")?.text()?.trim()?.removePrefix("By ")?.ifBlank { null }
-            val pills = doc.selectFirst("div.nd-pills")
-            val genres = pills?.select("span.category-tag")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: manga.genres
-            val status = pills?.selectFirst("span.novel-status-badge")?.text()?.trim()?.lowercase() ?: manga.status
-            manga.copy(
-                title = doc.selectFirst("h1.nd-title")?.text()?.trim() ?: manga.title,
-                description = description,
-                author = author,
-                genres = genres,
-                status = status,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        val description = doc.selectFirst("div.nd-description")?.let { htmlToText(it) }?.ifBlank { null }
+        val author = doc.selectFirst("div.nd-author")?.text()?.trim()?.removePrefix("By ")?.ifBlank { null }
+        val pills = doc.selectFirst("div.nd-pills")
+        val genres = pills?.select("span.category-tag")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: manga.genres
+        val status = pills?.selectFirst("span.novel-status-badge")?.text()?.trim()?.lowercase() ?: manga.status
+        manga.copy(
+            title = doc.selectFirst("h1.nd-title")?.text()?.trim() ?: manga.title,
+            description = description,
+            author = author,
+            genres = genres,
+            status = status,
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -163,12 +161,10 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url), chapter.url)
-            val contentEl = doc.selectFirst("div.chapter-text") ?: return@withContext emptyList()
-            contentEl.select("p.chapter-title").remove()
-            val text = htmlToText(contentEl)
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(chapter.url), chapter.url)
+        val contentEl = doc.selectFirst("div.chapter-text") ?: return@withContext emptyList()
+        contentEl.select("p.chapter-title").remove()
+        val text = htmlToText(contentEl)
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

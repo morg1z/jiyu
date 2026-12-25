@@ -142,17 +142,15 @@ class IFreedomSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst(".opisanie, .description, .summary-content, meta[property='og:description']")
-                    ?.let { if (it.tagName() == "meta") it.attr("content") else it.text().trim() },
-                genres = doc.select(".genreslist a, .data-value a[href*='genre[]='], a[href*='genre[]=']")
-                    .map { it.text().trim() }.filter { it.isNotBlank() }.distinct(),
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst(".opisanie, .description, .summary-content, meta[property='og:description']")
+                ?.let { if (it.tagName() == "meta") it.attr("content") else it.text().trim() },
+            genres = doc.select(".genreslist a, .data-value a[href*='genre[]='], a[href*='genre[]=']")
+                .map { it.text().trim() }.filter { it.isNotBlank() }.distinct(),
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -178,12 +176,10 @@ class IFreedomSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
-            val content = doc.selectFirst(contentSelector) ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form").remove()
-            val text = content.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
+        val content = doc.selectFirst(contentSelector) ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form").remove()
+        val text = content.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

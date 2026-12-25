@@ -90,17 +90,15 @@ class OrionScansSource @Inject constructor(private val client: OkHttpClient) : M
             ?.nextElementSibling()?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                title = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()?.ifBlank { null }
-                    ?: manga.title,
-                author = statValue(doc, "Author"),
-                artist = statValue(doc, "Artist"),
-                status = statValue(doc, "Status")?.lowercase(),
-                contentType = normalizeContentType(statValue(doc, "Type") ?: manga.contentType),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            title = doc.selectFirst("meta[property=og:title]")?.attr("content")?.trim()?.ifBlank { null }
+                ?: manga.title,
+            author = statValue(doc, "Author"),
+            artist = statValue(doc, "Artist"),
+            status = statValue(doc, "Status")?.lowercase(),
+            contentType = normalizeContentType(statValue(doc, "Type") ?: manga.contentType),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -114,12 +112,10 @@ class OrionScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img[alt*=Page]").mapIndexedNotNull { i, img ->
-                val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
-                Page(i, src, src)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img[alt*=Page]").mapIndexedNotNull { i, img ->
+            val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
+            Page(i, src, src)
+        }
     }
 }

@@ -104,22 +104,20 @@ class ReadNovelFullSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            manga.copy(
-                title = doc.selectFirst("h3.title")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst(".desc-text")?.text()?.trim()
-                    ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
-                author = doc.selectFirst(".info-meta a[href^='/authors/'], .info-meta a[href*='/authors/']")
-                    ?.text()?.trim(),
-                status = doc.selectFirst(".info-meta a[href*='novel-list']")?.text()?.trim(),
-                genres = doc.select(".info-meta a[href^='/genres/'], .info-meta a[href*='/genres/']")
-                    .map { it.text().trim() }.filter { it.isNotBlank() }.distinct(),
-                coverUrl = doc.selectFirst(".book img, .books img")?.lazySrc()
-                    ?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        manga.copy(
+            title = doc.selectFirst("h3.title")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst(".desc-text")?.text()?.trim()
+                ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
+            author = doc.selectFirst(".info-meta a[href^='/authors/'], .info-meta a[href*='/authors/']")
+                ?.text()?.trim(),
+            status = doc.selectFirst(".info-meta a[href*='novel-list']")?.text()?.trim(),
+            genres = doc.select(".info-meta a[href^='/genres/'], .info-meta a[href*='/genres/']")
+                .map { it.text().trim() }.filter { it.isNotBlank() }.distinct(),
+            coverUrl = doc.selectFirst(".book img, .books img")?.lazySrc()
+                ?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -142,12 +140,10 @@ class ReadNovelFullSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
-            val content = doc.selectFirst("#chr-content") ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .adsbygoogle").remove()
-            val text = content.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
+        val content = doc.selectFirst("#chr-content") ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .adsbygoogle").remove()
+        val text = content.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

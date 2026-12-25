@@ -200,29 +200,27 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
         selectFirst(".page__list > li:has(> div:contains($label)) > a")?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val publisher = doc.pageListValue("Publisher")
-            val description = buildString {
-                if (publisher != null) append(publisher)
-                appendLine()
-                append(doc.selectFirst("div.page__text")?.text().orEmpty())
-            }.trim()
-            val releaseType = doc.selectFirst(".page__list > li:has(> div:contains(Release type))")?.ownText()?.trim()
-            manga.copy(
-                title = doc.selectFirst("header.page__header h1")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("div.page__poster img")?.attr("src")?.ifBlank { null }?.let(::absoluteUrl) ?: manga.coverUrl,
-                description = description.ifBlank { null },
-                author = doc.pageListValue("Writer"),
-                artist = doc.pageListValue("Artist"),
-                genres = doc.select("div.page__tags a").map { it.text().trim() },
-                status = when (releaseType) {
-                    "Ongoing" -> "ONGOING"
-                    "Completed" -> "COMPLETED"
-                    else -> null
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val publisher = doc.pageListValue("Publisher")
+        val description = buildString {
+            if (publisher != null) append(publisher)
+            appendLine()
+            append(doc.selectFirst("div.page__text")?.text().orEmpty())
+        }.trim()
+        val releaseType = doc.selectFirst(".page__list > li:has(> div:contains(Release type))")?.ownText()?.trim()
+        manga.copy(
+            title = doc.selectFirst("header.page__header h1")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst("div.page__poster img")?.attr("src")?.ifBlank { null }?.let(::absoluteUrl) ?: manga.coverUrl,
+            description = description.ifBlank { null },
+            author = doc.pageListValue("Writer"),
+            artist = doc.pageListValue("Artist"),
+            genres = doc.select("div.page__tags a").map { it.text().trim() },
+            status = when (releaseType) {
+                "Ongoing" -> "ONGOING"
+                "Completed" -> "COMPLETED"
+                else -> null
+            },
+        )
     }
 
     // Seznam kapitol neni v HTML, ale v JSON bloku vlozenem primo do stranky - viz dokumentace
@@ -257,26 +255,23 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val parts = chapter.url.split("/", limit = 3)
-            // Srozumitelna chyba (zachycena catch blokem nize stejne jako kazda jina) misto
-            // neprehledne IndexOutOfBoundsException, kdyby chapter.url nekdy nesedelo na
-            // ocekavany tvar "comicId/chapterId/xhash".
-            if (parts.size < 3) throw java.io.IOException("Neplatné BatCave chapter.url (chybí comicId/chapterId/xhash): \"${chapter.url}\"")
-            val (comicId, chapterId, xhash) = Triple(parts[0], parts[1], parts[2])
-            val body = JSONObject().apply {
-                put("news_id", comicId)
-                put("chapter_id", chapterId)
-                // Bez tohohle API vraci chybu (viz komentar u getChapterList) - drive se
-                // xhash z chapter.url naparsoval, ale do requestu se nikdy neposlal
-                // (nahlaseny bug).
-                put("xhash", xhash)
-            }
-            val response = postJson("$base/engine/ajax/controller.php?mod=api&action=reader/getChapterData", body)
-            val images = JSONObject(response).optJSONObject("data")?.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).map { i ->
-                Page(index = i, url = absoluteUrl(images.getString(i).trim()))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val parts = chapter.url.split("/", limit = 3)
+        // Srozumitelna chyba misto neprehledne IndexOutOfBoundsException, kdyby
+        // chapter.url nekdy nesedelo na ocekavany tvar "comicId/chapterId/xhash".
+        if (parts.size < 3) throw java.io.IOException("Neplatné BatCave chapter.url (chybí comicId/chapterId/xhash): \"${chapter.url}\"")
+        val (comicId, chapterId, xhash) = Triple(parts[0], parts[1], parts[2])
+        val body = JSONObject().apply {
+            put("news_id", comicId)
+            put("chapter_id", chapterId)
+            // Bez tohohle API vraci chybu (viz komentar u getChapterList) - drive se
+            // xhash z chapter.url naparsoval, ale do requestu se nikdy neposlal
+            // (nahlaseny bug).
+            put("xhash", xhash)
+        }
+        val response = postJson("$base/engine/ajax/controller.php?mod=api&action=reader/getChapterData", body)
+        val images = JSONObject(response).optJSONObject("data")?.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).map { i ->
+            Page(index = i, url = absoluteUrl(images.getString(i).trim()))
+        }
     }
 }

@@ -145,15 +145,13 @@ class EAHentaiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val artist = labelledLinks(doc, "Artist").joinToString(", ").ifBlank { null }
-            val genres = labelledLinks(doc, "Tags")
-            val descSpan = doc.select("span").firstOrNull { it.ownText().trim() == "Description" }
-            val description = descSpan?.nextElementSibling()?.selectFirst("p")?.text()?.trim()?.ifBlank { null }
-            manga.copy(title = title, artist = artist, genres = genres, description = description)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val artist = labelledLinks(doc, "Artist").joinToString(", ").ifBlank { null }
+        val genres = labelledLinks(doc, "Tags")
+        val descSpan = doc.select("span").firstOrNull { it.ownText().trim() == "Description" }
+        val description = descSpan?.nextElementSibling()?.selectFirst("p")?.text()?.trim()?.ifBlank { null }
+        manga.copy(title = title, artist = artist, genres = genres, description = description)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -173,38 +171,36 @@ class EAHentaiSource @Inject constructor(
     private val thumbIndexRegex = Regex("""/thumbnail/image(\d+)t\.(?:webp|jpe?g|png)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = fetchHtml(chapter.url)
-            val directMatches = pageImageRegex.findAll(html)
-                .map { Triple(it.groupValues[1], it.groupValues[2].toInt(), it.groupValues[3]) }
-                .distinctBy { it.second }
-                .sortedBy { it.second }
-                .toList()
-            if (directMatches.isEmpty()) return@withContext emptyList()
+        val html = fetchHtml(chapter.url)
+        val directMatches = pageImageRegex.findAll(html)
+            .map { Triple(it.groupValues[1], it.groupValues[2].toInt(), it.groupValues[3]) }
+            .distinctBy { it.second }
+            .sortedBy { it.second }
+            .toList()
+        if (directMatches.isEmpty()) return@withContext emptyList()
 
-            val (prefix, _, ext) = directMatches.first()
-            // Reader stránka /a/{id}/1 nově přednačítá jen úzké okno prvních ~4 obrázků;
-            // celkový počet stránek galerie zjistíme z detailu (/a/{id}) přes thumbnail indexy.
-            val galleryMax = runCatching {
-                val galleryHtml = fetchHtml(chapter.mangaUrl)
-                thumbIndexRegex.findAll(galleryHtml)
-                    .mapNotNull { it.groupValues[1].toIntOrNull() }
-                    .maxOrNull() ?: 0
-            }.getOrDefault(0)
+        val (prefix, _, ext) = directMatches.first()
+        // Reader stránka /a/{id}/1 nově přednačítá jen úzké okno prvních ~4 obrázků;
+        // celkový počet stránek galerie zjistíme z detailu (/a/{id}) přes thumbnail indexy.
+        val galleryMax = runCatching {
+            val galleryHtml = fetchHtml(chapter.mangaUrl)
+            thumbIndexRegex.findAll(galleryHtml)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }
+                .maxOrNull() ?: 0
+        }.getOrDefault(0)
 
-            val maxDirect = directMatches.maxOf { it.second }
-            val total = maxOf(maxDirect, galleryMax)
-            if (total > directMatches.size && directMatches.first().second == 1) {
-                (1..total).mapIndexed { i, n ->
-                    val url = "https://$prefix/image$n.$ext"
-                    Page(index = i, url = url, imageUrl = url)
-                }
-            } else {
-                directMatches.mapIndexed { i, (p, n, e) ->
-                    val url = "https://$p/image$n.$e"
-                    Page(index = i, url = url, imageUrl = url)
-                }
+        val maxDirect = directMatches.maxOf { it.second }
+        val total = maxOf(maxDirect, galleryMax)
+        if (total > directMatches.size && directMatches.first().second == 1) {
+            (1..total).mapIndexed { i, n ->
+                val url = "https://$prefix/image$n.$ext"
+                Page(index = i, url = url, imageUrl = url)
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        } else {
+            directMatches.mapIndexed { i, (p, n, e) ->
+                val url = "https://$p/image$n.$e"
+                Page(index = i, url = url, imageUrl = url)
+            }
+        }
     }
 }

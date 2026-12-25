@@ -171,35 +171,33 @@ class ArabToonsSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            if (slug.isBlank()) return@withContext manga
-            val data = JSONObject(get("$root/api/manga/${URLEncoder.encode(slug, "UTF-8")}")).optJSONObject("data")
-            val d = data?.optJSONObject("mangaDetails") ?: return@withContext manga
-            val genres = d.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null }
-                }
-            }.orEmpty()
-            val alt = d.optString("alternativeTitle").trim()
-                .takeIf { it.isNotBlank() }
-                ?.split(Regex("""[,;/\n]+"""))
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                .orEmpty()
-            manga.copy(
-                title = d.optString("title").trim().ifBlank { null } ?: manga.title,
-                coverUrl = coverUrl(d.optString("cover")) ?: manga.coverUrl,
-                description = d.optString("description").trim().ifBlank { null } ?: manga.description,
-                author = d.optString("author").trim().ifBlank { null } ?: manga.author,
-                artist = d.optString("artist").trim().ifBlank { null } ?: manga.artist,
-                status = mapStatus(d.optInt("status", -1)) ?: manga.status,
-                contentType = mapType(d.optInt("type", -1)),
-                genres = genres.ifEmpty { manga.genres },
-                year = d.optInt("releaseYear", 0).takeIf { it > 0 } ?: manga.year,
-                alternateTitles = alt.ifEmpty { manga.alternateTitles },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val slug = slugFromMangaUrl(manga.url)
+        if (slug.isBlank()) return@withContext manga
+        val data = JSONObject(get("$root/api/manga/${URLEncoder.encode(slug, "UTF-8")}")).optJSONObject("data")
+        val d = data?.optJSONObject("mangaDetails") ?: return@withContext manga
+        val genres = d.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null }
+            }
+        }.orEmpty()
+        val alt = d.optString("alternativeTitle").trim()
+            .takeIf { it.isNotBlank() }
+            ?.split(Regex("""[,;/\n]+"""))
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        manga.copy(
+            title = d.optString("title").trim().ifBlank { null } ?: manga.title,
+            coverUrl = coverUrl(d.optString("cover")) ?: manga.coverUrl,
+            description = d.optString("description").trim().ifBlank { null } ?: manga.description,
+            author = d.optString("author").trim().ifBlank { null } ?: manga.author,
+            artist = d.optString("artist").trim().ifBlank { null } ?: manga.artist,
+            status = mapStatus(d.optInt("status", -1)) ?: manga.status,
+            contentType = mapType(d.optInt("type", -1)),
+            genres = genres.ifEmpty { manga.genres },
+            year = d.optInt("releaseYear", 0).takeIf { it > 0 } ?: manga.year,
+            alternateTitles = alt.ifEmpty { manga.alternateTitles },
+        )
     }
 
     private fun parseChaptersArray(arr: JSONArray, mangaUrl: String, slug: String): List<SChapter> =

@@ -108,16 +108,14 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val tags = doc.select("div.tag-list span.tag").map { it.text().trim() }.filter { it.isNotBlank() }
-            manga.copy(
-                title = doc.selectFirst("h1.comics-detail__title")?.text()?.trim() ?: manga.title,
-                author = doc.selectFirst("h2.comics-detail__author")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                status = tags.firstOrNull(),
-                genres = tags.drop(1),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val tags = doc.select("div.tag-list span.tag").map { it.text().trim() }.filter { it.isNotBlank() }
+        manga.copy(
+            title = doc.selectFirst("h1.comics-detail__title")?.text()?.trim() ?: manga.title,
+            author = doc.selectFirst("h2.comics-detail__author")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            status = tags.firstOrNull(),
+            genres = tags.drop(1),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -140,12 +138,10 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img[src*=bzcdn.net]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img[src*=bzcdn.net]").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

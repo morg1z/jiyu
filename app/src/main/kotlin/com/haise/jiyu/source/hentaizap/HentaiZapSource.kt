@@ -112,19 +112,17 @@ class HentaiZapSource @Inject constructor(
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            // Scopovano na div.hz-gallery-metadata - stranka ma i postranni "popular right now"
-            // widget se stejnymi "a[href^=/tag/]" odkazy na CIZI galerie, bez scope by se
-            // genres/artist naplnily nahodnymi tagy z jine galerie misto teto.
-            val metadata = doc.selectFirst("div.hz-gallery-metadata")
-            val artist = metadata?.selectFirst("a[href^=/artist/] span.hz-gallery-tag__name")
-                ?.text()?.trim()?.ifBlank { null }
-            val genres = metadata?.select("a[href^=/tag/] span.hz-gallery-tag__name")
-                ?.mapNotNull { it.text().trim().ifBlank { null } } ?: emptyList()
-            manga.copy(title = title, artist = artist, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        // Scopovano na div.hz-gallery-metadata - stranka ma i postranni "popular right now"
+        // widget se stejnymi "a[href^=/tag/]" odkazy na CIZI galerie, bez scope by se
+        // genres/artist naplnily nahodnymi tagy z jine galerie misto teto.
+        val metadata = doc.selectFirst("div.hz-gallery-metadata")
+        val artist = metadata?.selectFirst("a[href^=/artist/] span.hz-gallery-tag__name")
+            ?.text()?.trim()?.ifBlank { null }
+        val genres = metadata?.select("a[href^=/tag/] span.hz-gallery-tag__name")
+            ?.mapNotNull { it.text().trim().ifBlank { null } } ?: emptyList()
+        manga.copy(title = title, artist = artist, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -145,20 +143,18 @@ class HentaiZapSource @Inject constructor(
     private val pagesRegex = Regex("""hz-gallery-pages">\s*Pages:\s*(\d+)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = fetchHtml(chapter.url)
-            val dir = coverRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
-            // "Pages: N" v p.hz-gallery-pages je autoritativni soucet - "{n}t.jpg"
-            // thumby se renderuji jen pro prvnich ~10 stran (audit 2026-11:
-            // Pages: 131 pri 10 thumbech), pocitat je stranky usekne.
-            val count = pagesRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
-                ?: Regex(Regex.escape(dir) + """(\d+)t\.jpg""").findAll(html)
-                    .mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
-                ?: return@withContext emptyList()
-            (1..count).map { n ->
-                val full = "$dir$n.webp"
-                Page(index = n - 1, url = full, imageUrl = full)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = fetchHtml(chapter.url)
+        val dir = coverRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
+        // "Pages: N" v p.hz-gallery-pages je autoritativni soucet - "{n}t.jpg"
+        // thumby se renderuji jen pro prvnich ~10 stran (audit 2026-11:
+        // Pages: 131 pri 10 thumbech), pocitat je stranky usekne.
+        val count = pagesRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
+            ?: Regex(Regex.escape(dir) + """(\d+)t\.jpg""").findAll(html)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }.maxOrNull()
+            ?: return@withContext emptyList()
+        (1..count).map { n ->
+            val full = "$dir$n.webp"
+            Page(index = n - 1, url = full, imageUrl = full)
+        }
     }
 }

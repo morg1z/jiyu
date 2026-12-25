@@ -129,18 +129,16 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val titleId = titleIdOf(manga.url).ifBlank { return@withContext manga }
-            val t = JSONObject(get("$api/titles/$titleId")).optJSONObject("data")?.optJSONObject("title") ?: return@withContext manga
-            manga.copy(
-                title = t.optString("name").ifBlank { manga.title },
-                coverUrl = t.optString("cover").ifBlank { manga.coverUrl },
-                description = t.optString("summary").ifBlank { null }?.let { Jsoup.parse(it).text() },
-                status = mapStatus(t.optString("status")) ?: manga.status,
-                genres = t.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.getJSONObject(it).optString("name") } } ?: manga.genres,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val titleId = titleIdOf(manga.url).ifBlank { return@withContext manga }
+        val t = JSONObject(get("$api/titles/$titleId")).optJSONObject("data")?.optJSONObject("title") ?: return@withContext manga
+        manga.copy(
+            title = t.optString("name").ifBlank { manga.title },
+            coverUrl = t.optString("cover").ifBlank { manga.coverUrl },
+            description = t.optString("summary").ifBlank { null }?.let { Jsoup.parse(it).text() },
+            status = mapStatus(t.optString("status")) ?: manga.status,
+            genres = t.optJSONArray("genres")?.let { g -> (0 until g.length()).map { g.getJSONObject(it).optString("name") } } ?: manga.genres,
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -181,10 +179,8 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get("$base${pathOf(chapter.url)}"))
-            val text = doc.select("div.novel-tts-content p:not([class])").joinToString("\n\n") { it.text() }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base${pathOf(chapter.url)}"))
+        val text = doc.select("div.novel-tts-content p:not([class])").joinToString("\n\n") { it.text() }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

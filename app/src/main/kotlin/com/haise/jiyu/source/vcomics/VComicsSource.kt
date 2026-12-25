@@ -147,19 +147,17 @@ class VComicsSource(
         Regex("""&quot;$name&quot;:\[0,&quot;(.*?)&quot;]""").find(html)?.groupValues?.get(1)?.let { unescape(it) }?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            val description = field(html, "postContent")?.let {
-                org.jsoup.Jsoup.parse(it).text().trim()
-            }?.ifBlank { null }
-            manga.copy(
-                title = field(html, "postTitle") ?: manga.title,
-                description = description,
-                artist = field(html, "artist"),
-                status = field(html, "seriesStatus")?.lowercase(),
-                contentType = normalizeContentType(field(html, "seriesType")),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val html = get(manga.url)
+        val description = field(html, "postContent")?.let {
+            org.jsoup.Jsoup.parse(it).text().trim()
+        }?.ifBlank { null }
+        manga.copy(
+            title = field(html, "postTitle") ?: manga.title,
+            description = description,
+            artist = field(html, "artist"),
+            status = field(html, "seriesStatus")?.lowercase(),
+            contentType = normalizeContentType(field(html, "seriesType")),
+        )
     }
 
     private val chapterRegex = Regex(
@@ -194,12 +192,10 @@ class VComicsSource(
     private val pageImageRegex = Regex("""https://storage\.[a-zA-Z0-9.-]+/[^"'\s]+?\.(?:jpg|jpeg|png|webp)""", RegexOption.IGNORE_CASE)
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            pageImageRegex.findAll(html).map { it.value }.distinct()
-                .filter { it.contains("/upload/series/") }
-                .mapIndexed { i, url -> Page(i, url, url) }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(chapter.url)
+        pageImageRegex.findAll(html).map { it.value }.distinct()
+            .filter { it.contains("/upload/series/") }
+            .mapIndexed { i, url -> Page(i, url, url) }
+            .toList()
     }
 }

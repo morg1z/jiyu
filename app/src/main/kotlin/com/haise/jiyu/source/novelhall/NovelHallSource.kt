@@ -160,34 +160,32 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val bookInfo = doc.selectFirst("div.book-info")
-            val tags = bookInfo?.select("div.booktag span.blue").orEmpty()
-            // ownText() (ne text()) protoze span.blue u Author muze obsahovat
-            // skryty <p style="display:none"> s hit-counter cislem jako
-            // vnoreny element - Jsoup ho na rozdil od prohlizece
-            // nerespektuje a .text() by ho zahrnul do vysledku.
-            val author = extractTagValue(tags, "Author")
-            val status = extractTagValue(tags, "Status")
-            val description = bookInfo?.selectFirst("span.js-close-wrap")?.text()
-                ?.removeSuffix("back<<")?.trim()?.ifBlank { null }
-                ?: bookInfo?.selectFirst("span.js-open-wrap")?.text()
-                    ?.removeSuffix("more>>")?.trim()?.ifBlank { null }
-            val genres = bookInfo?.select("div.booktag a.red")?.map { it.text().trim() } ?: emptyList()
-            val cover = (doc.selectFirst("div.book-img img[src]") ?: bookInfo?.selectFirst("img[src]"))
-                ?.attr("src")?.trim()?.takeIf { it.isNotBlank() }?.let { absoluteMediaUrl(base, it) }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val bookInfo = doc.selectFirst("div.book-info")
+        val tags = bookInfo?.select("div.booktag span.blue").orEmpty()
+        // ownText() (ne text()) protoze span.blue u Author muze obsahovat
+        // skryty <p style="display:none"> s hit-counter cislem jako
+        // vnoreny element - Jsoup ho na rozdil od prohlizece
+        // nerespektuje a .text() by ho zahrnul do vysledku.
+        val author = extractTagValue(tags, "Author")
+        val status = extractTagValue(tags, "Status")
+        val description = bookInfo?.selectFirst("span.js-close-wrap")?.text()
+            ?.removeSuffix("back<<")?.trim()?.ifBlank { null }
+            ?: bookInfo?.selectFirst("span.js-open-wrap")?.text()
+                ?.removeSuffix("more>>")?.trim()?.ifBlank { null }
+        val genres = bookInfo?.select("div.booktag a.red")?.map { it.text().trim() } ?: emptyList()
+        val cover = (doc.selectFirst("div.book-img img[src]") ?: bookInfo?.selectFirst("img[src]"))
+            ?.attr("src")?.trim()?.takeIf { it.isNotBlank() }?.let { absoluteMediaUrl(base, it) }
 
-            manga.copy(
-                title = bookInfo?.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                coverUrl = cover ?: manga.coverUrl,
-                author = author,
-                status = status,
-                description = description,
-                genres = genres,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = bookInfo?.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            coverUrl = cover ?: manga.coverUrl,
+            author = author,
+            status = status,
+            description = description,
+            genres = genres,
+            contentType = "NOVEL",
+        )
     }
 
     private fun parseChapterAnchors(doc: org.jsoup.nodes.Document): List<Element> =
@@ -245,11 +243,9 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            val container = doc.selectFirst("div#htmlContent") ?: return@withContext emptyList()
-            val text = htmlToText(container)
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        val container = doc.selectFirst("div#htmlContent") ?: return@withContext emptyList()
+        val text = htmlToText(container)
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

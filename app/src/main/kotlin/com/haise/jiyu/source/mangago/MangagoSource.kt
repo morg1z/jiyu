@@ -160,16 +160,14 @@ class MangagoSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                title = doc.selectFirst(".w-title h1, h1.title")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst(".cover img, .w-cover img")?.attr("src") ?: manga.coverUrl,
-                description = doc.selectFirst("#content p, .manga-info p")?.text(),
-                genres = doc.select(".tag-links a, .genre a").map { it.text() },
-                author = doc.selectFirst(".table-ellipsis td:contains(Author) + td")?.text()?.trim(),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            title = doc.selectFirst(".w-title h1, h1.title")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst(".cover img, .w-cover img")?.attr("src") ?: manga.coverUrl,
+            description = doc.selectFirst("#content p, .manga-info p")?.text(),
+            genres = doc.select(".tag-links a, .genre a").map { it.text() },
+            author = doc.selectFirst(".table-ellipsis td:contains(Author) + td")?.text()?.trim(),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -195,21 +193,19 @@ class MangagoSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            val jsMatch = Regex("""var\s+newImglist\s*=\s*\[([^\]]+)\]""").find(html)
-                ?: Regex("""imgsrcs\s*=\s*\[([^\]]+)\]""").find(html)
-            if (jsMatch != null) {
-                val urls = jsMatch.groupValues[1]
-                    .split(",")
-                    .map { it.trim().trim('"', '\'') }
-                    .filter { it.startsWith("http") }
-                return@withContext urls.mapIndexed { i, url -> Page(i, url, url) }
-            }
-            Jsoup.parse(html).select(".pic_box img, #comicpic img").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(resolveSourceUrl(base, chapter.url))
+        val jsMatch = Regex("""var\s+newImglist\s*=\s*\[([^\]]+)\]""").find(html)
+            ?: Regex("""imgsrcs\s*=\s*\[([^\]]+)\]""").find(html)
+        if (jsMatch != null) {
+            val urls = jsMatch.groupValues[1]
+                .split(",")
+                .map { it.trim().trim('"', '\'') }
+                .filter { it.startsWith("http") }
+            return@withContext urls.mapIndexed { i, url -> Page(i, url, url) }
+        }
+        Jsoup.parse(html).select(".pic_box img, #comicpic img").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }
