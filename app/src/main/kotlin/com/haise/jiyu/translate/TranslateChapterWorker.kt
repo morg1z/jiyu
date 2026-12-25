@@ -14,6 +14,7 @@ import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.download.CHANNEL_DOWNLOADS
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.util.report
+import com.haise.jiyu.work.trySetForeground
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.CancellationException
@@ -82,7 +83,7 @@ class TranslateChapterWorker @AssistedInject constructor(
                 .setProgress(total, done, total == 0)
                 .setOngoing(true)
                 .build()
-            setForeground(
+            trySetForeground(
                 ForegroundInfo(notificationId, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
             )
         }

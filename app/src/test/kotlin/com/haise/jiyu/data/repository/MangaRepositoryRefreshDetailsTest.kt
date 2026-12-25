@@ -1,5 +1,8 @@
 package com.haise.jiyu.data.repository
 
+import kotlinx.coroutines.flow.first
+import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.FakeDataStore
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -74,6 +77,8 @@ class MangaRepositoryRefreshDetailsTest {
         contentType = "MANHWA",
     )
 
+    private lateinit var settings: SettingsRepository
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -86,6 +91,7 @@ class MangaRepositoryRefreshDetailsTest {
         customSourceDao = db.customSourceDao()
         sourceManager = mockk()
         mangaDexSource = mockk(relaxed = true)
+        settings = SettingsRepository(FakeDataStore())
         repository = MangaRepository(
             sourceManager, mangaDao, chapterDao, categoryDao, customSourceDao, mangaDexSource,
             mangaUpdatesRepository = mockk(relaxed = true),
@@ -93,7 +99,7 @@ class MangaRepositoryRefreshDetailsTest {
             readHistoryDao = mockk(relaxed = true),
             translatedPageDao = mockk(relaxed = true),
             translatedNovelDao = mockk(relaxed = true),
-            settings = mockk(relaxed = true),
+            settings = settings,
             db = db,
             context = context,
             contentCache = SourceContentCache(),
@@ -233,6 +239,20 @@ class MangaRepositoryRefreshDetailsTest {
         assertEquals(DownloadStatus.NOT_DOWNLOADED, c.downloadStatus)
         assertEquals(null, c.localPath)
         assertEquals(0, c.pageCount)
+    }
+
+    @Test
+    fun `only a removal decided on this device is announced to the cloud`() = runTest {
+        mangaDao.upsertAll(listOf(entity("local-removal"), entity("remote-removal")))
+
+        repository.removeFromLibrary("local-removal")
+        repository.removeFromLibrary("remote-removal", stateChangedAt = 100L, writerId = "device-a", announceToCloud = false)
+
+        assertEquals(setOf("local-removal"), settings.pendingRemovedMangaIds.first())
+        val removed = mangaDao.getById("remote-removal")!!
+        assertEquals(false, removed.inLibrary)
+        assertEquals(100L, removed.libraryStateChangedAt)
+        assertEquals("device-a", removed.libraryStateWriterId)
     }
 
     @Test

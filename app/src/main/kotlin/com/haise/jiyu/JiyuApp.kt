@@ -57,6 +57,8 @@ class JiyuApp : Application(), Configuration.Provider {
     /** Odblokování zaseknutých stahování při startu - viz [resetStuckDownloads]. */
     @Inject lateinit var mangaRepository: com.haise.jiyu.data.repository.MangaRepository
 
+    @Inject lateinit var downloadQueue: com.haise.jiyu.download.DownloadQueue
+
     /** Obnovení periodické cloud synchronizace při startu - viz [resumeBackgroundSyncIfSignedIn]. */
     @Inject lateinit var authRepository: com.haise.jiyu.auth.AuthRepository
 
@@ -189,12 +191,12 @@ class JiyuApp : Application(), Configuration.Provider {
         scheduleChapterUpdates()
         initFirebase()
         resumeBackgroundSyncIfSignedIn()
-        // Cloudflare warm-up: na pozadi si pred-resi vyzvy znamych CF webu (detached WebView;
-        // Turnstile hosty dobehne pres neviditelny auto-tap, az se objevi UI). Bez nej by prvni
+        // Cloudflare warm-up: na pozadi si pred-resi vyzvy CF webu, na ktere uzivatel uz narazil
+        // (jen tichy detached WebView, nikdy dialog). Bez nej by prvni
         // request na CF zdroj stal ~5-18 s a hromadne operace (globalni hledani, stahovani)
         // na CF hostech vzdycky selhaly. Záměrně MIMO startup frontu a hned v t=0: warmup je
-        // už sám navržen šetrně ke startu (interních 8s delay, sérioví hosté s 2s rozestupy,
-        // auto-tap čeká na uiActive) a start() registruje kolektor kicků z interceptoru
+        // už sám navržen šetrně ke startu (interních 8s delay, sérioví hosté s 2s rozestupy)
+        // a start() registruje kolektor kicků z interceptoru
         // (SharedFlow replay=0 — pozdější start by kicky z prvních sekund ztratil) i network
         // callback pro revalidaci clearance. Odložení by přineslo jen pár sekund navíc proti
         // ztrátě této registrace.
@@ -326,13 +328,14 @@ class JiyuApp : Application(), Configuration.Provider {
     /**
      * Pokud appka spadla nebo byla zabita uprostřed stahování, kapitoly zůstanou navždy
      * ve stavu QUEUED/DOWNLOADING - nic je jinak nevrací zpět a uživatel je vidí jako
-     * "stahuje se" bez jakéhokoli postupu. Jen resetuje DB stav zpět na NOT_DOWNLOADED;
+     * "stahuje se" bez jakéhokoli postupu. Kapitoly, jejichž práci WorkManager pořád drží (přežívá restart
+     * procesu), se nechávají být - doběhnou samy. Jen resetuje DB stav zpět na NOT_DOWNLOADED;
      * nemaže žádné soubory ani neřeší per-soubor stav (na rozdíl od
      * [com.haise.jiyu.data.db.ChapterDao.resetDownloadForChapter], což je jiný, souborově
      * uvědomělý mechanismus používaný jinde).
      */
     private suspend fun resetStuckDownloads() {
-        mangaRepository.resetActiveDownloads()
+        mangaRepository.resetOrphanedDownloads(downloadQueue.liveChapterIds())
     }
 
     /**

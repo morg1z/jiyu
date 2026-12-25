@@ -145,6 +145,15 @@ class MangaDexSourceTest {
     }
 
     @Test
+    fun `chapter feed leaves out chapters without pages on MangaDex`() = runTest {
+        // Kapitoly s externalUrl (např. všech 24 u Solo Leveling) nemají na MangaDexu stránky.
+        source.getChapterList(source.getPopular(1).first())
+
+        assertTrue(lastFeedPath.orEmpty().contains("includeEmptyPages=0"))
+        assertTrue(lastFeedPath.orEmpty().contains("includeExternalUrl=0"))
+    }
+
+    @Test
     fun `malformed JSON body surfaces as failure rather than silently returning wrong data`() = runTest {
         server.shutdown()
         server = MockWebServer()

@@ -342,7 +342,7 @@ class SyncRepository @Inject constructor(
     suspend fun syncDiscardingLocalData(): SyncOutcome {
         val userId = authRepository.currentUserId() ?: return SyncOutcome.SYNCED
         syncMutex.withLock {
-            mangaRepository.getAllLibraryManga().forEach { mangaRepository.removeFromLibrary(it.id) }
+            mangaRepository.getAllLibraryManga().forEach { mangaRepository.removeFromLibrary(it.id, announceToCloud = false) }
             settings.clearPendingRemovedMangaIds(settings.pendingRemovedMangaIds.first())
             settings.setLocalDataOwnerId(userId)
             settings.setSyncLastChapterPushAt(0L)
@@ -555,7 +555,13 @@ class SyncRepository @Inject constructor(
         libraryManga.forEach { local ->
             if (shouldRemoveLocally(local, remoteMangaById[local.id], pendingRemoved, writerId)) {
                 val remote = remoteMangaById.getValue(local.id)
-                mangaRepository.removeFromLibrary(local.id, stateChangedAt = remote.updatedAt, writerId = remote.writerId)
+                // Cloud o odebrání už ví - posílat ho zpátky by ho jen "omladilo" (viz announceToCloud).
+                mangaRepository.removeFromLibrary(
+                    local.id,
+                    stateChangedAt = remote.updatedAt,
+                    writerId = remote.writerId,
+                    announceToCloud = false,
+                )
             }
         }
 

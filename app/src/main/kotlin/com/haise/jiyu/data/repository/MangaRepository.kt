@@ -126,7 +126,11 @@ class MangaRepository @Inject constructor(
     fun observeChapters(mangaId: String): Flow<List<ChapterEntity>> = chapterDao.observeForManga(mangaId)
     suspend fun getAllChapters(mangaId: String): List<ChapterEntity> = chapterDao.getAllForManga(mangaId)
     suspend fun markAllChaptersRead(mangaIds: List<String>) = chapterDao.markAllReadForMangas(mangaIds)
-    suspend fun resetActiveDownloads() = chapterDao.resetActiveDownloads()
+    /** Vrátí na "nestaženo" kapitoly, které tvrdí, že se stahují, ale žádná práce za nimi není ([liveIds] ji mají). */
+    suspend fun resetOrphanedDownloads(liveIds: Set<String>) {
+        chapterDao.getActiveDownloadIds().filterNot { it in liveIds }
+            .chunked(500).forEach { chapterDao.resetActiveDownloads(it) }
+    }
     fun observeReadChaptersCount(): Flow<Int> = chapterDao.observeReadCount()
     suspend fun getAllLibraryChapters(): List<ChapterEntity> = chapterDao.getAllForLibrary()
 
@@ -478,11 +482,20 @@ class MangaRepository @Inject constructor(
      * same mangy (mangaId/chapterId jsou deterministicke ze zdroje+URL, viz mangaId()/
      * chapterId() nize) nezdedilo stary stav z doby pred odebranim - viz nahlaseny bug,
      * kdy cerstve pridany titul vypadal jako uz kompletne precteny.
+     *
+     * [announceToCloud] = false, kdyz odebrani neni rozhodnuti tohoto zarizeni (prislo z cloudu, nebo se jen
+     * vyprazdnuje lokalni knihovna). Prevzate odebrani se jinak poslalo zpet s casem "ted" a prebilo novejsi
+     * znovu-pridani z jineho zarizeni (audit DATA-03).
      */
     // db.withTransaction - 3 nezavisle zapisy bez ni mohly pri pádu appky uprostred nechat
     // nekonzistentni stav (napr. inLibrary=false, ale stary read progress nesmazany -
     // nahlaseno v auditu).
-    suspend fun removeFromLibrary(mangaId: String, stateChangedAt: Long = System.currentTimeMillis(), writerId: String = "") {
+    suspend fun removeFromLibrary(
+        mangaId: String,
+        stateChangedAt: Long = System.currentTimeMillis(),
+        writerId: String = "",
+        announceToCloud: Boolean = true,
+    ) {
         val downloadedPaths = db.withTransaction {
             val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
@@ -503,7 +516,7 @@ class MangaRepository @Inject constructor(
         runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
         // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
         // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
-        settings.addPendingRemovedMangaId(mangaId)
+        if (announceToCloud) settings.addPendingRemovedMangaId(mangaId)
     }
 
     /**

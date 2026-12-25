@@ -657,6 +657,7 @@
     <string name="detail_error_no_internet">Vous n\'êtes pas connecté à internet</string>
     <string name="detail_chapters_loading">Chargement des chapitres…</string>
     <string name="detail_error_refresh_failed">Échec de la mise à jour : %1$s</string>
+    <string name="detail_no_readable_chapters_title">La source n\'a renvoyé aucun chapitre lisible</string>
     <string name="detail_relink_offer_title">La source ne répond pas</string>
     <string name="detail_relink_offer_body">Essayez de trouver le même titre sur une autre source</string>
     <string name="detail_relink_sheet_title">Déplacer vers une autre source</string>

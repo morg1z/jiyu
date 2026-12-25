@@ -216,9 +216,9 @@ class CloudflareInterceptor @Inject constructor(
         val response = chain.proceed(requestToTry)
         if (!isCloudflareBlocked(response)) return response
         logCf(host, "blocked_initial code=${response.code} cfMitigated=${response.header("cf-mitigated")} cached=${cached != null} url=${request.url.toString().take(70)}")
-        // Zaznamenat host pro proaktivni warm-up - i kdyz je pozadavek v noSolve kontextu
-        // (intercept sem pak uz nedojde, takze jedina sance se naucit host je tady).
-        recordProtectedHost(host)
+        // Zaznamenat host pro proaktivni warm-up. Bez kicku: vyzvu resi primo tenhle pozadavek a
+        // soubezny warm-up by se s nim jen predbihal o zamek hosta.
+        recordProtectedHost(host, kick = false)
         val unsolvable = isUnsolvableWafBlock(response)
         // 403 s JSON tělem = brána na API endpointu (např. "Missing token"), ne stránka s výzvou: řešit se má na
         // hlavní stránce webu (tam se cookie získá), ne načítáním samotného API v neviditelném WebView.
@@ -388,7 +388,7 @@ class CloudflareInterceptor @Inject constructor(
         val response = chain.proceed(if (cached != null) request.withClearance(cached.cookies) else request)
         if (!isCloudflareBlocked(response)) return response
         // I obrazkove CDN hosty (fmcdn.mfcdn.net apod.) se uci - warm-up pak ziska clearance i pro ne.
-        recordProtectedHost(host)
+        recordProtectedHost(host, kick = true)
         val unsolvable = isUnsolvableWafBlock(response)
         response.close()
         val url = request.url.toString()
@@ -400,20 +400,24 @@ class CloudflareInterceptor @Inject constructor(
      * neúspěchu, zkusí tiché řešení a pak ukáže viditelný dialog. Vrací `true`, když se povedlo získat clearance
      * cookies (další požadavek na host ji použije; kdyby přesto nestačila, projde normální cestou znovu).
      */
-    suspend fun solveNow(url: String): Boolean = solve(url, waitForUiWhenSilentFails = true)
+    suspend fun solveNow(url: String): Boolean = solve(url, allowDialog = true)
 
     /**
-     * Proaktivní warm-up na pozadí (viz [CloudflareWarmup]). Na rozdíl od [solveNow] po selhání tichého
-     * detached WebView NEČEKÁ na UI výzvu - bez UI by `awaitUserSolve` jen zablokoval vlákno na cely
-     * timeout (žádný sběrač [CloudflareChallengeBridge.pending] neexistuje). Turnstile hosty bez UI
-     * se nechají selhat a warm-up je doběhne, až se UI objeví (poslouchá [CloudflareChallengeBridge.uiActive]).
+     * Proaktivní warm-up na pozadí (viz [CloudflareWarmup]). Na rozdíl od [solveNow] výzvu NIKDY nepředá uživateli,
+     * ani když je appka v popředí - nikdo o ten web právě nežádá. Dřív se tu dialog otevíral přes úvodního
+     * průvodce, knihovnu i rozečtenou kapitolu (audit CF-01).
      */
-    suspend fun solveForWarmup(url: String): Boolean = solve(url, waitForUiWhenSilentFails = false)
+    suspend fun solveForWarmup(url: String): Boolean = solve(url, allowDialog = false)
 
     /** Má host platnou clearance v cache (neexpirovana)? Warm-up tak preskoci uz vyresene domeny. */
     fun hasValidClearance(host: String): Boolean {
         persistedCacheLoaded
         return clearanceCache[host]?.expiresAt?.let { it > System.currentTimeMillis() } == true
+    }
+
+    /** Web clearance prokazatelně odmítl (probe s ní dostal výzvu) - warm-up ji má získat znovu. */
+    internal fun dropClearance(host: String) {
+        clearanceCache.remove(host)
     }
 
     /**
@@ -424,10 +428,10 @@ class CloudflareInterceptor @Inject constructor(
      */
     private val recordedHosts = com.haise.jiyu.util.boundedLruMap<String, Boolean>(MAX_HOSTS)
 
-    private fun recordProtectedHost(host: String) {
+    private fun recordProtectedHost(host: String, kick: Boolean) {
         // On-demand reseni tohoto konkretniho hosta na pozadi (throttle je uvnitr kicku) -
         // i kdyz tenhle request selze, dalsi uz projdou s cerstvou clearance.
-        CloudflareWarmup.kick(host)
+        if (kick) CloudflareWarmup.kick(host)
         if (recordedHosts.put(host, true) == true) return
         ioScope.launch {
             try {
@@ -439,24 +443,21 @@ class CloudflareInterceptor @Inject constructor(
         }
     }
 
-    private suspend fun solve(url: String, waitForUiWhenSilentFails: Boolean): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun solve(url: String, allowDialog: Boolean): Boolean = withContext(Dispatchers.IO) {
         val host = try { url.toHttpUrl().host } catch (_: IllegalArgumentException) { return@withContext false }
-        failureCache.remove(host)
-        clearanceCache.remove(host)
-        CloudflareCookies.clear(url)
         val lock = synchronized(hostLocks) { hostLocks.getOrPut(host) { Any() } }
         val cookies = synchronized(lock) {
-            // Ruční řešení běží v popředí: stejně jako v interceptoru jde rovnou přes připojený WebView v dialogu.
-            if (CloudflareChallengeBridge.hasUi) {
-                CloudflareChallengeBridge.awaitUserSolve(url, host, timeoutSeconds = AUTO_SOLVE_WAIT_SECONDS)
-            } else {
-                solveCloudflareSynchronously(url, host) { false }?.cookies
-                    ?: if (waitForUiWhenSilentFails) {
-                        CloudflareChallengeBridge.awaitUserSolve(url, host, timeoutSeconds = AUTO_SOLVE_WAIT_SECONDS)
-                    } else {
-                        null
-                    }
-            }
+            // Než se warm-up dostal na řadu, mohl výzvu vyřešit uživatelův požadavek - platnou clearance nezahazovat.
+            if (!allowDialog && hasValidClearance(host)) return@withContext true
+            failureCache.remove(host)
+            clearanceCache.remove(host)
+            CloudflareCookies.clear(url)
+            obtainClearance(
+                allowDialog = allowDialog,
+                hasUi = CloudflareChallengeBridge.hasUi,
+                silent = { solveCloudflareSynchronously(url, host) { false }?.cookies },
+                dialog = { CloudflareChallengeBridge.awaitUserSolve(url, host, timeoutSeconds = AUTO_SOLVE_WAIT_SECONDS) },
+            )
         }
         if (cookies == null) return@withContext false
         AndroidCookieEditor.flush()
@@ -787,6 +788,21 @@ private fun parseSilentTapPoint(raw: String?, density: Float): Pair<Float, Float
     } catch (_: Exception) {
         null
     }
+}
+
+/**
+ * Kdo výzvu mimo interceptor řeší. S [allowDialog] = false se [dialog] nezavolá nikdy. Ruční řešení v popředí
+ * jde naopak rovnou přes připojený WebView v dialogu, kde Turnstile funguje spolehlivěji než v odpojeném.
+ */
+internal fun obtainClearance(
+    allowDialog: Boolean,
+    hasUi: Boolean,
+    silent: () -> String?,
+    dialog: () -> String?,
+): String? = when {
+    !allowDialog -> silent()
+    hasUi -> dialog()
+    else -> silent() ?: dialog()
 }
 
 /**

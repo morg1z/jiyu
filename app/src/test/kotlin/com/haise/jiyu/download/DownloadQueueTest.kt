@@ -88,4 +88,20 @@ class DownloadQueueTest {
         assertEquals(1, workManager.getWorkInfosForUniqueWork("download_ch-1").get().size)
         assertEquals(1, workManager.getWorkInfosForUniqueWork("download_ch-2").get().size)
     }
+
+    @Test
+    fun `live chapters are the ones WorkManager still holds`() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val settings = mockk<SettingsRepository>()
+        every { settings.downloadOnlyWifi } returns flowOf(false)
+        val queue = DownloadQueue(context, settings)
+
+        runBlocking {
+            queue.enqueue(chapter("src::ch-1"), "https://example.com/manga")
+            queue.enqueue(chapter("src::ch-2"), "https://example.com/manga")
+            queue.cancelAndAwait("src::ch-1")
+
+            assertEquals(setOf("src::ch-2"), queue.liveChapterIds())
+        }
+    }
 }

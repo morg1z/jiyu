@@ -1282,6 +1282,16 @@ class MangaDetailViewModel @Inject constructor(
     private val _relinkOffered = MutableStateFlow(false)
     val relinkOffered: StateFlow<Boolean> = _relinkOffered.asStateFlow()
 
+    /**
+     * Zdroj odpověděl, ale žádnou čitelnou kapitolu nemá (typicky titul, který MangaDex jen odkazuje na web
+     * vydavatele). Bez vysvětlení by seznam zůstal prázdný a nebylo by poznat, jestli se ještě načítá.
+     */
+    val sourceHasNoChapters: StateFlow<Boolean> = combine(
+        manga, _rawChapters, _isRefreshing, _errorMessage,
+    ) { m, chapters, refreshing, error ->
+        m != null && hasNoReadableChapters(m.sourceId, m.lastChapterRefreshAt, chapters.size, refreshing, error != null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     private val _relinkSearching = MutableStateFlow(false)
     val relinkSearching: StateFlow<Boolean> = _relinkSearching.asStateFlow()
 
@@ -1493,6 +1503,16 @@ internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String
         lastGroup != null && it.scanlationGroup?.trim()?.lowercase() == lastGroup
     } ?: block.first()
 }
+
+/** Prázdný seznam kapitol je potvrzený stav, ne načítání ani chyba. ComicK nemá vlastní kapitoly nikdy - je to
+ *  jen katalog, a jinam se nepřesouvá. */
+internal fun hasNoReadableChapters(
+    sourceId: String,
+    lastChapterRefreshAt: Long,
+    chapterCount: Int,
+    refreshing: Boolean,
+    hasError: Boolean,
+): Boolean = sourceId != "comick" && lastChapterRefreshAt > 0L && chapterCount == 0 && !refreshing && !hasError
 
 /** Rozhodnuti, jestli se ma pri otevreni detailu spustit tichy background refresh
  *  seznamu kapitol (JIYU-23). Refresh skipujeme, kdyz: neni internet, titul jeste
