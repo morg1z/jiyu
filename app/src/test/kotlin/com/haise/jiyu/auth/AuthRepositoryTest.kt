@@ -6,7 +6,9 @@ import io.github.jan.supabase.gotrue.user.UserSession
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -87,5 +89,13 @@ class AuthRepositoryTest {
     @Test
     fun `network error maps to null`() {
         assertNull(SessionStatus.NetworkError.toJiyuUser())
+    }
+
+    @Test
+    fun `only a real sign out counts as signed out`() {
+        assertTrue(SessionStatus.NotAuthenticated.isSignedOut())
+        assertFalse(SessionStatus.LoadingFromStorage.isSignedOut())
+        assertFalse(SessionStatus.NetworkError.isSignedOut())
+        assertFalse(SessionStatus.Authenticated(session(userInfo())).isSignedOut())
     }
 }

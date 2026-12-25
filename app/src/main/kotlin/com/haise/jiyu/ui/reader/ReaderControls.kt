@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -341,6 +342,7 @@ fun ReaderBottomPanel(
     onShowGlossary: () -> Unit,
     onShowComments: () -> Unit = {},
     commentsSupported: Boolean = false,
+    onSignInForTranslation: (() -> Unit)? = null,
     pageCount: Int,
     currentPage: Int,
     onJumpToPage: (Int) -> Unit,
@@ -507,6 +509,7 @@ fun ReaderBottomPanel(
                 onShowGlossary = onShowGlossary,
                 onShowComments = onShowComments,
                 commentsSupported = commentsSupported,
+                onSignInForTranslation = onSignInForTranslation,
                 pageCount = pageCount,
                 currentPage = currentPage,
                 onJumpToPage = onJumpToPage,
@@ -533,6 +536,38 @@ fun ReaderBottomPanel(
     }
 }
 
+/**
+ * Odhlášenému uživateli proxy AI překlad neposkytne a zbyde jen základní překlad. Bez téhle zprávy by
+ * slabší výsledek vypadal jako chyba aplikace.
+ */
+@Composable
+internal fun BasicTranslationNotice(onSignIn: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color.White.copy(alpha = 0.07f))
+            .clickable(role = Role.Button, onClick = onSignIn)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.reader_translation_basic_only),
+            color = Color.White.copy(alpha = 0.8f),
+            fontSize = 12.sp,
+            lineHeight = 16.sp,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            stringResource(R.string.account_signin_button),
+            color = Color(0xFF4FC3F7),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
 // ── Pokročilé nastavení čtečky (jazyky, scrubber, orientace, hromadný překlad,
 // překlad zapnuto/vypnuto, panel-po-panelu, časovač spánku, inkognito) ────────
 // Dřív žilo přímo v [ReaderBottomPanel] nebo v horní liště, teď je to obsah
@@ -547,6 +582,7 @@ private fun ReaderAdvancedSheetContent(
     onShowGlossary: () -> Unit,
     onShowComments: () -> Unit = {},
     commentsSupported: Boolean = false,
+    onSignInForTranslation: (() -> Unit)? = null,
     pageCount: Int,
     currentPage: Int,
     onJumpToPage: (Int) -> Unit,
@@ -732,6 +768,8 @@ private fun ReaderAdvancedSheetContent(
                 )
             }
         }
+
+        onSignInForTranslation?.let { BasicTranslationNotice(onSignIn = it, modifier = Modifier.padding(vertical = 4.dp)) }
 
         // Page scrubber
         if (pageCount > 1) {

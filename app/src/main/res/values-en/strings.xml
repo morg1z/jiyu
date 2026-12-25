@@ -887,6 +887,7 @@
     <string name="reader_error_translation_failed">Chapter translation failed, try again</string>
     <string name="reader_fallback_source_notice">This chapter was fetched from a different source because the original version was incomplete.</string>
     <string name="reader_error_rate_limited">Daily AI translation limit reached, please try again later</string>
+    <string name="reader_translation_basic_only">Without signing in you get only a basic translation. Sign in for more accurate AI translation.</string>
     <string name="reader_translation_degraded">Reduced translation quality (main model quota exhausted)</string>
     <string name="reader_error_language_unsupported_offline">Offline mode (no API key set) doesn\'t support this target language - try a different language or set a key in Settings</string>
     <string name="reader_on_device_warning">No cloud API key configured — showing a rough on-device preview.</string>

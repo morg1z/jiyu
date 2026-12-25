@@ -71,6 +71,7 @@ fun ReaderScreen(
     onFindSource: () -> Unit = {},
     onOpenManga: (String) -> Unit = {},
     onNavigateHome: () -> Unit = {},
+    onOpenAccount: () -> Unit = {},
     viewModel: ReaderViewModel = hiltViewModel(),
 ) {
     val pages               by viewModel.pages.collectAsStateWithLifecycle()
@@ -132,6 +133,8 @@ fun ReaderScreen(
     val webtoonScrollSpeed   by viewModel.webtoonScrollSpeed.collectAsStateWithLifecycle()
     val isNovelSource        by viewModel.isNovelSource.collectAsStateWithLifecycle()
     val isApiKeyConfigured = viewModel.isApiKeyConfigured
+    val basicTranslationOnly by viewModel.basicTranslationOnly.collectAsStateWithLifecycle()
+    val onSignInForTranslation = onOpenAccount.takeIf { basicTranslationOnly }
     val novelText            by viewModel.novelText.collectAsStateWithLifecycle()
     val novelTranslateMode   by viewModel.novelTranslateMode.collectAsStateWithLifecycle()
     val novelTranslatedText  by viewModel.novelTranslatedText.collectAsStateWithLifecycle()
@@ -309,6 +312,7 @@ fun ReaderScreen(
                 translating = novelTranslating,
                 onToggleTranslate = { viewModel.toggleNovelTranslate() },
                 onRetranslate = { viewModel.retranslateNovelChapter() },
+                onSignInForTranslation = onSignInForTranslation,
                 onEditParagraph = { index, newText -> viewModel.saveNovelParagraphEdit(index, newText) },
                 sourceLanguage = sourceLanguage,
                 targetLanguage = targetLanguage,
@@ -511,6 +515,7 @@ fun ReaderScreen(
                 curlStyle = curlStyle,
                 referer = pageReferer,
                 onOpenSettings = { showReaderSettingsSheet = true },
+                onSignInForTranslation = onSignInForTranslation,
                 webtoonEndGap = webtoonEndGap,
                 onSkipWebtoonEndGap = { viewModel.confirmSkipWebtoonEndGap() },
                 onStayAtWebtoonEndGap = { viewModel.acknowledgeStayAtWebtoonEndGap() },
