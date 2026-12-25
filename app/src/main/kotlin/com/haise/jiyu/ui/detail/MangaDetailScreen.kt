@@ -171,6 +171,7 @@ fun MangaDetailScreen(
     val isFavorite       by viewModel.isFavorite.collectAsStateWithLifecycle()
     val pendingLibraryAdd by viewModel.pendingLibraryAdd.collectAsStateWithLifecycle()
     val relinkOffered    by viewModel.relinkOffered.collectAsStateWithLifecycle()
+    val sourceHasNoChapters by viewModel.sourceHasNoChapters.collectAsStateWithLifecycle()
     val relinkSearching  by viewModel.relinkSearching.collectAsStateWithLifecycle()
     val relinkCandidates by viewModel.relinkCandidates.collectAsStateWithLifecycle()
     val relinkApplied    by viewModel.relinkApplied.collectAsStateWithLifecycle()
@@ -768,7 +769,8 @@ fun MangaDetailScreen(
                 // ── Nabídka přesunu na jiný zdroj (refresh i same-source recovery
                 // selhaly - mrtvá doména, zaniklý web). Nikdy se nepřesouvá automaticky -
                 // banner jen otevře sheet s kandidáty, sám přesun potvrzuje uživatel.
-                if (relinkOffered) {
+                // Stejná nabídka platí i pro titul, ke kterému zdroj nemá žádnou čitelnou kapitolu.
+                if (relinkOffered || sourceHasNoChapters) {
                     item(key = "relink_offer") {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -787,7 +789,9 @@ fun MangaDetailScreen(
                             Icon(TablerIcons.SwitchHorizontal, contentDescription = null, tint = Violet, modifier = Modifier.size(18.dp))
                             Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
                                 Text(
-                                    text = stringResource(R.string.detail_relink_offer_title),
+                                    text = stringResource(
+                                        if (relinkOffered) R.string.detail_relink_offer_title else R.string.detail_no_readable_chapters_title,
+                                    ),
                                     color = TextPrimary,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,

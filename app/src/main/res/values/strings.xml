@@ -702,6 +702,7 @@
     <string name="detail_error_no_internet">Nejsi připojen k internetu</string>
     <string name="detail_chapters_loading">Načítám kapitoly…</string>
     <string name="detail_error_refresh_failed">Aktualizace selhala: %1$s</string>
+    <string name="detail_no_readable_chapters_title">Zdroj nevrátil žádné kapitoly ke čtení</string>
     <string name="detail_relink_offer_title">Zdroj neodpovídá</string>
     <string name="detail_relink_offer_body">Stejný titul zkus najít na jiném zdroji</string>
     <string name="detail_relink_sheet_title">Přesunout na jiný zdroj</string>
