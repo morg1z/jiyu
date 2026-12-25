@@ -53,6 +53,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.ui.reader.TapZoneAction
 import com.haise.jiyu.ui.reader.TapZoneGrid
 import com.haise.jiyu.ui.theme.DeepSpace
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
@@ -120,7 +121,9 @@ fun TapZoneSettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // Spodni clearance za dokem je UVNITR scrollu (padding az za verticalScroll
+        // modifikatorem), aby se posledni obsah dal vyscrollovat cely nad plovouci dock.
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = dockContentBottomPadding())) {
             // ── Top bar ──────────────────────────────────────────────────────
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),

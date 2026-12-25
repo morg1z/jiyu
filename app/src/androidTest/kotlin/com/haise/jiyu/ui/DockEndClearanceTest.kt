@@ -1,0 +1,165 @@
+package com.haise.jiyu.ui
+
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.rule.GrantPermissionRule
+import com.haise.jiyu.MainActivity
+import com.haise.jiyu.R
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Regresni straz pozadavku uzivatele 2026-12-25: "nesmi se stat nikde, ze polozka
+ * zustane schovana pod dockem - vzdy musim byt schopen sjet tak, aby dock byl
+ * na spodu kde konci policka". Historie: kopirovane hardcoded "96dp + navBottom"
+ * paddingy nesedely na zadnou variantu docku, pak centralni LocalDockClearance
+ * mereni - ale nikdy nebyl test, ktery overi VYSLEDEK na konci skutecneho seznamu.
+ *
+ * Test sjede Prochazet (jedinny zarucene naplneny seznam na cerstve instalaci -
+ * registry zdroju je staticke) az na konec a assertuje, ze spodni hrana posledni
+ * obsahove polozky je NAD horni hranou docku - tedy ze obsah pri maximalnim
+ * scrollu konci nad dokem a nic nezustava schovane pod nim.
+ *
+ * Poznamka k overlayum: v polovine scrollu obsah pod dokem videt JE (overlay
+ * efekt je zadany design) - proto se meri az po najeti na uplny konec seznamu.
+ * Validace (2026-12-25, emulator): negativni kontrola s paddingem 8.dp misto
+ * dockContentBottomPadding() selhala presne na teto aserci (bottom=2379 vs dock
+ * top ~2186, posledni polozka Oasis Translations pod dokem = reprodukce hlaseneho
+ * bugu), se spravnym paddingem prochazi.
+ */
+@HiltAndroidTest
+@RunWith(AndroidJUnit4::class)
+class DockEndClearanceTest {
+
+    @get:Rule(order = 0)
+    val permissionRule: GrantPermissionRule =
+        GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+
+    @get:Rule(order = 1)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 2)
+    val onboardingRule = OnboardingCompletedRule()
+
+    @get:Rule(order = 3)
+    val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun setUp() {
+        hiltRule.inject()
+    }
+
+    private fun text(resId: Int): String = composeRule.activity.getString(resId)
+
+    @Test
+    fun lastBrowseItemClearsDockAtMaxScroll() {
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_browse)).performClick()
+        composeRule.waitForIdle()
+        Thread.sleep(1500)
+        composeRule.waitForIdle()
+
+        // Pripadny feature-tip sheet pri prvnim vstupu na Prochazet odklepnout
+        // (prekryva obsah a kazil by mereni) - na cerstvych CI emulatorech se ukazuje vzdy.
+        for (label in listOf("Rozumím", "Got it")) {
+            val tips = composeRule.onAllNodesWithText(label).fetchSemanticsNodes()
+            if (tips.isNotEmpty()) {
+                composeRule.onAllNodesWithText(label)[0].performClick()
+                composeRule.waitForIdle()
+            }
+        }
+        // Viditelny CF dialog z background fetchu (modalni, obsahuje "Zavřít"/"Close") -
+        // zavrit, jinak jeho texty zkontaminuji scan obsahu. Neviditelny solver overlay
+        // do compose semantiky nepromita zadny text, takze nemeri vubec.
+        for (label in listOf("Zavřít", "Close")) {
+            val nodes = composeRule.onAllNodesWithText(label).fetchSemanticsNodes()
+            if (nodes.isNotEmpty()) {
+                composeRule.onAllNodesWithText(label)[0].performClick()
+                composeRule.waitForIdle()
+            }
+        }
+
+        // Deterministicka navigace na konec: lazy kontejner implementuje ScrollToIndex
+        // semantics akci. Pocet polozek zjistime z chybove hlasky out-of-bounds probe
+        // (hlaska obsahuje presny rozsah), pak scrollneme na posledni index primo -
+        // zadne flaky swipy bez momenta.
+        val scrollable = composeRule.onAllNodes(androidx.compose.ui.test.hasScrollToIndexAction())[0]
+        var lastIndex = -1
+        try {
+            scrollable.performScrollToIndex(1 shl 20)
+        } catch (e: Exception) {
+            // out-of-bounds probe hazei IllegalArgumentException s presnym rozsahem
+            // ve zprave "[0, N)" - jediny pristupny zdroj poctu polozek bez internich tagu
+            val m = Regex("""\[0, (\d+)\)""").find(e.message.orEmpty())
+            if (m != null) lastIndex = m.groupValues[1].toInt() - 1
+        }
+        assertTrue("could not determine browse item count for scroll-to-end", lastIndex > 0)
+        scrollable.performScrollToIndex(lastIndex)
+        composeRule.waitForIdle()
+        Thread.sleep(600)
+        composeRule.waitForIdle()
+        // jeste jeden doklep na uplny konec - posledni index muze byt v horizontu
+        // s ostatky predchozich radku, proto assertujeme az po ustaleni
+        composeRule.waitForIdle()
+
+        // Horni hrana docku: dock taby jsou texty dole; pilulka zacina nad nimi
+        // (ikona + padding). clearance mez = vrsek popisku tabu minus rezerva na
+        // ikonu/padding pilulky. Nejprisnejsi dostupna aproximace bez internich tagu.
+        val tabLabel = text(R.string.main_screen_tab_library)
+        val dockLabelTop = composeRule.onAllNodesWithText(tabLabel)
+            .fetchSemanticsNodes()
+            .map { it.boundsInRoot }
+            .filter { rect -> rect.top > 0 }
+            .maxByOrNull { rect -> rect.top }
+            ?.top ?: error("dock tab label not found")
+        // Popisek sedi pod ikonou uvnitr pilulky - horni hrana docku je vyrazne vy.
+        // Rezerva 48px (~18dp na 2.6x density emulatoru) pokryva ikonu + vnitrni padding.
+        val dockTopApprox = dockLabelTop - 48f
+
+        // Nejvyssi spodni hrana obsahoveho textu mimo dock: bereme vsechny texty
+        // nad dokem (samotne popisky docku vyloucime podle pozice).
+        val tabTexts = setOf(
+            text(R.string.main_screen_tab_library), text(R.string.main_screen_tab_list),
+            text(R.string.main_screen_tab_browse), text(R.string.main_screen_tab_updates),
+            text(R.string.main_screen_tab_settings),
+        )
+        var lowestContentBottom = 0f
+        var lowestLabel = ""
+        val root = composeRule.onRoot().fetchSemanticsNode()
+        val screenH = root.boundsInRoot.bottom
+        composeRule.onRoot().let {
+            // projdeme semanticky strom rucne - vsechny textove nody
+            val stack = ArrayDeque(listOf(it.fetchSemanticsNode()))
+            while (stack.isNotEmpty()) {
+                val node = stack.removeLast()
+                val txt = if (node.config.contains(SemanticsProperties.Text)) {
+                    node.config[SemanticsProperties.Text].joinToString("") { t -> t.text }
+                } else ""
+                if (txt.length > 4 && txt !in tabTexts) {
+                    val b = node.boundsInRoot
+                    if (b.bottom < screenH - 1 && b.bottom > lowestContentBottom) {
+                        lowestContentBottom = b.bottom
+                        lowestLabel = txt.take(30)
+                    }
+                }
+                node.children.forEach { c -> stack.addLast(c) }
+            }
+        }
+
+        assertTrue(
+            "content must end above dock at max scroll: lowest content '$lowestLabel' " +
+                "bottom=$lowestContentBottom vs dock top ~$dockTopApprox",
+            lowestContentBottom < dockTopApprox,
+        )
+    }
+}

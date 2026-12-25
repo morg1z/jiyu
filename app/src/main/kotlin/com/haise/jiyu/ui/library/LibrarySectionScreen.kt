@@ -40,6 +40,7 @@ import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.NightBlue
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.screenCanvas
@@ -132,7 +133,7 @@ fun LibrarySectionScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = dockContentBottomPadding()),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(rows, key = { it.manga.id }) { (manga, reading) ->
