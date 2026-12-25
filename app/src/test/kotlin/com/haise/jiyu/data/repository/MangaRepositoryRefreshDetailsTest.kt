@@ -242,6 +242,26 @@ class MangaRepositoryRefreshDetailsTest {
     }
 
     @Test
+    fun `progress reset by a removal is still picked up by the next push`() = runTest {
+        mangaDao.upsertAll(listOf(entity("m1")))
+        chapterDao.upsertAll(
+            listOf(
+                com.haise.jiyu.data.db.entity.ChapterEntity(
+                    id = "c1", mangaId = "m1", sourceId = "comick", url = "/c1", name = "1", chapterNumber = 1f,
+                    dateUpload = 0L, read = true, lastPageRead = 9, progressUpdatedAt = 1_000L,
+                )
+            )
+        )
+        val lastPushAt = System.currentTimeMillis()
+
+        repository.removeFromLibrary("m1")
+
+        assertEquals("odebraný titul už mezi kapitolami knihovny není", emptyList<String>(), repository.getAllLibraryChapters().map { it.id })
+        val pushed = com.haise.jiyu.sync.chaptersToPush(repository.getAllChapters("m1"), lastPushAt)
+        assertEquals(listOf("c1" to false), pushed.map { it.id to it.read })
+    }
+
+    @Test
     fun `only a removal decided on this device is announced to the cloud`() = runTest {
         mangaDao.upsertAll(listOf(entity("local-removal"), entity("remote-removal")))
 

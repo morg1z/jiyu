@@ -317,7 +317,7 @@ class JiyuApp : Application(), Configuration.Provider {
             // nemazalo, takže rostla z každého otevřeného detailu. Viz [deleteBrowsedManga] -
             // maže jen to, co uživatel prokazatelně nechtěl (není v knihovně, nečetl ji,
             // nezařadil, nestáhl).
-            runCatching { database.deleteBrowsedManga() }
+            runCatching { database.deleteBrowsedManga(keepIds = settings.pendingRemovedMangaIds.first()) }
                 .onFailure { it.report("db:evictBrowsedManga") }
         }
     }

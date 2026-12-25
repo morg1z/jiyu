@@ -496,6 +496,11 @@ class MangaRepository @Inject constructor(
         writerId: String = "",
         announceToCloud: Boolean = true,
     ) {
+        // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
+        // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
+        // Zapisuje se PRED databazi: kdyz appka spadne mezi tim, push titul, ktery je porad v knihovne,
+        // z cekajicich jen vyradi. Opacne poradi by odebrani navzdy zatajilo.
+        if (announceToCloud) settings.addPendingRemovedMangaId(mangaId)
         val downloadedPaths = db.withTransaction {
             val downloadedChapters = chapterDao.getAllForManga(mangaId)
                 .filter { it.downloadStatus == DownloadStatus.DOWNLOADED }
@@ -514,9 +519,6 @@ class MangaRepository @Inject constructor(
             downloadedPaths.forEach { ChapterStorage.deleteRecursively(context, it) }
         }
         runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
-        // Pro sync: cloud o odebrani zatim nevi, pri pristim pushi se z toho stane "nahrobek"
-        // (in_library=false) - jinak by pull odebrany titul zase vratil (audit nalez JIYU-SEC-1).
-        if (announceToCloud) settings.addPendingRemovedMangaId(mangaId)
     }
 
     /**

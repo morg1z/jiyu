@@ -30,11 +30,13 @@ import androidx.room.withTransaction
  *    kapitolu s málo stránkami, ne náhodný bordel,
  *  - manga, na kterou odkazuje `MangaEntity.resolvedMangaId` nějakého ComicK titulu -
  *    zapamatovaný reálný zdroj, jehož smazání by příští otevření kapitoly znovu
- *    spustilo sweep všech zdrojů (viz `SourceResolverViewModel.rememberedCandidate`).
+ *    spustilo sweep všech zdrojů (viz `SourceResolverViewModel.rememberedCandidate`),
+ *  - manga z [keepIds] - odebraná z knihovny, ale cloud o tom ještě neví. Bez řádku by nebylo co
+ *    odeslat a synchronizace by titul vrátila zpátky.
  */
-suspend fun AppDatabase.deleteBrowsedManga(): Int = withTransaction {
+suspend fun AppDatabase.deleteBrowsedManga(keepIds: Set<String> = emptySet()): Int = withTransaction {
     val dao = mangaDao()
-    val ids = dao.browsedMangaIds()
+    val ids = dao.browsedMangaIds().filterNot { it in keepIds }
     if (ids.isEmpty()) return@withTransaction 0
     // Potomci první - bez cizích klíčů je nikdo neuklidí sám a zůstali by jako sirotci.
     // Po dávkách, protože SQLite má strop na počet parametrů jednoho dotazu (999).
