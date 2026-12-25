@@ -107,4 +107,15 @@ class AccountViewModelTest {
         val message = (vm.authState.value as AuthUiState.Error).message
         assertTrue("čekala se zmínka o síti, bylo '$message'", message.contains("sít", ignoreCase = true))
     }
+
+    @Test
+    fun `sign-up that needs confirmation tells the user to check their e-mail`() = runTest(dispatcher) {
+        coEvery { authRepository.signUpWithEmail(any(), any()) } returns false
+
+        val vm = viewModel()
+        vm.signUpWithEmail("a@b.cz", "heslo123")
+        advanceUntilIdle()
+
+        assertEquals(AuthUiState.ConfirmEmail, vm.authState.value)
+    }
 }

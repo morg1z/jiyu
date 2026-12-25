@@ -55,6 +55,10 @@ class MainActivity : AppCompatActivity() {
      *  navDeepLink cesty: session se musí importovat přes Supabase, ne přes mapování route. */
     private val _pendingAuthLink = MutableStateFlow<Intent?>(null)
 
+    /** Návrat z potvrzovacího odkazu: true = potvrzeno, false = odkaz už neplatí. Session se
+     *  z něj neimportuje (viz SEC-1 níž), uživatel se přihlásí sám. */
+    private val _emailConfirmation = MutableStateFlow<Boolean?>(null)
+
     private val notifPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* výsledek ignorujeme — appka funguje bez notifikací */ }
@@ -68,6 +72,7 @@ class MainActivity : AppCompatActivity() {
             // SEC-1: auth link pustime dal jen s dukazem, ze je to recovery odkaz -
             // cizi intent bez type=recovery/code by jinak mohl importovat SESSION
             // utocnikova uctu (staci, kdyz obet klikne na jeho reset link).
+            uri.host == "email-confirmed" -> _emailConfirmation.value = isConfirmedEmailLink(uri.toString())
             uri.host == "auth" -> if (isRecoveryAuthLink(uri.toString())) _pendingAuthLink.value = intent
             uri.host != "anilist" -> _pendingDeepLink.value = intent
         }
@@ -105,6 +110,7 @@ class MainActivity : AppCompatActivity() {
             intent?.data?.let { uri ->
                 when {
                     uri.scheme != "jiyu" -> Unit
+                    uri.host == "email-confirmed" -> _emailConfirmation.value = isConfirmedEmailLink(uri.toString())
                     uri.host == "auth" -> if (isRecoveryAuthLink(uri.toString())) _pendingAuthLink.value = intent
                     uri.host != "anilist" && uri.host != "mal-auth" -> _pendingDeepLink.value = intent
                 }
@@ -197,6 +203,29 @@ class MainActivity : AppCompatActivity() {
                                 },
                             )
                         }
+                        val emailConfirmation by _emailConfirmation.collectAsStateWithLifecycle()
+                        emailConfirmation?.let { confirmed ->
+                            AlertDialog(
+                                onDismissRequest = { _emailConfirmation.value = null },
+                                title = {
+                                    Text(stringResource(if (confirmed) R.string.auth_email_confirmed_title else R.string.auth_email_link_expired_title))
+                                },
+                                text = {
+                                    Text(stringResource(if (confirmed) R.string.auth_email_confirmed_message else R.string.auth_email_link_expired_message))
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        _emailConfirmation.value = null
+                                        navController.navigate(com.haise.jiyu.ui.navigation.Routes.ACCOUNT)
+                                    }) { Text(stringResource(R.string.account_signin_button)) }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { _emailConfirmation.value = null }) {
+                                        Text(stringResource(R.string.common_cancel))
+                                    }
+                                },
+                            )
+                        }
                         MainScreen(
                             navController = navController,
                             startDestination = if (onboardingCompleted == true)
@@ -214,6 +243,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+/** Supabase vrací neplatný nebo prošlý odkaz s `error=` v query nebo #fragmentu. */
+internal fun isConfirmedEmailLink(url: String): Boolean =
+    url.split('?', '#', '&').drop(1).none { it.startsWith("error=") || it.startsWith("error_code=") }
 
 /**
  * SEC-1: `jiyu://auth` link pustíme do Supabase jen se známkou recovery resetu -

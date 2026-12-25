@@ -16,6 +16,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.anilist.AniListRepository
 import com.haise.jiyu.auth.AuthRepository
 import com.haise.jiyu.auth.JiyuUser
+import com.haise.jiyu.auth.toAuthMessage
 import com.haise.jiyu.sync.SyncOutcome
 import com.haise.jiyu.sync.SyncRepository
 import com.haise.jiyu.util.report
@@ -41,6 +42,9 @@ sealed interface AuthUiState {
     data class Error(val message: String) : AuthUiState
     data object Success : AuthUiState
     data object Done : AuthUiState
+
+    /** Účet vznikl, přihlásit se půjde až po klepnutí na odkaz v e-mailu. */
+    data object ConfirmEmail : AuthUiState
 }
 
 sealed interface SyncState {
@@ -197,7 +201,7 @@ class AccountViewModel @Inject constructor(
                 syncNow()
             } catch (e: Exception) {
                 e.report("account:signInWithEmail")
-                _authState.value = AuthUiState.Error(e.toFriendlyMessage())
+                _authState.value = AuthUiState.Error(e.toAuthMessage(appContext))
             }
         }
     }
@@ -206,11 +210,16 @@ class AccountViewModel @Inject constructor(
         viewModelScope.launch {
             _authState.value = AuthUiState.Loading
             try {
-                authRepository.signUpWithEmail(email, password)
-                _authState.value = AuthUiState.Success
+                if (authRepository.signUpWithEmail(email, password)) {
+                    _authState.value = AuthUiState.Success
+                    scheduleBackgroundSync()
+                    syncNow()
+                } else {
+                    _authState.value = AuthUiState.ConfirmEmail
+                }
             } catch (e: Exception) {
                 e.report("account:signUpWithEmail")
-                _authState.value = AuthUiState.Error(e.toFriendlyMessage())
+                _authState.value = AuthUiState.Error(e.toAuthMessage(appContext))
             }
         }
     }
@@ -229,7 +238,7 @@ class AccountViewModel @Inject constructor(
                 // resetPasswordForEmail existenci účtu neprozrazuje ani při úspěchu, takže
                 // sem doputují jen opravdové chyby (síť, rate limit, špatný formát).
                 e.report("AccountViewModel.sendPasswordReset")
-                _authState.value = AuthUiState.Error(e.toFriendlyMessage())
+                _authState.value = AuthUiState.Error(e.toAuthMessage(appContext))
             }
         }
     }

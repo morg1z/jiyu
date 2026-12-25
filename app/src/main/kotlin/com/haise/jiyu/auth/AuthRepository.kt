@@ -69,11 +69,21 @@ class AuthRepository @Inject constructor(private val supabase: SupabaseClient) {
         }
     }
 
-    suspend fun signUpWithEmail(email: String, password: String) {
-        supabase.auth.signUpWith(io.github.jan.supabase.gotrue.providers.builtin.Email) {
+    /**
+     * Bez [EMAIL_CONFIRMED_LINK] by potvrzovací odkaz skončil na site_url projektu, tedy na
+     * localhostu.
+     *
+     * @return false, když je potřeba nejdřív potvrdit e-mail (účet vznikl, ale nikdo není přihlášený).
+     */
+    suspend fun signUpWithEmail(email: String, password: String): Boolean {
+        supabase.auth.signUpWith(
+            io.github.jan.supabase.gotrue.providers.builtin.Email,
+            redirectUrl = EMAIL_CONFIRMED_LINK,
+        ) {
             this.email = email
             this.password = password
         }
+        return currentUserId() != null
     }
 
     /**
@@ -91,3 +101,6 @@ class AuthRepository @Inject constructor(private val supabase: SupabaseClient) {
         supabase.auth.modifyUser { password = newPassword }
     }
 }
+
+/** Kam vede potvrzovací odkaz z registračního e-mailu - obsluhuje ho MainActivity. */
+internal const val EMAIL_CONFIRMED_LINK = "jiyu://email-confirmed"

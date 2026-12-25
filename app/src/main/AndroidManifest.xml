@@ -109,6 +109,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="jiyu" android:host="auth" />
             </intent-filter>
+            <!-- Potvrzovací odkaz z registračního e-mailu (redirectUrl v signUpWithEmail). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="jiyu" android:host="email-confirmed" />
+            </intent-filter>
         </activity>
 
         <activity
