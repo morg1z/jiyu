@@ -2126,6 +2126,19 @@ class ReaderViewModel @Inject constructor(
             (prefetchPagesWifiOnly.value && !networkMonitor.isUnmetered)
 
     /**
+     * Provede Coil prefetch request pod sdíleným per-URL zámkem [PageImageSource.withUrlLock],
+     * aby se stejná stránka nestahovala dvakrát souběžně z `PageSlicer.plan()` a prefetch
+     * workeru (READER-03).
+     */
+    private suspend fun executePrefetchRequest(
+        imageLoader: coil.ImageLoader,
+        url: String,
+        request: coil.request.ImageRequest,
+    ): coil.request.ImageResult =
+        pageImageSource?.withUrlLock(url) { imageLoader.execute(request) }
+            ?: imageLoader.execute(request)
+
+    /**
      * Spustí prefetch CELÉ kapitoly najednou - [PREFETCH_PARALLELISM] paralelních workerů
      * nad frontou v pořadí [prefetchOrder] (dopředu od aktuální pozice, zpětně nakonec).
      * Dřívější verze stahovala SEKVENČNĚ 0..N - jedna stránka po druhé, takže se kapitola
@@ -2148,19 +2161,6 @@ class ReaderViewModel @Inject constructor(
      * na každé otočení stránky, aby se nestahovalo něco, co čtenář třeba neotevře.
      * Totéž platí na zpoplatněné síti při zapnutém "prefetch jen na WiFi" (viz [shouldLimitPrefetch]).
      */
-    /**
-     * Provede Coil prefetch request pod sdíleným per-URL zámkem [PageImageSource.withUrlLock],
-     * aby se stejná stránka nestahovala dvakrát souběžně z `PageSlicer.plan()` a prefetch
-     * workeru (READER-03).
-     */
-    private suspend fun executePrefetchRequest(
-        imageLoader: coil.ImageLoader,
-        url: String,
-        request: coil.request.ImageRequest,
-    ): coil.request.ImageResult =
-        pageImageSource?.withUrlLock(url) { imageLoader.execute(request) }
-            ?: imageLoader.execute(request)
-
     private fun startChapterPrefetch(centerIndex: Int = _currentPage.value) {
         chapterPrefetchJob?.cancel()
         chapterPrefetchJob = viewModelScope.launch {

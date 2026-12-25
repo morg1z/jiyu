@@ -113,27 +113,27 @@ class PageImageSource internal constructor(
                 }
             })
         }
-        val finished = AtomicBoolean(false)
-        return coroutineScope {
-            val cancelWatcher = launch(Dispatchers.Unconfined) {
+        // Rozsah use musí zahrnout i přepnutí dispatcheru. Při zrušení mezi
+        // převzetím hlaviček a spuštěním IO bloku by se jinak tělo nezavřelo.
+        return response.use {
+            coroutineScope {
+                val finished = AtomicBoolean(false)
+                val cancelWatcher = launch(Dispatchers.Unconfined) {
+                    try {
+                        awaitCancellation()
+                    } finally {
+                        if (!finished.get()) call.cancel()
+                    }
+                }
                 try {
-                    awaitCancellation()
+                    withContext(Dispatchers.IO) { block(response) }
+                } catch (e: IOException) {
+                    ensureActive()
+                    throw e
                 } finally {
-                    if (!finished.get()) call.cancel()
-                }
-            }
-            try {
-                withContext(Dispatchers.IO) {
-                    response.use(block)
-                }.also {
                     finished.set(true)
+                    cancelWatcher.cancel()
                 }
-            } catch (e: IOException) {
-                ensureActive()
-                throw e
-            } finally {
-                finished.set(true)
-                cancelWatcher.cancel()
             }
         }
     }

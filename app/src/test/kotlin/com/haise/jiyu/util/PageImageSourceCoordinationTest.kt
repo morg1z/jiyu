@@ -7,7 +7,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -116,9 +117,10 @@ class PageImageSourceCoordinationTest {
         val url = server.url("/page-2.png").toString()
 
         // Simulace ReaderViewModel prefetch workeru, který drží withUrlLock(url) a zapisuje do Coil diskCache.
+        val started = CompletableDeferred<Unit>()
         val prefetchJob = async(Dispatchers.IO) {
             pageSource.withUrlLock(url) {
-                delay(150)
+                started.complete(Unit)
                 val editor = diskCache.openEditor(url)!!
                 try {
                     diskCache.fileSystem.write(editor.data) { write(payload) }
@@ -130,7 +132,7 @@ class PageImageSourceCoordinationTest {
             }
         }
         // PageSlicer / PageImageSource dorazí těsně po startu prefetchu.
-        delay(30)
+        withTimeout(5_000) { started.await() }
         val slicerBytes = pageSource.withDownloadedFile(url, referer = null) { it.readBytes() }
         prefetchJob.await()
 
@@ -180,11 +182,29 @@ class PageImageSourceCoordinationTest {
                 caughtCancel = true
             }
         }
-        delay(100)
+        assertTrue("request must reach the server", server.takeRequest(5, TimeUnit.SECONDS) != null)
         job.cancel()
         job.join()
 
         assertTrue("Call must be canceled when coroutine cancels", call.isCanceled())
         assertTrue("CancellationException must propagate", caughtCancel)
+    }
+
+    @Test
+    fun `cancelling while reading a stalled body closes the response and cancels the call`() = runBlocking {
+        server.enqueue(MockResponse().setBody("delayed").setBodyDelay(5, TimeUnit.SECONDS))
+        val call = client.newCall(Request.Builder().url(server.url("/body")).build())
+        val reading = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.IO) {
+            pageSource.executeCancellable(call) {
+                reading.complete(Unit)
+                it.body!!.string()
+            }
+        }
+        withTimeout(5_000) { reading.await() }
+        job.cancel()
+        withTimeout(2_000) { job.join() }
+        assertTrue(call.isCanceled())
+        assertTrue(job.isCancelled)
     }
 }
