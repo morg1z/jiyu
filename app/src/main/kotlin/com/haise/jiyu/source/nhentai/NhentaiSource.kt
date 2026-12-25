@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.nhentai
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -99,7 +100,7 @@ class NhentaiSource @Inject constructor(
             .header("Referer", "https://nhentai.net")
             .header("Accept", "application/json")
             .build()
-        val body = client.newCall(req).execute().use { it.body?.string() ?: "{}" }
+        val body = client.newCall(req).execute().use { it.bodyOrThrow(url) }.ifBlank { "{}" }
         // popular/search vraci bud primo pole, nebo {"result": [...]}; zabalime pole do objektu.
         return if (body.trimStart().startsWith("[")) JSONObject().put("result", JSONArray(body))
         else JSONObject(body)

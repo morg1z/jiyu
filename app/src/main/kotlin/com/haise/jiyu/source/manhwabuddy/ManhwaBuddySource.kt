@@ -2,6 +2,7 @@ package com.haise.jiyu.source.manhwabuddy
 
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
@@ -49,10 +50,7 @@ class ManhwaBuddySource @Inject constructor(private val client: OkHttpClient) : 
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .build()
-        client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "Chyba ${response.code} pri nacitani $url" }
-            return Jsoup.parse(response.body?.string().orEmpty(), url)
-        }
+        return client.newCall(request).execute().use { Jsoup.parse(it.bodyOrThrow(url), url) }
     }
 
     private fun parseMangaList(doc: Document): List<SManga> =

@@ -76,6 +76,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import com.haise.jiyu.util.isHttpNotFound
 import com.haise.jiyu.util.report
 
 @HiltViewModel
@@ -1453,8 +1454,7 @@ class MangaDetailViewModel @Inject constructor(
 }
 
 /** `true` = zdroj odpověděl jednoznačným "nenalezeno" (HTTP 404/410, viz `bodyOrThrow`). */
-internal fun isNotFoundError(e: Throwable): Boolean =
-    e is java.io.IOException && Regex("""HTTP (404|410)\b""").containsMatchIn(e.message.orEmpty())
+internal fun isNotFoundError(e: Throwable): Boolean = e.isHttpNotFound()
 
 /**
  * Vybere kapitolu pro tlačítko "Pokračovat". Bez historie = nejnižší kapitola.

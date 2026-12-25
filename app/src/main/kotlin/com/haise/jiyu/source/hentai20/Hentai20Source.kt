@@ -2,6 +2,7 @@ package com.haise.jiyu.source.hentai20
 
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
@@ -43,10 +44,7 @@ class Hentai20Source @Inject constructor(private val client: OkHttpClient) : Man
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .build()
-        client.newCall(request).execute().use { response ->
-            check(response.isSuccessful) { "Chyba ${response.code} pri nacitani $url" }
-            return response.body?.string().orEmpty()
-        }
+        return client.newCall(request).execute().use { it.bodyOrThrow(url) }
     }
 
     private fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
