@@ -32,6 +32,8 @@ class ImageDecodeGuardsTest {
     @Test
     fun `computeSafeSampleSize scales oversized dimensions into budget`() {
         assertEquals(1, ImageDecodeGuards.computeSafeSampleSize(1600, 2400))
+        assertEquals(4, ImageDecodeGuards.computeSafeSampleSize(64_001, 10))
+        assertEquals(131_072, ImageDecodeGuards.computeSafeSampleSize(Int.MAX_VALUE, 1))
         assertEquals(2, ImageDecodeGuards.computeSafeSampleSize(12_000, 12_000)) // 6000x6000 = 36 MP <= 50 MP
         assertEquals(4, ImageDecodeGuards.computeSafeSampleSize(20_000, 20_000)) // 5000x5000 = 25 MP <= 50 MP
         assertEquals(2, ImageDecodeGuards.computeSafeSampleSize(1000, 40_000)) // height 20_000 <= 32_000
@@ -48,13 +50,25 @@ class ImageDecodeGuardsTest {
         }
 
         // Declared Content-Length over cap fails immediately without reading
+        var closed = false
         val fakeBigBody = object : okhttp3.ResponseBody() {
             override fun contentType() = "image/png".toMediaType()
             override fun contentLength() = ImageDecodeGuards.MAX_COMPRESSED_IMAGE_BYTES + 1
             override fun source() = Buffer()
+            override fun close() { closed = true }
         }
         assertThrows(ImageTooLargeException::class.java) {
             ImageDecodeGuards.readBoundedBytes(fakeBigBody)
+        }
+
+        assertTrue("header-only rejection must release the response", closed)
+        val shortBody = object : okhttp3.ResponseBody() {
+            override fun contentType() = "image/png".toMediaType()
+            override fun contentLength() = 1024L
+            override fun source() = Buffer().writeByte(1)
+        }
+        assertThrows(java.io.IOException::class.java) {
+            ImageDecodeGuards.readBoundedBytes(shortBody)
         }
 
         // Unknown Content-Length (-1) still fails when streamed bytes exceed cap
@@ -74,6 +88,9 @@ class ImageDecodeGuardsTest {
         assertArrayEquals(data, ImageDecodeGuards.boundedInputStream(data.inputStream(), maxBytes = 2048).readBytes())
         assertThrows(ImageTooLargeException::class.java) {
             ImageDecodeGuards.boundedInputStream(data.inputStream(), maxBytes = 2047).readBytes()
+        }
+        assertThrows(ImageTooLargeException::class.java) {
+            ImageDecodeGuards.boundedInputStream(data.inputStream(), maxBytes = 2047).skip(2048)
         }
     }
 

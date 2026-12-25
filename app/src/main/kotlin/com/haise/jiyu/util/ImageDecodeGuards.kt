@@ -55,13 +55,11 @@ object ImageDecodeGuards {
         maxPixels: Long = MAX_IMAGE_PIXELS,
     ): Int {
         if (width <= 0 || height <= 0) return 1
+        require(maxDimension > 0 && maxPixels > 0)
         var sample = 1
-        while (
-            (width / sample) > maxDimension ||
-            (height / sample) > maxDimension ||
-            (width / sample).toLong() * (height / sample).toLong() > maxPixels
-        ) {
-            if (sample >= (1 shl 14)) break
+        // Dekodér může zaokrouhlit necelý poslední pixel nahoru.
+        while (!isWithinDecodeLimits(1 + (width - 1) / sample, 1 + (height - 1) / sample, maxDimension, maxPixels)) {
+            if (sample >= (1 shl 30)) throw ImageTooLargeException("Obrázek nelze bezpečně zmenšit")
             sample *= 2
         }
         return sample
@@ -74,9 +72,15 @@ object ImageDecodeGuards {
     fun readBoundedBytes(body: ResponseBody, maxBytes: Long = MAX_COMPRESSED_IMAGE_BYTES): ByteArray {
         val declared = body.contentLength()
         if (declared > maxBytes) {
+            // Interceptor vrací nové tělo, takže původní musí zavřít i při odmítnutí hlavičky.
+            body.close()
             throw ImageTooLargeException("Obrázek je příliš velký ($declared B, limit $maxBytes B)")
         }
-        return readBoundedBytes(body.byteStream(), maxBytes)
+        val bytes = readBoundedBytes(body.byteStream(), maxBytes)
+        if (declared >= 0 && bytes.size.toLong() != declared) {
+            throw IOException("Neúplná odpověď obrázku (${bytes.size} B, očekáváno $declared B)")
+        }
+        return bytes
     }
 
     fun readBoundedBytes(stream: InputStream, maxBytes: Long = MAX_COMPRESSED_IMAGE_BYTES): ByteArray {
@@ -113,6 +117,8 @@ object ImageDecodeGuards {
                 if (n > 0) consume(n.toLong())
                 return n
             }
+
+            override fun skip(n: Long): Long = super.skip(n).also { consume(it) }
 
             private fun consume(count: Long) {
                 remaining -= count
