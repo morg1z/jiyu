@@ -86,12 +86,29 @@ class TranslatedPageDaoTest {
 
     @Test
     fun `chapter ids containing LIKE wildcards match literally`() = runTest {
-        // URL běžně obsahují % a _ - v LIKE by šlo o wildcards, proto query používá substr.
+        // URL běžně obsahují % a _ - v LIKE by šlo o wildcards, proto query porovnává rozsah.
         val tricky = "src::/ch%20_1"
         dao.upsert(TranslatedPageEntity(id = key(tricky, 0, "Auto", "Czech", 69), blocksJson = "[]"))
 
         assertEquals(1, dao.countForChapterLanguage(tricky, suffix))
         // a wildcard nesmí matchnout cizí kapitolu, která by pod LIKE pattern seděla
         assertEquals(0, dao.countForChapterLanguage("src::/chX20_1", suffix))
+    }
+
+    @Test
+    fun `delete and relink touch only rows of the exact chapter`() = runTest {
+        val target = "src::/ch1"
+        // Sousedé v řazení klíčů: delší číslo, jednoduchá dvojtečka, znak hned za ':' a diakritika.
+        val neighbours = listOf("src::/ch10", "src::/ch1:x", "src::/ch1;", "src::/ch1é", "src::/ch", "src::/CH1")
+        (neighbours + target).forEach { dao.upsert(TranslatedPageEntity(id = key(it, 0, "Auto", "Czech", 69), blocksJson = "[]")) }
+        dao.upsert(TranslatedPageEntity(id = key(target, 1, "Auto", "Czech", 69), blocksJson = "[]"))
+
+        dao.relinkChapter(target, "src::/new")
+        assertEquals(0, dao.countForChapterLanguage(target, suffix))
+        assertEquals(2, dao.countForChapterLanguage("src::/new", suffix))
+        neighbours.forEach { assertEquals(it, 1, dao.countForChapterLanguage(it, suffix)) }
+
+        dao.deleteForChapter("src::/new")
+        assertEquals(neighbours.size, dao.count())
     }
 }
