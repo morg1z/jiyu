@@ -357,6 +357,13 @@ class ReaderViewModel @Inject constructor(
     val novelFont: StateFlow<String> = settings.novelFont
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
 
+    val novelAppearance: StateFlow<com.haise.jiyu.settings.NovelAppearance> = settings.novelAppearance
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.NovelAppearance())
+
+    fun setNovelAppearance(appearance: com.haise.jiyu.settings.NovelAppearance) {
+        viewModelScope.launch { settings.setNovelAppearance(appearance) }
+    }
+
     val infiniteScrollEnabled: StateFlow<Boolean> = settings.infiniteScrollEnabled
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 

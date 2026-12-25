@@ -27,6 +27,9 @@ object SettingsKeys {
     val UI_FONT                = stringPreferencesKey("ui_font")
     val UI_FONT_SCALE            = floatPreferencesKey("ui_font_scale")
     val NOVEL_FONT               = stringPreferencesKey("novel_font")
+    val NOVEL_FONT_SIZE          = floatPreferencesKey("novel_font_size")
+    val NOVEL_LINE_SPACING       = floatPreferencesKey("novel_line_spacing")
+    val NOVEL_BACKGROUND         = intPreferencesKey("novel_background")
     val HEADING_FONT             = stringPreferencesKey("heading_font")
     val IMPORTED_FONTS           = stringPreferencesKey("imported_fonts_json")
     val READING_DIRECTION      = stringPreferencesKey("reading_direction")
@@ -456,6 +459,22 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setNovelFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
+
+    /** Velikost písma, řádkování a pozadí nastavené přímo v novelové čtečce. */
+    val novelAppearance: Flow<NovelAppearance> = dataStore.data.map { prefs ->
+        val default = NovelAppearance()
+        NovelAppearance(
+            fontSize = prefs[SettingsKeys.NOVEL_FONT_SIZE] ?: default.fontSize,
+            lineSpacing = prefs[SettingsKeys.NOVEL_LINE_SPACING] ?: default.lineSpacing,
+            background = prefs[SettingsKeys.NOVEL_BACKGROUND] ?: default.background,
+        )
+    }
+
+    suspend fun setNovelAppearance(appearance: NovelAppearance) = dataStore.edit {
+        it[SettingsKeys.NOVEL_FONT_SIZE] = appearance.fontSize
+        it[SettingsKeys.NOVEL_LINE_SPACING] = appearance.lineSpacing
+        it[SettingsKeys.NOVEL_BACKGROUND] = appearance.background
+    }
 
     val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
 
