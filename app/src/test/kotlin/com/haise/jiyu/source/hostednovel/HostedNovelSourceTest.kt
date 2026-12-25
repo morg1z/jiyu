@@ -1,7 +1,7 @@
 package com.haise.jiyu.source.hostednovel
 
 import com.haise.jiyu.source.redirectingClient
-import com.haise.jiyu.util.SourceParseException
+import com.haise.jiyu.util.ChapterPreviewOnlyException
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -155,7 +155,7 @@ class HostedNovelSourceTest {
     fun `chapter cut short by the site is an error, not a complete chapter`() = runTest {
         val chapters = source.getChapterList(source.getPopular(1).first())
         val error = runCatching { source.getPageList(chapters.first { it.chapterNumber == 2f }) }.exceptionOrNull()
-        assertTrue("expected SourceParseException, got $error", error is SourceParseException)
+        assertTrue("expected ChapterPreviewOnlyException, got $error", error is ChapterPreviewOnlyException)
     }
 
     @Test

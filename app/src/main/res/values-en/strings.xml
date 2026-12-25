@@ -812,6 +812,7 @@
     <string name="reader_share_page_chooser">Share page</string>
     <string name="reader_incognito_badge">INCOGNITO</string>
     <string name="reader_chapter_load_failed">Couldn\'t load the chapter.</string>
+    <string name="reader_chapter_preview_only">This source shows only the start of the chapter outside its website. Try another source.</string>
     <string name="reader_translate_chapter_desc">Chapter translation</string>
     <string name="reader_glossary_button">Glossary</string>
     <string name="reader_comments_button">Comments</string>

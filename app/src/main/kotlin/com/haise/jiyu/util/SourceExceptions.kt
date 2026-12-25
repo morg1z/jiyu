@@ -29,6 +29,10 @@ fun Exception.rethrowIfControl() {
 class SourceParseException(message: String, val url: String? = null) :
     java.io.IOException(if (url != null) "$message ($url)" else message)
 
+/** Zdroj vydává mimo svůj web jen začátek kapitoly. Čtečka to musí říct - obecné "nepodařilo se načíst" by svádělo ke zkoušení znovu. */
+class ChapterPreviewOnlyException(url: String) :
+    java.io.IOException("Zdroj poskytuje mimo svůj web jen ukázku kapitoly ($url)"), NonRetryable
+
 /** Značka pro výjimky, které se NESMÍ automaticky opakovat (viz `RetryInterceptor`) - druhý pokus by nic nezměnil. */
 interface NonRetryable
 

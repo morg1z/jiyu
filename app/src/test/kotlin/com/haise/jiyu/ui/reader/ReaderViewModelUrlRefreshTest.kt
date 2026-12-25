@@ -28,6 +28,8 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -120,6 +122,15 @@ class ReaderViewModelUrlRefreshTest {
         comicKResolver = mockk(relaxed = true),
         canonicalChapterAnalyzer = mockk(relaxed = true),
     )
+
+    @Test
+    fun `chapter that the source only previews tells the reader why it is empty`() = runBlocking {
+        coEvery { repository.getChapterPages(any(), any(), any(), false) } throws
+            com.haise.jiyu.util.ChapterPreviewOnlyException("https://host/ch1")
+        val vm = viewModel()
+        withTimeout(5_000) { while (!vm.chapterPreviewOnly.value) delay(10) }
+        assertTrue(vm.pages.value.isEmpty())
+    }
 
     private fun stubFreshPages() {
         coEvery { repository.getChapterPages(any(), any(), any(), true) } returns listOf(

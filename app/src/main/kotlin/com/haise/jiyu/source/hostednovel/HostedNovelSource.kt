@@ -2,7 +2,7 @@ package com.haise.jiyu.source.hostednovel
 
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.source.SourceHttp
-import com.haise.jiyu.util.SourceParseException
+import com.haise.jiyu.util.ChapterPreviewOnlyException
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -222,7 +222,7 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
             // na webu po overeni (viz komentar tridy). Ukazku nesmime vydavat za celou kapitolu -
             // ctenar by nepoznal, ze chybi vetsina textu, a stazeni by ji ulozilo natrvalo.
             if (payload?.optBoolean("content_truncated") == true) {
-                throw SourceParseException("HostedNovel poskytuje mimo svůj web jen ukázku kapitoly", chapter.url)
+                throw ChapterPreviewOnlyException(chapter.url)
             }
             val parsedContent = payload?.optString("parsed_content").orEmpty()
             val text = if (parsedContent.isNotBlank()) {
@@ -231,7 +231,7 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
                 doc.selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
             }
             if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: SourceParseException) { throw e
+        } catch (e: ChapterPreviewOnlyException) { throw e
         } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
     }
 }
