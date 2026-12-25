@@ -174,17 +174,15 @@ class MangaPlusSource @Inject constructor(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val bytes = get("title_detailV3", "title_id=${manga.url}&lang=eng&clang=eng")
-            val success = bytes.parseProto().msg(1) ?: return@withContext emptyList()
-            val view = success.msg(8) ?: return@withContext emptyList()
-            // title_detailV3 vraci kapitoly na poli 38 (chapterListV2), ne uz na
-            // 9/10 (firstChapterList/lastChapterList) jako stary title_detail endpoint.
-            view.msgs(38)
-                .distinctBy { it.long(2) }
-                .sortedByDescending { it.long(6) ?: 0L }
-                .mapNotNull { it.toSChapter(manga.url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val bytes = get("title_detailV3", "title_id=${manga.url}&lang=eng&clang=eng")
+        val success = bytes.parseProto().msg(1) ?: return@withContext emptyList()
+        val view = success.msg(8) ?: return@withContext emptyList()
+        // title_detailV3 vraci kapitoly na poli 38 (chapterListV2), ne uz na
+        // 9/10 (firstChapterList/lastChapterList) jako stary title_detail endpoint.
+        view.msgs(38)
+            .distinctBy { it.long(2) }
+            .sortedByDescending { it.long(6) ?: 0L }
+            .mapNotNull { it.toSChapter(manga.url) }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

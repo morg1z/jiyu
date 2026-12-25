@@ -134,35 +134,33 @@ class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaS
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            val doc: Document = Jsoup.parse(html, manga.url)
-            val chapters = mutableListOf<SChapter>()
-            doc.select("article.chapter-item").forEach { a -> chapterFromArticle(a, manga.url)?.let { chapters += it } }
+        val html = get(manga.url)
+        val doc: Document = Jsoup.parse(html, manga.url)
+        val chapters = mutableListOf<SChapter>()
+        doc.select("article.chapter-item").forEach { a -> chapterFromArticle(a, manga.url)?.let { chapters += it } }
 
-            val nonce = nonceOf(html)
-            val categoryId = doc.selectFirst("div.chapters-list")?.attr("data-category")?.ifBlank { null }
-            if (nonce != null && categoryId != null) {
-                chapters += fetchPagesBatched(firstPage = 2, maxPages = 49) { page ->
-                    val json = loadMore(
-                        mapOf(
-                            "nonce" to nonce,
-                            "page" to page.toString(),
-                            "type" to "series",
-                            "category_id" to categoryId,
-                            "order" to "desc",
-                            "lang" to "en",
-                        ),
-                    )
-                    val data = json.optJSONObject("data")
-                    val items = Jsoup.parse(data?.optString("html").orEmpty(), manga.url)
-                        .select("article.chapter-item")
-                        .mapNotNull { chapterFromArticle(it, manga.url) }
-                    PageBatch(items, isLast = data == null || items.isEmpty() || !data.optBoolean("has_more", false))
-                }
+        val nonce = nonceOf(html)
+        val categoryId = doc.selectFirst("div.chapters-list")?.attr("data-category")?.ifBlank { null }
+        if (nonce != null && categoryId != null) {
+            chapters += fetchPagesBatched(firstPage = 2, maxPages = 49) { page ->
+                val json = loadMore(
+                    mapOf(
+                        "nonce" to nonce,
+                        "page" to page.toString(),
+                        "type" to "series",
+                        "category_id" to categoryId,
+                        "order" to "desc",
+                        "lang" to "en",
+                    ),
+                )
+                val data = json.optJSONObject("data")
+                val items = Jsoup.parse(data?.optString("html").orEmpty(), manga.url)
+                    .select("article.chapter-item")
+                    .mapNotNull { chapterFromArticle(it, manga.url) }
+                PageBatch(items, isLast = data == null || items.isEmpty() || !data.optBoolean("has_more", false))
             }
-            chapters.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        chapters.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

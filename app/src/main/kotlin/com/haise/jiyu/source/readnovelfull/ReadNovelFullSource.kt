@@ -123,24 +123,22 @@ class ReadNovelFullSource(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            doc.select("#list-chapter li a, #chapter-archive li a, ul.list-chapter li a")
-                .mapIndexedNotNull { i, a ->
-                    val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = href,
-                        name = a.attr("title").trim().ifBlank {
-                            a.text().trim().ifBlank { "Chapter ${i + 1}" }
-                        },
-                        chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
-                            ?: (i + 1).toFloat(),
-                        dateUpload = 0L,
-                    )
-                }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        doc.select("#list-chapter li a, #chapter-archive li a, ul.list-chapter li a")
+            .mapIndexedNotNull { i, a ->
+                val href = a.attr("href").ifBlank { return@mapIndexedNotNull null }
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = href,
+                    name = a.attr("title").trim().ifBlank {
+                        a.text().trim().ifBlank { "Chapter ${i + 1}" }
+                    },
+                    chapterNumber = Regex("[\\d.,]+").find(a.text())?.value?.replace(',', '.')?.toFloatOrNull()
+                        ?: (i + 1).toFloat(),
+                    dateUpload = 0L,
+                )
+            }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

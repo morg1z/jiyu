@@ -166,31 +166,29 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
-            val df = SimpleDateFormat("MM/dd/yyyy", Locale.US)
-            doc.select("table#chapters tbody tr, #chapters-list tbody tr").mapIndexedNotNull { i, row ->
-                val link = row.selectFirst("td a[href*='/chapter/']") ?: return@mapIndexedNotNull null
-                val href = link.attr("href").let {
-                    toSourcePath(base, it)
-                }
-                val name = link.text().trim().ifBlank { "Chapter ${i + 1}" }
-                val dateStr = row.selectFirst("td[data-content], time")
-                    ?.attr("data-content")?.takeIf { it.isNotBlank() }
-                    ?: row.selectFirst("time")?.attr("datetime")?.substringBefore("T")
-                val date = dateStr?.let {
-                    try { df.parse(it)?.time } catch (e: Exception) { e.rethrowIfControl(); null }
-                } ?: 0L
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = (i + 1).toFloat(),
-                    dateUpload = date,
-                )
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
+        val df = SimpleDateFormat("MM/dd/yyyy", Locale.US)
+        doc.select("table#chapters tbody tr, #chapters-list tbody tr").mapIndexedNotNull { i, row ->
+            val link = row.selectFirst("td a[href*='/chapter/']") ?: return@mapIndexedNotNull null
+            val href = link.attr("href").let {
+                toSourcePath(base, it)
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val name = link.text().trim().ifBlank { "Chapter ${i + 1}" }
+            val dateStr = row.selectFirst("td[data-content], time")
+                ?.attr("data-content")?.takeIf { it.isNotBlank() }
+                ?: row.selectFirst("time")?.attr("datetime")?.substringBefore("T")
+            val date = dateStr?.let {
+                try { df.parse(it)?.time } catch (e: Exception) { e.rethrowIfControl(); null }
+            } ?: 0L
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = (i + 1).toFloat(),
+                dateUpload = date,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

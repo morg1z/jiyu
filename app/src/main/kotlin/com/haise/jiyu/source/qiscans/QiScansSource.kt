@@ -170,33 +170,31 @@ class QiScansSource @Inject constructor(private val client: OkHttpClient) : Mang
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            fun parsePage(page: Int): Pair<List<SChapter>, Int> {
-                val o = JSONObject(get("$api/series/${manga.url}/chapters?page=$page&perPage=100"))
-                val arr = o.optJSONArray("data") ?: return emptyList<SChapter>() to 1
-                val items = (0 until arr.length()).mapNotNull { i ->
-                    val c = arr.optJSONObject(i) ?: return@mapNotNull null
-                    val slug = c.optString("slug").ifBlank { return@mapNotNull null }
-                    val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: return@mapNotNull null
-                    // "slug" je jen obecny retezec jako "chapter-52" (overeno zive), NENI
-                    // globalne unikatni napric ruznymi seriemi - MangaRepository.chapterId
-                    // pouziva "$sourceId::$url" jako DB klic bez ohledu na mangaUrl, proto
-                    // se musi prefixovat slugem serie, jinak by dve ruzne serie se stejnym
-                    // cislem kapitoly kolidovaly.
-                    SChapter(
-                        sourceId = id, mangaUrl = manga.url, url = "${manga.url}/$slug",
-                        name = "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}",
-                        chapterNumber = num,
-                        dateUpload = parseIsoDate(c.optString("createdAt")),
-                    )
-                }
-                return items to o.optInt("totalPages", page)
+        fun parsePage(page: Int): Pair<List<SChapter>, Int> {
+            val o = JSONObject(get("$api/series/${manga.url}/chapters?page=$page&perPage=100"))
+            val arr = o.optJSONArray("data") ?: return emptyList<SChapter>() to 1
+            val items = (0 until arr.length()).mapNotNull { i ->
+                val c = arr.optJSONObject(i) ?: return@mapNotNull null
+                val slug = c.optString("slug").ifBlank { return@mapNotNull null }
+                val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: return@mapNotNull null
+                // "slug" je jen obecny retezec jako "chapter-52" (overeno zive), NENI
+                // globalne unikatni napric ruznymi seriemi - MangaRepository.chapterId
+                // pouziva "$sourceId::$url" jako DB klic bez ohledu na mangaUrl, proto
+                // se musi prefixovat slugem serie, jinak by dve ruzne serie se stejnym
+                // cislem kapitoly kolidovaly.
+                SChapter(
+                    sourceId = id, mangaUrl = manga.url, url = "${manga.url}/$slug",
+                    name = "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}",
+                    chapterNumber = num,
+                    dateUpload = parseIsoDate(c.optString("createdAt")),
+                )
             }
-            // První stránka nese "totalPages" - zbytek se stáhne souběžně.
-            val (first, totalPages) = parsePage(1)
-            val rest = fetchPagesParallel(2, totalPages.coerceAtMost(50)) { parsePage(it).first }
-            (first + rest).distinctBy { it.chapterNumber }.sortedByDescending { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return items to o.optInt("totalPages", page)
+        }
+        // První stránka nese "totalPages" - zbytek se stáhne souběžně.
+        val (first, totalPages) = parsePage(1)
+        val rest = fetchPagesParallel(2, totalPages.coerceAtMost(50)) { parsePage(it).first }
+        (first + rest).distinctBy { it.chapterNumber }.sortedByDescending { it.chapterNumber }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

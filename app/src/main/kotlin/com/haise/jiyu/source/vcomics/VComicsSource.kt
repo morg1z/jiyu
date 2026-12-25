@@ -167,24 +167,22 @@ class VComicsSource(
     )
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            chapterRegex.findAll(html).mapNotNull { m ->
-                val num = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
-                val slug = m.groupValues[2].ifBlank { return@mapNotNull null }
-                val customTitle = unescape(m.groupValues[3]).trim()
-                val name = customTitle.ifBlank { "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}" }
-                val createdAt = m.groupValues[4]
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "${manga.url}/$slug",
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseIsoDate(createdAt),
-                )
-            }.distinctBy { it.url }.toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(manga.url)
+        chapterRegex.findAll(html).mapNotNull { m ->
+            val num = m.groupValues[1].toFloatOrNull() ?: return@mapNotNull null
+            val slug = m.groupValues[2].ifBlank { return@mapNotNull null }
+            val customTitle = unescape(m.groupValues[3]).trim()
+            val name = customTitle.ifBlank { "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}" }
+            val createdAt = m.groupValues[4]
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "${manga.url}/$slug",
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseIsoDate(createdAt),
+            )
+        }.distinctBy { it.url }.toList()
     }
 
     private fun parseIsoDate(text: String): Long = try {

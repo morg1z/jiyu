@@ -170,23 +170,21 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            doc.select("#chapterlist li[data-num]").mapNotNull { li ->
-                // Zamknute (mincove) kapitoly maji misto skutecneho odkazu jen JS modal
-                // (`data-bs-toggle="modal"`, zadny `href`) - takove proste vynechame.
-                val link = li.selectFirst("a[href]") ?: return@mapNotNull null
-                val href = link.attr("href").ifBlank { return@mapNotNull null }
-                val num = li.attr("data-num").toFloatOrNull() ?: return@mapNotNull null
-                val name = link.selectFirst("span.chapternum")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
-                    ?: "Chapter $num"
-                val dateText = link.selectFirst("span.chapterdate")?.text()?.trim()
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = href, name = name,
-                    chapterNumber = num, dateUpload = parseChapterDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url))
+        doc.select("#chapterlist li[data-num]").mapNotNull { li ->
+            // Zamknute (mincove) kapitoly maji misto skutecneho odkazu jen JS modal
+            // (`data-bs-toggle="modal"`, zadny `href`) - takove proste vynechame.
+            val link = li.selectFirst("a[href]") ?: return@mapNotNull null
+            val href = link.attr("href").ifBlank { return@mapNotNull null }
+            val num = li.attr("data-num").toFloatOrNull() ?: return@mapNotNull null
+            val name = link.selectFirst("span.chapternum")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
+                ?: "Chapter $num"
+            val dateText = link.selectFirst("span.chapterdate")?.text()?.trim()
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = href, name = name,
+                chapterNumber = num, dateUpload = parseChapterDate(dateText),
+            )
+        }
     }
 
     private fun parseChapterDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

@@ -210,19 +210,17 @@ class TeamShadowiSource @Inject constructor(private val client: OkHttpClient) : 
         extractChapters(get("$base/series/$slug"))
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            fetchEmbeddedChapters(manga.url).map { c ->
-                val num = c.number
-                // "url" musi byt globalne unikatni napric CELYM zdrojem (pouziva se jako
-                // "$sourceId::$url" DB klic v MangaRepository.chapterId) - samotne cislo
-                // kapitoly by kolidovalo mezi ruznymi seriemi, proto prefix slugem serie.
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = "${manga.url}/$num",
-                    name = c.title?.let { "Chapter $num: $it" } ?: "Chapter $num",
-                    chapterNumber = num, dateUpload = c.createdAt,
-                )
-            }.sortedByDescending { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        fetchEmbeddedChapters(manga.url).map { c ->
+            val num = c.number
+            // "url" musi byt globalne unikatni napric CELYM zdrojem (pouziva se jako
+            // "$sourceId::$url" DB klic v MangaRepository.chapterId) - samotne cislo
+            // kapitoly by kolidovalo mezi ruznymi seriemi, proto prefix slugem serie.
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = "${manga.url}/$num",
+                name = c.title?.let { "Chapter $num: $it" } ?: "Chapter $num",
+                chapterNumber = num, dateUpload = c.createdAt,
+            )
+        }.sortedByDescending { it.chapterNumber }
     }
 
     private fun parseIsoDate(iso: String): Long = try {

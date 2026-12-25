@@ -166,25 +166,23 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = mangaSlug(manga.url)
-            val json = JSONObject(get("$apiBase/api/series/$slug/chapters"))
-            val arr = json.optJSONArray("data") ?: return@withContext emptyList()
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.getJSONObject(i)
-                val num = o.optDouble("number", Double.NaN)
-                if (num.isNaN()) return@mapNotNull null
-                val numStr = if (num == num.toLong().toDouble()) num.toLong().toString() else num.toString()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "${manga.url.trimEnd('/')}/chapter/$numStr",
-                    name = "Chapter $numStr",
-                    chapterNumber = num.toFloat(),
-                    dateUpload = parseIsoDate(o.optString("published_at")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = mangaSlug(manga.url)
+        val json = JSONObject(get("$apiBase/api/series/$slug/chapters"))
+        val arr = json.optJSONArray("data") ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val num = o.optDouble("number", Double.NaN)
+            if (num.isNaN()) return@mapNotNull null
+            val numStr = if (num == num.toLong().toDouble()) num.toLong().toString() else num.toString()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "${manga.url.trimEnd('/')}/chapter/$numStr",
+                name = "Chapter $numStr",
+                chapterNumber = num.toFloat(),
+                dateUpload = parseIsoDate(o.optString("published_at")),
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

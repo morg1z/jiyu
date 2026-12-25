@@ -232,16 +232,14 @@ class NaverWebtoonSource @Inject constructor(private val client: OkHttpClient) :
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         val titleId = titleIdFrom(manga.url) ?: return@withContext emptyList()
-        try {
-            val first = fetchChapterPage(titleId, 1, manga.url)
-            val totalPages = first.second
-            val rest = if (totalPages > 1) {
-                fetchPagesParallel(2, totalPages, parallelism = 4) { p ->
-                    fetchChapterPage(titleId, p, manga.url).first
-                }
-            } else emptyList()
-            first.first + rest
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val first = fetchChapterPage(titleId, 1, manga.url)
+        val totalPages = first.second
+        val rest = if (totalPages > 1) {
+            fetchPagesParallel(2, totalPages, parallelism = 4) { p ->
+                fetchChapterPage(titleId, p, manga.url).first
+            }
+        } else emptyList()
+        first.first + rest
     }
 
     /** Vrati (kapitoly stranky, celkovy pocet stranek podle pageInfo). */

@@ -143,28 +143,26 @@ class WebtooniSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
         withContext(Dispatchers.IO) {
-            try {
-                val doc = parseDocument(manga.url)
-                // Kazdy episodni radek ma vic <p> tagu (cislo, podtitulek, datum) se
-                // stejne dlouhymi Tailwind tridami - spolehlivejsi je najit ten,
-                // jehoz text zacina "Episode", nez se spolehat na poradi/tridu.
-                doc.select("a#episodeItemCon").mapNotNull { a ->
-                    val url = a.absUrl("href").ifBlank { return@mapNotNull null }
-                    val name = a.select("p").firstOrNull { it.text().trim().startsWith("Episode") }
-                        ?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
-                    val chapterNumber = parseChapterNumber(name) ?: 0f
-                    val dateText = a.selectFirst("p.episodeDate")?.text()?.trim()
+            val doc = parseDocument(manga.url)
+            // Kazdy episodni radek ma vic <p> tagu (cislo, podtitulek, datum) se
+            // stejne dlouhymi Tailwind tridami - spolehlivejsi je najit ten,
+            // jehoz text zacina "Episode", nez se spolehat na poradi/tridu.
+            doc.select("a#episodeItemCon").mapNotNull { a ->
+                val url = a.absUrl("href").ifBlank { return@mapNotNull null }
+                val name = a.select("p").firstOrNull { it.text().trim().startsWith("Episode") }
+                    ?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
+                val chapterNumber = parseChapterNumber(name) ?: 0f
+                val dateText = a.selectFirst("p.episodeDate")?.text()?.trim()
 
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = url,
-                        name = name,
-                        chapterNumber = chapterNumber,
-                        dateUpload = parseDate(dateText),
-                    )
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = url,
+                    name = name,
+                    chapterNumber = chapterNumber,
+                    dateUpload = parseDate(dateText),
+                )
+            }
         }
 
     private fun parseDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

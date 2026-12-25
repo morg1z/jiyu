@@ -155,20 +155,18 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            doc.select("#chapterlist li[data-num]").mapNotNull { li ->
-                val link = li.selectFirst("a[href]") ?: return@mapNotNull null
-                val href = link.attr("href").ifBlank { return@mapNotNull null }
-                val num = li.attr("data-num").toFloatOrNull() ?: return@mapNotNull null
-                // "Chapter\n\t\t\t\t\t\t\t17" - whitespace/newline mezi "Chapter" a cislem z puvodniho markupu.
-                val name = link.selectFirst("span.chapternum")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
-                    ?: "Chapter $num"
-                val dateText = link.selectFirst("span.chapterdate")?.text()?.trim()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
-                    chapterNumber = num, dateUpload = parseRelativeOrAbsoluteDate(dateText))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url))
+        doc.select("#chapterlist li[data-num]").mapNotNull { li ->
+            val link = li.selectFirst("a[href]") ?: return@mapNotNull null
+            val href = link.attr("href").ifBlank { return@mapNotNull null }
+            val num = li.attr("data-num").toFloatOrNull() ?: return@mapNotNull null
+            // "Chapter\n\t\t\t\t\t\t\t17" - whitespace/newline mezi "Chapter" a cislem z puvodniho markupu.
+            val name = link.selectFirst("span.chapternum")?.text()?.replace(Regex("""\s+"""), " ")?.trim()
+                ?: "Chapter $num"
+            val dateText = link.selectFirst("span.chapterdate")?.text()?.trim()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name,
+                chapterNumber = num, dateUpload = parseRelativeOrAbsoluteDate(dateText))
+        }
     }
 
     private fun parseRelativeOrAbsoluteDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

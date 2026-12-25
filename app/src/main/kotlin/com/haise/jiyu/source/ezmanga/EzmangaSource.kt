@@ -163,32 +163,30 @@ class EzmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            val chapters = mutableListOf<SChapter>()
-            var cursor: String? = null
-            while (true) {
-                val cursorParam = if (cursor != null) "&cursor=${URLEncoder.encode(cursor, "UTF-8")}" else ""
-                val o = JSONObject(get("$api/v2/series/$slug/chapters?limit=100$cursorParam"))
-                val arr = o.optJSONArray("data") ?: break
-                if (arr.length() == 0) break
-                for (i in 0 until arr.length()) {
-                    val c = arr.optJSONObject(i) ?: continue
-                    val chapterSlug = c.optString("slug").ifBlank { continue }
-                    val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: continue
-                    val title = c.optString("title").ifBlank { null }
-                    chapters += SChapter(
-                        sourceId = id, mangaUrl = manga.url, url = "/series/$slug/$chapterSlug",
-                        name = title?.let { "Chapter $num - $it" } ?: "Chapter $num",
-                        chapterNumber = num,
-                        dateUpload = parseIsoDate(c.optString("createdAt")),
-                    )
-                }
-                if (!o.optBoolean("hasMore")) break
-                cursor = o.optString("nextCursor").ifBlank { break }
+        val slug = slugFromMangaUrl(manga.url)
+        val chapters = mutableListOf<SChapter>()
+        var cursor: String? = null
+        while (true) {
+            val cursorParam = if (cursor != null) "&cursor=${URLEncoder.encode(cursor, "UTF-8")}" else ""
+            val o = JSONObject(get("$api/v2/series/$slug/chapters?limit=100$cursorParam"))
+            val arr = o.optJSONArray("data") ?: break
+            if (arr.length() == 0) break
+            for (i in 0 until arr.length()) {
+                val c = arr.optJSONObject(i) ?: continue
+                val chapterSlug = c.optString("slug").ifBlank { continue }
+                val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: continue
+                val title = c.optString("title").ifBlank { null }
+                chapters += SChapter(
+                    sourceId = id, mangaUrl = manga.url, url = "/series/$slug/$chapterSlug",
+                    name = title?.let { "Chapter $num - $it" } ?: "Chapter $num",
+                    chapterNumber = num,
+                    dateUpload = parseIsoDate(c.optString("createdAt")),
+                )
             }
-            chapters.distinctBy { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            if (!o.optBoolean("hasMore")) break
+            cursor = o.optString("nextCursor").ifBlank { break }
+        }
+        chapters.distinctBy { it.chapterNumber }
     }
 
     private val chapterPathRegex = Regex("""^/series/([a-zA-Z0-9-]+)/([a-zA-Z0-9-]+)$""")

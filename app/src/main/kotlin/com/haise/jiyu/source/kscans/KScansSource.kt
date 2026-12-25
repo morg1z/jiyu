@@ -136,15 +136,13 @@ class KScansSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            doc.select("a.chapter-link[href]").mapNotNull { a ->
-                val href = a.absUrl("href").ifBlank { return@mapNotNull null }
-                val num = a.attr("data-number").toFloatOrNull() ?: return@mapNotNull null
-                val name = a.selectFirst("span.cl-text")?.text()?.trim()?.ifBlank { null } ?: "Chapter $num"
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        doc.select("a.chapter-link[href]").mapNotNull { a ->
+            val href = a.absUrl("href").ifBlank { return@mapNotNull null }
+            val num = a.attr("data-number").toFloatOrNull() ?: return@mapNotNull null
+            val name = a.selectFirst("span.cl-text")?.text()?.trim()?.ifBlank { null } ?: "Chapter $num"
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     // Element.text() ignoruje <br> (nevklada zalomeni), takze odstavce oddelene jen

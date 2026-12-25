@@ -138,26 +138,24 @@ class NovelFullSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            // Čísla kapitol se odvozují z pozice v seznamu - dávky stáhneme
-            // souběžně jako URL+name a přečíslujeme až po složení v pořadí.
-            val raw = fetchPagesBatched { page ->
-                val doc = Jsoup.parse(get("$base${manga.url}?page=$page"))
-                val items = doc.select("#list-chapter .row li a")
-                    .map { a -> a.attr("href") to a.text().trim() }
-                PageBatch(items, isLast = items.isEmpty() || doc.selectFirst("li.next a") == null)
-            }
-            raw.mapIndexed { i, (href, name) ->
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = (i + 1).toFloat(),
-                    dateUpload = 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Čísla kapitol se odvozují z pozice v seznamu - dávky stáhneme
+        // souběžně jako URL+name a přečíslujeme až po složení v pořadí.
+        val raw = fetchPagesBatched { page ->
+            val doc = Jsoup.parse(get("$base${manga.url}?page=$page"))
+            val items = doc.select("#list-chapter .row li a")
+                .map { a -> a.attr("href") to a.text().trim() }
+            PageBatch(items, isLast = items.isEmpty() || doc.selectFirst("li.next a") == null)
+        }
+        raw.mapIndexed { i, (href, name) ->
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = (i + 1).toFloat(),
+                dateUpload = 0L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

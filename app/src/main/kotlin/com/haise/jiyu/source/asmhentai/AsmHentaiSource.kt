@@ -153,27 +153,25 @@ class AsmHentaiSource @Inject constructor(
     private fun galleryId(mangaUrl: String) = mangaUrl.trim('/').substringAfterLast('/')
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
-            val gid = galleryId(manga.url)
-            val dir = doc.selectFirst("input#load_dir")?.attr("value")?.trim()?.takeIf { it.isNotBlank() }
-                ?: Regex("""images\.asmhentai\.com/(\d+)/""").find(doc.html())?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            val pages = doc.select("div.pages h3").firstOrNull { it.text().contains("Pages:") }
-                ?.text()?.let { Regex("""Pages:\s*(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
-                ?: return@withContext emptyList()
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
+        val gid = galleryId(manga.url)
+        val dir = doc.selectFirst("input#load_dir")?.attr("value")?.trim()?.takeIf { it.isNotBlank() }
+            ?: Regex("""images\.asmhentai\.com/(\d+)/""").find(doc.html())?.groupValues?.get(1)
+            ?: return@withContext emptyList()
+        val pages = doc.select("div.pages h3").firstOrNull { it.text().contains("Pages:") }
+            ?.text()?.let { Regex("""Pages:\s*(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+            ?: return@withContext emptyList()
 
-            listOf(
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "$dir|$gid|$pages",
-                    name = manga.title,
-                    chapterNumber = 1f,
-                    dateUpload = 0L,
-                )
+        listOf(
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "$dir|$gid|$pages",
+                name = manga.title,
+                chapterNumber = 1f,
+                dateUpload = 0L,
             )
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        )
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

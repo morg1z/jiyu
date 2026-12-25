@@ -81,18 +81,16 @@ class LuaComicSource @Inject constructor(private val client: OkHttpClient) : Man
     override suspend fun getMangaDetails(manga: SManga): SManga = manga
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val seriesId = manga.url.substringBefore('/')
-            val json = JSONObject(get("$apiBase/chapter/query?page=1&perPage=999&query=&order=asc&series_id=$seriesId"))
-            val data = json.optJSONArray("data") ?: return@withContext emptyList()
-            (0 until data.length()).mapNotNull { i ->
-                val c = data.optJSONObject(i) ?: return@mapNotNull null
-                val slug = c.optString("chapter_slug").ifBlank { return@mapNotNull null }
-                val name = c.optString("chapter_name").ifBlank { slug }
-                val num = parseChapterNumber(name) ?: 0f
-                SChapter(sourceId = id, mangaUrl = manga.url, url = slug, name = name, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val seriesId = manga.url.substringBefore('/')
+        val json = JSONObject(get("$apiBase/chapter/query?page=1&perPage=999&query=&order=asc&series_id=$seriesId"))
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        (0 until data.length()).mapNotNull { i ->
+            val c = data.optJSONObject(i) ?: return@mapNotNull null
+            val slug = c.optString("chapter_slug").ifBlank { return@mapNotNull null }
+            val name = c.optString("chapter_name").ifBlank { slug }
+            val num = parseChapterNumber(name) ?: 0f
+            SChapter(sourceId = id, mangaUrl = manga.url, url = slug, name = name, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

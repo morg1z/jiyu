@@ -129,18 +129,16 @@ class MangaKSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val chapters = pageProps(get(resolveSourceUrl(base, manga.url))).optJSONObject("initialManga")?.optJSONArray("chapters")
-                ?: return@withContext emptyList()
-            (0 until chapters.length()).map { i ->
-                val c = chapters.getJSONObject(i)
-                val chapName = c.optString("name")
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(chapName)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (chapters.length() - i).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = c.optString("url"),
-                    name = chapName.ifBlank { "Chapter $num" }, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val chapters = pageProps(get(resolveSourceUrl(base, manga.url))).optJSONObject("initialManga")?.optJSONArray("chapters")
+            ?: return@withContext emptyList()
+        (0 until chapters.length()).map { i ->
+            val c = chapters.getJSONObject(i)
+            val chapName = c.optString("name")
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(chapName)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (chapters.length() - i).toFloat()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = c.optString("url"),
+                name = chapName.ifBlank { "Chapter $num" }, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     private fun extractPageUrls(initialChapter: JSONObject): List<String> {

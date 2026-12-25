@@ -139,12 +139,10 @@ class KaliScanSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(getHtml(resolveSourceUrl(base, manga.url)))
-            doc.select("ul#chapter-list li a").mapIndexed { i, a ->
-                chapterFromRow(a, manga.url, i)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(getHtml(resolveSourceUrl(base, manga.url)))
+        doc.select("ul#chapter-list li a").mapIndexed { i, a ->
+            chapterFromRow(a, manga.url, i)
+        }
     }
 
     private fun chapterFromRow(a: Element, mangaUrl: String, index: Int): SChapter {

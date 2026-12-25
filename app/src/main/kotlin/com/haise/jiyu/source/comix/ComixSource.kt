@@ -342,17 +342,15 @@ class ComixSource @Inject constructor(
     // ---------- chapters ----------
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val hid = hidOf(manga)
-            getSigned("manga/$hid/chapters", chapterParams(1))?.let { first ->
-                collectNativeChapters(first, hid, manga.url)?.let { return@withContext it }
-            }
-            val titleUrl = "$BASE/title/$hid"
-            val html = runCatching { get(titleUrl) }.getOrNull() ?: return@withContext emptyList()
-            // Pasivni capture (docs puvodni chapterFetch importoval env bundle, ktery
-            // web zrusil): SPA si kapitoly dotahne samo, my je jen zachytime z hooku.
-            runnerCaptureChapters(titleUrl, html, hid, manga.url)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val hid = hidOf(manga)
+        getSigned("manga/$hid/chapters", chapterParams(1))?.let { first ->
+            collectNativeChapters(first, hid, manga.url)?.let { return@withContext it }
+        }
+        val titleUrl = "$BASE/title/$hid"
+        val html = get(titleUrl)
+        // Pasivni capture (docs puvodni chapterFetch importoval env bundle, ktery
+        // web zrusil): SPA si kapitoly dotahne samo, my je jen zachytime z hooku.
+        runnerCaptureChapters(titleUrl, html, hid, manga.url)
     }
 
     /**
@@ -360,16 +358,11 @@ class ComixSource @Inject constructor(
      * plnymi chapter objekty, ktere parsuje primo [chapterToSChapter].
      */
     private suspend fun runnerCaptureChapters(titleUrl: String, html: String, hid: String, mangaUrl: String): List<SChapter> {
-        val capture = runCatching {
-            runner.capture(
-                titleUrl, html,
-                ComixScripts.chapterCapture(hid),
-                timeoutMs = CHAPTER_TIMEOUT_MS,
-            )
-        }.getOrElse { e ->
-            if (e is kotlinx.coroutines.CancellationException) throw e
-            return emptyList()
-        }
+        val capture = runner.capture(
+            titleUrl, html,
+            ComixScripts.chapterCapture(hid),
+            timeoutMs = CHAPTER_TIMEOUT_MS,
+        )
         adoptMaterial(capture.material)
         val items = runCatching { JSONObject(capture.payload).optJSONArray("items") }.getOrNull()
             ?: return emptyList()

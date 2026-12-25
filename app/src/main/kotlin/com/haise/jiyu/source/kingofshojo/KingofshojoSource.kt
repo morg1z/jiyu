@@ -196,28 +196,26 @@ class KingofshojoSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            var postId = postIdOf(manga.url)
-            if (postId.isBlank()) {
-                // Manga prisla ze zanroveho archivu ("/genres/{slug}/"), ktery
-                // neuvadi postId primo v karte - dotahneme ho z detailu (atribut
-                // data-id na div.bookmark - overeno zive, stejne id, jake pouziva
-                // web sam pro tenhle AJAX endpoint).
-                val detailDoc = Jsoup.parse(get("$base${pathOf(manga.url)}"))
-                postId = detailDoc.selectFirst("div.bookmark[data-id]")?.attr("data-id")?.trim().orEmpty()
-            }
-            if (postId.isBlank()) return@withContext emptyList()
-            val html = postForm("$base/wp-admin/admin-ajax.php", mapOf("action" to "get_chapters", "id" to postId))
-            val options = Jsoup.parse(html).select("option[value]")
-            options.mapIndexedNotNull { i, opt ->
-                val href = toSourcePath(base, opt.attr("value"))
-                val text = opt.text().trim()
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (options.size - i).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
-                    chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        var postId = postIdOf(manga.url)
+        if (postId.isBlank()) {
+            // Manga prisla ze zanroveho archivu ("/genres/{slug}/"), ktery
+            // neuvadi postId primo v karte - dotahneme ho z detailu (atribut
+            // data-id na div.bookmark - overeno zive, stejne id, jake pouziva
+            // web sam pro tenhle AJAX endpoint).
+            val detailDoc = Jsoup.parse(get("$base${pathOf(manga.url)}"))
+            postId = detailDoc.selectFirst("div.bookmark[data-id]")?.attr("data-id")?.trim().orEmpty()
+        }
+        if (postId.isBlank()) return@withContext emptyList()
+        val html = postForm("$base/wp-admin/admin-ajax.php", mapOf("action" to "get_chapters", "id" to postId))
+        val options = Jsoup.parse(html).select("option[value]")
+        options.mapIndexedNotNull { i, opt ->
+            val href = toSourcePath(base, opt.attr("value"))
+            val text = opt.text().trim()
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (options.size - i).toFloat()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
+                chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

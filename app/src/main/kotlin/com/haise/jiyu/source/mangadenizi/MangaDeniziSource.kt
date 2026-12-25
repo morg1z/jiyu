@@ -223,25 +223,23 @@ class MangaDeniziSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val item = mangaJson(manga.url)
-            val slug = item.optString("slug")
-            val chapters = item.optJSONArray("chapters") ?: return@withContext emptyList()
-            (0 until chapters.length()).mapNotNull { i ->
-                val ch = chapters.getJSONObject(i)
-                val chapterSlug = ch.optString("slug").ifBlank { return@mapNotNull null }
-                val number = ch.optDouble("number", 0.0)
-                val title = ch.optString("title").takeIf { it.isNotBlank() && it != "null" }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "$base/api/v1/reader/$slug/${URLEncoder.encode(chapterSlug, "UTF-8")}",
-                    name = title ?: "Bölüm ${formatChapterNumber(number)}",
-                    chapterNumber = number.toFloat(),
-                    dateUpload = parseDate(ch.optString("published_at")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val item = mangaJson(manga.url)
+        val slug = item.optString("slug")
+        val chapters = item.optJSONArray("chapters") ?: return@withContext emptyList()
+        (0 until chapters.length()).mapNotNull { i ->
+            val ch = chapters.getJSONObject(i)
+            val chapterSlug = ch.optString("slug").ifBlank { return@mapNotNull null }
+            val number = ch.optDouble("number", 0.0)
+            val title = ch.optString("title").takeIf { it.isNotBlank() && it != "null" }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "$base/api/v1/reader/$slug/${URLEncoder.encode(chapterSlug, "UTF-8")}",
+                name = title ?: "Bölüm ${formatChapterNumber(number)}",
+                chapterNumber = number.toFloat(),
+                dateUpload = parseDate(ch.optString("published_at")),
+            )
+        }
     }
 
     private fun formatChapterNumber(number: Double): String =

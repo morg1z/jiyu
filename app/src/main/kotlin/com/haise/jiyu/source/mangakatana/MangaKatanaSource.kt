@@ -123,21 +123,19 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
         // thread-safe a getChapterList muze bezet soubezne z vice korutin na te same instanci
         // zdroje (audit nalez).
         val dateFormat = SimpleDateFormat("MMM-dd-yyyy", Locale.ENGLISH)
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val rows = doc.select("div.chapters tr")
-            rows.mapIndexedNotNull { i, row ->
-                val a = row.selectFirst("div.chapter a") ?: return@mapIndexedNotNull null
-                val href = toSourcePath(base, a.attr("href"))
-                val text = a.text().trim()
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (rows.size - i).toFloat()
-                val dateText = row.selectFirst("div.update_time")?.text()?.trim()
-                val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
-                    chapterNumber = num, dateUpload = date)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val rows = doc.select("div.chapters tr")
+        rows.mapIndexedNotNull { i, row ->
+            val a = row.selectFirst("div.chapter a") ?: return@mapIndexedNotNull null
+            val href = toSourcePath(base, a.attr("href"))
+            val text = a.text().trim()
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(text)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (rows.size - i).toFloat()
+            val dateText = row.selectFirst("div.update_time")?.text()?.trim()
+            val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
+                chapterNumber = num, dateUpload = date)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

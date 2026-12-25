@@ -192,22 +192,20 @@ class NyxScansSource @Inject constructor(private val client: OkHttpClient) : Man
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            val arr = JSONArray(get("$api/api/post/chapters?postSlug=$slug"))
-            (0 until arr.length()).mapNotNull { i ->
-                val c = arr.optJSONObject(i) ?: return@mapNotNull null
-                val chapterSlug = c.optString("slug").ifBlank { return@mapNotNull null }
-                val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: return@mapNotNull null
-                val title = c.optString("title").ifBlank { null }
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = "/series/$slug/$chapterSlug",
-                    name = title ?: "Chapter $num",
-                    chapterNumber = num,
-                    dateUpload = parseIsoDate(c.optString("createdAt")),
-                )
-            }.sortedByDescending { it.chapterNumber }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = slugFromMangaUrl(manga.url)
+        val arr = JSONArray(get("$api/api/post/chapters?postSlug=$slug"))
+        (0 until arr.length()).mapNotNull { i ->
+            val c = arr.optJSONObject(i) ?: return@mapNotNull null
+            val chapterSlug = c.optString("slug").ifBlank { return@mapNotNull null }
+            val num = c.optDouble("number").takeIf { !it.isNaN() }?.toFloat() ?: return@mapNotNull null
+            val title = c.optString("title").ifBlank { null }
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = "/series/$slug/$chapterSlug",
+                name = title ?: "Chapter $num",
+                chapterNumber = num,
+                dateUpload = parseIsoDate(c.optString("createdAt")),
+            )
+        }.sortedByDescending { it.chapterNumber }
     }
 
     // Stranky kapitoly se nove nacitaji primo z JSON API (overeno zive 2026-12-15:

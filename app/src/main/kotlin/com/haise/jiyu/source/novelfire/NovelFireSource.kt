@@ -189,42 +189,44 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val chapters = fetchPagesBatched(maxPages = 300) { page ->
-                val url = "$base${manga.url}/chapters?page=$page"
-                var doc = try { Jsoup.parse(get(url)) } catch (e: Exception) { e.rethrowIfControl(); null }
-                var rows = doc?.select("ul.chapter-list li a").orEmpty()
-                if (doc == null || (rows.isEmpty() && page == 1)) {
-                    // /chapters je za Cloudflare obcas blokovana podle TLS/UA
-                    // fingerprintu (audit: desktop OkHttp dostal 403/challenge,
-                    // curl i mobilni UA prochazi) - na p1 jednou zkusime
-                    // mobilni UA, az pak se vzdat.
-                    doc = try { Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID)) }
-                        catch (e: Exception) { e.rethrowIfControl(); return@fetchPagesBatched PageBatch(emptyList(), isLast = true) }
-                    rows = doc.select("ul.chapter-list li a")
+        fetchPagesBatched(maxPages = 300) { page ->
+            val url = "$base${manga.url}/chapters?page=$page"
+            var doc = try { Jsoup.parse(get(url)) } catch (e: Exception) { e.rethrowIfControl(); null }
+            var rows = doc?.select("ul.chapter-list li a").orEmpty()
+            if (doc == null || (rows.isEmpty() && page == 1)) {
+                // /chapters je za Cloudflare obcas blokovana podle TLS/UA
+                // fingerprintu (audit: desktop OkHttp dostal 403/challenge,
+                // curl i mobilni UA prochazi) - na p1 jednou zkusime
+                // mobilni UA, az pak se vzdat.
+                doc = try {
+                    Jsoup.parse(get(url, SourceHttp.USER_AGENT_ANDROID))
+                } catch (e: Exception) {
+                    e.rethrowIfControl()
+                    if (page == 1) throw e
+                    return@fetchPagesBatched PageBatch(emptyList(), isLast = true)
                 }
-                val items = rows.map { a ->
-                    val href = a.attr("href")
-                    val num = a.selectFirst("span.chapter-no")?.text()?.trim()?.toFloatOrNull() ?: 0f
-                    val title = a.selectFirst("strong.chapter-title")?.text()?.trim()?.ifBlank { null }
-                        ?: "Chapter $num"
-                    val dateAttr = a.selectFirst("time.chapter-update")?.attr("datetime")
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = href,
-                        name = title,
-                        chapterNumber = num,
-                        dateUpload = parseDate(dateAttr),
-                    )
-                }
-                PageBatch(
-                    items,
-                    isLast = items.isEmpty() || doc!!.selectFirst("li.page-item a[href*=page=${page + 1}]") == null,
+                rows = doc.select("ul.chapter-list li a")
+            }
+            val items = rows.map { a ->
+                val href = a.attr("href")
+                val num = a.selectFirst("span.chapter-no")?.text()?.trim()?.toFloatOrNull() ?: 0f
+                val title = a.selectFirst("strong.chapter-title")?.text()?.trim()?.ifBlank { null }
+                    ?: "Chapter $num"
+                val dateAttr = a.selectFirst("time.chapter-update")?.attr("datetime")
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = href,
+                    name = title,
+                    chapterNumber = num,
+                    dateUpload = parseDate(dateAttr),
                 )
             }
-            chapters
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            PageBatch(
+                items,
+                isLast = items.isEmpty() || doc!!.selectFirst("li.page-item a[href*=page=${page + 1}]") == null,
+            )
+        }
     }
 
     private fun parseDate(text: String?): Long {

@@ -121,24 +121,22 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("a[href^=/user/page_direct]").mapNotNull { a ->
-                val href = a.attr("href")
-                val query = href.substringAfter('?', "")
-                val params = query.split('&').associate { p ->
-                    val (k, v) = p.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-                    k to v
-                }
-                val comicId = params["comic_id"] ?: return@mapNotNull null
-                val section = params["section_slot"] ?: return@mapNotNull null
-                val chapterSlot = params["chapter_slot"] ?: return@mapNotNull null
-                val name = a.text().trim().ifBlank { "Chapter $chapterSlot" }
-                val num = chapterSlot.toFloatOrNull() ?: 0f
-                val chapterUrl = "/comic/chapter/$comicId/${section}_$chapterSlot.html"
-                SChapter(sourceId = id, mangaUrl = manga.url, url = chapterUrl, name = name, chapterNumber = num, dateUpload = 0L)
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("a[href^=/user/page_direct]").mapNotNull { a ->
+            val href = a.attr("href")
+            val query = href.substringAfter('?', "")
+            val params = query.split('&').associate { p ->
+                val (k, v) = p.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
+                k to v
+            }
+            val comicId = params["comic_id"] ?: return@mapNotNull null
+            val section = params["section_slot"] ?: return@mapNotNull null
+            val chapterSlot = params["chapter_slot"] ?: return@mapNotNull null
+            val name = a.text().trim().ifBlank { "Chapter $chapterSlot" }
+            val num = chapterSlot.toFloatOrNull() ?: 0f
+            val chapterUrl = "/comic/chapter/$comicId/${section}_$chapterSlot.html"
+            SChapter(sourceId = id, mangaUrl = manga.url, url = chapterUrl, name = name, chapterNumber = num, dateUpload = 0L)
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

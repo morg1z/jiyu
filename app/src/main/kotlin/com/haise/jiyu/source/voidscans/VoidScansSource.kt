@@ -78,21 +78,19 @@ class VoidScansSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            doc.select("ul.list-group a.list-group-item").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val num = href.substringAfterLast('/').toFloatOrNull() ?: return@mapNotNull null
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = a.text().trim().ifBlank { "Chapter $num" },
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = get(manga.url)
+        doc.select("ul.list-group a.list-group-item").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val num = href.substringAfterLast('/').toFloatOrNull() ?: return@mapNotNull null
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = a.text().trim().ifBlank { "Chapter $num" },
+                chapterNumber = num,
+                dateUpload = 0L,
+            )
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

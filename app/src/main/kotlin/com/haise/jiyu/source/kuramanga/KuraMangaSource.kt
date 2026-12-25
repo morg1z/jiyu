@@ -166,25 +166,23 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("div.chapter-list div.chapter-item").mapIndexedNotNull { i, el ->
-                val a = el.selectFirst("a") ?: return@mapIndexedNotNull null
-                val href = a.attr("href")
-                val name = a.text().trim().ifBlank { "Chapter ${i + 1}" }
-                val num = Regex("""chapter-([\d.]+)""").find(href)
-                    ?.groupValues?.get(1)?.toFloatOrNull() ?: (i + 1).toFloat()
-                val dateText = el.selectFirst("time")?.text()?.trim()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = name,
-                    chapterNumber = num,
-                    dateUpload = parseDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("div.chapter-list div.chapter-item").mapIndexedNotNull { i, el ->
+            val a = el.selectFirst("a") ?: return@mapIndexedNotNull null
+            val href = a.attr("href")
+            val name = a.text().trim().ifBlank { "Chapter ${i + 1}" }
+            val num = Regex("""chapter-([\d.]+)""").find(href)
+                ?.groupValues?.get(1)?.toFloatOrNull() ?: (i + 1).toFloat()
+            val dateText = el.selectFirst("time")?.text()?.trim()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = name,
+                chapterNumber = num,
+                dateUpload = parseDate(dateText),
+            )
+        }
     }
 
     private fun parseDate(text: String?): Long = com.haise.jiyu.util.parseChapterDate(text)

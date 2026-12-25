@@ -125,19 +125,17 @@ class NihonKuniSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val links = doc.select("div.chapters-list-wrapper a[href]")
-            links.mapIndexedNotNull { i, a ->
-                val href = normalizeHref(a.attr("href"))
-                val text = a.selectFirst(".chapter-name")?.text()?.trim()
-                    ?: a.text().trim().takeIf { it.isNotBlank() }
-                    ?: return@mapIndexedNotNull null
-                val num = Regex("""chapter-(\d+(?:\.\d+)?)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (links.size - i).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val links = doc.select("div.chapters-list-wrapper a[href]")
+        links.mapIndexedNotNull { i, a ->
+            val href = normalizeHref(a.attr("href"))
+            val text = a.selectFirst(".chapter-name")?.text()?.trim()
+                ?: a.text().trim().takeIf { it.isNotBlank() }
+                ?: return@mapIndexedNotNull null
+            val num = Regex("""chapter-(\d+(?:\.\d+)?)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (links.size - i).toFloat()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

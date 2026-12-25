@@ -194,39 +194,37 @@ class NovelHallSource @Inject constructor(private val client: OkHttpClient) : Ma
         doc.select("div#morelist li a").ifEmpty { doc.select("div.book-catalog li a") }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val anchors = mutableListOf<Element>()
-            anchors += parseChapterAnchors(doc)
-            // Delsi novely (>500 kapitol) strankuji katalog pres #catalog-ranges
-            // (odkazy /{slug}/chapters/2/, /chapters/3/, ...). Kratke novely maji
-            // #catalog-ranges prazdne, takze nevznikaji zadne extra requesty.
-            val extraRangeUrls = doc.select("div#catalog-ranges a.catalog-range-btn:not(.active)[href]")
-                .mapNotNull { it.attr("href").trim().ifBlank { null } }
-                .distinct()
-                .take(20)
-            for (rangeHref in extraRangeUrls) {
-                try {
-                    val rangeDoc = Jsoup.parse(get(resolveSourceUrl(base, rangeHref)))
-                    anchors += parseChapterAnchors(rangeDoc)
-                } catch (e: Exception) {
-                    e.rethrowIfControl()
-                }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val anchors = mutableListOf<Element>()
+        anchors += parseChapterAnchors(doc)
+        // Delsi novely (>500 kapitol) strankuji katalog pres #catalog-ranges
+        // (odkazy /{slug}/chapters/2/, /chapters/3/, ...). Kratke novely maji
+        // #catalog-ranges prazdne, takze nevznikaji zadne extra requesty.
+        val extraRangeUrls = doc.select("div#catalog-ranges a.catalog-range-btn:not(.active)[href]")
+            .mapNotNull { it.attr("href").trim().ifBlank { null } }
+            .distinct()
+            .take(20)
+        for (rangeHref in extraRangeUrls) {
+            try {
+                val rangeDoc = Jsoup.parse(get(resolveSourceUrl(base, rangeHref)))
+                anchors += parseChapterAnchors(rangeDoc)
+            } catch (e: Exception) {
+                e.rethrowIfControl()
             }
-            anchors.mapIndexedNotNull { i, a ->
-                val href = a.attr("href").trim().ifBlank { return@mapIndexedNotNull null }
-                val title = a.text().trim().ifBlank { "Chapter ${i + 1}" }
-                val num = Regex("""\d+(?:\.\d+)?""").find(title)?.value?.toFloatOrNull() ?: (i + 1).toFloat()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = href,
-                    name = title,
-                    chapterNumber = num,
-                    dateUpload = 0L,
-                )
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        anchors.mapIndexedNotNull { i, a ->
+            val href = a.attr("href").trim().ifBlank { return@mapIndexedNotNull null }
+            val title = a.text().trim().ifBlank { "Chapter ${i + 1}" }
+            val num = Regex("""\d+(?:\.\d+)?""").find(title)?.value?.toFloatOrNull() ?: (i + 1).toFloat()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = href,
+                name = title,
+                chapterNumber = num,
+                dateUpload = 0L,
+            )
+        }.distinctBy { it.url }
     }
 
     // Element.text() ignoruje <br> (nevklada zalomeni), takze odstavce

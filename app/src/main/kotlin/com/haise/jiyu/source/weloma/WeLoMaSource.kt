@@ -112,19 +112,17 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            // Web mezitim zmenil obal z <div class="list-chapters"> na
-            // <ul class="list-chapters at-series"> (overeno zive) - selektor
-            // vazany na konkretni tag "div" pak nenasel nic, "zadne kapitoly"
-            // pro kazdy titul. Bez tag-vazby matchuje obojí.
-            doc.select(".list-chapters a[href^=/c/]").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val name = a.attr("title").ifBlank { a.text().trim() }.ifBlank { return@mapNotNull null }
-                val num = parseChapterNumber(name) ?: 0f
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        // Web mezitim zmenil obal z <div class="list-chapters"> na
+        // <ul class="list-chapters at-series"> (overeno zive) - selektor
+        // vazany na konkretni tag "div" pak nenasel nic, "zadne kapitoly"
+        // pro kazdy titul. Bez tag-vazby matchuje obojí.
+        doc.select(".list-chapters a[href^=/c/]").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val name = a.attr("title").ifBlank { a.text().trim() }.ifBlank { return@mapNotNull null }
+            val num = parseChapterNumber(name) ?: 0f
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = 0L)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

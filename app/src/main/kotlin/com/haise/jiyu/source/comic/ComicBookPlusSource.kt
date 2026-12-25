@@ -173,26 +173,24 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
             // ComicKChapterResolver.searchAndFetchStreaming) na te same instanci zdroje
             // (audit nalez).
             val seriesDateFormat = SimpleDateFormat("yyyy-MM", Locale.US)
-            return@withContext try {
-                val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-                doc.select("tr[itemprop=hasPart]").mapNotNull { row ->
-                    val name = row.selectFirst("span[itemprop=name]")?.text()?.trim()?.ifBlank { null }
-                        ?: return@mapNotNull null
-                    val href = row.selectFirst("a[itemprop=url]")?.attr("href")?.ifBlank { null }
-                        ?: return@mapNotNull null
-                    val dlid = Regex("""dlid=(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
-                    val num = Regex("""(\d+(?:\.\d+)?)\s*$""").find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-                    val dateStr = row.selectFirst("time[itemprop=datePublished]")?.attr("datetime")
-                    SChapter(
-                        sourceId = id,
-                        mangaUrl = manga.url,
-                        url = "/?dlid=$dlid",
-                        name = name,
-                        chapterNumber = num,
-                        dateUpload = dateStr?.let { runCatching { seriesDateFormat.parse(it)?.time }.getOrNull() } ?: 0L,
-                    )
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+            return@withContext doc.select("tr[itemprop=hasPart]").mapNotNull { row ->
+                val name = row.selectFirst("span[itemprop=name]")?.text()?.trim()?.ifBlank { null }
+                    ?: return@mapNotNull null
+                val href = row.selectFirst("a[itemprop=url]")?.attr("href")?.ifBlank { null }
+                    ?: return@mapNotNull null
+                val dlid = Regex("""dlid=(\d+)""").find(href)?.groupValues?.get(1) ?: return@mapNotNull null
+                val num = Regex("""(\d+(?:\.\d+)?)\s*$""").find(name)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+                val dateStr = row.selectFirst("time[itemprop=datePublished]")?.attr("datetime")
+                SChapter(
+                    sourceId = id,
+                    mangaUrl = manga.url,
+                    url = "/?dlid=$dlid",
+                    name = name,
+                    chapterNumber = num,
+                    dateUpload = dateStr?.let { runCatching { seriesDateFormat.parse(it)?.time }.getOrNull() } ?: 0L,
+                )
+            }
         }
         listOf(
             SChapter(

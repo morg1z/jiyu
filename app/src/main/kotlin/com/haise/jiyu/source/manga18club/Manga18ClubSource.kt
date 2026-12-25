@@ -152,20 +152,18 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
     // ─── Kapitoly ────────────────────────────────────────────────────────────
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            doc.select(".chapter_box li .item").mapNotNull { item ->
-                val link = item.selectFirst("a.chapter_num") ?: return@mapNotNull null
-                val url = link.absUrl("href").ifBlank { return@mapNotNull null }
-                val name = link.text().trim().ifBlank { return@mapNotNull null }
-                val num = parseChapterNumber(name) ?: 0f
-                val dateText = item.select("p.chapter_info").firstOrNull()?.text()?.trim()
-                SChapter(
-                    sourceId = id, mangaUrl = manga.url, url = url, name = name,
-                    chapterNumber = num, dateUpload = parseDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        doc.select(".chapter_box li .item").mapNotNull { item ->
+            val link = item.selectFirst("a.chapter_num") ?: return@mapNotNull null
+            val url = link.absUrl("href").ifBlank { return@mapNotNull null }
+            val name = link.text().trim().ifBlank { return@mapNotNull null }
+            val num = parseChapterNumber(name) ?: 0f
+            val dateText = item.select("p.chapter_info").firstOrNull()?.text()?.trim()
+            SChapter(
+                sourceId = id, mangaUrl = manga.url, url = url, name = name,
+                chapterNumber = num, dateUpload = parseDate(dateText),
+            )
+        }
     }
 
     /** Datum kapitoly je ve formatu "07-08-2026" (DD-MM-YYYY). */

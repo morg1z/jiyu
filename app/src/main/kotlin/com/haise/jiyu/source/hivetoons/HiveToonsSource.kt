@@ -230,25 +230,23 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val postId = fetchPost(slugOf(manga))?.optLong("id", -1)?.takeIf { it >= 0 }
-                ?: return@withContext emptyList()
-            val chapters = getJson("$apiBase/api/chapters?postId=$postId")
-                .optJSONObject("post")?.optJSONArray("chapters") ?: return@withContext emptyList()
-            (0 until chapters.length()).mapNotNull { i ->
-                val c = chapters.optJSONObject(i) ?: return@mapNotNull null
-                // Zamcene kapitoly (coin/unlock) preskocit - pages by stejne nevratily obsah.
-                if (c.optBoolean("isLocked") || !c.optBoolean("isAccessible", true)) return@mapNotNull null
-                val cid = c.optLong("id", -1).takeIf { it >= 0 } ?: return@mapNotNull null
-                val num = c.optDouble("number", 0.0).toFloat()
-                val date = parseDate(c.optString("createdAt"))
-                val name = c.optString("title").trim().ifBlank {
-                    "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}"
-                }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = cid.toString(),
-                    name = name, chapterNumber = num, dateUpload = date)
+        val postId = fetchPost(slugOf(manga))?.optLong("id", -1)?.takeIf { it >= 0 }
+            ?: return@withContext emptyList()
+        val chapters = getJson("$apiBase/api/chapters?postId=$postId")
+            .optJSONObject("post")?.optJSONArray("chapters") ?: return@withContext emptyList()
+        (0 until chapters.length()).mapNotNull { i ->
+            val c = chapters.optJSONObject(i) ?: return@mapNotNull null
+            // Zamcene kapitoly (coin/unlock) preskocit - pages by stejne nevratily obsah.
+            if (c.optBoolean("isLocked") || !c.optBoolean("isAccessible", true)) return@mapNotNull null
+            val cid = c.optLong("id", -1).takeIf { it >= 0 } ?: return@mapNotNull null
+            val num = c.optDouble("number", 0.0).toFloat()
+            val date = parseDate(c.optString("createdAt"))
+            val name = c.optString("title").trim().ifBlank {
+                "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}"
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = cid.toString(),
+                name = name, chapterNumber = num, dateUpload = date)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

@@ -144,19 +144,17 @@ class FanFoxSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val dateFormat = SimpleDateFormat("MMM dd,yyyy", Locale.US)
-            doc.select("div.detail-main-list-main").mapNotNull { info ->
-                val a = info.parent() ?: return@mapNotNull null
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                val name = info.selectFirst("p.title3")?.text()?.trim() ?: return@mapNotNull null
-                val num = Regex("""c([\d.]+)/""").find(href)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
-                val dateText = info.selectFirst("p.title2")?.text()?.trim().orEmpty()
-                val date = try { dateFormat.parse(dateText)?.time ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = date)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val dateFormat = SimpleDateFormat("MMM dd,yyyy", Locale.US)
+        doc.select("div.detail-main-list-main").mapNotNull { info ->
+            val a = info.parent() ?: return@mapNotNull null
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            val name = info.selectFirst("p.title3")?.text()?.trim() ?: return@mapNotNull null
+            val num = Regex("""c([\d.]+)/""").find(href)?.groupValues?.get(1)?.toFloatOrNull() ?: 0f
+            val dateText = info.selectFirst("p.title2")?.text()?.trim().orEmpty()
+            val date = try { dateFormat.parse(dateText)?.time ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = name, chapterNumber = num, dateUpload = date)
+        }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

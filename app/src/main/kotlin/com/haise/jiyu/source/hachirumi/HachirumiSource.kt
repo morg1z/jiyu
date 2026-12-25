@@ -84,26 +84,24 @@ class HachirumiSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
-            val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
-            chapters.keys().asSequence().mapNotNull { chNum ->
-                val ch = chapters.optJSONObject(chNum) ?: return@mapNotNull null
-                val groups = ch.optJSONObject("groups") ?: return@mapNotNull null
-                val groupId = groups.keys().asSequence().firstOrNull() ?: return@mapNotNull null
-                val releaseDate = ch.optJSONObject("release_date")?.optLong(groupId, 0L) ?: 0L
-                val title = ch.optString("title").ifBlank { null }
-                val name = if (title != null) "Chapter $chNum: $title" else "Chapter $chNum"
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "/read/manga/${slugOf(manga.url)}/$chNum/1/",
-                    name = name,
-                    chapterNumber = chNum.toFloatOrNull() ?: 0f,
-                    dateUpload = releaseDate * 1000,
-                )
-            }.sortedByDescending { it.chapterNumber }.toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
+        val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
+        chapters.keys().asSequence().mapNotNull { chNum ->
+            val ch = chapters.optJSONObject(chNum) ?: return@mapNotNull null
+            val groups = ch.optJSONObject("groups") ?: return@mapNotNull null
+            val groupId = groups.keys().asSequence().firstOrNull() ?: return@mapNotNull null
+            val releaseDate = ch.optJSONObject("release_date")?.optLong(groupId, 0L) ?: 0L
+            val title = ch.optString("title").ifBlank { null }
+            val name = if (title != null) "Chapter $chNum: $title" else "Chapter $chNum"
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "/read/manga/${slugOf(manga.url)}/$chNum/1/",
+                name = name,
+                chapterNumber = chNum.toFloatOrNull() ?: 0f,
+                dateUpload = releaseDate * 1000,
+            )
+        }.sortedByDescending { it.chapterNumber }.toList()
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

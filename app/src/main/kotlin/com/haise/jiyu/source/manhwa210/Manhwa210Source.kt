@@ -153,17 +153,15 @@ class Manhwa210Source @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            doc.select("a[href^=${manga.url}/chapter-]").mapIndexedNotNull { i, a ->
-                val href = a.attr("href")
-                val name = a.selectFirst("span.text-ellipsis")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
-                val num = Regex("""chapter-([\d.]+)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
-                    ?: (i + 1).toFloat()
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href,
-                    name = name.ifBlank { "Chapter $num" }, chapterNumber = num, dateUpload = 0L)
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        doc.select("a[href^=${manga.url}/chapter-]").mapIndexedNotNull { i, a ->
+            val href = a.attr("href")
+            val name = a.selectFirst("span.text-ellipsis")?.text()?.trim()?.ifBlank { null } ?: a.text().trim()
+            val num = Regex("""chapter-([\d.]+)""").find(href)?.groupValues?.get(1)?.toFloatOrNull()
+                ?: (i + 1).toFloat()
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href,
+                name = name.ifBlank { "Chapter $num" }, chapterNumber = num, dateUpload = 0L)
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

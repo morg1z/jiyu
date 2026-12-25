@@ -149,26 +149,24 @@ class OppaiStreamSource @Inject constructor(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugOf(manga)
-            val doc = fetchDocument(manga.url)
-            doc.select(".category-chapters a[ch-num]").mapNotNull { a ->
-                val chNumStr = a.attr("ch-num").ifBlank { return@mapNotNull null }
-                val chapterNumber = chNumStr.toFloatOrNull() ?: return@mapNotNull null
-                val name = a.selectFirst("h4")?.text()?.trim()?.ifBlank { null } ?: "Chapter $chNumStr"
-                val dateText = a.selectFirst("h6")?.text()?.trim()
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    // "c" musi zustat presny puvodni retezec z "ch-num" (ne odvozeny z Float),
-                    // aby se predesla ztrate presnosti ("60" -> 60.0f -> "60.0" by uz images.php nenaslo).
-                    url = "$base/page?m=$slug&c=$chNumStr",
-                    name = name,
-                    chapterNumber = chapterNumber,
-                    dateUpload = parseRelativeDate(dateText),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = slugOf(manga)
+        val doc = fetchDocument(manga.url)
+        doc.select(".category-chapters a[ch-num]").mapNotNull { a ->
+            val chNumStr = a.attr("ch-num").ifBlank { return@mapNotNull null }
+            val chapterNumber = chNumStr.toFloatOrNull() ?: return@mapNotNull null
+            val name = a.selectFirst("h4")?.text()?.trim()?.ifBlank { null } ?: "Chapter $chNumStr"
+            val dateText = a.selectFirst("h6")?.text()?.trim()
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                // "c" musi zustat presny puvodni retezec z "ch-num" (ne odvozeny z Float),
+                // aby se predesla ztrate presnosti ("60" -> 60.0f -> "60.0" by uz images.php nenaslo).
+                url = "$base/page?m=$slug&c=$chNumStr",
+                name = name,
+                chapterNumber = chapterNumber,
+                dateUpload = parseRelativeDate(dateText),
+            )
+        }
     }
 
     private fun parseRelativeDate(text: String?): Long {

@@ -150,33 +150,31 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
         // thread-safe a getChapterList muze bezet soubezne z vice korutin na te same instanci
         // zdroje (audit nalez).
         val dateFormat = java.text.SimpleDateFormat("MMM dd,yyyy", java.util.Locale.ENGLISH)
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val items = doc.select("ul.detail-chlist li")
-            val parsed = items.mapIndexedNotNull { i, li ->
-                // Odkaz muze mit pred /c jeste svazek: /manga/{slug}/v35/c300
-                // (drivejsi selektor a[href^={url}/c] tyhle kapitoly preskocil).
-                val a = li.selectFirst("a[href*=${manga.url}/]") ?: return@mapIndexedNotNull null
-                val href = a.attr("href")
-                val text = a.text().trim()
-                val num = Regex("""(\d+(?:\.\d+)?)""").find(href.substringAfterLast("/c"))?.value?.toFloatOrNull()
-                    ?: (items.size - i).toFloat()
-                val dateText = li.selectFirst("span.time")?.text()?.trim()
-                val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
-                SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
-                    chapterNumber = num, dateUpload = date)
-            }
-            if (parsed.isNotEmpty()) return@withContext parsed
-            // Vetsina titulu nema SSR chlist - web ho nacita script-includem
-            // z w.mangahome.com/ajax/manga?series_id=, ktery je pro nebrowser
-            // klienty vzdy 403 (overeno z datacentra i z telefonu, cookies
-            // nepomahaji). Fanfox.net je stejna mangafox databaze se
-            // server-rendered seznamem a identickymi cestami readeru
-            // (/manga/{slug}/cNNN/1.html - overeno zive, ze c137.6 ajax-only
-            // titulu na mangahome ctecku spusti), takze seznam dotahneme
-            // odtud a cesty nechame hostovane na mangahome.
-            parseFanfoxChapterList(manga, dateFormat)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val items = doc.select("ul.detail-chlist li")
+        val parsed = items.mapIndexedNotNull { i, li ->
+            // Odkaz muze mit pred /c jeste svazek: /manga/{slug}/v35/c300
+            // (drivejsi selektor a[href^={url}/c] tyhle kapitoly preskocil).
+            val a = li.selectFirst("a[href*=${manga.url}/]") ?: return@mapIndexedNotNull null
+            val href = a.attr("href")
+            val text = a.text().trim()
+            val num = Regex("""(\d+(?:\.\d+)?)""").find(href.substringAfterLast("/c"))?.value?.toFloatOrNull()
+                ?: (items.size - i).toFloat()
+            val dateText = li.selectFirst("span.time")?.text()?.trim()
+            val date = try { dateText?.let { dateFormat.parse(it)?.time } ?: 0L } catch (e: Exception) { e.rethrowIfControl(); 0L }
+            SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
+                chapterNumber = num, dateUpload = date)
+        }
+        if (parsed.isNotEmpty()) return@withContext parsed
+        // Vetsina titulu nema SSR chlist - web ho nacita script-includem
+        // z w.mangahome.com/ajax/manga?series_id=, ktery je pro nebrowser
+        // klienty vzdy 403 (overeno z datacentra i z telefonu, cookies
+        // nepomahaji). Fanfox.net je stejna mangafox databaze se
+        // server-rendered seznamem a identickymi cestami readeru
+        // (/manga/{slug}/cNNN/1.html - overeno zive, ze c137.6 ajax-only
+        // titulu na mangahome ctecku spusti), takze seznam dotahneme
+        // odtud a cesty nechame hostovane na mangahome.
+        parseFanfoxChapterList(manga, dateFormat)
     }
 
     private fun parseFanfoxChapterList(manga: SManga, dateFormat: java.text.SimpleDateFormat): List<SChapter> {

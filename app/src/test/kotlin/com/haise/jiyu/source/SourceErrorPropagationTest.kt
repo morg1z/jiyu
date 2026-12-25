@@ -23,6 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Kontraktní regresní test (SRC-06): každý zdroj registrovaný v [SourceManager] musí při
@@ -33,8 +34,11 @@ import java.io.IOException
  */
 class SourceErrorPropagationTest {
 
+    private val httpRequests = AtomicInteger(0)
+
     private val failingClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(Interceptor { chain ->
+            httpRequests.incrementAndGet()
             val req = chain.request()
             Response.Builder()
                 .request(req)
@@ -161,6 +165,53 @@ class SourceErrorPropagationTest {
         assertTrue(
             "These sources silently swallowed HTTP 503 in search(\"test\", 1): $swallowed",
             swallowed.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `every registered source propagates HTTP 503 from getChapterList instead of returning empty`() = runBlocking {
+        // Jednokapitolové galerie / jednosešitové komiksy syntetizují jednu kapitolu bez síťového volání.
+        val syntheticSingleChapterIds = setOf(
+            "hitomi", "nhentai", "readfreecomicsonline", "ehentai", "hentainexus",
+            "pururin", "hdoujin", "hentaihand", "hentai3", "hentaifox", "imhentai",
+            "hentaipaw", "doujiva", "hentaizap", "eahentai", "simplyhentai",
+        )
+        val probeUrlOverrides = mapOf(
+            "comicbookplus" to "/?cid=12345",
+            "naver" to "/webtoon/list?titleId=12345",
+            "novelbuddy" to "/novel/test-slug::12345",
+        )
+        val swallowed = mutableListOf<String>()
+        val unexpectedNoHttp = mutableListOf<String>()
+        for (source in buildAllRegisteredSources()) {
+            if (source.id in syntheticSingleChapterIds) continue
+            val manga = SManga(
+                sourceId = source.id,
+                url = probeUrlOverrides[source.id] ?: "https://example.test/manga/12345-test-title/",
+                title = "Test Title",
+                coverUrl = null,
+            )
+            val before = httpRequests.get()
+            val threw = try {
+                source.getChapterList(manga)
+                false
+            } catch (_: IOException) {
+                true
+            }
+            val didHttp = httpRequests.get() > before
+            if (!didHttp) {
+                unexpectedNoHttp += "${source.id} (${source.javaClass.simpleName}, threw=$threw)"
+            } else if (!threw) {
+                swallowed += "${source.id} (${source.javaClass.simpleName})"
+            }
+        }
+        assertTrue(
+            "These sources silently swallowed HTTP 503 in getChapterList: $swallowed",
+            swallowed.isEmpty(),
+        )
+        assertTrue(
+            "These sources did not issue HTTP in getChapterList (check probe URL or allowlist): $unexpectedNoHttp",
+            unexpectedNoHttp.isEmpty(),
         )
     }
 }

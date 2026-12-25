@@ -142,18 +142,16 @@ class MangaCherriSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val doc = parseDoc(resolveSourceUrl(base, manga.url))
-            doc.select("a.cherri-chapter-row[data-chapter-row]").mapNotNull { a ->
-                val href = a.attr("abs:href").ifBlank { return@mapNotNull null }
-                val name = a.selectFirst("strong")?.text()
-                    ?.replace(Regex("\\s*NEW\\s*$"), "")?.trim()
-                    ?: a.text().trim().ifBlank { return@mapNotNull null }
-                val num = parseChapterNumber(name) ?: 0f
-                val date = a.attr("data-created-at").toLongOrNull()?.times(1000) ?: 0L
-                SChapter(sourceId = id, mangaUrl = manga.url, url = toSourcePath(base, href), name = name, chapterNumber = num, dateUpload = date)
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = parseDoc(resolveSourceUrl(base, manga.url))
+        doc.select("a.cherri-chapter-row[data-chapter-row]").mapNotNull { a ->
+            val href = a.attr("abs:href").ifBlank { return@mapNotNull null }
+            val name = a.selectFirst("strong")?.text()
+                ?.replace(Regex("\\s*NEW\\s*$"), "")?.trim()
+                ?: a.text().trim().ifBlank { return@mapNotNull null }
+            val num = parseChapterNumber(name) ?: 0f
+            val date = a.attr("data-created-at").toLongOrNull()?.times(1000) ?: 0L
+            SChapter(sourceId = id, mangaUrl = manga.url, url = toSourcePath(base, href), name = name, chapterNumber = num, dateUpload = date)
+        }.distinctBy { it.url }
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {

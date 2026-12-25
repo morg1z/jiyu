@@ -307,25 +307,23 @@ class MangaCloudSource @Inject constructor(
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
-        try {
-            val mangaId = manga.url.removePrefix("/")
-            val json = JSONObject(apiGet("/comic/$mangaId")).getJSONObject("data")
-            val arr = json.optJSONArray("chapters") ?: JSONArray()
-            (0 until arr.length()).map { i ->
-                val c = arr.getJSONObject(i)
-                val chapterId = c.getString("id")
-                val num = c.optDouble("number", 0.0).toFloat()
-                val chName = c.optString("name").ifBlank { null }
-                SChapter(
-                    sourceId = id,
-                    mangaUrl = manga.url,
-                    url = "/$mangaId/$chapterId",
-                    name = chName ?: "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}",
-                    chapterNumber = num,
-                    dateUpload = parseIso(c.optString("created_date")),
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val mangaId = manga.url.removePrefix("/")
+        val json = JSONObject(apiGet("/comic/$mangaId")).getJSONObject("data")
+        val arr = json.optJSONArray("chapters") ?: JSONArray()
+        (0 until arr.length()).map { i ->
+            val c = arr.getJSONObject(i)
+            val chapterId = c.getString("id")
+            val num = c.optDouble("number", 0.0).toFloat()
+            val chName = c.optString("name").ifBlank { null }
+            SChapter(
+                sourceId = id,
+                mangaUrl = manga.url,
+                url = "/$mangaId/$chapterId",
+                name = chName ?: "Chapter ${if (num == num.toInt().toFloat()) num.toInt().toString() else num.toString()}",
+                chapterNumber = num,
+                dateUpload = parseIso(c.optString("created_date")),
+            )
+        }
     }
 
     private fun parseIso(text: String?): Long = try {
