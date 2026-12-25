@@ -11,6 +11,7 @@ class IsNotFoundErrorTest {
     fun `404 and 410 from a source count as not found`() {
         assertTrue(isNotFoundError(IOException("HTTP 404 při načítání https://x.com/manga/a")))
         assertTrue(isNotFoundError(IOException("HTTP 410 při načítání https://x.com/manga/a")))
+        assertTrue(isNotFoundError(IOException("ComicK API chyba 404: https://x.com/comic/a")))
     }
 
     @Test

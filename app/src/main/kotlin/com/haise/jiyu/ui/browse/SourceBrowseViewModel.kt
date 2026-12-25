@@ -12,6 +12,7 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.NetworkMonitor
+import com.haise.jiyu.util.isHttpNotFound
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.util.toErrorAction
@@ -191,12 +192,19 @@ class SourceBrowseViewModel @Inject constructor(
                 currentPage--
                 throw e
             } catch (e: Exception) {
-                // Načtení stránky selhalo - vracíme čítač, ať retry zkusí tu samou. Bez
-                // hlášení se rozbitý zdroj (změněné HTML, blokace) navenek projeví úplně
-                // stejně jako "tady prostě nic není", což je přesně to, co dlouhodobě
-                // maskovalo mrtvé zdroje v katalogu.
-                e.report("source:$sourceId:${if (q == null) "popular" else "search"}")
-                currentPage--
+                if (e.isHttpNotFound()) {
+                    // HTTP 404/410 za koncem strankovani (page > 1) je bezny konec katalogu -
+                    // bez tohoto by loadMore pri kazdem scrollu dokola zkousel tu samou 404 stranku.
+                    _hasMore.value = false
+                    currentPage--
+                } else {
+                    // Načtení stránky selhalo - vracíme čítač, ať retry zkusí tu samou. Bez
+                    // hlášení se rozbitý zdroj (změněné HTML, blokace) navenek projeví úplně
+                    // stejně jako "tady prostě nic není", což je přesně to, co dlouhodobě
+                    // maskovalo mrtvé zdroje v katalogu.
+                    e.report("source:$sourceId:${if (q == null) "popular" else "search"}")
+                    currentPage--
+                }
             } finally {
                 // Zruseny STARY job nesmi vynulovat loading NOVEHO listovani.
                 if (loadMoreJob === coroutineContext.job) _loading.value = false

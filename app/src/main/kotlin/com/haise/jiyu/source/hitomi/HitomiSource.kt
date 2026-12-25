@@ -77,7 +77,12 @@ class HitomiSource @Inject constructor(
             .header("Referer", "$baseUrl/")
             .header("Range", "bytes=$start-$end")
             .build()
-        return client.newCall(req).execute().use { it.body?.bytes() ?: ByteArray(0) }
+        return client.newCall(req).execute().use { resp ->
+            // 416 Range Not Satisfiable = offset za koncem binarniho indexu (konec strankovani).
+            if (resp.code == 416) return@use ByteArray(0)
+            if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} při načítání $url")
+            resp.body?.bytes() ?: ByteArray(0)
+        }
     }
 
     private fun decodeNozomiIds(bytes: ByteArray): List<Long> {

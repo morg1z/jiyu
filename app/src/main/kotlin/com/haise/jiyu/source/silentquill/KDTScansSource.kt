@@ -207,15 +207,15 @@ class KDTScansSource @Inject constructor(private val client: OkHttpClient) : Man
     private fun fetchProtectedPages(chapterId: Int): List<String> {
         val body = JSONObject().put("chapter_id", chapterId).toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
-        val req = Request.Builder().url("$base/api/lectura")
+        val url = "$base/api/lectura"
+        val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .header("Referer", "$base/")
             .header("Origin", base)
             .post(body)
             .build()
         return client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            val text = resp.body?.string().orEmpty()
+            val text = resp.bodyOrThrow(url)
             val json = runCatching { JSONObject(text) }.getOrNull() ?: return emptyList()
             val arr = json.optJSONArray("pages") ?: json.optJSONArray("images") ?: return emptyList()
             (0 until arr.length()).mapNotNull { i ->

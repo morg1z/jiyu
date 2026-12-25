@@ -26,8 +26,21 @@ fun Exception.rethrowIfControl() {
  * "tady nic není" a rozbitý zdroj zůstane nepovšimnut. Legitimně prázdný výsledek (hledání bez shody)
  * dál znamená prázdný seznam, ne tuhle výjimku.
  */
-class SourceParseException(message: String, val url: String? = null) :
-    java.io.IOException(if (url != null) "$message ($url)" else message)
+class SourceParseException(val userMessage: String, val url: String? = null) :
+    java.io.IOException(if (url != null) "$userMessage ($url)" else userMessage)
+
+private val HTTP_STATUS_RE = Regex("""\b(?:HTTP|API chyba) ([1-5]\d{2})\b""")
+
+/**
+ * Stavový kód z HTTP chyby vrácené zdrojem (viz `bodyOrThrow`: "HTTP 503 ..."), nebo `null`.
+ * Hledá jen explicitní formát stavového kódu, ne libovolná čísla v URL nebo zprávě.
+ */
+fun Throwable.httpStatusCode(): Int? =
+    if (this is java.io.IOException) HTTP_STATUS_RE.find(message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+    else null
+
+/** 404 nebo 410 ze zdroje (stránka neexistuje / další stránka seznamu už není). */
+fun Throwable.isHttpNotFound(): Boolean = httpStatusCode() in setOf(404, 410)
 
 /** Zdroj vydává mimo svůj web jen začátek kapitoly. Čtečka to musí říct - obecné "nepodařilo se načíst" by svádělo ke zkoušení znovu. */
 class ChapterPreviewOnlyException(url: String) :

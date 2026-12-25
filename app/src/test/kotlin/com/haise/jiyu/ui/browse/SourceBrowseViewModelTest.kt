@@ -237,6 +237,23 @@ class SourceBrowseViewModelTest {
     }
 
     @Test
+    fun `a 404 on loadMore ends pagination cleanly instead of retrying forever`() = runTest(dispatcher) {
+        coEvery { repository.getPopular("src", 1, any(), any()) } returns fullPage()
+        coEvery { repository.getPopular("src", 2, any()) } throws java.io.IOException("HTTP 404 při načítání https://site.test/page/2")
+
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+
+        assertFalse("404 za koncem katalogu musi ukoncit strankovani", vm.hasMore.value)
+        assertEquals(20, vm.results.value.size)
+        vm.loadMore()
+        advanceUntilIdle()
+        coVerify(exactly = 1) { repository.getPopular("src", 2, any()) }
+    }
+
+    @Test
     fun `loadMore does nothing once an empty page confirmed the end of the list`() = runTest(dispatcher) {
         coEvery { repository.getPopular("src", 1, any(), any()) } returns listOf(manga(1))
         coEvery { repository.getPopular("src", 2, any()) } returns emptyList()

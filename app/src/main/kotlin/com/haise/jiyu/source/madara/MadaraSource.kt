@@ -2,6 +2,7 @@ package com.haise.jiyu.source.madara
 
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
@@ -510,13 +511,8 @@ class MadaraSource(
             .header("User-Agent", userAgent)
             .header("Referer", baseUrl)
             .build()
-        client.newCall(request).execute().use { response ->
-            // IOException, ne check()/IllegalStateException - RetryInterceptor (AppModule.kt)
-            // chyta jen IOException, takze IllegalStateException tenhle retry uplne obejde
-            // (nahlaseno v auditu).
-            if (!response.isSuccessful) throw java.io.IOException("Chyba ${response.code} pri nacitani $url")
-            val body = response.body?.string().orEmpty()
-            return Jsoup.parse(body, url)
+        return client.newCall(request).execute().use { response ->
+            Jsoup.parse(response.bodyOrThrow(url), url)
         }
     }
 }
