@@ -51,6 +51,7 @@ class MangaPlusSource @Inject constructor(
     override val name = "MANGA Plus"
     override val homepageUrl get() = "https://mangaplus.shueisha.co.jp"
     override val supportsTagFilter: Boolean get() = false // web nema zanrovou/tagovou taxonomii
+    override val pageNumberGapsMeanMissingPages: Boolean get() = false
 
     private val apiBase = "https://jumpg-api.tokyo-cdn.com/api"
     private val appVersion = 237

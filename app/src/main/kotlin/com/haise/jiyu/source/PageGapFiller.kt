@@ -123,13 +123,18 @@ class PageGapFiller @Inject constructor(
      * nepodařilo ověřit. Nikdy nehází - jakékoli selhání = původní seznam (dnešní
      * chování). Celý běh je pod [GAP_FILL_TIMEOUT_MS] stropem, aby pomalý donor nemohl
      * rozbít timeout načítání kapitoly ve čtečce.
+     *
+     * Čtenář po celou dobu vidí jen načítání, proto se bezvýsledné hledání pamatuje
+     * ([FAILED_FILL_TTL_MS]) a stejná kapitola se napodruhé otevře hned. [retryFailed] to přeskočí.
      */
     suspend fun fillIfGapped(
         source: MangaSource,
         chapterUrl: String,
         mangaUrl: String,
         pages: List<Page>,
+        retryFailed: Boolean = false,
     ): List<Page> {
+        if (!source.pageNumberGapsMeanMissingPages) return pages
         val urls = pages.map { it.imageUrl ?: it.url }
         val gaps = PageGapDetector.detect(urls)
         if (gaps.isEmpty()) return pages
@@ -143,6 +148,7 @@ class PageGapFiller @Inject constructor(
                 "cached fill for $chapterUrl: ${pages.size} -> ${cached.size} pages")
             return cached
         }
+        if (!retryFailed && failedRecently(dirKey, urls)) return pages
         if (BuildConfig.DEBUG) android.util.Log.i(TAG,
             "gaps in $chapterUrl: ${gaps.joinToString { "${it.insertIndex} misses ${it.missingNumbers}" }}")
         return try {
@@ -166,6 +172,7 @@ class PageGapFiller @Inject constructor(
                 val complete = result.size == pages.size + gaps.sumOf { it.missingCount }
                 saveCachedFill(dirKey, urls, result, if (complete) "host" else "partial")
             }
+            if (result == null || result === pages) rememberFailedFill(dirKey, urls)
             result ?: pages
         } catch (e: CancellationException) {
             throw e
@@ -833,6 +840,27 @@ class PageGapFiller @Inject constructor(
         }.getOrNull()
     }
 
+    /** Prázdná značka vedle [cachedFillFile]; hash v názvu = platí jen pro stejný seznam stránek. */
+    private fun failedFillFile(dirKey: String, hostUrls: List<String>): File =
+        File(context.filesDir, "gapfill/$dirKey/failed_${md5(hostUrls.joinToString("\n"))}")
+
+    private fun rememberFailedFill(dirKey: String, hostUrls: List<String>) {
+        runCatching {
+            val file = failedFillFile(dirKey, hostUrls)
+            file.parentFile?.mkdirs()
+            file.writeText("")
+        }
+    }
+
+    private fun failedRecently(dirKey: String, hostUrls: List<String>): Boolean {
+        val file = failedFillFile(dirKey, hostUrls)
+        if (!file.isFile) return false
+        // Záporné stáří = posunuté hodiny, značce se pak nedá věřit.
+        if (System.currentTimeMillis() - file.lastModified() in 0 until FAILED_FILL_TTL_MS) return true
+        file.delete()
+        return false
+    }
+
     private fun pruneStaleDonorFiles() {
         val cutoff = System.currentTimeMillis() - 60 * 60 * 1000L
         gapDirRoot.listFiles()?.forEach { dir ->
@@ -904,6 +932,8 @@ class PageGapFiller @Inject constructor(
         const val TAG = "PageGapFiller"
         /** Strop celého doplnění - nesmí blokovat načtení kapitoly. */
         const val GAP_FILL_TIMEOUT_MS = 30_000L
+        /** Jak dlouho se po bezvýsledném hledání nezkouší stejná kapitola znovu. */
+        const val FAILED_FILL_TTL_MS = 3 * 24 * 60 * 60 * 1000L
         /** Donorů navržených sweepu - parallel tries, scrambled/čas limit odfiltruje sám. */
         const val MAX_DONOR_CANDIDATES = 6
         /** Inward trim při ořezu - pár řádků překryvu mezery je horší než malá ztráta. */
