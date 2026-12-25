@@ -55,8 +55,10 @@ import com.haise.jiyu.source.comick.ComicKRecommendation
 import com.haise.jiyu.source.comick.SCover
 import com.haise.jiyu.util.ChapterStorage
 import com.haise.jiyu.util.NetworkMonitor
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import com.haise.jiyu.util.toErrorAction
 import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -368,7 +370,8 @@ class MangaDetailViewModel @Inject constructor(
 
     val availableScanlators: StateFlow<List<String>> = _rawChapters.map { chs ->
         chs.mapNotNull { it.scanlationGroup }.distinct().sorted()
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val chapters: StateFlow<List<ChapterEntity>> = combine(
         _rawChapters,
@@ -402,7 +405,8 @@ class MangaDetailViewModel @Inject constructor(
         result.englishOnlyChapters().takeIf { it.isNotEmpty() }?.let { result = it }
         if (asc) result.sortedBy { it.chapterNumber }
         else result.sortedByDescending { it.chapterNumber }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     // ── Logická kapitolová analýza (JIYU-30/36 integrace) ────────────────────
     // Read-only report nad kanonickou grupou: krytí, mezery, kandidáti duplicit.
@@ -416,7 +420,7 @@ class MangaDetailViewModel @Inject constructor(
         chs.map {
             ChapterStructureKey(it.id, it.chapterNumber, it.volume, it.scanlationGroup, it.name, it.pageCount, it.dateUpload)
         }
-    }.distinctUntilChanged()
+    }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     val chapterAnalysis: StateFlow<com.haise.jiyu.data.repository.LogicalChapters.Analysis?> =
         chapterStructure
