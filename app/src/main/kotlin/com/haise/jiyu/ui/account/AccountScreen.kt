@@ -3,6 +3,7 @@ package com.haise.jiyu.ui.account
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 
 
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
@@ -223,7 +224,7 @@ fun AccountScreen(
 
         SnackbarHost(
             hostState = snackbarHost,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockContentBottomPadding(8.dp)),
         )
     }
 }
