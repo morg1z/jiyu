@@ -95,24 +95,18 @@ class PururinSource @Inject constructor(private val client: OkHttpClient) : Mang
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) {
-                return@withContext try {
-                    parseGalleryList(fetchDocument("$base/browse/tags/content/${filter.genres.first()}?page=$page"))
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                return@withContext parseGalleryList(fetchDocument("$base/browse/tags/content/${filter.genres.first()}?page=$page"))
             }
             val sort = if (filter.sortBy == "latest") "newest" else "most-popular"
-            try {
-                parseGalleryList(fetchDocument("$base/browse?sort=$sort&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseGalleryList(fetchDocument("$base/browse?sort=$sort&page=$page"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
             if (query.isBlank()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga =

@@ -147,13 +147,11 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
         return (0 until items.length()).mapNotNull { seriesToSManga(items.getJSONObject(it)) }
     }
 
-    override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = try {
+    override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         fetchListing(page, filter, "")
-    } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
 
-    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = try {
+    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         fetchListing(page, filter, query)
-    } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
 
     // ─── Detail ──────────────────────────────────────────────────────────────
 

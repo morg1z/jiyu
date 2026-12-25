@@ -139,14 +139,12 @@ class NaverWebtoonSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext genreListing(filter.genres.first(), page)
-            }
-            val all = catalogTitles()
-            val from = (page - 1) * CATALOG_PAGE_SIZE
-            if (from >= all.size) emptyList() else all.drop(from).take(CATALOG_PAGE_SIZE)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext genreListing(filter.genres.first(), page)
+        }
+        val all = catalogTitles()
+        val from = (page - 1) * CATALOG_PAGE_SIZE
+        if (from >= all.size) emptyList() else all.drop(from).take(CATALOG_PAGE_SIZE)
     }
 
     private fun genreListing(genre: String, page: Int): List<SManga> {
@@ -160,29 +158,27 @@ class NaverWebtoonSource @Inject constructor(private val client: OkHttpClient) :
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val json = JSONObject(get("$base/api/search/webtoon?keyword=$q&page=$page"))
-            val arr = json.optJSONArray("searchList") ?: return@withContext emptyList()
-            (0 until arr.length()).mapNotNull { i ->
-                val t = arr.optJSONObject(i) ?: return@mapNotNull null
-                // nineteen = adult overeni na cteni kapitol - bez loginu mrtve tituly.
-                if (t.optBoolean("adult") || t.optBoolean("nineteen")) return@mapNotNull null
-                val titleId = t.optInt("titleId").takeIf { it > 0 } ?: return@mapNotNull null
-                val name = t.optString("titleName").ifBlank { return@mapNotNull null }
-                SManga(
-                    sourceId = id,
-                    url = "/webtoon/list?titleId=$titleId",
-                    title = name,
-                    coverUrl = t.optString("thumbnailUrl").ifBlank { null },
-                    author = t.optString("displayAuthor").ifBlank { null },
-                    description = t.optString("synopsis").ifBlank { null },
-                    status = if (t.optBoolean("finished")) "Complete" else "Ongoing",
-                    contentType = "MANHWA",
-                    countryOfOrigin = "kr",
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = JSONObject(get("$base/api/search/webtoon?keyword=$q&page=$page"))
+        val arr = json.optJSONArray("searchList") ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val t = arr.optJSONObject(i) ?: return@mapNotNull null
+            // nineteen = adult overeni na cteni kapitol - bez loginu mrtve tituly.
+            if (t.optBoolean("adult") || t.optBoolean("nineteen")) return@mapNotNull null
+            val titleId = t.optInt("titleId").takeIf { it > 0 } ?: return@mapNotNull null
+            val name = t.optString("titleName").ifBlank { return@mapNotNull null }
+            SManga(
+                sourceId = id,
+                url = "/webtoon/list?titleId=$titleId",
+                title = name,
+                coverUrl = t.optString("thumbnailUrl").ifBlank { null },
+                author = t.optString("displayAuthor").ifBlank { null },
+                description = t.optString("synopsis").ifBlank { null },
+                status = if (t.optBoolean("finished")) "Complete" else "Ongoing",
+                contentType = "MANHWA",
+                countryOfOrigin = "kr",
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -94,16 +94,12 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val sort = filter.sortBy?.takeIf { it in availableSorts } ?: "popular"
-            parseApiSeries(get(apiSeriesUrl(page, filter, query = null, sort = sort)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val sort = filter.sortBy?.takeIf { it in availableSorts } ?: "popular"
+        parseApiSeries(get(apiSeriesUrl(page, filter, query = null, sort = sort)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            parseApiSeries(get(apiSeriesUrl(page, filter, query = query, sort = null)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseApiSeries(get(apiSeriesUrl(page, filter, query = query, sort = null)))
     }
 
     // ── Tagy ─────────────────────────────────────────────────────────────────

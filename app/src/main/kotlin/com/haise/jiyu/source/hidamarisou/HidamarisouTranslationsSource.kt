@@ -187,17 +187,13 @@ class HidamarisouTranslationsSource @Inject constructor(private val client: OkHt
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page > 1) return@withContext emptyList()
-            fetchCategories()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page > 1) return@withContext emptyList()
+        fetchCategories()
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page > 1) return@withContext emptyList()
-            fetchCategories().filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page > 1) return@withContext emptyList()
+        fetchCategories().filter { it.title.contains(query, ignoreCase = true) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = manga

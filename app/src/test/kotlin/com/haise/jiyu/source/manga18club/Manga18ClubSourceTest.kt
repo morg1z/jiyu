@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.manga18club
 
 import com.haise.jiyu.source.redirectingClient
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -8,6 +9,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -176,7 +178,7 @@ class Manga18ClubSourceTest {
     }
 
     @Test
-    fun `malformed responses return empty list, not an exception`() = runTest {
+    fun `malformed responses keep HTML listing empty and propagate JSON search parse error`() = runTest {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -185,6 +187,8 @@ class Manga18ClubSourceTest {
         server.start()
         val emptySource = Manga18ClubSource(redirectingClient(server))
         assertTrue(emptySource.getPopular(1).isEmpty())
-        assertTrue(emptySource.search("x").isEmpty())
+        assertThrows(org.json.JSONException::class.java) {
+            runBlocking { emptySource.search("x") }
+        }
     }
 }

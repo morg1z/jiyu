@@ -101,22 +101,17 @@ class HentaiPawSource @Inject constructor(
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) {
-                return@withContext try {
-                    parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}?page=$page"))
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                return@withContext parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}?page=$page"))
             }
-            try { parseGalleryList(fetchDocument("$base/?page=$page")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseGalleryList(fetchDocument("$base/?page=$page"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
             if (query.isBlank()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/articles/search?keyword=$q&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/articles/search?keyword=$q&page=$page"))
         }
 
     private fun tagLinks(doc: Document, path: String): List<String> =

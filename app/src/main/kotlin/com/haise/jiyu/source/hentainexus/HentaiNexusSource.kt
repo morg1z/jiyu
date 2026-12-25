@@ -147,32 +147,24 @@ class HentaiNexusSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val q = tagQuery(filter.genres.first())
-                val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
-                parseListing(get(url))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = tagQuery(filter.genres.first())
+            val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
+            return@withContext parseListing(get(url))
         }
-        try {
-            val url = if (page <= 1) "$base/" else "$base/page/$page"
-            parseListing(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = if (page <= 1) "$base/" else "$base/page/$page"
+        parseListing(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val q = tagQuery(filter.genres.first())
-                val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
-                parseListing(get(url))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = tagQuery(filter.genres.first())
+            val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
+            return@withContext parseListing(get(url))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
-            parseListing(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val url = if (page <= 1) "$base/?q=$q" else "$base/page/$page?q=$q"
+        parseListing(get(url))
     }
 
     private fun stripCount(text: String) = text.replace(Regex("""\s*\([\d,]+\)\s*$"""), "").trim()

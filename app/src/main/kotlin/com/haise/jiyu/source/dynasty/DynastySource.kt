@@ -105,43 +105,41 @@ class DynastySource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseTagArchive(filter.genres.first(), page) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseTagArchive(filter.genres.first(), page)
         }
-        try {
-            val json = JSONObject(get("$base/series.json?page=$page"))
-            val groups = json.optJSONArray("tags") ?: return@withContext emptyList()
-            val items = mutableListOf<SManga>()
-            for (g in 0 until groups.length()) {
-                val arr = groups.getJSONObject(g).optJSONArray("#") ?: continue
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val slug = obj.optString("permalink", "")
-                    items.add(
-                        SManga(
-                            sourceId = id,
-                            url = "/series/$slug",
-                            title = obj.optString("name", slug),
-                            coverUrl = null,
-                        )
+        val json = JSONObject(get("$base/series.json?page=$page"))
+        val groups = json.optJSONArray("tags") ?: return@withContext emptyList()
+        val items = mutableListOf<SManga>()
+        for (g in 0 until groups.length()) {
+            val arr = groups.getJSONObject(g).optJSONArray("#") ?: continue
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val slug = obj.optString("permalink", "")
+                items.add(
+                    SManga(
+                        sourceId = id,
+                        url = "/series/$slug",
+                        title = obj.optString("name", slug),
+                        coverUrl = null,
                     )
+                )
+            }
+        }
+        // JSON listing obalky nenosi - dotahnou se paralelne z detailnich
+        // stranek (img.thumbnail = tag_contents_covers obrazek). Bez toho
+        // by browse grid byl cisty text (audit 2026-10 "21t/0c").
+        // Paralelismus 2 + rozestup startu - plny burst (i jen 21/4) prekroci
+        // ~10 req/okno rate-limit webu a nasledne dotazy (tagy/search/kapitoly)
+        // koncily 503 -> prazdno (re-audit + live mereni: 11 OK pak 503).
+        val io2 = Dispatchers.IO.limitedParallelism(2)
+        coroutineScope {
+            items.mapIndexed { i, m ->
+                async(io2) {
+                    if (i > 0) kotlinx.coroutines.delay(120L * i)
+                    m.copy(coverUrl = fetchSeriesCover(m.url) ?: m.coverUrl)
                 }
-            }
-            // JSON listing obalky nenosi - dotahnou se paralelne z detailnich
-            // stranek (img.thumbnail = tag_contents_covers obrazek). Bez toho
-            // by browse grid byl cisty text (audit 2026-10 "21t/0c").
-            // Paralelismus 2 + rozestup startu - plny burst (i jen 21/4) prekroci
-            // ~10 req/okno rate-limit webu a nasledne dotazy (tagy/search/kapitoly)
-            // koncily 503 -> prazdno (re-audit + live mereni: 11 OK pak 503).
-            val io2 = Dispatchers.IO.limitedParallelism(2)
-            coroutineScope {
-                items.mapIndexed { i, m ->
-                    async(io2) {
-                        if (i > 0) kotlinx.coroutines.delay(120L * i)
-                        m.copy(coverUrl = fetchSeriesCover(m.url) ?: m.coverUrl)
-                    }
-                }.map { it.await() }
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            }.map { it.await() }
+        }
     }
 
     /** Obalka serie z detailni stranky ("/series/{slug}" -> img.thumbnail). */
@@ -150,25 +148,23 @@ class DynastySource @Inject constructor(
             val doc = Jsoup.parse(get("$base$seriesPath"), base)
             doc.selectFirst("img.thumbnail")?.attr("src")
                 ?.let { if (it.startsWith("//")) "https:$it" else resolveSourceUrl(base, it) }
-        } catch (e: Exception) { null }
+        } catch (e: Exception) { e.rethrowIfControl(); null }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseTagArchive(filter.genres.first(), page) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseTagArchive(filter.genres.first(), page)
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val html = get("$base/search?q=$q&classes[]=Series")
-            val doc = Jsoup.parse(html)
-            doc.select(".chapter-list dd").mapNotNull { el ->
-                val link = el.selectFirst("a") ?: return@mapNotNull null
-                val href = link.attr("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val title = link.text().trim()
-                val cover = el.selectFirst("img")?.attr("src")?.let { if (it.startsWith("//")) "https:$it" else it }
-                SManga(sourceId = id, url = href, title = title, coverUrl = cover)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val html = get("$base/search?q=$q&classes[]=Series")
+        val doc = Jsoup.parse(html)
+        doc.select(".chapter-list dd").mapNotNull { el ->
+            val link = el.selectFirst("a") ?: return@mapNotNull null
+            val href = link.attr("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val title = link.text().trim()
+            val cover = el.selectFirst("img")?.attr("src")?.let { if (it.startsWith("//")) "https:$it" else it }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover)
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -2,6 +2,7 @@ package com.haise.jiyu.source.mangadenizi
 
 import com.haise.jiyu.source.redirectingClient
 import com.haise.jiyu.util.ScrambledImageUrl
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -9,6 +10,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -115,7 +117,7 @@ class MangaDeniziSourceTest {
     }
 
     @Test
-    fun `malformed responses return empty list, not an exception`() = runTest {
+    fun `malformed responses throw instead of silently returning empty`() {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -123,6 +125,8 @@ class MangaDeniziSourceTest {
         }
         server.start()
         val emptySource = MangaDeniziSource(redirectingClient(server))
-        assertTrue(emptySource.getPopular(1).isEmpty())
+        assertThrows(org.json.JSONException::class.java) {
+            runBlocking { emptySource.getPopular(1) }
+        }
     }
 }

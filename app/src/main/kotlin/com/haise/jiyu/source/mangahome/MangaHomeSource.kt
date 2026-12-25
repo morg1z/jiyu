@@ -115,18 +115,16 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
         // Kdyz jsou vybrane zanry/filtry, nema "/directory"/"/latest" zadny param -
         // musime prehodit na /search s ingenres (viz getAvailableTags) - overeno zive.
         if (hasSearchFilters(filter)) {
-            return@withContext try { parseList(get(searchUrl(page, filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(searchUrl(page, filter)))
         }
         // "/latest/N.html" ma stejnou kartu (a.post-cover) jako "/directory/N.html",
         // jen jiny zdroj razeni - overeno zive, vraci odlisne tituly.
         val path = if (filter.sortBy == "latest") "/latest/$page.html" else "/directory/$page.html"
-        try { parseList(get("$base$path")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base$path"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            parseList(get(searchUrl(page, filter, query)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(searchUrl(page, filter, query)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

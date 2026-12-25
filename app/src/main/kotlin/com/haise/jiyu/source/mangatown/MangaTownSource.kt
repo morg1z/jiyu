@@ -83,26 +83,20 @@ class MangaTownSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty() || hasDirectoryFilters(filter)) {
-            return@withContext try {
-                parseList(get(directoryUrl(page, filter)))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(directoryUrl(page, filter)))
         }
         // Vychozi /directory/ razeni je Views (Popularni) - "Latest Updated" je zvlastni
         // query string, ne cesta (overeno zivě, jine tituly nez vychozi razeni).
         val sortSuffix = if (filter.sortBy == "latest") "?last_chapter_time.za" else ""
-        try { parseList(get("$base/directory/$page.html$sortSuffix")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/directory/$page.html$sortSuffix"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty() || hasDirectoryFilters(filter)) {
-            return@withContext try {
-                parseList(get(directoryUrl(page, filter)))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(directoryUrl(page, filter)))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/search?name=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/search?name=$q&page=$page"))
     }
 
     // ─── Filtrování podle žánru ─────────────────────────────────────────────

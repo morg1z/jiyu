@@ -110,20 +110,17 @@ class IFreedomSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { parseListing(Jsoup.parse(get(archiveUrl(page, filter)))) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty() || filter.status != null) {
-                return@withContext parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
-            }
-            // WP "?s=" na techto webech timeoutuje (25s+, audit) - vlastni vyhledavani
-            // sablony je GET /vse-knigi/?searchname= a paginuje pres bpage.
-            val url = "$root/vse-knigi/?searchname=${URLEncoder.encode(query, "UTF-8")}" + if (page > 1) "&bpage=$page" else ""
-            parseListing(Jsoup.parse(get(url)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty() || filter.status != null) {
+            return@withContext parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
+        }
+        // WP "?s=" na techto webech timeoutuje (25s+, audit) - vlastni vyhledavani
+        // sablony je GET /vse-knigi/?searchname= a paginuje pres bpage.
+        val url = "$root/vse-knigi/?searchname=${URLEncoder.encode(query, "UTF-8")}" + if (page > 1) "&bpage=$page" else ""
+        parseListing(Jsoup.parse(get(url)))
     }
 
     private val tagListCache = TagListCache()

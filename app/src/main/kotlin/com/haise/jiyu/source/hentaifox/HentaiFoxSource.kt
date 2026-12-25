@@ -100,23 +100,19 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(fetchDoc(categoryUrl(filter.genres.first(), page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(fetchDoc(categoryUrl(filter.genres.first(), page)))
         }
-        try {
-            val url = if (page <= 1) "$base/" else "$base/page/$page/"
-            parseList(fetchDoc(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val url = if (page <= 1) "$base/" else "$base/page/$page/"
+        parseList(fetchDoc(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(fetchDoc(categoryUrl(filter.genres.first(), page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(fetchDoc(categoryUrl(filter.genres.first(), page)))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseList(fetchDoc("$base/search/?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseList(fetchDoc("$base/search/?q=$q&page=$page"))
     }
 
     // a.tag_btn ma uvnitr jeste <span class='t_badge'>pocet</span> - ownText() vezme jen

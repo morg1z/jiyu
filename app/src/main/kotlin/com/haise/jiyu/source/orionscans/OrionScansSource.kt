@@ -65,9 +65,7 @@ class OrionScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            parseList(get("$base/series?page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/series?page=$page"))
     }
 
     // Server-side "?search=" parametr nefunguje (viz komentar u tridy) - hledani proto
@@ -76,12 +74,15 @@ class OrionScansSource @Inject constructor(private val client: OkHttpClient) : M
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = query.trim()
-            (1..5).flatMap { p ->
-                try { parseList(get("$base/series?page=$p")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = query.trim()
+        (1..5).flatMap { p ->
+            try {
+                parseList(get("$base/series?page=$p"))
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (p == 1) throw e else emptyList()
+            }
+        }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
     }
 
     private fun statValue(doc: Document, label: String): String? =

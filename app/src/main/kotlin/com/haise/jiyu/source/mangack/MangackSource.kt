@@ -96,28 +96,20 @@ class MangackSource @Inject constructor(private val client: OkHttpClient) : Mang
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                parseGenreList(Jsoup.parse(get("$base/genres/${filter.genres.first()}/page/$page/")))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGenreList(Jsoup.parse(get("$base/genres/${filter.genres.first()}/page/$page/")))
         }
-        try {
-            val doc = Jsoup.parse(get("$base/newest/page/$page/"))
-            doc.select("a:has(img)").filter { it.attr("href").contains("/manga/") }.mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get("$base/newest/page/$page/"))
+        doc.select("a:has(img)").filter { it.attr("href").contains("/manga/") }.mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                parseGenreList(Jsoup.parse(get("$base/genres/${filter.genres.first()}/page/$page/")))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGenreList(Jsoup.parse(get("$base/genres/${filter.genres.first()}/page/$page/")))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
-            val doc = Jsoup.parse(get(url))
-            doc.select("a:has(img)").filter { it.attr("href").contains("/manga/") }.mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"
+        val doc = Jsoup.parse(get(url))
+        doc.select("a:has(img)").filter { it.attr("href").contains("/manga/") }.mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

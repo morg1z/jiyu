@@ -63,9 +63,9 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(get(genreUrl(filter.genres.first(), page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
         }
-        try { parseList(get("$base/classify?page=$page")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/classify?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
@@ -73,12 +73,10 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
         // u MadaraSource se pri vybranem zanru textovy dotaz ignoruje a pouzije se rovnou
         // filtrovany archiv (razeni ma prednost pred hledanim).
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(get(genreUrl(filter.genres.first(), page))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(genreUrl(filter.genres.first(), page)))
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/search?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/search?q=$q&page=$page"))
     }
 
     // ─── Filtrování podle žánrů ─────────────────────────────────────────────

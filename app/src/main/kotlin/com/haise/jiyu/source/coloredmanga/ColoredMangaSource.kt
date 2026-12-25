@@ -101,15 +101,13 @@ class ColoredMangaSource @Inject constructor(private val client: OkHttpClient) :
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try { parseCatalog(get(base)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseCatalog(get(base))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            parseCatalog(get(base)).filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseCatalog(get(base)).filter { it.title.contains(query, ignoreCase = true) }
     }
 
     // Detail (zanry/popis) je jen v RSC payloadu jako `{\"@type\":\"ComicSeries\",...}` -

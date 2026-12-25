@@ -96,37 +96,33 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
         if (page <= 1) "$base/manga-list/$slug" else "$base/manga-list/$slug/$page"
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // Genre archiv nema vlastni razeni v getPopular a nekombinuje vice zanru -
-            // pouzije se jen prvni vybrany tag (stejny vzor jako HadesScans/Madara).
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page)), base))
-            }
-            parseListing(Jsoup.parse(get("$base/latest-release/$page"), base))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Genre archiv nema vlastni razeni v getPopular a nekombinuje vice zanru -
+        // pouzije se jen prvni vybrany tag (stejny vzor jako HadesScans/Madara).
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page)), base))
+        }
+        parseListing(Jsoup.parse(get("$base/latest-release/$page"), base))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page)), base))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            val json = JSONObject(get("$base/search?search=$q"))
-            val data = json.optJSONArray("data") ?: return@withContext emptyList()
-            (0 until data.length()).mapNotNull { i ->
-                val o = data.optJSONObject(i) ?: return@mapNotNull null
-                val slug = o.optString("slug").ifBlank { return@mapNotNull null }
-                val title = o.optString("name").ifBlank { return@mapNotNull null }
-                SManga(
-                    sourceId = id,
-                    url = "$base/manhwa/$slug",
-                    title = title,
-                    coverUrl = o.optString("cover_url").takeIf { it.isNotBlank() },
-                    contentType = contentType,
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page)), base))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = JSONObject(get("$base/search?search=$q"))
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        (0 until data.length()).mapNotNull { i ->
+            val o = data.optJSONObject(i) ?: return@mapNotNull null
+            val slug = o.optString("slug").ifBlank { return@mapNotNull null }
+            val title = o.optString("name").ifBlank { return@mapNotNull null }
+            SManga(
+                sourceId = id,
+                url = "$base/manhwa/$slug",
+                title = title,
+                coverUrl = o.optString("cover_url").takeIf { it.isNotBlank() },
+                contentType = contentType,
+            )
+        }
     }
 
     // ─── Detail mangy ────────────────────────────────────────────────────────

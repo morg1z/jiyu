@@ -268,27 +268,23 @@ class MangaCloudSource @Inject constructor(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (page == 1) {
-                val json = JSONObject(apiGet("/comic-popular-view/today"))
-                val arr = json.optJSONObject("data")?.optJSONArray("list") ?: JSONArray()
-                (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
-            } else {
-                val body = JSONObject().put("page", page).put("sort", "chapter_date-DESC")
-                val json = JSONObject(apiPost("/comic/library", body))
-                val arr = json.optJSONArray("data") ?: JSONArray()
-                (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (page == 1) {
+            val json = JSONObject(apiGet("/comic-popular-view/today"))
+            val arr = json.optJSONObject("data")?.optJSONArray("list") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
+        } else {
+            val body = JSONObject().put("page", page).put("sort", "chapter_date-DESC")
+            val json = JSONObject(apiPost("/comic/library", body))
+            val arr = json.optJSONArray("data") ?: JSONArray()
+            (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val body = JSONObject().put("terms", query)
-            val json = JSONObject(apiPost("/search", body))
-            val arr = json.optJSONArray("data") ?: JSONArray()
-            (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val body = JSONObject().put("terms", query)
+        val json = JSONObject(apiPost("/search", body))
+        val arr = json.optJSONArray("data") ?: JSONArray()
+        (0 until arr.length()).mapNotNull { mangaFromJson(arr.getJSONObject(it)) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

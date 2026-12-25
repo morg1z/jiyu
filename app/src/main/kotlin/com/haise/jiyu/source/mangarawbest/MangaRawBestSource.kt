@@ -61,15 +61,13 @@ class MangaRawBestSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // sort= overeno zivě (Alpine.js select na strance ma i "-created_at"/"name"/"-name",
-            // ale appka rozlisuje jen Popularni/Nejnovejsi) - vraci na "-views" vs "-updated_at"
-            // prokazatelne jine tituly, ne jen JS-only filtr bez vlivu na server-rendered vystup.
-            val sort = if (filter.sortBy == "latest") "-updated_at" else "-views"
-            val url = "$base/manga-list?sort=$sort&page=$page"
-            val doc = Jsoup.parse(get(url))
-            doc.select("a:has(.cover-frame)").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // sort= overeno zivě (Alpine.js select na strance ma i "-created_at"/"name"/"-name",
+        // ale appka rozlisuje jen Popularni/Nejnovejsi) - vraci na "-views" vs "-updated_at"
+        // prokazatelne jine tituly, ne jen JS-only filtr bez vlivu na server-rendered vystup.
+        val sort = if (filter.sortBy == "latest") "-updated_at" else "-views"
+        val url = "$base/manga-list?sort=$sort&page=$page"
+        val doc = Jsoup.parse(get(url))
+        doc.select("a:has(.cover-frame)").mapNotNull(::parseCard)
     }
 
     // Web zadny funkcni search endpoint nema ("/search?q=X" vraci pro ruzne
@@ -82,14 +80,18 @@ class MangaRawBestSource @Inject constructor(private val client: OkHttpClient) :
         if (page > 1) return@withContext emptyList()
         val needle = query.trim().lowercase()
         val out = mutableListOf<SManga>()
-        try {
-            for (p in 1..20) {
-                val doc = Jsoup.parse(get("$base/manga-list?sort=-updated_at&page=$p"))
-                val items = doc.select("a:has(.cover-frame)").mapNotNull(::parseCard)
-                if (items.isEmpty()) break
-                out += items.filter { it.title.lowercase().contains(needle) }
+        for (p in 1..20) {
+            val html = try {
+                get("$base/manga-list?sort=-updated_at&page=$p")
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (p == 1) throw e else break
             }
-        } catch (e: Exception) { e.rethrowIfControl() }
+            val doc = Jsoup.parse(html)
+            val items = doc.select("a:has(.cover-frame)").mapNotNull(::parseCard)
+            if (items.isEmpty()) break
+            out += items.filter { it.title.lowercase().contains(needle) }
+        }
         out.distinctBy { it.url }
     }
 

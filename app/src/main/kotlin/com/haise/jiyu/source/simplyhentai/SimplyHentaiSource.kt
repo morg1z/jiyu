@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.simplyhentai
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.isHttpNotFound
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.MangaFilter
@@ -82,8 +83,7 @@ class SimplyHentaiSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
-            try { parseListing(fetchHtml("$base/2-mangas/sort-most-viewed?page=$page")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseListing(fetchHtml("$base/2-mangas/sort-most-viewed?page=$page"))
         }
 
     private fun slugify(text: String): String = text.trim().lowercase()
@@ -94,18 +94,22 @@ class SimplyHentaiSource @Inject constructor(
         withContext(Dispatchers.IO) {
             if (query.isBlank()) return@withContext getPopular(page, filter)
             if (page > 1) return@withContext emptyList()
-            try {
-                val doc = Jsoup.parse(fetchHtml("$base/search/${slugify(query)}"), base)
-                // `/search/{slug}` pri presne shode presmeruje primo na galerii
-                // (pozna se podle `pages-overview`), jinak muze vratit karty.
-                if (doc.selectFirst("[data-testid=pages-overview]") != null) {
-                    mangaFromDetailDoc(doc)?.let { listOf(it) } ?: emptyList()
-                } else {
-                    doc.select("article.manga-container").takeIf { it.isNotEmpty() }
-                        ?.let { parseListing(doc.html()) }
-                        ?: emptyList()
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val html = try {
+                fetchHtml("$base/search/${slugify(query)}")
+            } catch (e: java.io.IOException) {
+                // `/search/{slug}` vrací 404, když žádný přesný slug neexistuje (= žádné výsledky).
+                if (e.isHttpNotFound()) return@withContext emptyList() else throw e
+            }
+            val doc = Jsoup.parse(html, base)
+            // `/search/{slug}` pri presne shode presmeruje primo na galerii
+            // (pozna se podle `pages-overview`), jinak muze vratit karty.
+            if (doc.selectFirst("[data-testid=pages-overview]") != null) {
+                mangaFromDetailDoc(doc)?.let { listOf(it) } ?: emptyList()
+            } else {
+                doc.select("article.manga-container").takeIf { it.isNotEmpty() }
+                    ?.let { parseListing(doc.html()) }
+                    ?: emptyList()
+            }
         }
 
     private fun mangaFromDetailDoc(doc: Document): SManga? {

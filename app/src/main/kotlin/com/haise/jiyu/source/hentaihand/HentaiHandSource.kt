@@ -102,23 +102,18 @@ class HentaiHandSource @Inject constructor(private val client: OkHttpClient) : M
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(fetchJson("$base/api/comics?categories[]=${filter.genres.first()}&page=$page")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(fetchJson("$base/api/comics?categories[]=${filter.genres.first()}&page=$page"))
         }
-        try { parseList(fetchJson("$base/api/comics?page=$page")) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(fetchJson("$base/api/comics?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(fetchJson("$base/api/comics?categories[]=${filter.genres.first()}&page=$page")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(fetchJson("$base/api/comics?categories[]=${filter.genres.first()}&page=$page"))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseList(fetchJson("$base/api/comics?q=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseList(fetchJson("$base/api/comics?q=$q&page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

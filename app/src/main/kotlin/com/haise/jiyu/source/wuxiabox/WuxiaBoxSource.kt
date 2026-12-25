@@ -94,7 +94,7 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         // poradi nez "all-onclick" (razeno dle poctu prokliku), stejny vzor strankovani.
         val sort = if (filter.sortBy == "latest") "newstime" else "onclick"
         val genre = filter.genres.firstOrNull() ?: "all"
-        try { parseList(get("$base/list/$genre/all-$sort-${page - 1}.html")) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get("$base/list/$genre/all-$sort-${page - 1}.html"))
     }
 
     // Vyhledavani jde pres POST na EmpireCMS endpoint, ktery presmeruje
@@ -104,17 +104,15 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         if (filter.genres.isNotEmpty()) {
             return@withContext getPopular(page, filter)
         }
-        try {
-            val body = FormBody.Builder()
-                .add("show", "title")
-                .add("tempid", "1")
-                .add("tbname", "news")
-                .add("keyboard", query)
-                .build()
-            val request = Request.Builder().url("$base/e/search/index.php").post(body).build()
-            val html = client.newCall(request).execute().use { it.bodyOrThrow("$base/e/search/index.php") }
-            parseList(html)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val body = FormBody.Builder()
+            .add("show", "title")
+            .add("tempid", "1")
+            .add("tbname", "news")
+            .add("keyboard", query)
+            .build()
+        val request = Request.Builder().url("$base/e/search/index.php").post(body).build()
+        val html = client.newCall(request).execute().use { it.bodyOrThrow("$base/e/search/index.php") }
+        parseList(html)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

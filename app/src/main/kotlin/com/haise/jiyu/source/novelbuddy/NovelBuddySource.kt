@@ -116,18 +116,16 @@ class NovelBuddySource @Inject constructor(private val client: OkHttpClient) : M
             append("$api/titles/search?page=$page&limit=24$sortParam")
             appendGenreFilter(filter)
         }
-        try { parseItems(get(url)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseItems(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = buildString {
-                append("$api/titles/search?page=$page&limit=24&q=$q")
-                appendGenreFilter(filter)
-            }
-            parseItems(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = buildString {
+            append("$api/titles/search?page=$page&limit=24&q=$q")
+            appendGenreFilter(filter)
+        }
+        parseItems(get(url))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

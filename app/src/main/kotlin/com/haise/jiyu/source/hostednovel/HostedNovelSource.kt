@@ -122,17 +122,15 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
         // obsah tahne Vue "load more" bez odhalitelneho endpointu. Bez teto
         // podminky by nekonecny scroll dokola pripojoval tutez stranku (audit DUP).
         if (page > 1) return@withContext emptyList()
-        try { parseList(get(novelsUrl(filter))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(novelsUrl(filter)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            // Textove hledani web server-side neumi (?search= ignoruje) -
-            // filtrujeme nazvy lokalne nad abecedne razenym vypisem.
-            val url = novelsUrl(filter.copy(sortBy = "title"))
-            parseList(get(url)).filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Textove hledani web server-side neumi (?search= ignoruje) -
+        // filtrujeme nazvy lokalne nad abecedne razenym vypisem.
+        val url = novelsUrl(filter.copy(sortBy = "title"))
+        parseList(get(url)).filter { it.title.contains(query, ignoreCase = true) }
     }
 
     /** Popis chodí jednou jako prostý text, jindy jako HTML odstavce. */

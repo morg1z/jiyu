@@ -161,19 +161,15 @@ class YaoiMangaOnlineSource @Inject constructor(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val tagParam = filter.genres.joinToString(",") { it }.let { if (it.isBlank()) "" else "&tags=$it" }
-            fetchPostList("$apiBase?per_page=20&page=$page&_embed=wp:featuredmedia,wp:term$tagParam")
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val tagParam = filter.genres.joinToString(",") { it }.let { if (it.isBlank()) "" else "&tags=$it" }
+        fetchPostList("$apiBase?per_page=20&page=$page&_embed=wp:featuredmedia,wp:term$tagParam")
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val tagParam = filter.genres.joinToString(",") { it }.let { if (it.isBlank()) "" else "&tags=$it" }
-            fetchPostList("$apiBase?search=$q&per_page=20&page=$page&_embed=wp:featuredmedia,wp:term$tagParam")
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val tagParam = filter.genres.joinToString(",") { it }.let { if (it.isBlank()) "" else "&tags=$it" }
+        fetchPostList("$apiBase?search=$q&per_page=20&page=$page&_embed=wp:featuredmedia,wp:term$tagParam")
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -109,35 +109,29 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try { parseList(get(archiveUrl(page, genre, null))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(get(archiveUrl(page, genre, null)))
         }
-        try {
-            // Overeno zive: "/latest/" ma jine (skutecne cerstvejsi) poradi titulu nez
-            // archiv "/manga/" uz od prvni polozky. "/latest/" ale nema funkcni dalsi
-            // strankovani (/page/N/ i ?page=N vraci bud identicky obsah, nebo presmerovani)
-            // - proto pro page>1 vracime prazdny seznam misto duplicit.
-            val url = if (filter.sortBy == "latest") {
-                if (page > 1) return@withContext emptyList()
-                "$base/latest/"
-            } else if (page <= 1) "$base/manga/" else "$base/manga/page/$page/"
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Overeno zive: "/latest/" ma jine (skutecne cerstvejsi) poradi titulu nez
+        // archiv "/manga/" uz od prvni polozky. "/latest/" ale nema funkcni dalsi
+        // strankovani (/page/N/ i ?page=N vraci bud identicky obsah, nebo presmerovani)
+        // - proto pro page>1 vracime prazdny seznam misto duplicit.
+        val url = if (filter.sortBy == "latest") {
+            if (page > 1) return@withContext emptyList()
+            "$base/latest/"
+        } else if (page <= 1) "$base/manga/" else "$base/manga/page/$page/"
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try {
-                val q = if (query.isBlank()) null else URLEncoder.encode(query, "UTF-8")
-                parseList(get(archiveUrl(page, genre, q)))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = if (query.isBlank()) null else URLEncoder.encode(query, "UTF-8")
+            return@withContext parseList(get(archiveUrl(page, genre, q)))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = if (page <= 1) "$base/manga/?search_term=$q" else "$base/manga/page/$page/?search_term=$q"
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = if (page <= 1) "$base/manga/?search_term=$q" else "$base/manga/page/$page/?search_term=$q"
+        parseList(get(url))
     }
 
     private fun ldJsonHasType(o: JSONObject, type: String): Boolean = when (val t = o.opt("@type")) {

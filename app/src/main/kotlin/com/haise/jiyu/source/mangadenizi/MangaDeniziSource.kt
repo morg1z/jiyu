@@ -165,31 +165,27 @@ class MangaDeniziSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                val selected = filter.genres.first()
-                val filtered = fetchFullCatalog()
-                    .filter { selected in it.categorySlugs }
-                    .map { it.manga }
-                    .filter { filter.status == null || it.status.equals(filter.status, ignoreCase = true) }
-                val from = (page - 1) * catalogPageSize
-                if (from >= filtered.size) return@withContext emptyList()
-                return@withContext filtered.subList(from, minOf(from + catalogPageSize, filtered.size))
-            }
-            val sort = sortValues[filter.sortBy]?.let { "&sort=$it" }.orEmpty()
-            val status = filter.status?.takeIf { it in availableStatuses }
-                ?.let { "&status=$it" }.orEmpty()
-            val root = getJson("$base/api/v1/web/manga?page=$page$sort$status")
-            val data = root.getJSONObject("data").getJSONObject("manga").getJSONArray("data")
-            (0 until data.length()).map { itemToManga(data.getJSONObject(it)) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            val selected = filter.genres.first()
+            val filtered = fetchFullCatalog()
+                .filter { selected in it.categorySlugs }
+                .map { it.manga }
+                .filter { filter.status == null || it.status.equals(filter.status, ignoreCase = true) }
+            val from = (page - 1) * catalogPageSize
+            if (from >= filtered.size) return@withContext emptyList()
+            return@withContext filtered.subList(from, minOf(from + catalogPageSize, filtered.size))
+        }
+        val sort = sortValues[filter.sortBy]?.let { "&sort=$it" }.orEmpty()
+        val status = filter.status?.takeIf { it in availableStatuses }
+            ?.let { "&status=$it" }.orEmpty()
+        val root = getJson("$base/api/v1/web/manga?page=$page$sort$status")
+        val data = root.getJSONObject("data").getJSONObject("manga").getJSONArray("data")
+        (0 until data.length()).map { itemToManga(data.getJSONObject(it)) }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            getPopular(1, filter).filter { it.title.contains(query, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        getPopular(1, filter).filter { it.title.contains(query, ignoreCase = true) }
     }
 
     // Detail endpoint nese i cely seznam kapitol - getMangaDetails a

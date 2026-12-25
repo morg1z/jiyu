@@ -122,65 +122,55 @@ class MangaFireSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
-            try {
-                val defaultFeed = filter.status == null &&
-                    filter.year == null &&
-                    filter.minChapters == null &&
-                    filter.comicTypes.isEmpty() &&
-                    filter.demographic.isEmpty() &&
-                    filter.genres.isEmpty() &&
-                    filter.excludeGenres.isEmpty() &&
-                    filter.sortBy == "popular" &&
-                    !filter.sortAscending
+            val defaultFeed = filter.status == null &&
+                filter.year == null &&
+                filter.minChapters == null &&
+                filter.comicTypes.isEmpty() &&
+                filter.demographic.isEmpty() &&
+                filter.genres.isEmpty() &&
+                filter.excludeGenres.isEmpty() &&
+                filter.sortBy == "popular" &&
+                !filter.sortAscending
 
-                val url = apiBaseUrl.newBuilder()
-                    .addPathSegment("titles")
-                    .apply {
-                        addContentRatings()
-                        if (defaultFeed) {
-                            addQueryParameter("sort", "hot")
-                        } else {
-                            val orderField = sortFields[filter.sortBy] ?: "views_7d"
-                            val orderDir = if (filter.sortAscending) "asc" else "desc"
-                            addQueryParameter("order[$orderField]", orderDir)
-                        }
-                        addQueryParameter("page", page.toString())
-                        addQueryParameter("limit", TITLES_PAGE_LIMIT.toString())
-                        appendFilters(filter)
+            val url = apiBaseUrl.newBuilder()
+                .addPathSegment("titles")
+                .apply {
+                    addContentRatings()
+                    if (defaultFeed) {
+                        addQueryParameter("sort", "hot")
+                    } else {
+                        val orderField = sortFields[filter.sortBy] ?: "views_7d"
+                        val orderDir = if (filter.sortAscending) "asc" else "desc"
+                        addQueryParameter("order[$orderField]", orderDir)
                     }
-                    .build()
+                    addQueryParameter("page", page.toString())
+                    addQueryParameter("limit", TITLES_PAGE_LIMIT.toString())
+                    appendFilters(filter)
+                }
+                .build()
 
-                parseList(getApi(url))
-            } catch (e: Exception) {
-                e.rethrowIfControl()
-                emptyList()
-            }
+            parseList(getApi(url))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             val trimmed = query.trim()
             if (trimmed.isEmpty()) return@withContext getPopular(page, filter)
-            try {
-                val orderField = sortFields[filter.sortBy] ?: "views_7d"
-                val orderDir = if (filter.sortAscending) "asc" else "desc"
-                val url = apiBaseUrl.newBuilder()
-                    .addPathSegment("titles")
-                    .apply {
-                        addQueryParameter("keyword", trimmed)
-                        addContentRatings()
-                        addQueryParameter("order[$orderField]", orderDir)
-                        addQueryParameter("page", page.toString())
-                        addQueryParameter("limit", TITLES_PAGE_LIMIT.toString())
-                        appendFilters(filter)
-                    }
-                    .build()
+            val orderField = sortFields[filter.sortBy] ?: "views_7d"
+            val orderDir = if (filter.sortAscending) "asc" else "desc"
+            val url = apiBaseUrl.newBuilder()
+                .addPathSegment("titles")
+                .apply {
+                    addQueryParameter("keyword", trimmed)
+                    addContentRatings()
+                    addQueryParameter("order[$orderField]", orderDir)
+                    addQueryParameter("page", page.toString())
+                    addQueryParameter("limit", TITLES_PAGE_LIMIT.toString())
+                    appendFilters(filter)
+                }
+                .build()
 
-                parseList(getApi(url))
-            } catch (e: Exception) {
-                e.rethrowIfControl()
-                emptyList()
-            }
+            parseList(getApi(url))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

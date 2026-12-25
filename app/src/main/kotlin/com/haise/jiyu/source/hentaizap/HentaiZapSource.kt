@@ -95,25 +95,20 @@ class HentaiZapSource @Inject constructor(
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) {
-                return@withContext try {
-                    parseGalleryList(fetchDocument("$base/tag/${filter.genres.first()}/?page=$page"))
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                return@withContext parseGalleryList(fetchDocument("$base/tag/${filter.genres.first()}/?page=$page"))
             }
             // Overeno zive: "/" je vlastni "nejnovejsi" feed webu, "/popular/" je
             // samostatny popularitni zebricek - dva skutecne odlisne seznamy.
             val path = if (filter.sortBy == "latest") "/?page=$page" else "/popular/?page=$page"
-            try { parseGalleryList(fetchDocument("$base$path")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseGalleryList(fetchDocument("$base$path"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
             if (query.isBlank()) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/search/?key=$q&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/search/?key=$q&page=$page"))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

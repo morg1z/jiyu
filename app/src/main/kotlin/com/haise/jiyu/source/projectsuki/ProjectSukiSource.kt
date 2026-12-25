@@ -118,17 +118,13 @@ class ProjectSukiSource @Inject constructor(private val client: OkHttpClient) : 
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val doc = Jsoup.parse(get(genreUrl(filter.genres.first(), page)))
-                doc.select("a:has(img.browse)").mapNotNull(::parseCard)
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get(genreUrl(filter.genres.first(), page)))
+            return@withContext doc.select("a:has(img.browse)").mapNotNull(::parseCard)
         }
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search?q=$q"))
-            doc.select("a:has(img.browse)").mapNotNull(::parseCard)
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search?q=$q"))
+        doc.select("a:has(img.browse)").mapNotNull(::parseCard)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

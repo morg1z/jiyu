@@ -66,20 +66,16 @@ class LuaComicSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$apiBase/query?adult=true&query_string=&page=$page"))
-            val data = json.optJSONArray("data") ?: return@withContext emptyList()
-            (0 until data.length()).mapNotNull { data.optJSONObject(it)?.let(::parseManga) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val json = JSONObject(get("$apiBase/query?adult=true&query_string=&page=$page"))
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        (0 until data.length()).mapNotNull { data.optJSONObject(it)?.let(::parseManga) }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val json = JSONObject(get("$apiBase/query?adult=true&query_string=$q&page=$page"))
-            val data = json.optJSONArray("data") ?: return@withContext emptyList()
-            (0 until data.length()).mapNotNull { data.optJSONObject(it)?.let(::parseManga) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = JSONObject(get("$apiBase/query?adult=true&query_string=$q&page=$page"))
+        val data = json.optJSONArray("data") ?: return@withContext emptyList()
+        (0 until data.length()).mapNotNull { data.optJSONObject(it)?.let(::parseManga) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = manga

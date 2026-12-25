@@ -104,12 +104,10 @@ class Manhwa210Source @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseList(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            parseList(Jsoup.parse(get(listUrl(page, filter))))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseList(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        parseList(Jsoup.parse(get(listUrl(page, filter))))
     }
 
     // Server-side "/search" parametr nefunguje (viz komentar u tridy) - hledani proto
@@ -117,17 +115,19 @@ class Manhwa210Source @Inject constructor(private val client: OkHttpClient) : Ma
     // jako u jinych zdroju bez funkcniho hledani.
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try { parseList(Jsoup.parse(get(genreUrl(filter.genres.first(), page)))) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseList(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = query.trim()
-            (1..3).flatMap { p ->
-                try { parseList(Jsoup.parse(get("$base/list?sort=-views&page=$p"))) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = query.trim()
+        (1..3).flatMap { p ->
+            try {
+                parseList(Jsoup.parse(get("$base/list?sort=-views&page=$p")))
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (p == 1) throw e else emptyList()
+            }
+        }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

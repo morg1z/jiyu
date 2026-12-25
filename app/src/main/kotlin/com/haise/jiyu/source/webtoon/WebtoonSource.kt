@@ -95,22 +95,18 @@ class WebtoonSource @Inject constructor(
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseCardList(get("$base/en/genres/${filter.genres.first()}?sortOrder=MANA"))
-            }
-            val path = if (filter.sortBy == "latest") "/en/originals" else "/en/ranking"
-            parseCardList(get("$base$path"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseCardList(get("$base/en/genres/${filter.genres.first()}?sortOrder=MANA"))
+        }
+        val path = if (filter.sortBy == "latest") "/en/originals" else "/en/ranking"
+        parseCardList(get("$base$path"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseCardList(get("$base/en/search?keyword=$q"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseCardList(get("$base/en/search?keyword=$q"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

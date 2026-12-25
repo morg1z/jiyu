@@ -158,41 +158,27 @@ class ComixSource @Inject constructor(
     }
 
     private suspend fun loadList(browseUrl: String): List<SManga> {
-        try {
-            // 1. Nativni podepsany dotaz - nejrychlejsi, kdyz uz je cipher zachyceny.
-            getSigned("manga", mangaParamsFrom(browseUrl))?.let { root ->
-                val items = root.optJSONObject("result")?.optJSONArray("items")
-                    ?: root.optJSONArray("items")
-                if (items != null && items.length() > 0) return items.toMangaList()
-            }
-
-            // 2. SSR initial-data v HTML (detail a nektere routy ho server plni).
-            val html = runCatching { get(browseUrl) }.getOrNull()
-            if (html != null) {
-                extractInitialDataItems(Jsoup.parse(html, browseUrl))
-                    ?.takeIf { it.length() > 0 }
-                    ?.let { return it.toMangaList() }
-            }
-
-            // 3. WebView capture - stranka si sama dotahne podepsanym XHR.
-            if (html != null) {
-                val capture = runCatching {
-                    runner.capture(browseUrl, html, ComixScripts.browseCapture(), LAST_RATING)
-                }.getOrElse { e ->
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    null
-                } ?: return emptyList()
-                adoptMaterial(capture.material)
-                val root = JSONObject(capture.payload)
-                val items = root.optJSONObject("result")?.optJSONArray("items")
-                    ?: root.optJSONArray("items")
-                if (items != null && items.length() > 0) return items.toMangaList()
-            }
-            return emptyList()
-        } catch (e: Exception) {
-            e.rethrowIfControl()
-            return emptyList()
+        // 1. Nativni podepsany dotaz - nejrychlejsi, kdyz uz je cipher zachyceny.
+        getSigned("manga", mangaParamsFrom(browseUrl))?.let { root ->
+            val items = root.optJSONObject("result")?.optJSONArray("items")
+                ?: root.optJSONArray("items")
+            if (items != null && items.length() > 0) return items.toMangaList()
         }
+
+        // 2. SSR initial-data v HTML (detail a nektere routy ho server plni).
+        val html = get(browseUrl)
+        extractInitialDataItems(Jsoup.parse(html, browseUrl))
+            ?.takeIf { it.length() > 0 }
+            ?.let { return it.toMangaList() }
+
+        // 3. WebView capture - stranka si sama dotahne podepsanym XHR.
+        val capture = runner.capture(browseUrl, html, ComixScripts.browseCapture(), LAST_RATING)
+        adoptMaterial(capture.material)
+        val root = JSONObject(capture.payload)
+        val items = root.optJSONObject("result")?.optJSONArray("items")
+            ?: root.optJSONArray("items")
+        if (items != null && items.length() > 0) return items.toMangaList()
+        return emptyList()
     }
 
     // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)

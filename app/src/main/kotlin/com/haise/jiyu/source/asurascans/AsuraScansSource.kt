@@ -131,16 +131,12 @@ class AsuraScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            parseApiSeries(get(apiSeriesUrl(page, filter, query = null, sort = if (filter.sortBy == "latest") "latest" else "popular")))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseApiSeries(get(apiSeriesUrl(page, filter, query = null, sort = if (filter.sortBy == "latest") "latest" else "popular")))
     }
 
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            parseApiSeries(get(apiSeriesUrl(page, filter, query = query, sort = null)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseApiSeries(get(apiSeriesUrl(page, filter, query = query, sort = null)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

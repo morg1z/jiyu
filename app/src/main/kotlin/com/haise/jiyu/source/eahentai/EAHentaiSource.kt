@@ -113,10 +113,8 @@ class EAHentaiSource @Inject constructor(
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (filter.genres.isNotEmpty()) {
-                return@withContext try {
-                    val tag = URLEncoder.encode(filter.genres.first(), "UTF-8")
-                    parseGalleryList(fetchDocument("$base/search?type=gallery&q=$tag&p=$page"))
-                } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                val tag = URLEncoder.encode(filter.genres.first(), "UTF-8")
+                return@withContext parseGalleryList(fetchDocument("$base/search?type=gallery&q=$tag&p=$page"))
             }
             if (page > 1) return@withContext emptyList()
             // "/latest" je samostatna, chronologicky serazena stranka - overeno zive
@@ -124,8 +122,7 @@ class EAHentaiSource @Inject constructor(
             // nejakym vlastnim vyberem webu ("popular"/featured neni verejne zvlast
             // dostupne - web nema zadny "?sort="/"?order=" parametr ani odkaz v navigaci).
             val url = if (filter.sortBy == "latest") "$base/latest" else base
-            try { parseGalleryList(fetchDocument(url)) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseGalleryList(fetchDocument(url))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
@@ -136,10 +133,8 @@ class EAHentaiSource @Inject constructor(
             if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
             if (query.isBlank()) return@withContext getPopular(page, filter)
             if (page > 1) return@withContext emptyList()
-            try {
-                val q = URLEncoder.encode(query.trim(), "UTF-8")
-                parseGalleryList(fetchDocument("$base/search?q=$q"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            parseGalleryList(fetchDocument("$base/search?q=$q"))
         }
 
     /** Sekce jako "Artist"/"Tags" jsou label <span> následovaný sourozeneckým <div> s odkazy. */

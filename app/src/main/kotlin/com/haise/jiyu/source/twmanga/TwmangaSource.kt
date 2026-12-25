@@ -85,34 +85,26 @@ class TwmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try {
-                val doc = Jsoup.parse(get(classifyUrl(genre, page)))
-                doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get(classifyUrl(genre, page)))
+            return@withContext doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
         }
         if (page > 1) return@withContext emptyList()
         // overeno zive: /list/new ma jine poradi nez homepage (48 odlisnych titulu);
         // ani jeden neni strankovany (?page= je ignorovano, staticky vypis).
         val url = if (filter.sortBy == "latest") "$base/list/new" else "$base/"
-        try {
-            val doc = Jsoup.parse(get(url))
-            doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(url))
+        doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val genre = filter.genres.firstOrNull()
         if (genre != null) {
-            return@withContext try {
-                val doc = Jsoup.parse(get(classifyUrl(genre, page)))
-                doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = Jsoup.parse(get(classifyUrl(genre, page)))
+            return@withContext doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
         }
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/search?q=$q&page=$page"))
-            doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/search?q=$q&page=$page"))
+        doc.select("a.comics-card__poster").mapNotNull(::parseCard).distinctBy { it.url }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

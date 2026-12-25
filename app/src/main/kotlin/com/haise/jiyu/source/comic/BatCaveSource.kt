@@ -184,17 +184,15 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
-            }
-            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
-            val url = buildString {
-                append(base).append("/search/").append(encoded)
-                if (page > 1) append("/page/").append(page).append("/")
-            }
-            parseListing(Jsoup.parse(get(url)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+        }
+        val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+        val url = buildString {
+            append(base).append("/search/").append(encoded)
+            if (page > 1) append("/page/").append(page).append("/")
+        }
+        parseListing(Jsoup.parse(get(url)))
     }
 
     /** Textový obsah `<li>` v postranním seznamu detailu (Publisher/Writer/Artist/...), bez odkazu samotného. */

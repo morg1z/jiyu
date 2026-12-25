@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.mangacloud
 
 import com.haise.jiyu.source.redirectingClient
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -9,6 +10,7 @@ import okhttp3.mockwebserver.RecordedRequest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -101,7 +103,7 @@ class MangaCloudSourceTest {
     }
 
     @Test
-    fun `malformed responses return empty list, not an exception`() = runTest {
+    fun `malformed responses throw instead of silently returning empty`() {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -109,7 +111,9 @@ class MangaCloudSourceTest {
         }
         server.start()
         val emptySource = MangaCloudSource(redirectingClient(server), FakeSession())
-        assertTrue(emptySource.getPopular(1).isEmpty())
+        assertThrows(org.json.JSONException::class.java) {
+            runBlocking { emptySource.getPopular(1) }
+        }
     }
 
     @Test

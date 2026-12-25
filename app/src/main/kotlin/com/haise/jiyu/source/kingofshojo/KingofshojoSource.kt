@@ -150,34 +150,30 @@ class KingofshojoSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
-            }
-            if (filter.status != null || filter.comicTypes.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseList(get(mangaFilterUrl(filter, page)))
-            }
+        if (filter.genres.isNotEmpty()) {
             if (page > 1) return@withContext emptyList()
-            val url = if (page <= 1) "$base/manga/?order=update" else "$base/manga/page/$page/?order=update"
-            parseList(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
+        }
+        if (filter.status != null || filter.comicTypes.isNotEmpty()) {
+            if (page > 1) return@withContext emptyList()
+            return@withContext parseList(get(mangaFilterUrl(filter, page)))
+        }
+        if (page > 1) return@withContext emptyList()
+        val url = if (page <= 1) "$base/manga/?order=update" else "$base/manga/page/$page/?order=update"
+        parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
-            }
-            if (filter.status != null || filter.comicTypes.isNotEmpty()) {
-                if (page > 1) return@withContext emptyList()
-                return@withContext parseList(get(mangaFilterUrl(filter, page)))
-            }
-            val q = URLEncoder.encode(query, "UTF-8")
-            parseList(get("$base/page/$page/?s=$q"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            if (page > 1) return@withContext emptyList()
+            return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
+        }
+        if (filter.status != null || filter.comicTypes.isNotEmpty()) {
+            if (page > 1) return@withContext emptyList()
+            return@withContext parseList(get(mangaFilterUrl(filter, page)))
+        }
+        val q = URLEncoder.encode(query, "UTF-8")
+        parseList(get("$base/page/$page/?s=$q"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -48,34 +48,32 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            val url = when {
-                filter.genres.isNotEmpty() -> "$base/genres/${filter.genres.first()}?page=$page"
-                // Bez parametru web razeni vraci podle posledni aktualizace (overeno zivě) -
-                // to je presne "Nejnovejsi", ne "Populární". Skutecnou popularitu dava az
-                // explicitni sort=views.
-                filter.sortBy == "latest" -> "$base/all-manga/$page"
-                else -> "$base/all-manga/$page?sort=views"
+        val url = when {
+            filter.genres.isNotEmpty() -> "$base/genres/${filter.genres.first()}?page=$page"
+            // Bez parametru web razeni vraci podle posledni aktualizace (overeno zivě) -
+            // to je presne "Nejnovejsi", ne "Populární". Skutecnou popularitu dava az
+            // explicitni sort=views.
+            filter.sortBy == "latest" -> "$base/all-manga/$page"
+            else -> "$base/all-manga/$page?sort=views"
+        }
+        val doc = Jsoup.parse(get(url))
+        val mangaHref = Regex("""^https://raw1001\.net/manga/[a-zA-Z0-9-]+$""")
+        doc.select("a:has(img)").mapNotNull { a ->
+            val href = a.attr("href").ifBlank { return@mapNotNull null }
+            if (!mangaHref.matches(href)) return@mapNotNull null
+            val img = a.selectFirst("img") ?: return@mapNotNull null
+            val title = img.attr("alt").trim().ifBlank { return@mapNotNull null }
+            // Bug fix - cover URL je na webu relativni cesta ("/uploads/..."), ne
+            // absolutni URL - "startsWith(http)" test vsechno vyfiltroval, coverUrl
+            // vzdy vyslo null (nahlaseno jako "covery se nenacitaji").
+            val rawCover = img.lazySrc().orEmpty().trim()
+            val cover = when {
+                rawCover.startsWith("http") -> rawCover
+                rawCover.startsWith("/") -> "$base$rawCover"
+                else -> null
             }
-            val doc = Jsoup.parse(get(url))
-            val mangaHref = Regex("""^https://raw1001\.net/manga/[a-zA-Z0-9-]+$""")
-            doc.select("a:has(img)").mapNotNull { a ->
-                val href = a.attr("href").ifBlank { return@mapNotNull null }
-                if (!mangaHref.matches(href)) return@mapNotNull null
-                val img = a.selectFirst("img") ?: return@mapNotNull null
-                val title = img.attr("alt").trim().ifBlank { return@mapNotNull null }
-                // Bug fix - cover URL je na webu relativni cesta ("/uploads/..."), ne
-                // absolutni URL - "startsWith(http)" test vsechno vyfiltroval, coverUrl
-                // vzdy vyslo null (nahlaseno jako "covery se nenacitaji").
-                val rawCover = img.lazySrc().orEmpty().trim()
-                val cover = when {
-                    rawCover.startsWith("http") -> rawCover
-                    rawCover.startsWith("/") -> "$base$rawCover"
-                    else -> null
-                }
-                SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "MANGA")
-            }.distinctBy { it.url }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            SManga(sourceId = id, url = href, title = title, coverUrl = cover, contentType = "MANGA")
+        }.distinctBy { it.url }
     }
 
     // Zanrovych odkazu "/genres/{slug}" je na homepage pres 700 (nazev v "title"
@@ -106,16 +104,14 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
             if (query.isBlank()) return@withContext getPopular(page, filter)
             val needle = query.trim().lowercase()
             if (page > 1) return@withContext emptyList()
-            val out = try {
-                // Paralelně v dávkách po 4 (místo 15 sekvenčních RTT)
-                fetchPagesBatched(firstPage = 1, maxPages = 15, batchSize = 4) { p ->
-                    val items = getPopular(p, MangaFilter(sortBy = "latest"))
-                    PageBatch(
-                        items = items.filter { it.title.lowercase().contains(needle) },
-                        isLast = items.isEmpty(),
-                    )
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val out = // Paralelně v dávkách po 4 (místo 15 sekvenčních RTT)
+            fetchPagesBatched(firstPage = 1, maxPages = 15, batchSize = 4) { p ->
+                val items = getPopular(p, MangaFilter(sortBy = "latest"))
+                PageBatch(
+                    items = items.filter { it.title.lowercase().contains(needle) },
+                    isLast = items.isEmpty(),
+                )
+            }
             out.distinctBy { it.url }
         }
 

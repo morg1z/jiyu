@@ -96,31 +96,29 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            // "/search" JSON API nema zadny sort parametr (overeno zive - kazda
-            // vyzkousena kombinace sort=/orderby=/order= vratila bajtove identicky
-            // vysledek jako bez parametru). Homepage ale ma samostatnou HTML sekci
-            // "Latest Updates" (div.update-row), kterou API nevraci - proto se pro
-            // "latest" parsuje primo HTML homepage, ne JSON endpoint. Neni strankovana
-            // (fixni pocet polozek na homepage), stejny vzor jako KScansSource.getPopular.
-            if (filter.genres.isNotEmpty() || filter.status != null) {
-                // "/search?offset=N" API offset ignoruje - kazda stranka vraci
-                // identickych prvnich 18 titulu (audit DUP, overeno zive).
-                if (page > 1) return@withContext emptyList()
-                val url = buildString {
-                    append("$base/search?offset=0&ajax=1")
-                    appendGenreFilter(filter)
-                }
-                return@withContext parseListJson(get(url))
+        // "/search" JSON API nema zadny sort parametr (overeno zive - kazda
+        // vyzkousena kombinace sort=/orderby=/order= vratila bajtove identicky
+        // vysledek jako bez parametru). Homepage ale ma samostatnou HTML sekci
+        // "Latest Updates" (div.update-row), kterou API nevraci - proto se pro
+        // "latest" parsuje primo HTML homepage, ne JSON endpoint. Neni strankovana
+        // (fixni pocet polozek na homepage), stejny vzor jako KScansSource.getPopular.
+        if (filter.genres.isNotEmpty() || filter.status != null) {
+            // "/search?offset=N" API offset ignoruje - kazda stranka vraci
+            // identickych prvnich 18 titulu (audit DUP, overeno zive).
+            if (page > 1) return@withContext emptyList()
+            val url = buildString {
+                append("$base/search?offset=0&ajax=1")
+                appendGenreFilter(filter)
             }
-            if (filter.sortBy == "latest") {
-                if (page > 1) return@withContext emptyList()
-                parseLatestUpdates(get(base))
-            } else {
-                if (page > 1) return@withContext emptyList() // offset ignorovan - viz vyse
-                parseListJson(get("$base/search?offset=0&ajax=1"))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            return@withContext parseListJson(get(url))
+        }
+        if (filter.sortBy == "latest") {
+            if (page > 1) return@withContext emptyList()
+            parseLatestUpdates(get(base))
+        } else {
+            if (page > 1) return@withContext emptyList() // offset ignorovan - viz vyse
+            parseListJson(get("$base/search?offset=0&ajax=1"))
+        }
     }
 
     private fun parseLatestUpdates(html: String): List<SManga> {
@@ -137,14 +135,12 @@ class KuraMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         // "offset" parametr API ignoruje (stejny endpoint jako getPopular - audit DUP).
         if (page > 1) return@withContext emptyList()
-        try {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val url = buildString {
-                append("$base/search?name=$q&offset=0&ajax=1")
-                appendGenreFilter(filter)
-            }
-            parseListJson(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query, "UTF-8")
+        val url = buildString {
+            append("$base/search?name=$q&offset=0&ajax=1")
+            appendGenreFilter(filter)
+        }
+        parseListJson(get(url))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -92,18 +92,15 @@ class LightNovelWpSource(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try { parseListing(Jsoup.parse(get(archiveUrl(page, filter)))) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
-            }
-            val url = "$root/?s=${URLEncoder.encode(query, "UTF-8")}" + if (page > 1) "&paged=$page" else ""
-            parseListing(Jsoup.parse(get(url)))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(Jsoup.parse(get(archiveUrl(page, filter))))
+        }
+        val url = "$root/?s=${URLEncoder.encode(query, "UTF-8")}" + if (page > 1) "&paged=$page" else ""
+        parseListing(Jsoup.parse(get(url)))
     }
 
     private val tagListCache = TagListCache()

@@ -96,61 +96,17 @@ class MangagoSource @Inject constructor(
         }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListItems(Jsoup.parse(get(genreArchiveUrl(filter.genres.first(), page))))
-            }
-            // "/list/?page=N" (Total: 20000+) je ve skutecnosti kompletni katalog A-Z,
-            // ne razeny podle popularity - "Popularni" zalozka appky ho pouziva jen jako
-            // vychozi/neutralni vypis. "Nejnovejsi" ma vlastni endpoint s JINOU strukturou
-            // karty (shodnou se search() vysledky - "#search_list li", div.left a[href],
-            // span.tit h2 a - overeno zive).
-            if (filter.sortBy == "latest") {
-                val doc = Jsoup.parse(get("$base/list/latest/all/$page/"))
-                return@withContext doc.select("#search_list li").mapNotNull { li ->
-                    val link = li.selectFirst("div.left a[href*='/read-manga/']") ?: return@mapNotNull null
-                    SManga(
-                        sourceId = id,
-                        url = toSourcePath(base, link.attr("href")),
-                        title = li.selectFirst("span.tit h2 a")?.text()?.trim()?.ifBlank { null }
-                            ?: return@mapNotNull null,
-                        coverUrl = li.selectFirst("div.left img")?.attr("src"),
-                    )
-                }
-            }
-            // Puvodni "/list/allmanga/page/N/?o=views" je mrtve (Total: 0, zadna karta) -
-            // aktualni vypis zije na "/list/?page=N" (Total: 20000+), overeno zivym
-            // stazenim. Karta = ".listitem", obalka je v "data-src" (v "src" je jen
-            // sdileny base64 placeholder pro lazy-load).
-            val doc = Jsoup.parse(get("$base/list/?page=$page"))
-            doc.select(".listitem").mapNotNull { li ->
-                val link = li.selectFirst("div.left a[href]") ?: return@mapNotNull null
-                SManga(
-                    sourceId = id,
-                    url = toSourcePath(base, link.attr("href")),
-                    title = li.selectFirst("span.title a")?.text()?.trim()?.ifBlank { null }
-                        ?: link.attr("title").trim().takeIf { it.isNotBlank() }
-                        ?: return@mapNotNull null,
-                    coverUrl = li.selectFirst("img")?.attr("data-src")?.takeIf { it.isNotBlank() },
-                )
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-    }
-
-    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListItems(Jsoup.parse(get(genreArchiveUrl(filter.genres.first(), page))))
-            }
-            // Puvodni "/r/search.php" vraci 404 - skutecny hledaci formular na hlavni
-            // strance vede na "/r/l_search/" (overeno zivym stazenim, funguje i strankovani
-            // pres &page=N). Vysledky maji jinou strukturu nez popularni vypis - obalka je
-            // v primem "src" (bez lazy-load placeholderu) a nadpis obsahuje vnoreny
-            // <span class="hilight"> se shodou hledaneho vyrazu, .text() ho spoji do ciste
-            // podoby.
-            val q = URLEncoder.encode(query, "UTF-8")
-            val doc = Jsoup.parse(get("$base/r/l_search/?name=$q&page=$page"))
-            doc.select("#search_list li").mapNotNull { li ->
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListItems(Jsoup.parse(get(genreArchiveUrl(filter.genres.first(), page))))
+        }
+        // "/list/?page=N" (Total: 20000+) je ve skutecnosti kompletni katalog A-Z,
+        // ne razeny podle popularity - "Popularni" zalozka appky ho pouziva jen jako
+        // vychozi/neutralni vypis. "Nejnovejsi" ma vlastni endpoint s JINOU strukturou
+        // karty (shodnou se search() vysledky - "#search_list li", div.left a[href],
+        // span.tit h2 a - overeno zive).
+        if (filter.sortBy == "latest") {
+            val doc = Jsoup.parse(get("$base/list/latest/all/$page/"))
+            return@withContext doc.select("#search_list li").mapNotNull { li ->
                 val link = li.selectFirst("div.left a[href*='/read-manga/']") ?: return@mapNotNull null
                 SManga(
                     sourceId = id,
@@ -160,7 +116,47 @@ class MangagoSource @Inject constructor(
                     coverUrl = li.selectFirst("div.left img")?.attr("src"),
                 )
             }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        // Puvodni "/list/allmanga/page/N/?o=views" je mrtve (Total: 0, zadna karta) -
+        // aktualni vypis zije na "/list/?page=N" (Total: 20000+), overeno zivym
+        // stazenim. Karta = ".listitem", obalka je v "data-src" (v "src" je jen
+        // sdileny base64 placeholder pro lazy-load).
+        val doc = Jsoup.parse(get("$base/list/?page=$page"))
+        doc.select(".listitem").mapNotNull { li ->
+            val link = li.selectFirst("div.left a[href]") ?: return@mapNotNull null
+            SManga(
+                sourceId = id,
+                url = toSourcePath(base, link.attr("href")),
+                title = li.selectFirst("span.title a")?.text()?.trim()?.ifBlank { null }
+                    ?: link.attr("title").trim().takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null,
+                coverUrl = li.selectFirst("img")?.attr("data-src")?.takeIf { it.isNotBlank() },
+            )
+        }
+    }
+
+    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListItems(Jsoup.parse(get(genreArchiveUrl(filter.genres.first(), page))))
+        }
+        // Puvodni "/r/search.php" vraci 404 - skutecny hledaci formular na hlavni
+        // strance vede na "/r/l_search/" (overeno zivym stazenim, funguje i strankovani
+        // pres &page=N). Vysledky maji jinou strukturu nez popularni vypis - obalka je
+        // v primem "src" (bez lazy-load placeholderu) a nadpis obsahuje vnoreny
+        // <span class="hilight"> se shodou hledaneho vyrazu, .text() ho spoji do ciste
+        // podoby.
+        val q = URLEncoder.encode(query, "UTF-8")
+        val doc = Jsoup.parse(get("$base/r/l_search/?name=$q&page=$page"))
+        doc.select("#search_list li").mapNotNull { li ->
+            val link = li.selectFirst("div.left a[href*='/read-manga/']") ?: return@mapNotNull null
+            SManga(
+                sourceId = id,
+                url = toSourcePath(base, link.attr("href")),
+                title = li.selectFirst("span.tit h2 a")?.text()?.trim()?.ifBlank { null }
+                    ?: return@mapNotNull null,
+                coverUrl = li.selectFirst("div.left img")?.attr("src"),
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

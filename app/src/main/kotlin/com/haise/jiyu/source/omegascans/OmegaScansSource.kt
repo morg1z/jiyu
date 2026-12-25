@@ -123,18 +123,15 @@ class OmegaScansSource @Inject constructor(
             val order = if (filter.sortBy == "latest") "&orderBy=updated_at" else ""
             val tags = if (filter.genres.isNotEmpty()) tagsParam(filter.genres) else ""
             val status = statusValues[filter.status]?.let { "&status=$it" }.orEmpty()
-            try { parseList(get("$apiBase/query?page=$page&perPage=20$order$tags$status")) }
-            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            parseList(get("$apiBase/query?page=$page&perPage=20$order$tags$status"))
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
             if (query.isBlank() || filter.status != null) return@withContext getPopular(page, filter)
-            try {
-                val q = URLEncoder.encode(query, "UTF-8")
-                val tags = if (filter.genres.isNotEmpty()) tagsParam(filter.genres) else ""
-                parseList(get("$apiBase/query?query_string=$q&page=$page&perPage=20$tags"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(query, "UTF-8")
+            val tags = if (filter.genres.isNotEmpty()) tagsParam(filter.genres) else ""
+            parseList(get("$apiBase/query?query_string=$q&page=$page&perPage=20$tags"))
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga =

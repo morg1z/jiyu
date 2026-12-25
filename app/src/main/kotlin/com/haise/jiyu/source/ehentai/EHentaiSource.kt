@@ -120,18 +120,16 @@ class EHentaiSource @Inject constructor(
         } else {
             "$base/?page=${page - 1}" + if (cats != null) "&$cats" else ""
         }
-        try { parseListing(get(url)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseListing(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
         if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val cats = catsFilterValue(filter)
-            val url = "$base/?f_search=$q&page=${page - 1}" + if (cats != null) "&$cats" else ""
-            parseListing(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        val cats = catsFilterValue(filter)
+        val url = "$base/?f_search=$q&page=${page - 1}" + if (cats != null) "&$cats" else ""
+        parseListing(get(url))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -117,29 +117,30 @@ class VComicsSource(
         }.distinctBy { it.url }.toList()
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(get(genreUrl(filter.genres.first(), page)))
-            }
-            val url = if (page <= 1) "$root/series" else "$root/series?page=$page"
-            parseListing(get(url))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(get(genreUrl(filter.genres.first(), page)))
+        }
+        val url = if (page <= 1) "$root/series" else "$root/series?page=$page"
+        parseListing(get(url))
     }
 
     // Server-side filtr na "/series" nefunguje (ověřeno živě) - místo něj se prohledá
     // prvních pár stránek katalogu a filtruje se podle titulku přímo v appce.
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseListing(get(genreUrl(filter.genres.first(), page)))
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseListing(get(genreUrl(filter.genres.first(), page)))
+        }
+        if (page > 1) return@withContext emptyList()
+        val q = query.trim()
+        (1..5).flatMap { p ->
+            val url = if (p <= 1) "$root/series" else "$root/series?page=$p"
+            try {
+                parseListing(get(url))
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (p == 1) throw e else emptyList()
             }
-            if (page > 1) return@withContext emptyList()
-            val q = query.trim()
-            (1..5).flatMap { p ->
-                val url = if (p <= 1) "$root/series" else "$root/series?page=$p"
-                try { parseListing(get(url)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-            }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }.distinctBy { it.url }.filter { it.title.contains(q, ignoreCase = true) }
     }
 
     private fun field(html: String, name: String): String? =

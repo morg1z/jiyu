@@ -58,12 +58,12 @@ class HachirumiSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try { parseList(get(base)) } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(base))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (page > 1) return@withContext emptyList()
-        try { parseList(get(base)).filter { it.title.contains(query, ignoreCase = true) } } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(get(base)).filter { it.title.contains(query, ignoreCase = true) }
     }
 
     private fun slugOf(mangaUrl: String) = mangaUrl.removePrefix("/read/manga/").trim('/')

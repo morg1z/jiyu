@@ -108,28 +108,24 @@ class MangaFreakSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseGenreList(get("$base/Genre/${filter.genres.first()}/$page"))
-            }
-            if (filter.sortBy == "latest") {
-                parseLatestList(get("$base/Latest_Releases${if (page > 1) "/$page" else ""}"))
-            } else {
-                parseMangaList(get("$base/Mangalist/All/$page"))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseGenreList(get("$base/Genre/${filter.genres.first()}/$page"))
+        }
+        if (filter.sortBy == "latest") {
+            parseLatestList(get("$base/Latest_Releases${if (page > 1) "/$page" else ""}"))
+        } else {
+            parseMangaList(get("$base/Mangalist/All/$page"))
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        try {
-            if (filter.genres.isNotEmpty()) {
-                return@withContext parseGenreList(get("$base/Genre/${filter.genres.first()}/$page"))
-            }
-            // Web hledá přes "/Find/{dotaz malými písmeny}"; mezera v CESTĚ je %20 (URLEncoder dává "+",
-            // které by se v cestě četlo jako doslovné plus). Stránkuje se query parametrem ?page=N.
-            val q = URLEncoder.encode(query.trim().lowercase(), "UTF-8").replace("+", "%20")
-            parseSearchList(get("$base/Find/$q?page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        if (filter.genres.isNotEmpty()) {
+            return@withContext parseGenreList(get("$base/Genre/${filter.genres.first()}/$page"))
+        }
+        // Web hledá přes "/Find/{dotaz malými písmeny}"; mezera v CESTĚ je %20 (URLEncoder dává "+",
+        // které by se v cestě četlo jako doslovné plus). Stránkuje se query parametrem ?page=N.
+        val q = URLEncoder.encode(query.trim().lowercase(), "UTF-8").replace("+", "%20")
+        parseSearchList(get("$base/Find/$q?page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

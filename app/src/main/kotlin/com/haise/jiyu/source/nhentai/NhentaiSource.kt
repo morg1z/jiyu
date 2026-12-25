@@ -135,10 +135,8 @@ class NhentaiSource @Inject constructor(
         // nhentai query syntax umi vic tagu najednou ("tag:a tag:b" = AND) - drive
         // se aplikoval jen prvni vybrany, coz filtr znevaznoval.
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val q = URLEncoder.encode(filter.genres.joinToString(" "), "UTF-8")
-                parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val q = URLEncoder.encode(filter.genres.joinToString(" "), "UTF-8")
+            return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
         }
         // "/galleries/popular" NENÍ stránkovaný výpis - podle OpenAPI schématu appky
         // (/api/v2/openapi.json) je to "Get today's popular galleries" bez jakéhokoli
@@ -146,24 +144,19 @@ class NhentaiSource @Inject constructor(
         // živě: page=1/2/3 vrací identických 5 položek). Obecný výpis "/galleries" má
         // v OpenAPI parametry page + per_page a živě vrací 25 různých položek na
         // stránku, proto se browse teď opírá o ten.
-        try { parseList(fetch("$apiBase/galleries?page=$page")) }
-        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        parseList(fetch("$apiBase/galleries?page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            return@withContext try {
-                val tagQuery = filter.genres.joinToString(" ")
-                val combined = if (query.isNotBlank()) "${query.trim()} $tagQuery" else tagQuery
-                val q = URLEncoder.encode(combined, "UTF-8")
-                parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val tagQuery = filter.genres.joinToString(" ")
+            val combined = if (query.isNotBlank()) "${query.trim()} $tagQuery" else tagQuery
+            val q = URLEncoder.encode(combined, "UTF-8")
+            return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        try {
-            val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseList(fetch("$apiBase/search?query=$q&page=$page"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val q = URLEncoder.encode(query.trim(), "UTF-8")
+        parseList(fetch("$apiBase/search?query=$q&page=$page"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
