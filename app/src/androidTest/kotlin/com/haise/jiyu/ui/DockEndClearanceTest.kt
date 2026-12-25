@@ -126,34 +126,30 @@ class DockEndClearanceTest {
         // Rezerva 48px (~18dp na 2.6x density emulatoru) pokryva ikonu + vnitrni padding.
         val dockTopApprox = dockLabelTop - 48f
 
-        // Nejvyssi spodni hrana obsahoveho textu mimo dock: bereme vsechny texty
-        // nad dokem (samotne popisky docku vyloucime podle pozice).
-        val tabTexts = setOf(
-            text(R.string.main_screen_tab_library), text(R.string.main_screen_tab_list),
-            text(R.string.main_screen_tab_browse), text(R.string.main_screen_tab_updates),
-            text(R.string.main_screen_tab_settings),
-        )
+        // Nejvyssi spodni hrana obsahu: skenujeme POUZE podstrom scroll kontejneru.
+        // Scan celeho root stromu je nekorektni - dock chrome (tab labely, badge
+        // neprectenych aktualizaci "99+Aktivita" apod.) je text taky a textove
+        // exkluze nepostacuji, protoze badge kompozit neni exact-match tab labelu
+        // (v CI to failovalo: perf testy naseeduji databazi, badge existuje a scan
+        // ho reportoval jako "content" bottom=2360). Dock neni potomkem scroll
+        // kontejneru, takze podstromova exkluze kontaminaci vylucuje konstrukcne.
         var lowestContentBottom = 0f
         var lowestLabel = ""
-        val root = composeRule.onRoot().fetchSemanticsNode()
-        val screenH = root.boundsInRoot.bottom
-        composeRule.onRoot().let {
-            // projdeme semanticky strom rucne - vsechny textove nody
-            val stack = ArrayDeque(listOf(it.fetchSemanticsNode()))
-            while (stack.isNotEmpty()) {
-                val node = stack.removeLast()
-                val txt = if (node.config.contains(SemanticsProperties.Text)) {
-                    node.config[SemanticsProperties.Text].joinToString("") { t -> t.text }
-                } else ""
-                if (txt.length > 4 && txt !in tabTexts) {
-                    val b = node.boundsInRoot
-                    if (b.bottom < screenH - 1 && b.bottom > lowestContentBottom) {
-                        lowestContentBottom = b.bottom
-                        lowestLabel = txt.take(30)
-                    }
+        val scrollableNode = scrollable.fetchSemanticsNode()
+        val stack = ArrayDeque(listOf(scrollableNode))
+        while (stack.isNotEmpty()) {
+            val node = stack.removeLast()
+            val txt = if (node.config.contains(SemanticsProperties.Text)) {
+                node.config[SemanticsProperties.Text].joinToString("") { t -> t.text }
+            } else ""
+            if (txt.length > 4) {
+                val b = node.boundsInRoot
+                if (b.bottom > lowestContentBottom) {
+                    lowestContentBottom = b.bottom
+                    lowestLabel = txt.take(30)
                 }
-                node.children.forEach { c -> stack.addLast(c) }
             }
+            node.children.forEach { c -> stack.addLast(c) }
         }
 
         assertTrue(
