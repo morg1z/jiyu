@@ -2,6 +2,7 @@ package com.haise.jiyu.backup
 
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.ChapterEntity
+import com.haise.jiyu.data.db.entity.MangaEntity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -315,6 +316,38 @@ class BackupManagerTest {
 
         assertEquals(false, merged.getValue("c1").read)
         assertEquals(900L, merged.getValue("c1").progressUpdatedAt)
+    }
+
+    @Test
+    fun `restoring an older backup does not move the title back in time`() {
+        fun manga(id: String) = MangaEntity(
+            id = id, sourceId = "src", url = "/$id", title = id, coverUrl = null, description = null, status = null,
+        )
+        val backup = listOf(
+            manga("m1").copy(
+                inLibrary = true, lastReadAt = 100L, lastReadChapterId = "ch10", readingTimeMs = 100L,
+                readingStatus = "reading", statusUpdatedAt = 100L, userRating = 7,
+            ),
+            manga("m2").copy(lastReadAt = 100L, lastReadChapterId = "ch10"),
+        )
+        val local = mapOf(
+            "m1" to manga("m1").copy(
+                lastReadAt = 500L, lastReadChapterId = "ch50", readingTimeMs = 500L,
+                readingStatus = "completed", statusUpdatedAt = 500L, userRating = 9, malId = 42,
+            ),
+        )
+
+        val merged = keepNewerLocalMangaState(backup, local).associateBy { it.id }
+        val m1 = merged.getValue("m1")
+
+        assertEquals("ch50", m1.lastReadChapterId)
+        assertEquals(500L, m1.lastReadAt)
+        assertEquals(500L, m1.readingTimeMs)
+        assertEquals("completed", m1.readingStatus)
+        assertEquals("co v záloze chybí, se nemaže", 42, m1.malId)
+        assertEquals("titul smazaný po záloze se obnovou vrátí", true, m1.inLibrary)
+        assertEquals(7, m1.userRating)
+        assertEquals("titul bez místního řádku jde beze změny", backup[1], merged.getValue("m2"))
     }
 
     @Test

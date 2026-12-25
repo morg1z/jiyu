@@ -372,7 +372,8 @@ class BackupManager @Inject constructor(
 
             repository.upsertAllCategories(categories)
             repository.upsertAllCustomSources(parsed.customSources)
-            repository.upsertAllManga(parsed.manga)
+            val localManga = repository.getMangasByIds(parsed.manga.map { it.id }).associateBy { it.id }
+            repository.upsertAllManga(keepNewerLocalMangaState(parsed.manga, localManga))
             repository.upsertAllMangaCategories(safeAssignments)
             repository.upsertAllChapters(chapters)
             if (parsed.notes.isNotEmpty()) mangaNoteDao.upsertAll(parsed.notes)
@@ -465,6 +466,39 @@ internal fun keepNewerLocalProgress(
     } else {
         b
     }
+}
+
+/**
+ * Protějšek [keepNewerLocalProgress] pro řádek titulu: obnova je sloučení, ne návrat v čase. Co má
+ * vlastní časovou značku, rozhoduje novější; čas čtení neklesá; co v záloze chybí, se nemaže. Hodnocení
+ * a zařazení do knihovny jinak platí ze zálohy - kvůli nim uživatel obnovuje.
+ */
+internal fun keepNewerLocalMangaState(
+    backupManga: List<MangaEntity>,
+    localById: Map<String, MangaEntity>,
+): List<MangaEntity> = backupManga.map { b ->
+    val local = localById[b.id] ?: return@map b
+    val localReadNewer = local.lastReadAt > b.lastReadAt
+    val localStatusNewer = local.statusUpdatedAt > b.statusUpdatedAt
+    b.copy(
+        lastReadAt = if (localReadNewer) local.lastReadAt else b.lastReadAt,
+        lastReadChapterId = if (localReadNewer) local.lastReadChapterId else b.lastReadChapterId,
+        readingStatus = if (localStatusNewer) local.readingStatus else b.readingStatus,
+        statusUpdatedAt = maxOf(local.statusUpdatedAt, b.statusUpdatedAt),
+        readingTimeMs = maxOf(local.readingTimeMs, b.readingTimeMs),
+        userRating = b.userRating ?: local.userRating,
+        malId = b.malId ?: local.malId,
+        malScore = b.malScore ?: local.malScore,
+        malStatus = b.malStatus ?: local.malStatus,
+        kitsuId = b.kitsuId ?: local.kitsuId,
+        kitsuScore = b.kitsuScore ?: local.kitsuScore,
+        mangaUpdatesId = b.mangaUpdatesId ?: local.mangaUpdatesId,
+        comickHid = b.comickHid ?: local.comickHid,
+        resolvedMangaId = b.resolvedMangaId ?: local.resolvedMangaId,
+        readerDirectionOverride = b.readerDirectionOverride ?: local.readerDirectionOverride,
+        translationContextNote = b.translationContextNote ?: local.translationContextNote,
+        canonicalId = b.canonicalId.ifEmpty { local.canonicalId },
+    )
 }
 
 /** Výsledek [parseBackupJson] - vstup pro zápis v [BackupManager.restoreFromJson]. */
