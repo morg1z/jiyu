@@ -455,8 +455,11 @@ interface ChapterDao {
     @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId IN (:mangaIds)")
     suspend fun markAllReadForMangas(mangaIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED' WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING')")
-    suspend fun resetActiveDownloads()
+    @Query("SELECT id FROM chapter WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING')")
+    suspend fun getActiveDownloadIds(): List<String>
+
+    @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED' WHERE id IN (:ids) AND downloadStatus IN ('QUEUED', 'DOWNLOADING')")
+    suspend fun resetActiveDownloads(ids: List<String>)
 
     /** Batched "označit přečtené" podle konkrétních id (na rozdíl od [markAllReadForMangas],
      * které bere celou mangu) - pro import historie ze zálohy (viz TachiyomiBackupImporter),

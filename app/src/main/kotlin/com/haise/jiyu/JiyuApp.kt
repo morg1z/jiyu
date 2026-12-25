@@ -57,6 +57,8 @@ class JiyuApp : Application(), Configuration.Provider {
     /** Odblokování zaseknutých stahování při startu - viz [resetStuckDownloads]. */
     @Inject lateinit var mangaRepository: com.haise.jiyu.data.repository.MangaRepository
 
+    @Inject lateinit var downloadQueue: com.haise.jiyu.download.DownloadQueue
+
     /** Obnovení periodické cloud synchronizace při startu - viz [resumeBackgroundSyncIfSignedIn]. */
     @Inject lateinit var authRepository: com.haise.jiyu.auth.AuthRepository
 
@@ -321,13 +323,14 @@ class JiyuApp : Application(), Configuration.Provider {
     /**
      * Pokud appka spadla nebo byla zabita uprostřed stahování, kapitoly zůstanou navždy
      * ve stavu QUEUED/DOWNLOADING - nic je jinak nevrací zpět a uživatel je vidí jako
-     * "stahuje se" bez jakéhokoli postupu. Jen resetuje DB stav zpět na NOT_DOWNLOADED;
+     * "stahuje se" bez jakéhokoli postupu. Kapitoly, jejichž práci WorkManager pořád drží (přežívá restart
+     * procesu), se nechávají být - doběhnou samy. Jen resetuje DB stav zpět na NOT_DOWNLOADED;
      * nemaže žádné soubory ani neřeší per-soubor stav (na rozdíl od
      * [com.haise.jiyu.data.db.ChapterDao.resetDownloadForChapter], což je jiný, souborově
      * uvědomělý mechanismus používaný jinde).
      */
     private suspend fun resetStuckDownloads() {
-        mangaRepository.resetActiveDownloads()
+        mangaRepository.resetOrphanedDownloads(downloadQueue.liveChapterIds())
     }
 
     /**

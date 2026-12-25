@@ -85,6 +85,14 @@ class DownloadQueue @Inject constructor(
         )
     }
 
+    /** Id kapitol, jejichž stahování WorkManager pořád drží (čeká, běží, nebo se zopakuje) - přežívá i restart procesu. */
+    suspend fun liveChapterIds(): Set<String> =
+        WorkManager.getInstance(context).getWorkInfosByTagFlow("jiyu_download").first()
+            .filterNot { it.state.isFinished }
+            .flatMap { it.tags }
+            .filter { it.startsWith(CHAPTER_TAG_PREFIX) }
+            .mapTo(HashSet()) { it.removePrefix(CHAPTER_TAG_PREFIX) }
+
     fun cancel(chapterId: String) {
         WorkManager.getInstance(context).cancelAllWorkByTag("download_$chapterId")
     }
@@ -115,4 +123,8 @@ class DownloadQueue @Inject constructor(
     suspend fun cancelAndAwait(chapterId: String) = cancelTagAndAwait("download_$chapterId")
 
     suspend fun cancelAllAndAwait() = cancelTagAndAwait("jiyu_download")
+
+    private companion object {
+        const val CHAPTER_TAG_PREFIX = "download_"
+    }
 }
