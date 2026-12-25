@@ -190,6 +190,8 @@ fun ReaderContent(
     webtoonEndGap: GapInterstitialState? = null,
     onSkipWebtoonEndGap: () -> Unit = {},
     onStayAtWebtoonEndGap: () -> Unit = {},
+    /** True při úsporném režimu nebo zpoplatněné síti s Wi-Fi-only prefetchem (READER-07). */
+    limitPrefetch: Boolean = false,
 ) {
     var showGlossarySheet by remember { mutableStateOf(false) }
     var showCommentsSheet by remember { mutableStateOf(false) }
@@ -358,6 +360,7 @@ fun ReaderContent(
                 endGap = webtoonEndGap,
                 onSkipEndGap = onSkipWebtoonEndGap,
                 onStayAtEndGap = onStayAtWebtoonEndGap,
+                limitPrefetch = limitPrefetch,
             )
         } else if (pageCurlEnabled) {
             MangaPageCurlReader(

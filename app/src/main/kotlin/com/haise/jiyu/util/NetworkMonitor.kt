@@ -59,4 +59,29 @@ class NetworkMonitor @Inject constructor(
         trySend(isOnline)
         awaitClose { cm.unregisterNetworkCallback(callback) }
     }.distinctUntilChanged()
+
+    /** Reaktivní stav nezpoplatněné sítě (Wi-Fi vs mobilní data / metered hotspot). */
+    val unmeteredState: Flow<Boolean> = callbackFlow {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        if (cm == null) {
+            trySend(true)
+            awaitClose { }
+            return@callbackFlow
+        }
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { trySend(isUnmetered) }
+            override fun onLost(network: Network) { trySend(isUnmetered) }
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                trySend(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
+            }
+        }
+        cm.registerNetworkCallback(
+            NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build(),
+            callback,
+        )
+        trySend(isUnmetered)
+        awaitClose { cm.unregisterNetworkCallback(callback) }
+    }.distinctUntilChanged()
 }
