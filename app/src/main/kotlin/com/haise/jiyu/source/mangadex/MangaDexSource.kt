@@ -135,7 +135,10 @@ class MangaDexSource @Inject constructor(
             "&contentRating[]=safe&contentRating[]=suggestive&includes[]=scanlation_group" +
             // Bez kapitol, které na MangaDexu nemají stránky (jen odkaz na web vydavatele nebo stažené na
             // žádost) - ve čtečce by vždy skončily chybou "kapitolu se nepodařilo načíst" (audit SRC-03).
-            "&includeEmptyPages=0"
+            "&includeEmptyPages=0" +
+            // Placené kapitoly u vydavatele mívají místo prázdna jednu náhradní stránku "EXTERNAL CHAPTER",
+            // takže je předchozí filtr pustí (např. všech 216 u Sono Bisque Doll).
+            "&includeExternalUrl=0"
         fun parse(json: JSONObject): List<SChapter> {
             val results = json.optJSONArray("data") ?: return emptyList()
             return (0 until results.length()).mapNotNull { i ->

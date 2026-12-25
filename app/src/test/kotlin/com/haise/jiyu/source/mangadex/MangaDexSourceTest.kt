@@ -150,6 +150,7 @@ class MangaDexSourceTest {
         source.getChapterList(source.getPopular(1).first())
 
         assertTrue(lastFeedPath.orEmpty().contains("includeEmptyPages=0"))
+        assertTrue(lastFeedPath.orEmpty().contains("includeExternalUrl=0"))
     }
 
     @Test
