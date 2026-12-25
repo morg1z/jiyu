@@ -64,26 +64,12 @@ class DownloadManagerViewModel @Inject constructor(
             .sortedBy { it.manga.title }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    /**
-     * Nejdřív DB, potom soubory (na IO): když spadne zápis do DB, kapitola zůstane stažená i s
-     * daty; opačné pořadí by nechalo "staženou" kapitolu bez souborů. Smazání souborů (u SAF IPC)
-     * navíc nesmí běžet na Main.
-     */
-    private suspend fun resetAndDeleteFiles(chapters: List<ChapterEntity>) {
-        chapters.forEach { repository.resetDownloadForChapter(it.id) }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            chapters.forEach { chapter ->
-                chapter.localPath?.let { path -> ChapterStorage.deleteRecursively(context, path) }
-            }
-        }
-    }
-
     fun deleteChapter(chapter: ChapterEntity) {
-        viewModelScope.launch { resetAndDeleteFiles(listOf(chapter)) }
+        viewModelScope.launch { repository.deleteDownloadedChapters(listOf(chapter)) }
     }
 
     fun deleteManga(chapters: List<ChapterEntity>) {
-        viewModelScope.launch { resetAndDeleteFiles(chapters) }
+        viewModelScope.launch { repository.deleteDownloadedChapters(chapters) }
     }
 
     fun cancelChapter(chapter: ChapterEntity) = cancelDownloads(listOf(chapter))
@@ -155,7 +141,7 @@ class DownloadManagerViewModel @Inject constructor(
     fun deleteReadChapters() {
         viewModelScope.launch {
             val allChapters = downloadGroups.value.flatMap { it.chapters }
-            resetAndDeleteFiles(
+            repository.deleteDownloadedChapters(
                 allChapters.filter {
                     it.read && it.downloadStatus == DownloadStatus.DOWNLOADED &&
                         !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)

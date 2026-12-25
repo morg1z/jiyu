@@ -94,7 +94,9 @@ object ChapterStorage {
             val documentId = DocumentsContract.getDocumentId(uri)
             val relative = relativeSafPathSegments(treeDocumentId, documentId) ?: return false
             if (!isManagedDownloadRelativePath(relative)) return false
-            DocumentFile.fromTreeUri(context, uri)?.let { it.exists() && it.isDirectory } == true
+            DocumentFile.fromTreeUri(context, uri)?.let {
+                DocumentsContract.getDocumentId(it.uri) == documentId && it.exists() && it.isDirectory
+            } == true
         } catch (_: Exception) {
             false
         }
@@ -371,6 +373,32 @@ object ChapterStorage {
         } catch (_: Exception) { 0L }
     }
 
+    // DocumentFile.listFiles() vrací i při selhání dotazu prázdné pole. To není
+    // důkaz, že složka neobsahuje archiv. Neúplný výpis musí ponechat práci v žurnálu.
+    internal fun listDeletionTargets(context: Context, dir: Uri): List<Pair<Uri, String>>? {
+        val id = DocumentsContract.getDocumentId(dir)
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(dir, id)
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        return context.contentResolver.query(children, columns, null, null, null)?.use { cursor ->
+            if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) ||
+                cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+            ) return null
+            val result = mutableListOf<Pair<Uri, String>>()
+            while (cursor.moveToNext()) {
+                val child = cursor.getString(0) ?: return null
+                val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: return null
+                val type = cursor.getString(2) ?: return null
+                if (type == DocumentsContract.Document.MIME_TYPE_DIR || relativeSafPathSegments(id, child)?.size != 1) return null
+                result += DocumentsContract.buildDocumentUriUsingTree(dir, child) to name
+            }
+            result
+        }
+    }
+
     /**
      * Smaze obsah stazene kapitoly. JIYU-08: .cbz archivy se ZACHOVAVAJI - vznikaji jen pri
      * explicitne zapnute volbe saveAsCbz, takze jsou to uzivatelsky zamyslene artefakty,
@@ -385,28 +413,29 @@ object ChapterStorage {
         }
         return try {
             if (isSaf(dirPath)) {
-                val dir = DocumentFile.fromTreeUri(context, Uri.parse(dirPath)) ?: return false
-                var ok = true
-                dir.listFiles().forEach { child ->
-                    if (child.name?.endsWith(".cbz") == true) return@forEach
-                    if (!child.delete()) ok = false
+                val dir = Uri.parse(dirPath)
+                val entries = listDeletionTargets(context, dir) ?: return false
+                for ((child, name) in entries) {
+                    if (name.endsWith(".cbz", ignoreCase = true)) continue
+                    if (!DocumentsContract.deleteDocument(context.contentResolver, child)) return false
                 }
-                // Prazdny koren kapitoly (nezadny zachovany archiv) zmizí cely, stejne jako ve File vetvi
-                val remaining = dir.listFiles()
-                if (remaining.isEmpty() && !dir.delete()) ok = false
-                ok
+                val remaining = listDeletionTargets(context, dir) ?: return false
+                if (remaining.isEmpty()) DocumentsContract.deleteDocument(context.contentResolver, dir)
+                else remaining.all { (_, name) -> name.endsWith(".cbz", ignoreCase = true) }
             } else {
                 val root = File(dirPath)
                 if (!root.exists()) return true
                 var ok = true
-                root.walkBottomUp().forEach { f ->
-                    if (f.isFile && f.name.endsWith(".cbz")) return@forEach
+                root.walkBottomUp().onEnter { dir ->
+                    val allowed = !Files.isSymbolicLink(dir.toPath())
+                    if (!allowed) ok = false
+                    allowed
+                }.onFail { _, _ -> ok = false }.forEach { f ->
+                    if (f.isFile && f.name.endsWith(".cbz", ignoreCase = true)) return@forEach
                     // Slozky se mazej jen kdyz zbyly prazdne - slozka obsahujici zachovany
                     // .cbz zustane stát (a s ni cela cesta k ni).
                     if (f.isDirectory && (f.listFiles()?.isNotEmpty() == true)) return@forEach
-                    if (!f.delete()) {
-                        if (f.exists() && f.isFile) ok = false
-                    }
+                    if (!f.delete() && f.exists()) ok = false
                 }
                 ok
             }

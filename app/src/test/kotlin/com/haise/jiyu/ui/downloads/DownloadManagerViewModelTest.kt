@@ -34,7 +34,7 @@ class DownloadManagerViewModelTest {
 
     private val repository = mockk<MangaRepository>(relaxed = true)
     private val queue = mockk<DownloadQueue>(relaxed = true)
-    private val settings = mockk<SettingsRepository> { every { downloadsPaused } returns flowOf(false) }
+    private val settings = mockk<SettingsRepository>(relaxed = true) { every { downloadsPaused } returns flowOf(false) }
     private lateinit var viewModel: DownloadManagerViewModel
 
     @Before
@@ -101,5 +101,15 @@ class DownloadManagerViewModelTest {
 
         coVerify(exactly = 1) { queue.pauseAll() }
         coVerify(exactly = 1) { repository.setDownloadStatus("running", DownloadStatus.QUEUED) }
+    }
+
+    @Test
+    fun `manual deletion uses the same durable repository path for a chapter and a group`() {
+        val ch = chapter("ch", DownloadStatus.DOWNLOADED).copy(localPath = "/test")
+        coEvery { repository.deleteDownloadedChapters(any(), false) } returns false
+        viewModel.deleteChapter(ch)
+        viewModel.deleteManga(listOf(ch))
+        coVerify(exactly = 2) { repository.deleteDownloadedChapters(listOf(ch), false) }
+        coVerify(exactly = 0) { repository.resetDownloadForChapter(any()) }
     }
 }

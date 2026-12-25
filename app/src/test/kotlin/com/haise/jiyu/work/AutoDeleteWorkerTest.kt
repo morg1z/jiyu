@@ -3,6 +3,7 @@ package com.haise.jiyu.work
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
+import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import androidx.work.impl.utils.taskexecutor.SerialExecutor
 import androidx.work.impl.utils.taskexecutor.TaskExecutor
@@ -17,7 +18,6 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -63,7 +63,10 @@ class AutoDeleteWorkerTest {
         pageCount = 1,
     )
 
-    private fun worker(chapter: ChapterEntity): AutoDeleteWorker {
+    private fun worker(
+        chapter: ChapterEntity,
+        attempt: Int = 0,
+    ): AutoDeleteWorker {
         coEvery { repository.getChapter(chapter.id) } returns chapter
         val directSerialExecutor = object : SerialExecutor {
             override fun execute(command: Runnable) = command.run()
@@ -78,6 +81,7 @@ class AutoDeleteWorkerTest {
                 .putString(AutoDeleteWorker.KEY_CHAPTER_ID, chapter.id)
                 .build()
             every { taskExecutor } returns directTaskExecutor
+            every { runAttemptCount } returns attempt
         }
         return AutoDeleteWorker(context, params, repository, settings)
     }
@@ -89,10 +93,9 @@ class AutoDeleteWorkerTest {
         File(dir, "001.jpg").writeBytes(byteArrayOf(1))
         val chapter = chapter("ordinary", "source", dir.absolutePath)
 
-        worker(chapter).doWork()
-
-        assertFalse(dir.exists())
-        coVerify { repository.resetDownloadForChapter("ordinary") }
+        coEvery { repository.deleteDownloadedChapters(listOf(chapter), true) } returns true
+        org.junit.Assert.assertEquals(ListenableWorker.Result.success(), worker(chapter).doWork())
+        coVerify(exactly = 1) { repository.deleteDownloadedChapters(listOf(chapter), true) }
     }
 
     @Test
@@ -105,6 +108,7 @@ class AutoDeleteWorkerTest {
         worker(chapter).doWork()
 
         assertTrue(File(dir, "001.png").isFile)
+        coVerify(exactly = 0) { repository.deleteDownloadedChapters(any(), any()) }
         coVerify(exactly = 0) { repository.resetDownloadForChapter("local-chapter") }
     }
 
@@ -118,6 +122,21 @@ class AutoDeleteWorkerTest {
         worker(chapter).doWork()
 
         assertTrue(File(dir, "001.jpg").isFile)
+        coVerify(exactly = 0) { repository.deleteDownloadedChapters(any(), any()) }
         coVerify(exactly = 0) { repository.resetDownloadForChapter("local-shaped") }
+    }
+
+    @Test
+    fun `failed file deletion retries without resetting chapter and eventually stops`() = runTest {
+        val dir = File(context.filesDir, "downloads/auto-delete-src/Manga/0001 - Ch 1")
+        dir.mkdirs()
+        File(dir, "001.jpg").writeBytes(byteArrayOf(1))
+        val chapter = chapter("ordinary", "source", dir.absolutePath)
+
+        coEvery { repository.deleteDownloadedChapters(listOf(chapter), true) } returns false
+        org.junit.Assert.assertEquals(ListenableWorker.Result.retry(), worker(chapter).doWork())
+        org.junit.Assert.assertEquals(ListenableWorker.Result.failure(), worker(chapter, attempt = 3).doWork())
+        coVerify(exactly = 2) { repository.deleteDownloadedChapters(listOf(chapter), true) }
+        coVerify(exactly = 0) { repository.resetDownloadForChapter(any()) }
     }
 }

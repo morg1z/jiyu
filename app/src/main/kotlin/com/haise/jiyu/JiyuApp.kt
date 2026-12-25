@@ -336,6 +336,8 @@ class JiyuApp : Application(), Configuration.Provider {
      * uvědomělý mechanismus používaný jinde).
      */
     private suspend fun resetStuckDownloads() {
+        runCatching { mangaRepository.reconcilePendingDownloadCleanups() }
+            .onFailure { it.report("storage:reconcilePendingCleanups") }
         // Pozastavená fronta práci mít nemá - čeká na "Pokračovat" ve Správci stahování.
         if (downloadQueue.isPaused()) return
         mangaRepository.resetOrphanedDownloads(downloadQueue.liveChapterIds())

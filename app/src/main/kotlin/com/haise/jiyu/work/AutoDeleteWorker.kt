@@ -34,14 +34,16 @@ class AutoDeleteWorker @AssistedInject constructor(
         if (chapter.read && chapter.downloadStatus == DownloadStatus.DOWNLOADED &&
             !ChapterStorage.isProtectedLocalImport(context, chapter.sourceId, chapter.localPath)
         ) {
-            chapter.localPath?.let { path -> ChapterStorage.deleteRecursively(context, path) }
-            repository.resetDownloadForChapter(chapterId)
+            if (!repository.deleteDownloadedChapters(listOf(chapter), automatic = true)) {
+                return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
+            }
         }
         return Result.success()
     }
 
     companion object {
         const val KEY_CHAPTER_ID = "chapter_id"
+        private const val MAX_RETRY_ATTEMPTS = 3
 
         fun schedule(context: Context, chapterId: String, delayDays: Long) {
             val data = Data.Builder().putString(KEY_CHAPTER_ID, chapterId).build()

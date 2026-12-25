@@ -8,6 +8,7 @@ import androidx.room.Update
 import androidx.room.Upsert
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
+import com.haise.jiyu.data.db.entity.PendingDownloadCleanup
 import kotlinx.coroutines.flow.Flow
 
 data class MangaTotalCount(val mangaId: String, val count: Int)
@@ -41,6 +42,22 @@ data class UpdateItem(
 
 @Dao
 interface ChapterDao {
+
+    @Upsert
+    suspend fun journalCleanups(entries: List<PendingDownloadCleanup>)
+
+    @Query("SELECT * FROM pending_download_cleanup")
+    suspend fun pendingCleanups(): List<PendingDownloadCleanup>
+
+    @Query("SELECT * FROM pending_download_cleanup WHERE chapterId = :id")
+    suspend fun pendingCleanup(id: String): PendingDownloadCleanup?
+
+    @Query("DELETE FROM pending_download_cleanup WHERE chapterId = :id")
+    suspend fun cancelCleanup(id: String)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM chapter WHERE downloadStatus = 'DOWNLOADED' AND localPath = :path AND id != :id)")
+    suspend fun hasOtherDownloadOwner(id: String, path: String): Boolean
+
 
     /** Full upsert — používej POUZE pro import zálohy kde chceme obnovit i read/download stav. */
     @Upsert
