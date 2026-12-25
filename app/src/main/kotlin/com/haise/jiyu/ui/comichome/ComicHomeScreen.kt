@@ -6,7 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -58,7 +59,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
@@ -77,6 +77,8 @@ import coil.compose.SubcomposeAsyncImageContent
 import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.plainClickable
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.LatestTitleStyle
@@ -507,13 +509,13 @@ private fun ComicToggleSection(
                     Text(
                         leftLabel,
                         style = sectionTitleTextStyle(PopularTitleStyle.brush),
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
+                        modifier = Modifier.plainClickable { onToggle(false) },
                     )
                 } else {
                     Text(
                         leftLabel, color = TextSecondary.copy(alpha = 0.5f),
                         fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(false) }) },
+                        modifier = Modifier.plainClickable { onToggle(false) },
                     )
                 }
                 Text("/", color = TextSecondary, fontSize = 16.sp)
@@ -521,13 +523,13 @@ private fun ComicToggleSection(
                     Text(
                         rightLabel,
                         style = sectionTitleTextStyle(LatestTitleStyle.brush),
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
+                        modifier = Modifier.plainClickable { onToggle(true) },
                     )
                 } else {
                     Text(
                         rightLabel, color = TextSecondary.copy(alpha = 0.5f),
                         fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.pointerInput(Unit) { detectTapGestures(onTap = { onToggle(true) }) },
+                        modifier = Modifier.plainClickable { onToggle(true) },
                     )
                 }
                 Icon(
@@ -587,7 +589,7 @@ private fun ComicDerivedSection(
                     color = Violet, fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .pointerInput(title) { detectTapGestures(onTap = { onShowAll() }) }
+                        .plainClickable { onShowAll() }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
@@ -672,7 +674,7 @@ private fun ComicCatalog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (!showLatest) Violet.copy(alpha = 0.15f) else Color.Transparent)
-                            .pointerInput("pop") { detectTapGestures(onTap = { onShowLatest(false) }) }
+                            .plainClickable { onShowLatest(false) }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                     Text(
@@ -683,7 +685,7 @@ private fun ComicCatalog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (showLatest) Violet.copy(alpha = 0.15f) else Color.Transparent)
-                            .pointerInput("lat") { detectTapGestures(onTap = { onShowLatest(true) }) }
+                            .plainClickable { onShowLatest(true) }
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     )
                 }
@@ -714,7 +716,7 @@ private fun ComicCatalog(
                             modifier = Modifier
                                 .size(18.dp)
                                 .clip(RoundedCornerShape(9.dp))
-                                .pointerInput(filter) { detectTapGestures(onTap = { onClearFilter() }) },
+                                .plainClickable { onClearFilter() },
                         )
                     }
                 }
@@ -770,7 +772,7 @@ private fun ComicSectionCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
 private fun ComicUpdateCard(update: ComicChapterUpdate, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(
-        modifier = modifier.pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) },
+        modifier = modifier.plainClickable { onClick() },
     ) {
         Box(
             modifier = Modifier
@@ -825,7 +827,7 @@ private fun ComicSearchResultRow(entry: ComicCatalogEntry, onClick: () -> Unit) 
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 6.dp)
-            .pointerInput(Unit) { detectTapGestures(onTap = { onClick() }) },
+            .plainClickable { onClick() },
         verticalAlignment = Alignment.Top,
     ) {
         SubcomposeAsyncImage(
@@ -878,7 +880,8 @@ private fun ComicSearchResultRow(entry: ComicCatalogEntry, onClick: () -> Unit) 
 @Composable
 private fun ComicCatalogCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
     val manga = entry.representative
-    var pressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(
@@ -895,12 +898,7 @@ private fun ComicCatalogCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
             .violetGlow(radius = 14f, alpha = 0.12f)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { onClick() },
-                )
-            },
+            .plainCombinedClickable(interaction) { onClick() },
     ) {
         val coverContext = LocalContext.current
         SubcomposeAsyncImage(

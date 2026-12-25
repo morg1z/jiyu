@@ -5,7 +5,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,16 +38,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +58,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import com.haise.jiyu.R
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.plainCombinedClickable
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -185,7 +184,8 @@ fun GroupScreen(
 /** Stejný vizuální střih jako `SourceBrowseScreen.BrowseMangaCard` - karty se v kódu nesdílí mezi soubory (zavedená konvence). */
 @Composable
 private fun GroupTitleCard(manga: SManga, isLoading: Boolean, onClick: () -> Unit) {
-    var pressed by remember { mutableStateOf(false) }
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.92f else 1f,
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessHigh),
@@ -198,12 +198,7 @@ private fun GroupTitleCard(manga: SManga, isLoading: Boolean, onClick: () -> Uni
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = { pressed = true; tryAwaitRelease(); pressed = false },
-                    onTap = { if (!isLoading) onClick() },
-                )
-            },
+            .plainCombinedClickable(interaction) { if (!isLoading) onClick() },
     ) {
         SubcomposeAsyncImage(
             model = manga.coverUrl,
