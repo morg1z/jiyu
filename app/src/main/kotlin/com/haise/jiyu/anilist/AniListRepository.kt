@@ -159,16 +159,16 @@ class AniListRepository @Inject constructor(
     }
 
     /** Aktualizuje počet přečtených kapitol na AniList. */
-    suspend fun updateProgress(mangaId: String, mangaTitle: String, chapterNumber: Float) {
-        val token = _token.value ?: return
-        val aniId = resolveAniListId(mangaId, mangaTitle) ?: return
+    suspend fun updateProgress(mangaId: String, mangaTitle: String, chapterNumber: Float): Boolean {
+        val token = _token.value ?: return false
+        val aniId = resolveAniListId(mangaId, mangaTitle) ?: return false
         val progress = chapterNumber.toInt()
         val mutation = """mutation(${'$'}id:Int,${'$'}p:Int){SaveMediaListEntry(mediaId:${'$'}id,progress:${'$'}p,status:CURRENT){id progress}}"""
         val body = JSONObject().apply {
             put("query", mutation)
             put("variables", JSONObject().apply { put("id", aniId); put("p", progress) })
         }
-        graphql(body, token)
+        return graphql(body, token)?.optJSONObject("data")?.optJSONObject("SaveMediaListEntry") != null
     }
 
     /** Nastaví skóre mangy na AniList (score 0-100). */

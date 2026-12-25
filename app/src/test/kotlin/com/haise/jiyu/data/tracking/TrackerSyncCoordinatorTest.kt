@@ -98,4 +98,16 @@ class TrackerSyncCoordinatorTest {
 
         coVerify(exactly = 1) { comick.updateProgress("h1", 12f, "abc123") }
     }
+
+    @Test
+    fun `progress that failed to send is sent again`() = runTest {
+        coEvery { mal.updateMangaStatus(any(), any(), any(), any()) } throws IllegalStateException("offline") andThen false andThen true
+        coEvery { aniList.updateProgress(any(), any(), any()) } returns true
+
+        repeat(5) { coordinator.syncReadProgress(manga(malId = 42), chapter) }
+
+        // Výjimka, odmítnutí a úspěch; další volání už nemají co posílat.
+        coVerify(exactly = 3) { mal.updateMangaStatus(42, "reading", null, 12) }
+        coVerify(exactly = 1) { aniList.updateProgress("m1", "Title", 12f) }
+    }
 }
