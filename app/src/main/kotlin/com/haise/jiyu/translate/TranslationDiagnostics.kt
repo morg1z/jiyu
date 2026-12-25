@@ -1,6 +1,7 @@
 package com.haise.jiyu.translate
 
 import android.content.Context
+import com.haise.jiyu.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,11 +14,16 @@ import java.io.File
  * Soubor je v `getExternalFilesDir("translation-diagnostics")` (jde stáhnout `adb pull`), zůstává jen v telefonu
  * a je omezený: po překročení [MAX_FILE_BYTES] se starý soubor smaže a začne nový. Zápis nikdy nesmí shodit
  * překlad - každý vstup je obalený v `runCatching`.
+ *
+ * V release buildu se neukládá nic, z čeho by šlo poznat, co uživatel četl: texty, překlady, kapitola ani adresa
+ * stránky (viz [withoutReadingContent]). Záznam vzniká i v anonymním režimu, který po sobě stopy nechávat nemá.
  */
 internal object TranslationDiagnostics {
 
     const val DIRECTORY_NAME = "translation-diagnostics"
-    private const val FILE_NAME = "translation.jsonl"
+    /** Release píše jinam než dřív - starý soubor plný textů se při prvním zápisu smaže. */
+    private const val LEGACY_FILE_NAME = "translation.jsonl"
+    private val FILE_NAME = if (BuildConfig.DEBUG) LEGACY_FILE_NAME else "translation-metrics.jsonl"
     private const val MAX_FILE_BYTES = 3L * 1024 * 1024
 
     private val lock = Any()
@@ -290,13 +296,35 @@ internal object TranslationDiagnostics {
     private fun write(context: Context, entry: JSONObject) {
         runCatching {
             val dir = context.getExternalFilesDir(DIRECTORY_NAME) ?: return
-            entry.put("t", System.currentTimeMillis())
+            val record = if (BuildConfig.DEBUG) entry else entry.withoutReadingContent()
+            record.put("t", System.currentTimeMillis())
             synchronized(lock) {
                 dir.mkdirs()
+                if (!BuildConfig.DEBUG) File(dir, LEGACY_FILE_NAME).delete()
                 val file = File(dir, FILE_NAME)
                 if (file.length() > MAX_FILE_BYTES) file.delete()
-                file.appendText(entry.toString() + "\n")
+                file.appendText(record.toString() + "\n")
             }
         }
     }
+}
+
+private val READING_CONTENT_KEYS = setOf("original", "translated", "display", "lintTokens", "chapterId", "pageUrl")
+
+/** Kopie záznamu bez textů a bez údajů o tom, co se četlo - zůstanou jen počty, geometrie a důvody rozhodnutí. */
+internal fun JSONObject.withoutReadingContent(): JSONObject {
+    val copy = JSONObject()
+    for (key in keys()) {
+        // "translated" je v souhrnech počet - maže se jen text.
+        val value = get(key)
+        if (key in READING_CONTENT_KEYS && value !is Number) continue
+        copy.put(key, scrub(value))
+    }
+    return copy
+}
+
+private fun scrub(value: Any): Any = when (value) {
+    is JSONObject -> value.withoutReadingContent()
+    is JSONArray -> JSONArray().apply { for (i in 0 until value.length()) put(scrub(value.get(i))) }
+    else -> value
 }
