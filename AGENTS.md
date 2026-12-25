@@ -196,13 +196,15 @@ s `thought_level: "xhigh"` (extra effort).
   mistral lanes vyřazeny 2026-12-21, oba upstreamy trvale mrtvé: cerebras free tier
   zrušen 7/2026, mistral free API 402). LLM chain: gemini→openrouter_ultra→groq→openrouter
   →byok→gemini_nocheck→**ovh_direct**→ovh(proxy)→keyless GT→ML Kit.
-  **ovh_direct** (2026-12-21): keyless OVHcloud volaný PŘÍMO ze zařízení (rotace
-  gpt-oss-120b/DeepSeek-V4.1-Flash/Meta-Llama-3.3-70B/Mistral-Small-3.2-24B, sticky
-  pořadí od naposledy úspěšného), prompt je věrný port proxy promptu v OvhDirectPrompt.kt
-  (držet zrcadlený s proxy!). Rate limit 2 req/min/IP/model je per-IP — direct má každé
-  zařízení košík vlastní a funguje BEZ LOGINU i bez jakéhokoli klíče; přes proxy se košík
-  sdílel všemi uživateli a lane byl nepoužitelný. Proxy ovh lane zůstává jako záloha přes
-  jinou egress IP. OpenRouter roster v proxy: glm-5.3:free (čínský-native, nejlepší free
+  **ovh_direct** (2026-12-21; stav aktualizován 2026-12-25): keyless OVHcloud volaný
+  PŘÍMO ze zařízení (rotace gpt-oss-120b/DeepSeek-V4.1-Flash/Meta-Llama-3.3-70B/
+  Mistral-Small-3.2-24B, sticky pořadí od naposledy úspěšného), prompt je věrný port
+  proxy promptu v OvhDirectPrompt.kt (držet zrcadlený s proxy!). **POZOR (změřeno
+  2026-12-25):** ačkoli dokumentace OVH dál uvádí 2 req/min/IP/model, reálný endpoint
+  vrací 429 s hlavičkou `x-ratelimit-limit-year: 1` (1 požadavek za rok na IP), takže
+  keyless `ovh_direct` v praxi nefunguje a nepřihlášený uživatel dostává jen základní
+  překlad (keyless Google Translate / ML Kit — viz PR #214). Proxy ovh lane zůstává
+  jako záloha přes jinou egress IP. OpenRouter roster v proxy: glm-5.3:free (čínský-native, nejlepší free
   fit pro CJK→češtinu) →nemotron-3-ultra-550b→gemma-4-31b→gemma-4-26b — rotace uvnitř
   jednoho lane volání; denní strop 50 req/den je sdílený napříč :free modely, takže rotace
   objem nezvětší, ale řeší kvalitu a per-model dostupnost. Pozor: groq qwen3.8-27b je
