@@ -10,6 +10,7 @@ import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.DownloadStatus
@@ -21,11 +22,13 @@ import com.haise.jiyu.util.ScrambledImageUrl
 import com.haise.jiyu.util.TileScrambleBitmap
 import com.haise.jiyu.util.report
 import com.haise.jiyu.work.CHANNEL_ID
+import com.haise.jiyu.work.trySetForeground
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -113,7 +116,8 @@ class ChapterDownloadWorker @AssistedInject constructor(
 
         // Explicitní dataSync typ je od Androidu 14 (targetSdk 34) povinný, jinak setForeground()
         // shodí proces s InvalidForegroundServiceTypeException (viz manifest pro service+permission).
-        setForeground(
+        // Zákaz služby na popředí (start z pozadí) stahování neukončí - viz trySetForeground.
+        trySetForeground(
             ForegroundInfo(progressId, progressNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         )
         repository.setDownloadStatus(chapterEntityId, DownloadStatus.DOWNLOADING)
@@ -260,7 +264,15 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 Result.success()
             } catch (e: CancellationException) {
                 nm.cancel(progressId)
-                repository.setDownloadStatus(chapterEntityId, DownloadStatus.NOT_DOWNLOADED)
+                // Zastavil-li práci systém (časový limit, ztráta sítě), WorkManager ji pustí znovu - kapitola je
+                // zase ve frontě. Při zrušení appkou stav zapisuje ten, kdo rušil (viz DownloadManagerViewModel);
+                // pozdní zápis odsud by mu ho přepsal. NonCancellable: v už zrušené korutině by zápis do Room
+                // jen znovu vyhodil CancellationException a nic neuložil.
+                if (stopReason != WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+                    withContext(NonCancellable) {
+                        repository.setDownloadStatus(chapterEntityId, DownloadStatus.QUEUED)
+                    }
+                }
                 throw e
             } catch (e: Exception) {
                 nm.cancel(progressId)

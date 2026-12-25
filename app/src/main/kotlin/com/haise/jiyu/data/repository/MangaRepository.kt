@@ -126,7 +126,11 @@ class MangaRepository @Inject constructor(
     fun observeChapters(mangaId: String): Flow<List<ChapterEntity>> = chapterDao.observeForManga(mangaId)
     suspend fun getAllChapters(mangaId: String): List<ChapterEntity> = chapterDao.getAllForManga(mangaId)
     suspend fun markAllChaptersRead(mangaIds: List<String>) = chapterDao.markAllReadForMangas(mangaIds)
-    suspend fun resetActiveDownloads() = chapterDao.resetActiveDownloads()
+    /** Vrátí na "nestaženo" kapitoly, které tvrdí, že se stahují, ale žádná práce za nimi není ([liveIds] ji mají). */
+    suspend fun resetOrphanedDownloads(liveIds: Set<String>) {
+        chapterDao.getActiveDownloadIds().filterNot { it in liveIds }
+            .chunked(500).forEach { chapterDao.resetActiveDownloads(it) }
+    }
     fun observeReadChaptersCount(): Flow<Int> = chapterDao.observeReadCount()
     suspend fun getAllLibraryChapters(): List<ChapterEntity> = chapterDao.getAllForLibrary()
 
