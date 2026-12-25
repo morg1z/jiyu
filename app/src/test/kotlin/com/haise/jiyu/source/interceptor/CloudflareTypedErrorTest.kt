@@ -12,7 +12,10 @@ import com.haise.jiyu.util.NonRetryable
 import com.haise.jiyu.util.toFriendlyMessage
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.Call
 import okhttp3.Interceptor
 import okhttp3.Protocol
@@ -86,15 +89,32 @@ class CloudflareTypedErrorTest {
     }
 
     @Test
-    fun `after a failure the host is in cooldown and fails fast without solving again`() {
+    fun `cancellation does not start cooldown but a genuine failure does`() = runBlocking {
         val cf = interceptor()
-        val (first, _) = chainReturning(403, "x", "cf-mitigated" to "challenge")
-        // Zrušené volání: řešení se vzdá, ale selhání se do cooldownu nezapisuje jen když je interaktivní výzva
-        // potlačená - tady je povolená, takže cooldown vznikne.
-        assertThrows(CloudflareProtectedException::class.java) { cf.intercept(first) }
-        val (second, proceeded) = chainReturning(403, "x", "cf-mitigated" to "challenge")
-        assertThrows(CloudflareProtectedException::class.java) { cf.intercept(second) }
-        assertEquals(1, proceeded())
+        var attempts = 0
+        val collector = launch(Dispatchers.Unconfined) {
+            CloudflareChallengeBridge.pending.collect { challenge ->
+                if (challenge != null) {
+                    attempts++
+                    CloudflareChallengeBridge.resolve(challenge.id, null)
+                }
+            }
+        }
+        try {
+            val (cancelled, _) = chainReturning(403, "x", "cf-mitigated" to "challenge")
+            assertThrows(CloudflareProtectedException::class.java) { cf.intercept(cancelled) }
+            assertEquals(0, attempts)
+            repeat(2) {
+                val (chain, proceeded) = chainReturning(403, "x", "cf-mitigated" to "challenge")
+                val call = chain.call()
+                every { call.isCanceled() } returns false
+                assertThrows(CloudflareProtectedException::class.java) { cf.intercept(chain) }
+                assertEquals(1, proceeded())
+                assertEquals(1, attempts)
+            }
+        } finally {
+            collector.cancel()
+        }
     }
 
     @Test
