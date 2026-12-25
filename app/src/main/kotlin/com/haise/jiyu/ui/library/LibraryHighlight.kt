@@ -95,20 +95,21 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
     val active = focused || query.isNotEmpty()
     // Jednotna vyska titulku napric appkou (reference Aktivita = 12.dp pod stavovou
     // listou) - drive 22.dp, takze brand radek sedel viditelne niz nez titulky ostatnich tabu.
-    Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Brand titulek ve STEJNE metrice jako vsechny ostatni taby (24sp ExtraBold,
+            // 12.dp pod stavovou listou) - pozadavek uzivatele 2026-12-25: titulky jsou
+            // style-invariantni, zadny skew/letterspacing/velikost navic. Identitu nese
+            // samotny text JIYU, ne odchylka geometrie.
             Text(
                 "JIYU",
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    textGeometricTransform = TextGeometricTransform(skewX = -0.19f),
-                ),
+                style = MaterialTheme.typography.headlineMedium,
                 color = LibraryGlass.ink,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 25.sp,
-                lineHeight = 32.sp,
-                letterSpacing = 4.sp,
+                fontSize = 24.sp,
+                letterSpacing = 2.sp,
                 maxLines = 1,
-                modifier = Modifier.weight(1f).semantics { heading() },
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp).semantics { heading() },
             )
             StyleTogglePencil(StylePages.LIBRARY)
         }

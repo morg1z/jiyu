@@ -346,19 +346,20 @@ private fun ClassicLibraryHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp)
+            .padding(horizontal = 16.dp)
             // Horni padding zde zamerne NENI - nese ho titulkovy radek (12.dp pod
             // stavovou listou, jednotna reference Aktivita).
             .padding(bottom = 8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            // Jednotna metrika titulku jako vsude jinde (24sp/2sp, zacatek na 16.dp) -
+            // drive 28sp/6sp + start 8, takze brand skakal pri prepinani tabu.
             Text(
                 text = "JIYU",
-                style = screenTitleStyle(fontSize = 28.sp, letterSpacing = 6.sp),
+                style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 maxLines = 1,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 8.dp)
                     .padding(vertical = 12.dp)
                     .semantics { heading() },
             )

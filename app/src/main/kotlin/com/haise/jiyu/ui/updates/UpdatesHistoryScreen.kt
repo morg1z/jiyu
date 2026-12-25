@@ -71,9 +71,9 @@ fun UpdatesHistoryScreen(
             // (text zacina 12.dp pod stavovou listou). Horizontalni 18.dp zustava.
             ScreenTitleRow(
                 stringResource(R.string.activity_heading),
-                Modifier.padding(start = 18.dp),
+                Modifier.padding(horizontal = 16.dp),
             ) {
-                StyleTogglePencil(StylePages.UPDATES, Modifier.padding(end = 6.dp))
+                StyleTogglePencil(StylePages.UPDATES)
             }
             GlassSegments(
                 stringResource(R.string.main_screen_tab_updates), stringResource(R.string.main_screen_tab_history),
@@ -81,9 +81,15 @@ fun UpdatesHistoryScreen(
                 TablerIcons.Bell, TablerIcons.History,
             )
         } else {
-            // Klasika: jednotne kompaktni segmenty (drive improvizovane sklenene
-            // pilulky uprostred - glass vizual v classic rezimu, nahlaseno uzivatelem).
-            // tuzka stylu zustava zarovnana vpravo na stejne radce.
+            // Klasika ma STEJNOU hlavickovou strukturu jako glass: nejdriv titulkovy
+            // radek v jednotne metrice, pak segmenty (pozadavek uzivatele 2026-12-25:
+            // rozlozeni stranek je style-invariantni, lisi se jen vizualni chrome).
+            ScreenTitleRow(
+                stringResource(R.string.activity_heading),
+                Modifier.padding(horizontal = 16.dp),
+            ) {
+                StyleTogglePencil(StylePages.UPDATES, tint = TextSecondary)
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
@@ -95,7 +101,6 @@ fun UpdatesHistoryScreen(
                     Modifier.weight(1f),
                     TablerIcons.Bell, TablerIcons.History,
                 )
-                StyleTogglePencil(StylePages.UPDATES, tint = TextSecondary)
             }
         }
 
