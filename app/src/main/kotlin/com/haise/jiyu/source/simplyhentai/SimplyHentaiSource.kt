@@ -124,16 +124,14 @@ class SimplyHentaiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(fetchHtml(manga.url), base)
-            val title = doc.selectFirst("h1")?.text()?.ifBlank { null }
-            val cover = doc.selectFirst("[data-testid=cover-link] img")?.absUrl("src")?.ifBlank { null }
-                ?.replace("small_thumb_", "")
-            manga.copy(
-                title = title ?: manga.title,
-                coverUrl = cover ?: manga.coverUrl,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(fetchHtml(manga.url), base)
+        val title = doc.selectFirst("h1")?.text()?.ifBlank { null }
+        val cover = doc.selectFirst("[data-testid=cover-link] img")?.absUrl("src")?.ifBlank { null }
+            ?.replace("small_thumb_", "")
+        manga.copy(
+            title = title ?: manga.title,
+            coverUrl = cover ?: manga.coverUrl,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -152,34 +150,36 @@ class SimplyHentaiSource @Inject constructor(
     private val pageIdRegex = Regex("""/page/(\d+)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            // Primarne "/all-pages" - v appce ji projde Cloudflare interceptor a
-            // vrati vsechny plne obrazky najednou (bez per-page dotazu).
-            runCatching {
-                Jsoup.parse(fetchHtml("${chapter.url}/all-pages"), base)
-                    .select("img")
-                    .mapNotNull { it.lazySrc() }
-                    .filter { "sh-cdn.com" in it }
-                    .map { it.replace("small_thumb_", "").replace("thumb_", "") }
-                    .distinct()
-            }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { urls ->
-                return@withContext urls.mapIndexed { i, u -> Page(i, u, u) }
-            }
-            // Fallback (JVM bez WebView nebo kdyz /all-pages layout zmeni): detail
-            // nese "View all N images" + prvnich ~12 sekvcencnich /page/{id}
-            // odkazu - z nich se da spocitat cely rozsah id. Virtualni adresy
-            // rozparsuje az getImageUrl (v appce CF interceptor vyresi vyzvu).
-            val doc = Jsoup.parse(fetchHtml(chapter.url), base)
-            val firstId = doc.select("a[href*=/page/]")
-                .mapNotNull { pageIdRegex.find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull() }
-                .minOrNull() ?: return@withContext emptyList()
-            val total = doc.selectFirst("[data-testid=all-pages-link], [data-testid=actions-all-pages-link]")
-                ?.text()?.let { Regex("""(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
-            val count = total ?: doc.select("a[href*=/page/]").size
-            (0 until count).map { i ->
-                Page(i, "${chapter.url}/page/${firstId + i}")
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        // Primarne "/all-pages" - v appce ji projde Cloudflare interceptor a
+        // vrati vsechny plne obrazky najednou (bez per-page dotazu).
+        val allPages = try {
+            Jsoup.parse(fetchHtml("${chapter.url}/all-pages"), base)
+                .select("img")
+                .mapNotNull { it.lazySrc() }
+                .filter { "sh-cdn.com" in it }
+                .map { it.replace("small_thumb_", "").replace("thumb_", "") }
+                .distinct()
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            null
+        }
+        allPages?.takeIf { it.isNotEmpty() }?.let { urls ->
+            return@withContext urls.mapIndexed { i, u -> Page(i, u, u) }
+        }
+        // Fallback (JVM bez WebView nebo kdyz /all-pages layout zmeni): detail
+        // nese "View all N images" + prvnich ~12 sekvcencnich /page/{id}
+        // odkazu - z nich se da spocitat cely rozsah id. Virtualni adresy
+        // rozparsuje az getImageUrl (v appce CF interceptor vyresi vyzvu).
+        val doc = Jsoup.parse(fetchHtml(chapter.url), base)
+        val firstId = doc.select("a[href*=/page/]")
+            .mapNotNull { pageIdRegex.find(it.attr("href"))?.groupValues?.get(1)?.toIntOrNull() }
+            .minOrNull() ?: return@withContext emptyList()
+        val total = doc.selectFirst("[data-testid=all-pages-link], [data-testid=actions-all-pages-link]")
+            ?.text()?.let { Regex("""(\d+)""").find(it)?.groupValues?.get(1)?.toIntOrNull() }
+        val count = total ?: doc.select("a[href*=/page/]").size
+        (0 until count).map { i ->
+            Page(i, "${chapter.url}/page/${firstId + i}")
+        }
     }
 
     override suspend fun getImageUrl(page: Page): String {
@@ -187,14 +187,12 @@ class SimplyHentaiSource @Inject constructor(
         if (page.imageUrl != null) return page.imageUrl!!
         if (!page.url.contains("/page/")) return page.url
         return withContext(Dispatchers.IO) {
-            try {
-                Jsoup.parse(fetchHtml(page.url), base)
-                    .select("img")
-                    .mapNotNull { it.lazySrc() }
-                    .filter { "sh-cdn.com" in it }
-                    .firstOrNull { "thumb" !in it }
-                    ?: page.url
-            } catch (e: Exception) { e.rethrowIfControl(); page.url }
+            Jsoup.parse(fetchHtml(page.url), base)
+                .select("img")
+                .mapNotNull { it.lazySrc() }
+                .filter { "sh-cdn.com" in it }
+                .firstOrNull { "thumb" !in it }
+                ?: page.url
         }
     }
 }

@@ -198,24 +198,22 @@ class MeowingToonsSource(
     // ---------- detail ----------
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            // NEW: #series-desc; LEGACY: #expand_content p
-            val description = doc.selectFirst("#series-desc")?.text()?.trim()?.ifBlank { null }
-                ?: doc.selectFirst("#expand_content p")?.text()?.trim()?.ifBlank { null }
-            // badge ve formatu "Ongoing series" / "Completed series" (overeno zive)
-            val status = Regex("""(Ongoing|Completed|Hiatus)\s+series""", RegexOption.IGNORE_CASE)
-                .find(doc.text())?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
-            // genres jsou browse linky `/?browse&tag%5B%5D=xyz` (NEW) nebo `?genre=` (LEGACY)
-            val genres = (doc.select("a[href^=/?browse]") + doc.select("""a[href*="?genre="]"""))
-                .mapNotNull { it.text().trim().ifBlank { null } }.distinct()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = description,
-                status = status,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        // NEW: #series-desc; LEGACY: #expand_content p
+        val description = doc.selectFirst("#series-desc")?.text()?.trim()?.ifBlank { null }
+            ?: doc.selectFirst("#expand_content p")?.text()?.trim()?.ifBlank { null }
+        // badge ve formatu "Ongoing series" / "Completed series" (overeno zive)
+        val status = Regex("""(Ongoing|Completed|Hiatus)\s+series""", RegexOption.IGNORE_CASE)
+            .find(doc.text())?.groupValues?.get(1)?.replaceFirstChar { it.uppercase() }
+        // genres jsou browse linky `/?browse&tag%5B%5D=xyz` (NEW) nebo `?genre=` (LEGACY)
+        val genres = (doc.select("a[href^=/?browse]") + doc.select("""a[href*="?genre="]"""))
+            .mapNotNull { it.text().trim().ifBlank { null } }.distinct()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = description,
+            status = status,
+            genres = genres,
+        )
     }
 
     // ---------- kapitoly ----------
@@ -320,28 +318,25 @@ class MeowingToonsSource(
 
     /** Chapter stranka je SSR: `img.reader-page[data-page=N]` s primou CDN URL. */
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            // LEGACY: img[uid] placeholdery (staticke nebo hydratovane)
-            if (!html.contains("reader-page")) {
-                val staticPages = parseLegacyPages(html, chapter.url)
-                if (staticPages.isNotEmpty()) return@withContext staticPages
-                // legacy kapitoly hydratuji obsah az JS - tier 2 eskalace
-                val scraper = domScraper ?: return@withContext emptyList()
-                val rendered = try {
-                    scraper.renderHtml(chapter.url, waitSelector = "img[uid]", timeoutMs = 30_000L)
-                } catch (e: Exception) { e.rethrowIfControl(); null } ?: return@withContext emptyList()
-                return@withContext parseLegacyPages(rendered.html, chapter.url)
+        val html = get(chapter.url)
+        // LEGACY: img[uid] placeholdery (staticke nebo hydratovane)
+        if (!html.contains("reader-page")) {
+            val staticPages = parseLegacyPages(html, chapter.url)
+            if (staticPages.isNotEmpty()) return@withContext staticPages
+            // legacy kapitoly hydratuji obsah az JS - tier 2 eskalace
+            val scraper = domScraper ?: return@withContext emptyList()
+            val rendered = scraper.renderHtml(chapter.url, waitSelector = "img[uid]", timeoutMs = 30_000L)
+                ?: return@withContext emptyList()
+            return@withContext parseLegacyPages(rendered.html, chapter.url)
+        }
+        val doc = Jsoup.parse(html, chapter.url)
+        doc.select("img.reader-page")
+            .mapNotNull { img ->
+                val url = img.attr("src").trim().ifBlank { return@mapNotNull null }
+                val idx = img.attr("data-page").toIntOrNull()?.minus(1)
+                (idx ?: -1) to url
             }
-            val doc = Jsoup.parse(html, chapter.url)
-            doc.select("img.reader-page")
-                .mapNotNull { img ->
-                    val url = img.attr("src").trim().ifBlank { return@mapNotNull null }
-                    val idx = img.attr("data-page").toIntOrNull()?.minus(1)
-                    (idx ?: -1) to url
-                }
-                .sortedBy { if (it.first >= 0) it.first else Int.MAX_VALUE }
-                .mapIndexed { i, (_, url) -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            .sortedBy { if (it.first >= 0) it.first else Int.MAX_VALUE }
+            .mapIndexed { i, (_, url) -> Page(i, url, url) }
     }
 }

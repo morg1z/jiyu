@@ -80,15 +80,13 @@ class DankeMoeSource @Inject constructor(private val client: OkHttpClient) : Man
     private fun slugOf(mangaUrl: String) = mangaUrl.trim('/').substringAfterLast('/')
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
-            manga.copy(
-                title = json.optString("title").ifBlank { manga.title },
-                description = json.optString("description").takeIf { it.isNotBlank() },
-                author = json.optString("author").takeIf { it.isNotBlank() },
-                artist = json.optString("artist").takeIf { it.isNotBlank() },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
+        manga.copy(
+            title = json.optString("title").ifBlank { manga.title },
+            description = json.optString("description").takeIf { it.isNotBlank() },
+            author = json.optString("author").takeIf { it.isNotBlank() },
+            artist = json.optString("artist").takeIf { it.isNotBlank() },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -109,22 +107,20 @@ class DankeMoeSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val parts = chapter.url.split("|")
-            if (parts.size != 3) return@withContext emptyList()
-            val (slug, folder, groupId) = parts
-            val json = JSONObject(get("$base/api/series/$slug/"))
-            val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
-            val target = chapters.keys().asSequence()
-                .map { chapters.optJSONObject(it) }
-                .firstOrNull { it?.optString("folder") == folder }
-                ?: return@withContext emptyList()
-            val filenames = target.optJSONObject("groups")?.optJSONArray(groupId) ?: return@withContext emptyList()
-            (0 until filenames.length()).mapNotNull { i ->
-                val filename = filenames.optString(i).ifBlank { return@mapNotNull null }
-                val url = "$base/media/manga/$slug/chapters/$folder/$groupId/$filename"
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val parts = chapter.url.split("|")
+        if (parts.size != 3) return@withContext emptyList()
+        val (slug, folder, groupId) = parts
+        val json = JSONObject(get("$base/api/series/$slug/"))
+        val chapters = json.optJSONObject("chapters") ?: return@withContext emptyList()
+        val target = chapters.keys().asSequence()
+            .map { chapters.optJSONObject(it) }
+            .firstOrNull { it?.optString("folder") == folder }
+            ?: return@withContext emptyList()
+        val filenames = target.optJSONObject("groups")?.optJSONArray(groupId) ?: return@withContext emptyList()
+        (0 until filenames.length()).mapNotNull { i ->
+            val filename = filenames.optString(i).ifBlank { return@mapNotNull null }
+            val url = "$base/media/manga/$slug/chapters/$folder/$groupId/$filename"
+            Page(i, url, url)
+        }
     }
 }

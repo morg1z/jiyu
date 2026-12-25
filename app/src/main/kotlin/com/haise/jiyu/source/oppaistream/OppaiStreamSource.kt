@@ -135,17 +135,15 @@ class OppaiStreamSource @Inject constructor(
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val titleHeading = doc.selectFirst("h1.line-3")
-            val author = titleHeading?.selectFirst("a")?.text()?.trim()?.ifBlank { null }
-            val title = titleHeading?.clone()?.apply { selectFirst("a")?.remove() }?.text()?.trim()
-                ?.removeSuffix("By")?.trim()?.ifBlank { null } ?: manga.title
-            val description = doc.selectFirst("h5.description")?.text()?.trim()?.ifBlank { null }
-            val genres = doc.select("div.genres a h5").mapNotNull { it.text().trim().ifBlank { null } }
+        val doc = fetchDocument(manga.url)
+        val titleHeading = doc.selectFirst("h1.line-3")
+        val author = titleHeading?.selectFirst("a")?.text()?.trim()?.ifBlank { null }
+        val title = titleHeading?.clone()?.apply { selectFirst("a")?.remove() }?.text()?.trim()
+            ?.removeSuffix("By")?.trim()?.ifBlank { null } ?: manga.title
+        val description = doc.selectFirst("h5.description")?.text()?.trim()?.ifBlank { null }
+        val genres = doc.select("div.genres a h5").mapNotNull { it.text().trim().ifBlank { null } }
 
-            manga.copy(title = title, author = author, description = description, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(title = title, author = author, description = description, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -185,15 +183,13 @@ class OppaiStreamSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val slug = chapter.url.substringAfter("?m=").substringBefore("&c=")
-            val chapterNum = chapter.url.substringAfter("&c=")
-            val countText = fetchHtml("$cdnBase/images.php?f-m=$slug&c=$chapterNum").trim()
-            val count = countText.toIntOrNull() ?: return@withContext emptyList()
-            (1..count).map { i ->
-                val url = "$cdnBase/$slug/$chapterNum/$i.jpg"
-                Page(index = i - 1, url = url, imageUrl = url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = chapter.url.substringAfter("?m=").substringBefore("&c=")
+        val chapterNum = chapter.url.substringAfter("&c=")
+        val countText = fetchHtml("$cdnBase/images.php?f-m=$slug&c=$chapterNum").trim()
+        val count = countText.toIntOrNull() ?: return@withContext emptyList()
+        (1..count).map { i ->
+            val url = "$cdnBase/$slug/$chapterNum/$i.jpg"
+            Page(index = i - 1, url = url, imageUrl = url)
+        }
     }
 }

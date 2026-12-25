@@ -136,25 +136,23 @@ class OmegaScansSource @Inject constructor(
 
     override suspend fun getMangaDetails(manga: SManga): SManga =
         withContext(Dispatchers.IO) {
-            try {
-                val json = JSONObject(get("$apiBase/series/${slugOf(manga)}"))
-                val description = json.optString("description").ifBlank { null }
-                    ?.let { Jsoup.parse(it).text().ifBlank { null } }
-                val author = json.optString("author").trim().ifBlank { null }?.takeIf { it != "-" }
-                val status = json.optString("status").ifBlank { null }
-                val tagsArr = json.optJSONArray("tags")
-                val genres = if (tagsArr != null) (0 until tagsArr.length()).mapNotNull { i ->
-                    tagsArr.optJSONObject(i)?.optString("name")?.ifBlank { null }
-                } else emptyList()
+            val json = JSONObject(get("$apiBase/series/${slugOf(manga)}"))
+            val description = json.optString("description").ifBlank { null }
+                ?.let { Jsoup.parse(it).text().ifBlank { null } }
+            val author = json.optString("author").trim().ifBlank { null }?.takeIf { it != "-" }
+            val status = json.optString("status").ifBlank { null }
+            val tagsArr = json.optJSONArray("tags")
+            val genres = if (tagsArr != null) (0 until tagsArr.length()).mapNotNull { i ->
+                tagsArr.optJSONObject(i)?.optString("name")?.ifBlank { null }
+            } else emptyList()
 
-                manga.copy(
-                    description = description,
-                    status = status,
-                    author = author,
-                    genres = genres,
-                    coverUrl = json.optString("thumbnail").ifBlank { null } ?: manga.coverUrl,
-                )
-            } catch (e: Exception) { e.rethrowIfControl(); manga }
+            manga.copy(
+                description = description,
+                status = status,
+                author = author,
+                genres = genres,
+                coverUrl = json.optString("thumbnail").ifBlank { null } ?: manga.coverUrl,
+            )
         }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
@@ -190,15 +188,13 @@ class OmegaScansSource @Inject constructor(
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =
         withContext(Dispatchers.IO) {
-            try {
-                val json = JSONObject(get(chapter.url))
-                val chapterObj = json.optJSONObject("chapter") ?: return@withContext emptyList()
-                if (chapterObj.optBoolean("paywall", false) || json.optBoolean("paywall", false)) return@withContext emptyList()
-                val images = chapterObj.optJSONObject("chapter_data")?.optJSONArray("images") ?: return@withContext emptyList()
-                (0 until images.length()).map { i ->
-                    val url = images.getString(i)
-                    Page(index = i, url = url, imageUrl = url)
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val json = JSONObject(get(chapter.url))
+            val chapterObj = json.optJSONObject("chapter") ?: return@withContext emptyList()
+            if (chapterObj.optBoolean("paywall", false) || json.optBoolean("paywall", false)) return@withContext emptyList()
+            val images = chapterObj.optJSONObject("chapter_data")?.optJSONArray("images") ?: return@withContext emptyList()
+            (0 until images.length()).map { i ->
+                val url = images.getString(i)
+                Page(index = i, url = url, imageUrl = url)
+            }
         }
 }

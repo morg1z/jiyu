@@ -176,33 +176,31 @@ class DemonicScansSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val genres = doc.select(".genres-list li").map { it.text().trim() }.filter { it.isNotBlank() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val genres = doc.select(".genres-list li").map { it.text().trim() }.filter { it.isNotBlank() }
 
-            var author: String? = null
-            var status: String? = null
-            doc.select("#manga-info-stats > div.flex.flex-row").forEach { row ->
-                val cells = row.select("li")
-                when (cells.getOrNull(0)?.text()?.trim()) {
-                    "Author" -> author = cells.getOrNull(1)?.text()?.trim()?.takeIf { it.isNotBlank() }
-                    "Status" -> status = cells.getOrNull(1)?.text()?.trim()
-                }
+        var author: String? = null
+        var status: String? = null
+        doc.select("#manga-info-stats > div.flex.flex-row").forEach { row ->
+            val cells = row.select("li")
+            when (cells.getOrNull(0)?.text()?.trim()) {
+                "Author" -> author = cells.getOrNull(1)?.text()?.trim()?.takeIf { it.isNotBlank() }
+                "Status" -> status = cells.getOrNull(1)?.text()?.trim()
             }
-            val normalizedStatus = when {
-                status.equals("Ongoing", ignoreCase = true) -> "Ongoing"
-                status.equals("Completed", ignoreCase = true) -> "Completed"
-                else -> status
-            }
+        }
+        val normalizedStatus = when {
+            status.equals("Ongoing", ignoreCase = true) -> "Ongoing"
+            status.equals("Completed", ignoreCase = true) -> "Completed"
+            else -> status
+        }
 
-            manga.copy(
-                title = doc.selectFirst("h1.big-fat-titles")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("#manga-page img")?.attr("src") ?: manga.coverUrl,
-                genres = genres,
-                author = author,
-                status = normalizedStatus,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = doc.selectFirst("h1.big-fat-titles")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst("#manga-page img")?.attr("src") ?: manga.coverUrl,
+            genres = genres,
+            author = author,
+            status = normalizedStatus,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -225,33 +223,31 @@ class DemonicScansSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            val rawUrls = doc.select("img.imgholder").mapNotNull { img ->
-                val src = img.attr("src")
-                // Bug fix - puvodne se povolovaly jen obrazky z "demoniclibs.com" (allowlist
-                // jedne konkretni CDN domeny), ta uz ale neni to, odkud web skutecne servíruje
-                // obrazky (overeno zive - aktualne demonicscans.org/readermc.org) - allowlist
-                // tak vyfiltroval UPLNE VSECHNY obrazky, ne jen reklamni banner, kvuli cemuz
-                // getPageList vzdy vratil prazdno ("kapitolu se nepodarilo nacist"). Misto
-                // povolovani jedne domeny se ted vyluci jen znamy reklamni vzor - odolnejsi
-                // vuci budoucim zmenam CDN.
-                if (src.isBlank() || src.contains("free_ads") || src.contains("/ads/")) return@mapNotNull null
-                src
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        val rawUrls = doc.select("img.imgholder").mapNotNull { img ->
+            val src = img.attr("src")
+            // Bug fix - puvodne se povolovaly jen obrazky z "demoniclibs.com" (allowlist
+            // jedne konkretni CDN domeny), ta uz ale neni to, odkud web skutecne servíruje
+            // obrazky (overeno zive - aktualne demonicscans.org/readermc.org) - allowlist
+            // tak vyfiltroval UPLNE VSECHNY obrazky, ne jen reklamni banner, kvuli cemuz
+            // getPageList vzdy vratil prazdno ("kapitolu se nepodarilo nacist"). Misto
+            // povolovani jedne domeny se ted vyluci jen znamy reklamni vzor - odolnejsi
+            // vuci budoucim zmenam CDN.
+            if (src.isBlank() || src.contains("free_ads") || src.contains("/ads/")) return@mapNotNull null
+            src
+        }
+        // Paralelně v dávkách po 4 (vzor ComicHubFreeSource): sliceIfNeeded stahuje
+        // obrázek kvůli kontrole výšky; sekvenční průchod zdržoval otevření čtečky o sekundy.
+        val sliced = coroutineScope {
+            val acc = mutableListOf<Page>()
+            for (batch in rawUrls.withIndex().chunked(4)) {
+                batch.map { (pageIndex, url) ->
+                    async { sliceIfNeeded(chapter, pageIndex, url) }
+                }.awaitAll().forEach { acc += it }
             }
-            // Paralelně v dávkách po 4 (vzor ComicHubFreeSource): sliceIfNeeded stahuje
-            // obrázek kvůli kontrole výšky; sekvenční průchod zdržoval otevření čtečky o sekundy.
-            val sliced = coroutineScope {
-                val acc = mutableListOf<Page>()
-                for (batch in rawUrls.withIndex().chunked(4)) {
-                    batch.map { (pageIndex, url) ->
-                        async { sliceIfNeeded(chapter, pageIndex, url) }
-                    }.awaitAll().forEach { acc += it }
-                }
-                acc
-            }
-            sliced.mapIndexed { i, p -> p.copy(index = i) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            acc
+        }
+        sliced.mapIndexed { i, p -> p.copy(index = i) }
     }
 
     /**

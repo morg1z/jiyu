@@ -168,19 +168,17 @@ class DynastySource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val title = doc.selectFirst("h2.tag-title b")?.text()?.trim() ?: manga.title
-            val cover = doc.selectFirst(".thumbnail img, .cover img")?.let {
-                val src = it.lazySrc().orEmpty()
-                if (src.startsWith("//")) "https:$src"
-                else if (src.startsWith("/")) "$base$src"
-                else src
-            } ?: manga.coverUrl
-            val desc = doc.selectFirst(".description")?.text()?.trim()
-            val genres = doc.select(".tags a[href*='/tags/']").map { it.text().trim() }.filter { it.isNotBlank() }
-            manga.copy(title = title, coverUrl = cover, description = desc, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val title = doc.selectFirst("h2.tag-title b")?.text()?.trim() ?: manga.title
+        val cover = doc.selectFirst(".thumbnail img, .cover img")?.let {
+            val src = it.lazySrc().orEmpty()
+            if (src.startsWith("//")) "https:$src"
+            else if (src.startsWith("/")) "$base$src"
+            else src
+        } ?: manga.coverUrl
+        val desc = doc.selectFirst(".description")?.text()?.trim()
+        val genres = doc.select(".tags a[href*='/tags/']").map { it.text().trim() }.filter { it.isNotBlank() }
+        manga.copy(title = title, coverUrl = cover, description = desc, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -205,18 +203,16 @@ class DynastySource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            val match = Regex("""var\s+pages\s*=\s*(\[.*?]);""", RegexOption.DOT_MATCHES_ALL).find(html)
-            val json = match?.groupValues?.get(1) ?: return@withContext emptyList()
-            val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return@withContext emptyList()
-            (0 until arr.length()).mapNotNull { i ->
-                val obj = arr.getJSONObject(i)
-                val url = obj.optString("image").takeIf { it.isNotBlank() }
-                    ?.let { if (it.startsWith("//")) "https:$it" else if (it.startsWith("/")) "$base$it" else it }
-                    ?: return@mapNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(resolveSourceUrl(base, chapter.url))
+        val match = Regex("""var\s+pages\s*=\s*(\[.*?]);""", RegexOption.DOT_MATCHES_ALL).find(html)
+        val json = match?.groupValues?.get(1) ?: return@withContext emptyList()
+        val arr = runCatching { org.json.JSONArray(json) }.getOrNull() ?: return@withContext emptyList()
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.getJSONObject(i)
+            val url = obj.optString("image").takeIf { it.isNotBlank() }
+                ?.let { if (it.startsWith("//")) "https:$it" else if (it.startsWith("/")) "$base$it" else it }
+                ?: return@mapNotNull null
+            Page(i, url, url)
+        }
     }
 }

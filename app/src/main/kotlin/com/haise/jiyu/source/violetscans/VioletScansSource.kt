@@ -154,19 +154,17 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
         }?.selectFirst("i")?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(
-                title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("div.thumb img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl,
-                description = doc.selectFirst("div.entry-content.entry-content-single")?.text()?.trim()?.ifBlank { null },
-                genres = doc.select(".mgen a[rel=tag]").map { it.text().trim() }.filter { it.isNotBlank() },
-                author = statValue(doc, "Author"),
-                artist = statValue(doc, "Artist"),
-                status = statValue(doc, "Status")?.lowercase(),
-                contentType = normalizeContentType(statValue(doc, "Type"), default = "MANHWA"),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        manga.copy(
+            title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst("div.thumb img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl,
+            description = doc.selectFirst("div.entry-content.entry-content-single")?.text()?.trim()?.ifBlank { null },
+            genres = doc.select(".mgen a[rel=tag]").map { it.text().trim() }.filter { it.isNotBlank() },
+            author = statValue(doc, "Author"),
+            artist = statValue(doc, "Artist"),
+            status = statValue(doc, "Status")?.lowercase(),
+            contentType = normalizeContentType(statValue(doc, "Type"), default = "MANHWA"),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -195,16 +193,14 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
     private val readerJsonRegex = Regex("""ts_reader\.run\((\{.*?\})\);""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            val json = readerJsonRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
-            val sources = JSONObject(json).optJSONArray("sources") ?: return@withContext emptyList()
-            if (sources.length() == 0) return@withContext emptyList()
-            val images = sources.getJSONObject(0).optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapIndexedNotNull { i, _ ->
-                val url = images.optString(i)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(chapter.url)
+        val json = readerJsonRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
+        val sources = JSONObject(json).optJSONArray("sources") ?: return@withContext emptyList()
+        if (sources.length() == 0) return@withContext emptyList()
+        val images = sources.getJSONObject(0).optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapIndexedNotNull { i, _ ->
+            val url = images.optString(i)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

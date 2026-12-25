@@ -112,17 +112,15 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
             ?.nextElementSibling()?.text()?.trim()
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            val genresSpan = doc.select("span.line-text").firstOrNull { it.text().trim() == "Genres" }?.nextElementSibling()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("meta[name=twitter:description]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() },
-                status = lineContent(doc, "Status"),
-                genres = genresSpan?.select("a.item-tag")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: emptyList(),
-                contentType = "MANHWA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = get(manga.url)
+        val genresSpan = doc.select("span.line-text").firstOrNull { it.text().trim() == "Genres" }?.nextElementSibling()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("meta[name=twitter:description]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() },
+            status = lineContent(doc, "Status"),
+            genres = genresSpan?.select("a.item-tag")?.map { it.text().trim() }?.filter { it.isNotBlank() } ?: emptyList(),
+            contentType = "MANHWA",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -159,11 +157,9 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            get(chapter.url).select("div.chapter-content div.item-photo img").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        get(chapter.url).select("div.chapter-content div.item-photo img").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

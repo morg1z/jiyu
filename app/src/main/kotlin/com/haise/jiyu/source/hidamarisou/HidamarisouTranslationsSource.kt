@@ -235,11 +235,9 @@ class HidamarisouTranslationsSource @Inject constructor(private val client: OkHt
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val json = org.json.JSONObject(get("${chapter.url}?_fields=content"))
-            val html = json.optJSONObject("content")?.optString("rendered").orEmpty()
-            val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val json = org.json.JSONObject(get("${chapter.url}?_fields=content"))
+        val html = json.optJSONObject("content")?.optString("rendered").orEmpty()
+        val text = Jsoup.parse(html).body().let { c -> c.novelText().ifBlank { c.text().trim() } }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

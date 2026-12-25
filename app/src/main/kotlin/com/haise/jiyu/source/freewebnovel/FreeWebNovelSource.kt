@@ -135,13 +135,11 @@ open class FreeWebNovelEngine(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                description = doc.selectFirst("meta[property=og:description]")?.attr("content"),
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            description = doc.selectFirst("meta[property=og:description]")?.attr("content"),
+            contentType = "NOVEL",
+        )
     }
 
     // Stránka titulu nese jen první blok kapitol (40 nebo 50), počet bloků je v data-total-page.
@@ -164,12 +162,10 @@ open class FreeWebNovelEngine(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            val content = doc.selectFirst(contentSelector) ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .adsbygoogle").remove()
-            val text = content.novelText().ifBlank { content.text().trim() }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        val content = doc.selectFirst(contentSelector) ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .adsbygoogle").remove()
+        val text = content.novelText().ifBlank { content.text().trim() }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

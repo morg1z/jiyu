@@ -124,21 +124,19 @@ class WebtooniSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun getMangaDetails(manga: SManga): SManga =
         withContext(Dispatchers.IO) {
-            try {
-                val doc = parseDocument(manga.url)
-                val description = doc.selectFirst("div.des_area p")?.text()?.trim()?.ifBlank { null } ?: manga.description
-                val author = doc.selectFirst("p.authorInfo")?.text()?.trim()?.ifBlank { null } ?: manga.author
-                val genres = doc.select("#keywordArea a, #genresArea a")
-                    .map { it.text().trim().removePrefix("#").trim() }
-                    .filter { it.isNotBlank() }
-                    .distinct()
+            val doc = parseDocument(manga.url)
+            val description = doc.selectFirst("div.des_area p")?.text()?.trim()?.ifBlank { null } ?: manga.description
+            val author = doc.selectFirst("p.authorInfo")?.text()?.trim()?.ifBlank { null } ?: manga.author
+            val genres = doc.select("#keywordArea a, #genresArea a")
+                .map { it.text().trim().removePrefix("#").trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
 
-                manga.copy(
-                    description = description,
-                    author = author,
-                    genres = genres.ifEmpty { manga.genres },
-                )
-            } catch (e: Exception) { e.rethrowIfControl(); manga }
+            manga.copy(
+                description = description,
+                author = author,
+                genres = genres.ifEmpty { manga.genres },
+            )
         }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> =
@@ -170,12 +168,10 @@ class WebtooniSource @Inject constructor(private val client: OkHttpClient) : Man
 
     override suspend fun getPageList(chapter: SChapter): List<Page> =
         withContext(Dispatchers.IO) {
-            try {
-                val doc = parseDocument(chapter.url)
-                doc.select("#comicContent div.imgSubWrapper img").mapIndexedNotNull { i, img ->
-                    val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
-                    Page(index = i, url = src, imageUrl = src)
-                }
-            } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            val doc = parseDocument(chapter.url)
+            doc.select("#comicContent div.imgSubWrapper img").mapIndexedNotNull { i, img ->
+                val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
+                Page(index = i, url = src, imageUrl = src)
+            }
         }
 }

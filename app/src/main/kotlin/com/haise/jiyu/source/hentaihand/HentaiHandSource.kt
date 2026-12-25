@@ -117,21 +117,19 @@ class HentaiHandSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val json = fetchJson("$base/api/comics/${manga.url}/images")
-            val comic = json.optJSONObject("comic") ?: return@withContext manga
-            val title = comic.optString("title").ifBlank { null } ?: manga.title
-            val description = comic.optString("description").ifBlank { null } ?: manga.description
-            val genres = if (manga.genres.isNotEmpty()) manga.genres else {
-                comic.optJSONArray("tags")?.let { tags ->
-                    (0 until tags.length()).mapNotNull { i ->
-                        tags.optJSONObject(i)?.optString("slug")?.trim()?.ifBlank { null }
-                            ?.split("-")?.joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
-                    }
-                } ?: emptyList()
-            }
-            manga.copy(title = title, description = description, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val json = fetchJson("$base/api/comics/${manga.url}/images")
+        val comic = json.optJSONObject("comic") ?: return@withContext manga
+        val title = comic.optString("title").ifBlank { null } ?: manga.title
+        val description = comic.optString("description").ifBlank { null } ?: manga.description
+        val genres = if (manga.genres.isNotEmpty()) manga.genres else {
+            comic.optJSONArray("tags")?.let { tags ->
+                (0 until tags.length()).mapNotNull { i ->
+                    tags.optJSONObject(i)?.optString("slug")?.trim()?.ifBlank { null }
+                        ?.split("-")?.joinToString(" ") { w -> w.replaceFirstChar { c -> c.uppercase() } }
+                }
+            } ?: emptyList()
+        }
+        manga.copy(title = title, description = description, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -148,13 +146,11 @@ class HentaiHandSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val json = fetchJson("$base/api/comics/${chapter.url}/images")
-            val images = json.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapNotNull { i ->
-                val url = images.optJSONObject(i)?.optString("source_url")?.ifBlank { null } ?: return@mapNotNull null
-                Page(index = i, url = url, imageUrl = url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val json = fetchJson("$base/api/comics/${chapter.url}/images")
+        val images = json.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapNotNull { i ->
+            val url = images.optJSONObject(i)?.optString("source_url")?.ifBlank { null } ?: return@mapNotNull null
+            Page(index = i, url = url, imageUrl = url)
+        }
     }
 }

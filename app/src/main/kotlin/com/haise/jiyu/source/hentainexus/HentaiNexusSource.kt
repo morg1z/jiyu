@@ -170,44 +170,42 @@ class HentaiNexusSource @Inject constructor(
     private fun stripCount(text: String) = text.replace(Regex("""\s*\([\d,]+\)\s*$"""), "").trim()
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
-            val title = doc.selectFirst("h1.title")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
-            val cover = doc.selectFirst("figure.image img")?.attr("src")?.takeIf { it.isNotBlank() } ?: manga.coverUrl
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
+        val title = doc.selectFirst("h1.title")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
+        val cover = doc.selectFirst("figure.image img")?.attr("src")?.takeIf { it.isNotBlank() } ?: manga.coverUrl
 
-            val rows = doc.select("table.view-page-details tr").associate { tr ->
-                val label = tr.selectFirst("td.viewcolumn")?.text()?.trim().orEmpty()
-                val valueTd = tr.select("td").getOrNull(1)
-                val links = valueTd?.select("a")?.map { stripCount(it.text()) }?.filter { it.isNotBlank() }.orEmpty()
-                val values = links.ifEmpty {
-                    listOfNotNull(valueTd?.text()?.trim()?.takeIf { it.isNotBlank() })
-                }
-                label to values
+        val rows = doc.select("table.view-page-details tr").associate { tr ->
+            val label = tr.selectFirst("td.viewcolumn")?.text()?.trim().orEmpty()
+            val valueTd = tr.select("td").getOrNull(1)
+            val links = valueTd?.select("a")?.map { stripCount(it.text()) }?.filter { it.isNotBlank() }.orEmpty()
+            val values = links.ifEmpty {
+                listOfNotNull(valueTd?.text()?.trim()?.takeIf { it.isNotBlank() })
             }
+            label to values
+        }
 
-            val artist = rows["Artist"]?.firstOrNull() ?: rows["Circle"]?.firstOrNull()
-            val genres = rows["Tags"].orEmpty().take(20)
-            val parody = rows["Parody"].orEmpty()
-            val publisher = rows["Publisher"]?.firstOrNull()
-            val magazine = rows["Magazine"]?.firstOrNull()
-            val pages = rows["Pages"]?.firstOrNull()
+        val artist = rows["Artist"]?.firstOrNull() ?: rows["Circle"]?.firstOrNull()
+        val genres = rows["Tags"].orEmpty().take(20)
+        val parody = rows["Parody"].orEmpty()
+        val publisher = rows["Publisher"]?.firstOrNull()
+        val magazine = rows["Magazine"]?.firstOrNull()
+        val pages = rows["Pages"]?.firstOrNull()
 
-            val desc = buildString {
-                if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
-                if (!magazine.isNullOrBlank()) append("Magazine: $magazine\n")
-                if (!publisher.isNullOrBlank()) append("Publisher: $publisher\n")
-                if (!pages.isNullOrBlank()) append("Pages: $pages")
-            }.trim()
+        val desc = buildString {
+            if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
+            if (!magazine.isNullOrBlank()) append("Magazine: $magazine\n")
+            if (!publisher.isNullOrBlank()) append("Publisher: $publisher\n")
+            if (!pages.isNullOrBlank()) append("Pages: $pages")
+        }.trim()
 
-            manga.copy(
-                title = title,
-                coverUrl = cover,
-                description = desc.takeIf { it.isNotBlank() },
-                author = artist,
-                artist = artist,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = title,
+            coverUrl = cover,
+            description = desc.takeIf { it.isNotBlank() },
+            author = artist,
+            artist = artist,
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -225,19 +223,17 @@ class HentaiNexusSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            val token = Regex("""initReader\("([^"]*)"""").find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
-            val arr = decodeReaderPayload(token)
-            (0 until arr.length()).mapNotNull { i ->
-                val obj = arr.optJSONObject(i) ?: return@mapNotNull null
-                val url = obj.optString("image_fallback").ifBlank { null }
-                    ?: obj.optString("image").ifBlank { null }
-                    ?: obj.optString("image_webp").ifBlank { null }
-                    ?: obj.optString("image_avif").ifBlank { null }
-                    ?: return@mapNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(resolveSourceUrl(base, chapter.url))
+        val token = Regex("""initReader\("([^"]*)"""").find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
+        val arr = decodeReaderPayload(token)
+        (0 until arr.length()).mapNotNull { i ->
+            val obj = arr.optJSONObject(i) ?: return@mapNotNull null
+            val url = obj.optString("image_fallback").ifBlank { null }
+                ?: obj.optString("image").ifBlank { null }
+                ?: obj.optString("image_webp").ifBlank { null }
+                ?: obj.optString("image_avif").ifBlank { null }
+                ?: return@mapNotNull null
+            Page(i, url, url)
+        }
     }
 }

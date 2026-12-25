@@ -137,25 +137,23 @@ class EzmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     private fun slugFromMangaUrl(mangaUrl: String): String = mangaUrl.removePrefix("/series/")
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            val o = JSONObject(get("$api/v1/series/$slug"))
-            val genres = o.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
-            } ?: manga.genres
-            val descriptionHtml = o.optString("description")
-            manga.copy(
-                title = o.optString("title").ifBlank { manga.title },
-                coverUrl = o.optString("cover").ifBlank { null } ?: manga.coverUrl,
-                description = if (descriptionHtml.isBlank()) null else Jsoup.parse(descriptionHtml).text().trim().ifBlank { null },
-                status = o.optString("status").ifBlank { null }?.lowercase() ?: manga.status,
-                author = o.optString("author").ifBlank { null },
-                artist = o.optString("artist").ifBlank { null },
-                genres = genres,
-                contentType = normalizeContentType(o.optString("type").ifBlank { null } ?: manga.contentType, default = "MANHWA"),
-                alternateTitles = o.optString("alternativeTitles").ifBlank { null }?.let { listOf(it) } ?: manga.alternateTitles,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val slug = slugFromMangaUrl(manga.url)
+        val o = JSONObject(get("$api/v1/series/$slug"))
+        val genres = o.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i -> arr.optJSONObject(i)?.optString("name")?.trim()?.ifBlank { null } }
+        } ?: manga.genres
+        val descriptionHtml = o.optString("description")
+        manga.copy(
+            title = o.optString("title").ifBlank { manga.title },
+            coverUrl = o.optString("cover").ifBlank { null } ?: manga.coverUrl,
+            description = if (descriptionHtml.isBlank()) null else Jsoup.parse(descriptionHtml).text().trim().ifBlank { null },
+            status = o.optString("status").ifBlank { null }?.lowercase() ?: manga.status,
+            author = o.optString("author").ifBlank { null },
+            artist = o.optString("artist").ifBlank { null },
+            genres = genres,
+            contentType = normalizeContentType(o.optString("type").ifBlank { null } ?: manga.contentType, default = "MANHWA"),
+            alternateTitles = o.optString("alternativeTitles").ifBlank { null }?.let { listOf(it) } ?: manga.alternateTitles,
+        )
     }
 
     private fun parseIsoDate(iso: String): Long = try {
@@ -192,14 +190,12 @@ class EzmangaSource @Inject constructor(private val client: OkHttpClient) : Mang
     private val chapterPathRegex = Regex("""^/series/([a-zA-Z0-9-]+)/([a-zA-Z0-9-]+)$""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val (slug, chapterSlug) = chapterPathRegex.find(chapter.url)?.destructured ?: return@withContext emptyList()
-            val o = JSONObject(get("$api/v1/series/$slug/chapters/$chapterSlug"))
-            val images = o.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapIndexedNotNull { i, _ ->
-                val url = images.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val (slug, chapterSlug) = chapterPathRegex.find(chapter.url)?.destructured ?: return@withContext emptyList()
+        val o = JSONObject(get("$api/v1/series/$slug/chapters/$chapterSlug"))
+        val images = o.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapIndexedNotNull { i, _ ->
+            val url = images.optJSONObject(i)?.optString("url")?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

@@ -177,22 +177,20 @@ class ValirScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            val book = extractLdJsonBlocks(html)
-                .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
-                .firstOrNull { it.optString("@type") == "Book" } ?: return@withContext manga
-            val authorName = book.optJSONObject("author")?.optString("name")?.takeUnless { it.isBlank() || it == "N/A" }
-            val genres = book.optJSONArray("genre")
-                ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
-                ?.ifEmpty { null } ?: manga.genres
-            manga.copy(
-                title = book.optString("name").ifBlank { manga.title },
-                description = book.optString("description").ifBlank { null },
-                author = authorName,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val html = get(manga.url)
+        val book = extractLdJsonBlocks(html)
+            .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+            .firstOrNull { it.optString("@type") == "Book" } ?: return@withContext manga
+        val authorName = book.optJSONObject("author")?.optString("name")?.takeUnless { it.isBlank() || it == "N/A" }
+        val genres = book.optJSONArray("genre")
+            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            ?.ifEmpty { null } ?: manga.genres
+        manga.copy(
+            title = book.optString("name").ifBlank { manga.title },
+            description = book.optString("description").ifBlank { null },
+            author = authorName,
+            genres = genres,
+        )
     }
 
     // Pole kapitol v RSC payloadu ma pevne poradi klicu (id, number, title, coverImage,
@@ -240,14 +238,12 @@ class ValirScansSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            val images = chapterImageRegex.findAll(html).map { it.value }.distinct().toList()
-            if (images.isNotEmpty()) {
-                return@withContext images.mapIndexed { i, url -> Page(i, url, url) }
-            }
-            val text = extractNovelText(html) ?: return@withContext emptyList()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(chapter.url)
+        val images = chapterImageRegex.findAll(html).map { it.value }.distinct().toList()
+        if (images.isNotEmpty()) {
+            return@withContext images.mapIndexed { i, url -> Page(i, url, url) }
+        }
+        val text = extractNovelText(html) ?: return@withContext emptyList()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

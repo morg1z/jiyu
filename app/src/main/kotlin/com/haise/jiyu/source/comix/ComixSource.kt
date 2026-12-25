@@ -294,49 +294,47 @@ class ComixSource @Inject constructor(
     // ---------- detail ----------
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get("$BASE/title/${hidOf(manga)}")
-            val detail = extractInitialDataDetail(Jsoup.parse(html, BASE)) ?: return@withContext manga
-            val poster = detail.optJSONObject("poster")
-            val cover = poster?.optString("large")?.takeIf { it.isNotBlank() }
-                ?: poster?.optString("medium")?.takeIf { it.isNotBlank() }
-                ?: manga.coverUrl
-            val synopsis = detail.optString("synopsis").takeIf { it.isNotBlank() }
-                ?.let { if ('<' in it) Jsoup.parse(it).text() else it }
-            val alternateTitles = detail.optJSONArray("altTitles")?.let { arr ->
-                (0 until arr.length()).mapNotNull { i ->
-                    arr.optJSONObject(i)?.optString("title")?.takeIf { it.isNotBlank() }
-                        ?: arr.optString(i).takeIf { it.isNotBlank() }
-                }
-            }?.filter { it != manga.title } ?: emptyList()
+        val html = get("$BASE/title/${hidOf(manga)}")
+        val detail = extractInitialDataDetail(Jsoup.parse(html, BASE)) ?: return@withContext manga
+        val poster = detail.optJSONObject("poster")
+        val cover = poster?.optString("large")?.takeIf { it.isNotBlank() }
+            ?: poster?.optString("medium")?.takeIf { it.isNotBlank() }
+            ?: manga.coverUrl
+        val synopsis = detail.optString("synopsis").takeIf { it.isNotBlank() }
+            ?.let { if ('<' in it) Jsoup.parse(it).text() else it }
+        val alternateTitles = detail.optJSONArray("altTitles")?.let { arr ->
+            (0 until arr.length()).mapNotNull { i ->
+                arr.optJSONObject(i)?.optString("title")?.takeIf { it.isNotBlank() }
+                    ?: arr.optString(i).takeIf { it.isNotBlank() }
+            }
+        }?.filter { it != manga.title } ?: emptyList()
 
-            manga.copy(
-                title = detail.optString("title").takeIf { it.isNotBlank() } ?: manga.title,
-                coverUrl = cover,
-                description = synopsis ?: manga.description,
-                status = mapStatus(detail.optString("status")) ?: manga.status,
-                author = namedList(detail, "authors", "author").joinToString(", ").ifBlank { null }
-                    ?: manga.author,
-                artist = namedList(detail, "artists", "artist").joinToString(", ").ifBlank { null }
-                    ?: manga.artist,
-                genres = namedList(detail, "genres", "genre").ifEmpty { manga.genres },
-                demographic = namedList(detail, "demographics", "demographic").firstOrNull()
-                    ?: manga.demographic,
-                year = detail.optInt("year", 0).takeIf { it > 0 } ?: manga.year,
-                rating = detail.optDouble("ratedAvg", Double.NaN).takeUnless { it.isNaN() }
-                    ?: detail.optDouble("rated_avg", Double.NaN).takeUnless { it.isNaN() }
-                    ?: manga.rating,
-                followCount = detail.optInt("followsTotal", 0).takeIf { it > 0 } ?: manga.followCount,
-                rank = detail.optInt("rank", 0).takeIf { it > 0 } ?: manga.rank,
-                alternateTitles = alternateTitles.ifEmpty { manga.alternateTitles },
-                lastChapter = detail.optDouble("latestChapter", Double.NaN)
-                    .takeUnless { it.isNaN() }?.toFloat() ?: manga.lastChapter,
-                contentType = when (detail.optString("type")) {
-                    "manhwa" -> "MANHWA"; "manhua" -> "MANHUA"; "novel" -> "NOVEL"
-                    else -> manga.contentType
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = detail.optString("title").takeIf { it.isNotBlank() } ?: manga.title,
+            coverUrl = cover,
+            description = synopsis ?: manga.description,
+            status = mapStatus(detail.optString("status")) ?: manga.status,
+            author = namedList(detail, "authors", "author").joinToString(", ").ifBlank { null }
+                ?: manga.author,
+            artist = namedList(detail, "artists", "artist").joinToString(", ").ifBlank { null }
+                ?: manga.artist,
+            genres = namedList(detail, "genres", "genre").ifEmpty { manga.genres },
+            demographic = namedList(detail, "demographics", "demographic").firstOrNull()
+                ?: manga.demographic,
+            year = detail.optInt("year", 0).takeIf { it > 0 } ?: manga.year,
+            rating = detail.optDouble("ratedAvg", Double.NaN).takeUnless { it.isNaN() }
+                ?: detail.optDouble("rated_avg", Double.NaN).takeUnless { it.isNaN() }
+                ?: manga.rating,
+            followCount = detail.optInt("followsTotal", 0).takeIf { it > 0 } ?: manga.followCount,
+            rank = detail.optInt("rank", 0).takeIf { it > 0 } ?: manga.rank,
+            alternateTitles = alternateTitles.ifEmpty { manga.alternateTitles },
+            lastChapter = detail.optDouble("latestChapter", Double.NaN)
+                .takeUnless { it.isNaN() }?.toFloat() ?: manga.lastChapter,
+            contentType = when (detail.optString("type")) {
+                "manhwa" -> "MANHWA"; "manhua" -> "MANHUA"; "novel" -> "NOVEL"
+                else -> manga.contentType
+            },
+        )
     }
 
     // ---------- chapters ----------
@@ -481,37 +479,30 @@ class ComixSource @Inject constructor(
     // ---------- pages ----------
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterId = chapter.url.substringAfterLast("/").substringBefore("-chapter-")
-            // 1. Nativni podepsany dotaz.
-            if (chapterId.isNotBlank()) {
-                getSigned("chapters/$chapterId", emptyMap())?.let { root ->
-                    parsePages(root)?.let { return@withContext it }
-                }
+        val chapterId = chapter.url.substringAfterLast("/").substringBefore("-chapter-")
+        // 1. Nativni podepsany dotaz.
+        if (chapterId.isNotBlank()) {
+            getSigned("chapters/$chapterId", emptyMap())?.let { root ->
+                parsePages(root)?.let { return@withContext it }
             }
-            // 2. SSR initial-data reader stranky.
-            val html = runCatching { get(chapter.url) }.getOrNull() ?: return@withContext emptyList()
-            extractInitialDataPages(Jsoup.parse(html, chapter.url))
-                ?.let { parsePages(it) }
-                ?.let { return@withContext it }
-            // 3. WebView capture.
-            val capture = runCatching {
-                runner.capture(
-                    chapter.url,
-                    html,
-                    ComixScripts.PAGES_CAPTURE,
-                    // reader mountuje stranky az po onload obrazku - blokovane by
-                    // pipeline zasekly; skutecne bajty nahradi 1x1 pixel interceptor
-                    blockNetworkImages = false,
-                    tallViewport = true,
-                )
-            }.getOrElse { e ->
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                return@withContext emptyList()
-            }
-            adoptMaterial(capture.material)
-            parsePages(JSONObject(capture.payload)) ?: emptyList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        // 2. SSR initial-data reader stranky.
+        val html = get(chapter.url)
+        extractInitialDataPages(Jsoup.parse(html, chapter.url))
+            ?.let { parsePages(it) }
+            ?.let { return@withContext it }
+        // 3. WebView capture.
+        val capture = runner.capture(
+            chapter.url,
+            html,
+            ComixScripts.PAGES_CAPTURE,
+            // reader mountuje stranky az po onload obrazku - blokovane by
+            // pipeline zasekly; skutecne bajty nahradi 1x1 pixel interceptor
+            blockNetworkImages = false,
+            tallViewport = true,
+        )
+        adoptMaterial(capture.material)
+        parsePages(JSONObject(capture.payload)) ?: emptyList()
     }
 
     /**

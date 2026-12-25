@@ -183,46 +183,44 @@ class NaverWebtoonSource @Inject constructor(private val client: OkHttpClient) :
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         val titleId = titleIdFrom(manga.url) ?: return@withContext manga
-        try {
-            val json = JSONObject(get("$base/api/article/list/info?titleId=$titleId"))
-            val artists = json.optJSONArray("communityArtists")
-            var writer: String? = null
-            var painter: String? = null
-            if (artists != null) {
-                for (i in 0 until artists.length()) {
-                    val a = artists.optJSONObject(i) ?: continue
-                    val types = a.optJSONArray("artistTypeList")
-                    val typesStr = (0 until (types?.length() ?: 0)).joinToString(",") { types.optString(it) }
-                    val nm = a.optString("name").ifBlank { null } ?: continue
-                    if ("ARTIST_WRITER" in typesStr && writer == null) writer = nm
-                    if ("ARTIST_PAINTER" in typesStr && painter == null) painter = nm
+        val json = JSONObject(get("$base/api/article/list/info?titleId=$titleId"))
+        val artists = json.optJSONArray("communityArtists")
+        var writer: String? = null
+        var painter: String? = null
+        if (artists != null) {
+            for (i in 0 until artists.length()) {
+                val a = artists.optJSONObject(i) ?: continue
+                val types = a.optJSONArray("artistTypeList")
+                val typesStr = (0 until (types?.length() ?: 0)).joinToString(",") { types?.optString(it).orEmpty() }
+                val nm = a.optString("name").ifBlank { null } ?: continue
+                if ("ARTIST_WRITER" in typesStr && writer == null) writer = nm
+                if ("ARTIST_PAINTER" in typesStr && painter == null) painter = nm
+            }
+        }
+        val genres = mutableListOf<String>()
+        val tags = json.optJSONArray("curationTagList")
+        if (tags != null) {
+            for (i in 0 until tags.length()) {
+                val tag = tags.optJSONObject(i) ?: continue
+                val urlPath = tag.optString("urlPath")
+                if ("genre=" in urlPath) {
+                    tag.optString("tagName").ifBlank { null }?.let { genres.add(it) }
                 }
             }
-            val genres = mutableListOf<String>()
-            val tags = json.optJSONArray("curationTagList")
-            if (tags != null) {
-                for (i in 0 until tags.length()) {
-                    val tag = tags.optJSONObject(i) ?: continue
-                    val urlPath = tag.optString("urlPath")
-                    if ("genre=" in urlPath) {
-                        tag.optString("tagName").ifBlank { null }?.let { genres.add(it) }
-                    }
-                }
-            }
-            manga.copy(
-                description = json.optString("synopsis").ifBlank { null } ?: manga.description,
-                author = writer ?: manga.author,
-                artist = painter,
-                genres = genres.ifEmpty { manga.genres },
-                status = when {
-                    json.optBoolean("finished") -> "Complete"
-                    json.optBoolean("rest") -> "Hiatus"
-                    else -> "Ongoing"
-                },
-                contentType = "MANHWA",
-                countryOfOrigin = "kr",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        }
+        manga.copy(
+            description = json.optString("synopsis").ifBlank { null } ?: manga.description,
+            author = writer ?: manga.author,
+            artist = painter,
+            genres = genres.ifEmpty { manga.genres },
+            status = when {
+                json.optBoolean("finished") -> "Complete"
+                json.optBoolean("rest") -> "Hiatus"
+                else -> "Ongoing"
+            },
+            contentType = "MANHWA",
+            countryOfOrigin = "kr",
+        )
     }
 
     // ---- Kapitoly ---------------------------------------------------------------------------
@@ -273,13 +271,11 @@ class NaverWebtoonSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img[id^=content_image_]").mapIndexedNotNull { i, img ->
-                val src = img.attr("src").takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
-                Page(i, src, src)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img[id^=content_image_]").mapIndexedNotNull { i, img ->
+            val src = img.attr("src").takeIf { it.startsWith("http") } ?: return@mapIndexedNotNull null
+            Page(i, src, src)
+        }
     }
 
     // Zanry jsou extrahovane z curationTagList realnych titulu napric katalogem

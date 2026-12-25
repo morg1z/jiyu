@@ -108,13 +108,11 @@ class DoujivaSource @Inject constructor(
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val artist = doc.selectFirst("a[href^=/artist/] span")?.text()?.trim()?.ifBlank { null }
-            val genres = doc.select("a[href^=/tag/]").mapNotNull { it.text().trim().ifBlank { null } }
-            manga.copy(title = title, artist = artist, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val artist = doc.selectFirst("a[href^=/artist/] span")?.text()?.trim()?.ifBlank { null }
+        val genres = doc.select("a[href^=/tag/]").mapNotNull { it.text().trim().ifBlank { null } }
+        manga.copy(title = title, artist = artist, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -140,16 +138,14 @@ class DoujivaSource @Inject constructor(
     private val numberOfPagesRegex = Regex("""\\?"numberOfPages\\?":(\d+)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = fetchHtml(chapter.url)
-            val dir = thumbRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
-            val count = numberOfPagesRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
-                ?: thumbRegex.findAll(html).mapNotNull { it.groupValues[2].toIntOrNull() }.maxOrNull()
-                ?: return@withContext emptyList()
-            (1..count).map { n ->
-                val full = "$dir/%03d.webp".format(n)
-                Page(index = n - 1, url = full, imageUrl = full)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = fetchHtml(chapter.url)
+        val dir = thumbRegex.find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
+        val count = numberOfPagesRegex.find(html)?.groupValues?.get(1)?.toIntOrNull()
+            ?: thumbRegex.findAll(html).mapNotNull { it.groupValues[2].toIntOrNull() }.maxOrNull()
+            ?: return@withContext emptyList()
+        (1..count).map { n ->
+            val full = "$dir/%03d.webp".format(n)
+            Page(index = n - 1, url = full, imageUrl = full)
+        }
     }
 }

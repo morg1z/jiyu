@@ -98,24 +98,22 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusText = doc.selectFirst(".d-cell-small.value.status")?.text()?.trim()
-            manga.copy(
-                title = doc.selectFirst("h1.heading")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst(".cover img, .thumb img")?.let {
-                    it.lazySrc().orEmpty()
-                } ?: manga.coverUrl,
-                description = doc.selectFirst(".summary p")?.text()?.trim(),
-                genres = doc.select(".genres a").map { it.text() },
-                author = doc.selectFirst(".authors a")?.text()?.trim(),
-                status = when {
-                    statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
-                    statusText.equals("Completed", ignoreCase = true) -> "Completed"
-                    else -> statusText
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusText = doc.selectFirst(".d-cell-small.value.status")?.text()?.trim()
+        manga.copy(
+            title = doc.selectFirst("h1.heading")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst(".cover img, .thumb img")?.let {
+                it.lazySrc().orEmpty()
+            } ?: manga.coverUrl,
+            description = doc.selectFirst(".summary p")?.text()?.trim(),
+            genres = doc.select(".genres a").map { it.text() },
+            author = doc.selectFirst(".authors a")?.text()?.trim(),
+            status = when {
+                statusText.equals("Ongoing", ignoreCase = true) -> "Ongoing"
+                statusText.equals("Completed", ignoreCase = true) -> "Completed"
+                else -> statusText
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -139,15 +137,13 @@ class MangaKatanaSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            val match = Regex("""var thzq\s*=\s*\[(.*?)\];""", RegexOption.DOT_MATCHES_ALL).find(html)
-                ?: return@withContext emptyList()
-            match.groupValues[1]
-                .split(",")
-                .map { it.trim().trim('\'') }
-                .filter { it.isNotBlank() }
-                .mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(resolveSourceUrl(base, chapter.url))
+        val match = Regex("""var thzq\s*=\s*\[(.*?)\];""", RegexOption.DOT_MATCHES_ALL).find(html)
+            ?: return@withContext emptyList()
+        match.groupValues[1]
+            .split(",")
+            .map { it.trim().trim('\'') }
+            .filter { it.isNotBlank() }
+            .mapIndexed { i, url -> Page(i, url, url) }
     }
 }

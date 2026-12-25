@@ -126,23 +126,21 @@ class AstraToonsSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val url = normalizeMangaUrl(manga.url)
-            val doc = Jsoup.parse(get(url), url)
-            val genres = doc.select("a[href*='genero=']")
-                .map { it.text().trim() }
-                .filter { it.isNotBlank() && it.length < 40 }
-                .distinct()
-            val description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.ifBlank { null }
-                ?: doc.selectFirst("p.whitespace-pre-line, div.sinopse p")?.text()?.trim()?.ifBlank { null }
-            val cover = doc.selectFirst("img[alt^='Capa de']")?.lazySrc()?.let { absoluteMediaUrl(base, it) }
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
-                coverUrl = manga.coverUrl ?: cover,
-                description = description ?: manga.description,
-                genres = genres.ifEmpty { manga.genres },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = normalizeMangaUrl(manga.url)
+        val doc = Jsoup.parse(get(url), url)
+        val genres = doc.select("a[href*='genero=']")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() && it.length < 40 }
+            .distinct()
+        val description = doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.ifBlank { null }
+            ?: doc.selectFirst("p.whitespace-pre-line, div.sinopse p")?.text()?.trim()?.ifBlank { null }
+        val cover = doc.selectFirst("img[alt^='Capa de']")?.lazySrc()?.let { absoluteMediaUrl(base, it) }
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
+            coverUrl = manga.coverUrl ?: cover,
+            description = description ?: manga.description,
+            genres = genres.ifEmpty { manga.genres },
+        )
     }
 
     private val chapterNumRegex = Regex("""/capitulo/([\d.]+)""")

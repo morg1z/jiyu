@@ -147,17 +147,15 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                description = doc.selectFirst("meta[itemprop=description]")?.attr("content"),
-                genres = doc.selectFirst("meta[itemprop=genre]")?.attr("content")
-                    ?.takeIf { it.isNotBlank() && it != "unknown" }
-                    ?.let { listOf(it) } ?: emptyList(),
-                status = "Complete",
-                contentType = "COMIC",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            description = doc.selectFirst("meta[itemprop=description]")?.attr("content"),
+            genres = doc.selectFirst("meta[itemprop=genre]")?.attr("content")
+                ?.takeIf { it.isNotBlank() && it != "unknown" }
+                ?.let { listOf(it) } ?: emptyList(),
+            status = "Complete",
+            contentType = "COMIC",
+        )
     }
 
     // Genre archiv (viz parseGenreListing) vraci cele serialy (`?cid=`), ne jednotliva
@@ -205,13 +203,11 @@ class ComicBookPlusSource @Inject constructor(private val client: OkHttpClient) 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            val pageCount = doc.selectFirst("span[itemprop=numberOfPages]")?.text()?.trim()?.toIntOrNull()
-                ?: return@withContext emptyList()
-            val thumbUrl = doc.selectFirst("meta[itemprop=thumbnailUrl]")?.attr("content") ?: return@withContext emptyList()
-            val dir = thumbUrl.substringBeforeLast('/')
-            (0 until pageCount).map { i -> Page(i, "$dir/$i.jpg") }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        val pageCount = doc.selectFirst("span[itemprop=numberOfPages]")?.text()?.trim()?.toIntOrNull()
+            ?: return@withContext emptyList()
+        val thumbUrl = doc.selectFirst("meta[itemprop=thumbnailUrl]")?.attr("content") ?: return@withContext emptyList()
+        val dir = thumbUrl.substringBeforeLast('/')
+        (0 until pageCount).map { i -> Page(i, "$dir/$i.jpg") }
     }
 }

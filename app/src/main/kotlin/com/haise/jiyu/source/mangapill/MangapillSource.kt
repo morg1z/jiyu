@@ -113,20 +113,18 @@ class MangapillSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusText = doc.selectFirst("label:contains(Status)")?.nextElementSibling()?.text()?.trim()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("p.text-sm")?.text()?.trim(),
-                genres = doc.select("a[href^=/search?genre=]").map { it.text() },
-                status = when {
-                    statusText?.contains("publish", ignoreCase = true) == true -> "Ongoing"
-                    statusText?.contains("finish", ignoreCase = true) == true -> "Completed"
-                    else -> statusText
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusText = doc.selectFirst("label:contains(Status)")?.nextElementSibling()?.text()?.trim()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("p.text-sm")?.text()?.trim(),
+            genres = doc.select("a[href^=/search?genre=]").map { it.text() },
+            status = when {
+                statusText?.contains("publish", ignoreCase = true) == true -> "Ongoing"
+                statusText?.contains("finish", ignoreCase = true) == true -> "Completed"
+                else -> statusText
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -143,12 +141,10 @@ class MangapillSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.js-page[data-src]").mapIndexedNotNull { i, img ->
-                val url = img.attr("data-src").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.js-page[data-src]").mapIndexedNotNull { i, img ->
+            val url = img.attr("data-src").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

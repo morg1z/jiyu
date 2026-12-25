@@ -104,13 +104,11 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            manga.copy(
-                author = doc.selectFirst("a[href^=/author/] h2[itemprop=name]")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                genres = doc.select("a.tag-item[href^=/genre/]").map { it.text().trim() }.filter { it.isNotBlank() },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        manga.copy(
+            author = doc.selectFirst("a[href^=/author/] h2[itemprop=name]")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            genres = doc.select("a.tag-item[href^=/genre/]").map { it.text().trim() }.filter { it.isNotBlank() },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -124,12 +122,10 @@ class TodaymangaSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.lazyload[data-src]").mapIndexedNotNull { i, img ->
-                val url = img.attr("data-src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.lazyload[data-src]").mapIndexedNotNull { i, img ->
+            val url = img.attr("data-src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

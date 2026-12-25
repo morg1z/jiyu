@@ -96,17 +96,15 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val genres = doc.select("a[href^=/category/]").map { it.text().trim() }.filter { it.isNotBlank() }
-            val authorText = doc.select("p").firstOrNull { it.text().trim().startsWith("Author:") }
-                ?.text()?.removePrefix("Author:")?.trim()
-            manga.copy(
-                title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
-                author = authorText?.takeIf { it.isNotBlank() && !it.equals("Updating", ignoreCase = true) },
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val genres = doc.select("a[href^=/category/]").map { it.text().trim() }.filter { it.isNotBlank() }
+        val authorText = doc.select("p").firstOrNull { it.text().trim().startsWith("Author:") }
+            ?.text()?.removePrefix("Author:")?.trim()
+        manga.copy(
+            title = doc.selectFirst("h1.entry-title")?.text()?.trim() ?: manga.title,
+            author = authorText?.takeIf { it.isNotBlank() && !it.equals("Updating", ignoreCase = true) },
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -120,12 +118,10 @@ class HachirawSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.aligncenter[data-src]").mapIndexedNotNull { i, img ->
-                val url = img.attr("data-src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.aligncenter[data-src]").mapIndexedNotNull { i, img ->
+            val url = img.attr("data-src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

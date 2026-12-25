@@ -69,18 +69,16 @@ class HachirumiSource @Inject constructor(private val client: OkHttpClient) : Ma
     private fun slugOf(mangaUrl: String) = mangaUrl.removePrefix("/read/manga/").trim('/')
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
-            val artist = json.optString("artist").ifBlank { null }
-            val author = json.optString("author").ifBlank { null }
-            manga.copy(
-                title = json.optString("title").ifBlank { manga.title },
-                coverUrl = json.optString("cover").ifBlank { null }?.let { resolveSourceUrl(base, it) } ?: manga.coverUrl,
-                description = json.optString("description").ifBlank { null }?.let { Jsoup.parse(it).text() },
-                author = author ?: artist,
-                artist = artist,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val json = JSONObject(get("$base/api/series/${slugOf(manga.url)}/"))
+        val artist = json.optString("artist").ifBlank { null }
+        val author = json.optString("author").ifBlank { null }
+        manga.copy(
+            title = json.optString("title").ifBlank { manga.title },
+            coverUrl = json.optString("cover").ifBlank { null }?.let { resolveSourceUrl(base, it) } ?: manga.coverUrl,
+            description = json.optString("description").ifBlank { null }?.let { Jsoup.parse(it).text() },
+            author = author ?: artist,
+            artist = artist,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -105,20 +103,18 @@ class HachirumiSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val slug = chapter.url.removePrefix("/read/manga/").substringBefore("/")
-            val chNum = Regex("""/read/manga/[^/]+/([^/]+)/""").find(chapter.url)?.groupValues?.get(1) ?: return@withContext emptyList()
-            val json = JSONObject(get("$base/api/series/$slug/"))
-            val ch = json.optJSONObject("chapters")?.optJSONObject(chNum) ?: return@withContext emptyList()
-            val folder = ch.optString("folder").ifBlank { return@withContext emptyList() }
-            val groups = ch.optJSONObject("groups") ?: return@withContext emptyList()
-            val groupId = groups.keys().asSequence().firstOrNull() ?: return@withContext emptyList()
-            val fileNames = groups.optJSONArray(groupId) ?: return@withContext emptyList()
-            (0 until fileNames.length()).map { i ->
-                val fn = fileNames.getString(i)
-                val url = "$base/media/manga/$slug/chapters/$folder/$groupId/$fn"
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val slug = chapter.url.removePrefix("/read/manga/").substringBefore("/")
+        val chNum = Regex("""/read/manga/[^/]+/([^/]+)/""").find(chapter.url)?.groupValues?.get(1) ?: return@withContext emptyList()
+        val json = JSONObject(get("$base/api/series/$slug/"))
+        val ch = json.optJSONObject("chapters")?.optJSONObject(chNum) ?: return@withContext emptyList()
+        val folder = ch.optString("folder").ifBlank { return@withContext emptyList() }
+        val groups = ch.optJSONObject("groups") ?: return@withContext emptyList()
+        val groupId = groups.keys().asSequence().firstOrNull() ?: return@withContext emptyList()
+        val fileNames = groups.optJSONArray(groupId) ?: return@withContext emptyList()
+        (0 until fileNames.length()).map { i ->
+            val fn = fileNames.getString(i)
+            val url = "$base/media/manga/$slug/chapters/$folder/$groupId/$fn"
+            Page(i, url, url)
+        }
     }
 }

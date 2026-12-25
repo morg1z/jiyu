@@ -165,24 +165,22 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get(normalizeUrl(manga.url))
-            val series = extractLdJsonBlocks(html)
-                .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
-                .firstOrNull { ldJsonHasType(it, "ComicSeries") } ?: return@withContext manga
-            val genres = series.optJSONArray("genre")
-                ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
-                ?.ifEmpty { null } ?: manga.genres
-            val description = series.optString("description").ifBlank { null }
-                ?.let { Parser.unescapeEntities(it, false) }
-            manga.copy(
-                title = series.optString("name").ifBlank { manga.title },
-                description = description,
-                genres = genres,
-                author = series.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
-                status = normalizeStatus(series.optString("creativeWorkStatus").ifBlank { null }) ?: manga.status,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val html = get(normalizeUrl(manga.url))
+        val series = extractLdJsonBlocks(html)
+            .mapNotNull { runCatching { JSONObject(it) }.getOrNull() }
+            .firstOrNull { ldJsonHasType(it, "ComicSeries") } ?: return@withContext manga
+        val genres = series.optJSONArray("genre")
+            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            ?.ifEmpty { null } ?: manga.genres
+        val description = series.optString("description").ifBlank { null }
+            ?.let { Parser.unescapeEntities(it, false) }
+        manga.copy(
+            title = series.optString("name").ifBlank { manga.title },
+            description = description,
+            genres = genres,
+            author = series.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
+            status = normalizeStatus(series.optString("creativeWorkStatus").ifBlank { null }) ?: manga.status,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -210,27 +208,25 @@ class KiryuuSource @Inject constructor(private val client: OkHttpClient) : Manga
     private val pageImageRegex = Regex("""https://(?:cdn\.kiryuu\.io|yuucdn\.com)/[^"'\s]+/(\d+)\.(?:jpg|jpeg|png|webp)""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val targetUrl = normalizeUrl(chapter.url)
-            val html = get(targetUrl)
-            val doc = Jsoup.parse(html, targetUrl)
-            // Primárně přímý DOM kontejner čtečky (`[data-image-data] img` - funguje pro
-            // jakoukoliv CDN doménu vč. cdn.kiryuu.io i yuucdn.com bez bannerových GIFů).
-            val domImages = doc.select("[data-image-data] img, section.w-full img[alt*=Page], #readerarea img")
-                .mapNotNull { img ->
-                    val src = img.attr("data-src").trim().ifBlank { img.attr("src").trim() }
-                    src.takeIf { it.startsWith("http") && !it.endsWith(".gif", ignoreCase = true) }
-                }
-                .distinct()
-            if (domImages.isNotEmpty()) {
-                return@withContext domImages.mapIndexed { i, url -> Page(i, url, url) }
+        val targetUrl = normalizeUrl(chapter.url)
+        val html = get(targetUrl)
+        val doc = Jsoup.parse(html, targetUrl)
+        // Primárně přímý DOM kontejner čtečky (`[data-image-data] img` - funguje pro
+        // jakoukoliv CDN doménu vč. cdn.kiryuu.io i yuucdn.com bez bannerových GIFů).
+        val domImages = doc.select("[data-image-data] img, section.w-full img[alt*=Page], #readerarea img")
+            .mapNotNull { img ->
+                val src = img.attr("data-src").trim().ifBlank { img.attr("src").trim() }
+                src.takeIf { it.startsWith("http") && !it.endsWith(".gif", ignoreCase = true) }
             }
-            pageImageRegex.findAll(doc.body().html())
-                .map { it.value to (it.groupValues[1].toIntOrNull() ?: 0) }
-                .distinctBy { it.first }
-                .sortedBy { it.second }
-                .mapIndexed { i, (url, _) -> Page(i, url, url) }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+            .distinct()
+        if (domImages.isNotEmpty()) {
+            return@withContext domImages.mapIndexed { i, url -> Page(i, url, url) }
+        }
+        pageImageRegex.findAll(doc.body().html())
+            .map { it.value to (it.groupValues[1].toIntOrNull() ?: 0) }
+            .distinctBy { it.first }
+            .sortedBy { it.second }
+            .mapIndexed { i, (url, _) -> Page(i, url, url) }
+            .toList()
     }
 }

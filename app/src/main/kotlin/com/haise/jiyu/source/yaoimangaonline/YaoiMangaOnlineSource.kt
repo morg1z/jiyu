@@ -173,26 +173,24 @@ class YaoiMangaOnlineSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val post = fetchPostBySlug(slugOf(manga.url)) ?: return@withContext manga
-            val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
-            val intro = content.substringBefore("<!--nextpage-->")
-            val description = Jsoup.parse(intro).text().trim().takeIf { it.isNotBlank() }
-            val categories = termsByTaxonomy(post, "category")
-            val status = categories.firstOrNull { it.contains("ongoing", true) || it.contains("completed", true) || it.contains("hiatus", true) || it.contains("dropped", true) }
-            val author = termsByTaxonomy(post, "mangaka").takeIf { it.isNotEmpty() }?.joinToString(", ")
-            val genres = termsByTaxonomy(post, "post_tag").take(20)
-            val contentType = if (categories.any { it.contains("webtoon", ignoreCase = true) }) "MANHWA" else "MANGA"
-            manga.copy(
-                title = decode(post.optJSONObject("title")?.optString("rendered").orEmpty()).ifBlank { manga.title },
-                coverUrl = coverOf(post) ?: manga.coverUrl,
-                description = description,
-                author = author,
-                status = status,
-                genres = genres,
-                contentType = contentType,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val post = fetchPostBySlug(slugOf(manga.url)) ?: return@withContext manga
+        val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
+        val intro = content.substringBefore("<!--nextpage-->")
+        val description = Jsoup.parse(intro).text().trim().takeIf { it.isNotBlank() }
+        val categories = termsByTaxonomy(post, "category")
+        val status = categories.firstOrNull { it.contains("ongoing", true) || it.contains("completed", true) || it.contains("hiatus", true) || it.contains("dropped", true) }
+        val author = termsByTaxonomy(post, "mangaka").takeIf { it.isNotEmpty() }?.joinToString(", ")
+        val genres = termsByTaxonomy(post, "post_tag").take(20)
+        val contentType = if (categories.any { it.contains("webtoon", ignoreCase = true) }) "MANHWA" else "MANGA"
+        manga.copy(
+            title = decode(post.optJSONObject("title")?.optString("rendered").orEmpty()).ifBlank { manga.title },
+            coverUrl = coverOf(post) ?: manga.coverUrl,
+            description = description,
+            author = author,
+            status = status,
+            genres = genres,
+            contentType = contentType,
+        )
     }
 
     private fun dateOf(post: JSONObject): Long = try {
@@ -235,16 +233,14 @@ class YaoiMangaOnlineSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val parts = chapter.url.split("|")
-            if (parts.size != 2) return@withContext emptyList()
-            val (slug, idxStr) = parts
-            val idx = idxStr.toIntOrNull() ?: return@withContext emptyList()
-            val post = fetchPostBySlug(slug) ?: return@withContext emptyList()
-            val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
-            val segments = content.split("<!--nextpage-->")
-            if (idx !in segments.indices) return@withContext emptyList()
-            extractPageUrls(segments[idx]).mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val parts = chapter.url.split("|")
+        if (parts.size != 2) return@withContext emptyList()
+        val (slug, idxStr) = parts
+        val idx = idxStr.toIntOrNull() ?: return@withContext emptyList()
+        val post = fetchPostBySlug(slug) ?: return@withContext emptyList()
+        val content = post.optJSONObject("content")?.optString("rendered").orEmpty()
+        val segments = content.split("<!--nextpage-->")
+        if (idx !in segments.indices) return@withContext emptyList()
+        extractPageUrls(segments[idx]).mapIndexed { i, url -> Page(i, url, url) }
     }
 }

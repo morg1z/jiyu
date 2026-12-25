@@ -133,41 +133,39 @@ class EHentaiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            val title = doc.selectFirst("h1#gn")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
-            val coverStyle = doc.selectFirst("#gd1 div")?.attr("style").orEmpty()
-            val cover = Regex("""url\(([^)]+)\)""").find(coverStyle)?.groupValues?.get(1) ?: manga.coverUrl
-            val category = doc.selectFirst("#gdc .cs")?.text()?.trim()
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        val title = doc.selectFirst("h1#gn")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
+        val coverStyle = doc.selectFirst("#gd1 div")?.attr("style").orEmpty()
+        val cover = Regex("""url\(([^)]+)\)""").find(coverStyle)?.groupValues?.get(1) ?: manga.coverUrl
+        val category = doc.selectFirst("#gdc .cs")?.text()?.trim()
 
-            val byCategory = doc.select("#taglist table tr").associate { tr ->
-                val cat = tr.selectFirst("td.tc")?.text()?.trim()?.removeSuffix(":").orEmpty()
-                val tags = tr.select("a[id^=ta_]").map { it.text().trim() }.filter { it.isNotBlank() }
-                cat to tags
-            }
-            val artist = byCategory["artist"]?.firstOrNull()
-            val genres = (byCategory["female"].orEmpty() + byCategory["male"].orEmpty() +
-                byCategory["mixed"].orEmpty() + byCategory["other"].orEmpty()).take(20)
-            val parody = byCategory["parody"].orEmpty()
-            val language = doc.select("#gdd table tr").firstOrNull {
-                it.selectFirst("td.gdt1")?.text()?.trim() == "Language:"
-            }?.selectFirst("td.gdt2")?.text()?.trim()
+        val byCategory = doc.select("#taglist table tr").associate { tr ->
+            val cat = tr.selectFirst("td.tc")?.text()?.trim()?.removeSuffix(":").orEmpty()
+            val tags = tr.select("a[id^=ta_]").map { it.text().trim() }.filter { it.isNotBlank() }
+            cat to tags
+        }
+        val artist = byCategory["artist"]?.firstOrNull()
+        val genres = (byCategory["female"].orEmpty() + byCategory["male"].orEmpty() +
+            byCategory["mixed"].orEmpty() + byCategory["other"].orEmpty()).take(20)
+        val parody = byCategory["parody"].orEmpty()
+        val language = doc.select("#gdd table tr").firstOrNull {
+            it.selectFirst("td.gdt1")?.text()?.trim() == "Language:"
+        }?.selectFirst("td.gdt2")?.text()?.trim()
 
-            val desc = buildString {
-                if (!category.isNullOrBlank()) append("Category: $category\n")
-                if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
-                if (!language.isNullOrBlank()) append("Language: $language")
-            }.trim()
+        val desc = buildString {
+            if (!category.isNullOrBlank()) append("Category: $category\n")
+            if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
+            if (!language.isNullOrBlank()) append("Language: $language")
+        }.trim()
 
-            manga.copy(
-                title = title,
-                coverUrl = cover,
-                description = desc.takeIf { it.isNotBlank() },
-                author = artist,
-                artist = artist,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = title,
+            coverUrl = cover,
+            description = desc.takeIf { it.isNotBlank() },
+            author = artist,
+            artist = artist,
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -192,33 +190,29 @@ class EHentaiSource @Inject constructor(
         doc.select("#gdt a[href]").map { it.attr("href") }.filter { it.isNotBlank() }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val firstDoc = Jsoup.parse(get("${chapter.url}?p=0"), chapter.url)
-            val total = parseTotalImages(firstDoc)
-            val pageCount = if (total > 0) ceil(total / 20.0).toInt() else 1
+        val firstDoc = Jsoup.parse(get("${chapter.url}?p=0"), chapter.url)
+        val total = parseTotalImages(firstDoc)
+        val pageCount = if (total > 0) ceil(total / 20.0).toInt() else 1
 
-            val allLinks = if (pageCount <= 1) {
-                parseReaderLinks(firstDoc)
-            } else {
-                coroutineScope {
-                    val rest = (1 until pageCount).map { p ->
-                        async {
-                            try { parseReaderLinks(Jsoup.parse(get("${chapter.url}?p=$p"), chapter.url)) }
-                            catch (e: Exception) { e.rethrowIfControl(); emptyList() }
-                        }
-                    }.map { it.await() }
-                    parseReaderLinks(firstDoc) + rest.flatten()
-                }
+        val allLinks = if (pageCount <= 1) {
+            parseReaderLinks(firstDoc)
+        } else {
+            coroutineScope {
+                val rest = (1 until pageCount).map { p ->
+                    async {
+                        try { parseReaderLinks(Jsoup.parse(get("${chapter.url}?p=$p"), chapter.url)) }
+                        catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+                    }
+                }.map { it.await() }
+                parseReaderLinks(firstDoc) + rest.flatten()
             }
+        }
 
-            allLinks.mapIndexed { i, url -> Page(i, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        allLinks.mapIndexed { i, url -> Page(i, url) }
     }
 
     override suspend fun getImageUrl(page: Page): String = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(page.url), page.url)
-            doc.selectFirst("img#img")?.attr("src")?.takeIf { it.isNotBlank() } ?: page.url
-        } catch (e: Exception) { e.rethrowIfControl(); page.url }
+        val doc = Jsoup.parse(get(page.url), page.url)
+        doc.selectFirst("img#img")?.attr("src")?.takeIf { it.isNotBlank() } ?: page.url
     }
 }

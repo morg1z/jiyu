@@ -122,23 +122,21 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
         doc.selectFirst("meta[name=\"$name\"]")?.attr("content")?.takeIf { it.isNotBlank() }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusRaw = meta(doc, "og:novel:status")
-            manga.copy(
-                title = meta(doc, "og:novel:book_name") ?: manga.title,
-                coverUrl = meta(doc, "og:image") ?: manga.coverUrl,
-                description = meta(doc, "og:description"),
-                author = meta(doc, "og:novel:author"),
-                genres = meta(doc, "og:novel:category")?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList(),
-                status = when {
-                    statusRaw == null -> null
-                    statusRaw.contains("完") -> "Completed"
-                    else -> "Ongoing"
-                },
-                contentType = "MANHUA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusRaw = meta(doc, "og:novel:status")
+        manga.copy(
+            title = meta(doc, "og:novel:book_name") ?: manga.title,
+            coverUrl = meta(doc, "og:image") ?: manga.coverUrl,
+            description = meta(doc, "og:description"),
+            author = meta(doc, "og:novel:author"),
+            genres = meta(doc, "og:novel:category")?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList(),
+            status = when {
+                statusRaw == null -> null
+                statusRaw.contains("完") -> "Completed"
+                else -> "Ongoing"
+            },
+            contentType = "MANHUA",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -162,14 +160,12 @@ class BaoziManhuaSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(resolveSourceUrl(base, chapter.url))
-            Regex("""amp-img id="chapter-img-\d+-\d+"[^>]*src="([^"]+)"""")
-                .findAll(html)
-                .map { it.groupValues[1] }
-                .distinct()
-                .mapIndexed { i, url -> Page(i, url, url) }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(resolveSourceUrl(base, chapter.url))
+        Regex("""amp-img id="chapter-img-\d+-\d+"[^>]*src="([^"]+)"""")
+            .findAll(html)
+            .map { it.groupValues[1] }
+            .distinct()
+            .mapIndexed { i, url -> Page(i, url, url) }
+            .toList()
     }
 }

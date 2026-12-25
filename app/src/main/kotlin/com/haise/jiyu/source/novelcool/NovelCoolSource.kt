@@ -135,19 +135,17 @@ open class NovelCoolEngine(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            val genres = doc.select("div.bookinfo-category-list div.bk-cate-item").mapNotNull { cate ->
-                if (cate.className().contains("bk-going")) null else cate.selectFirst("a")?.text()?.trim()
-            }
-            manga.copy(
-                title = doc.selectFirst("h1.bookinfo-title")?.text()?.trim() ?: manga.title,
-                author = doc.selectFirst("div.bookinfo-author span[itemprop=creator]")?.text()?.trim(),
-                description = doc.selectFirst("div.bk-summary-txt")?.text()?.trim(),
-                genres = genres,
-                status = doc.selectFirst("div.bk-status div.bk-status-item a")?.text()?.trim(),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        val genres = doc.select("div.bookinfo-category-list div.bk-cate-item").mapNotNull { cate ->
+            if (cate.className().contains("bk-going")) null else cate.selectFirst("a")?.text()?.trim()
+        }
+        manga.copy(
+            title = doc.selectFirst("h1.bookinfo-title")?.text()?.trim() ?: manga.title,
+            author = doc.selectFirst("div.bookinfo-author span[itemprop=creator]")?.text()?.trim(),
+            description = doc.selectFirst("div.bk-summary-txt")?.text()?.trim(),
+            genres = genres,
+            status = doc.selectFirst("div.bk-status div.bk-status-item a")?.text()?.trim(),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -174,22 +172,20 @@ open class NovelCoolEngine(
     } catch (e: Exception) { e.rethrowIfControl(); 0L }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url))
-            val startMark = doc.selectFirst("p.chapter-start-mark")
-            val endMark = doc.selectFirst("p.chapter-end-mark")
-            val parent = startMark?.parent()
-            if (parent == null || endMark == null) return@withContext emptyList()
+        val doc = Jsoup.parse(get(chapter.url))
+        val startMark = doc.selectFirst("p.chapter-start-mark")
+        val endMark = doc.selectFirst("p.chapter-end-mark")
+        val parent = startMark?.parent()
+        if (parent == null || endMark == null) return@withContext emptyList()
 
-            val siblings = parent.children()
-            val startIdx = siblings.indexOf(startMark)
-            val endIdx = siblings.indexOf(endMark)
-            if (startIdx == -1 || endIdx == -1 || endIdx <= startIdx) return@withContext emptyList()
+        val siblings = parent.children()
+        val startIdx = siblings.indexOf(startMark)
+        val endIdx = siblings.indexOf(endMark)
+        if (startIdx == -1 || endIdx == -1 || endIdx <= startIdx) return@withContext emptyList()
 
-            val text = siblings.subList(startIdx + 1, endIdx)
-                .filter { it.tagName() == "p" }
-                .joinToString("\n\n") { it.text().trim() }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val text = siblings.subList(startIdx + 1, endIdx)
+            .filter { it.tagName() == "p" }
+            .joinToString("\n\n") { it.text().trim() }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

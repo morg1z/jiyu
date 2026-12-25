@@ -154,22 +154,20 @@ class KDTScansSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val url = normalizeUrl(manga.url)
-            val doc = Jsoup.parse(get(url), url)
-            val genres = doc.select("a[href*='genre='], a[href*='/genres/']")
-                .map { it.text().trim() }
-                .filter { it.isNotBlank() && it.length < 40 }
-                .distinct()
-            val description = doc.selectFirst("meta[name='description']")?.attr("content")?.trim()?.ifBlank { null }
-            val cover = doc.selectFirst("meta[property='og:image']")?.attr("content")?.trim()?.ifBlank { null }
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
-                coverUrl = manga.coverUrl ?: cover,
-                description = description ?: manga.description,
-                genres = genres.ifEmpty { manga.genres },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = normalizeUrl(manga.url)
+        val doc = Jsoup.parse(get(url), url)
+        val genres = doc.select("a[href*='genre='], a[href*='/genres/']")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() && it.length < 40 }
+            .distinct()
+        val description = doc.selectFirst("meta[name='description']")?.attr("content")?.trim()?.ifBlank { null }
+        val cover = doc.selectFirst("meta[property='og:image']")?.attr("content")?.trim()?.ifBlank { null }
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
+            coverUrl = manga.coverUrl ?: cover,
+            description = description ?: manga.description,
+            genres = genres.ifEmpty { manga.genres },
+        )
     }
 
     private val chapterNumRegex = Regex("""chapter-([\d.]+)""", RegexOption.IGNORE_CASE)

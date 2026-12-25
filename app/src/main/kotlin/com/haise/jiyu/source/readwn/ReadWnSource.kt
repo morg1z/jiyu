@@ -125,23 +125,21 @@ class ReadWnSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            manga.copy(
-                description = doc.selectFirst("div[itemprop='description']")?.text()?.trim()
-                    ?: doc.selectFirst(".synopsis, .summary, #synopsis")?.text()?.trim()
-                    ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
-                author = doc.selectFirst("[itemprop='author'], .author a, span.author")?.text()?.trim(),
-                status = doc.selectFirst(".novel-stats .status, .status")?.text()?.trim(),
-                genres = doc.select("a[href*='/list/']").mapNotNull { a ->
-                    val slug = a.attr("href").substringAfter("/list/").substringBefore('/').trim()
-                    if (slug.isBlank() || slug == "all") null else a.text().trim()
-                }.filter { it.isNotBlank() }.distinct(),
-                coverUrl = doc.selectFirst(".novel-cover img, .cover img")?.lazySrc()
-                    ?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        manga.copy(
+            description = doc.selectFirst("div[itemprop='description']")?.text()?.trim()
+                ?: doc.selectFirst(".synopsis, .summary, #synopsis")?.text()?.trim()
+                ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
+            author = doc.selectFirst("[itemprop='author'], .author a, span.author")?.text()?.trim(),
+            status = doc.selectFirst(".novel-stats .status, .status")?.text()?.trim(),
+            genres = doc.select("a[href*='/list/']").mapNotNull { a ->
+                val slug = a.attr("href").substringAfter("/list/").substringBefore('/').trim()
+                if (slug.isBlank() || slug == "all") null else a.text().trim()
+            }.filter { it.isNotBlank() }.distinct(),
+            coverUrl = doc.selectFirst(".novel-cover img, .cover img")?.lazySrc()
+                ?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
+            contentType = "NOVEL",
+        )
     }
 
     // Stránka titulu nese prvních 100 kapitol; další vydává EmpireCMS na /e/extend/fy.php, číslované od 0.
@@ -167,12 +165,10 @@ class ReadWnSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
-            val content = doc.selectFirst(".chapter-content") ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .adsbygoogle, .chapter-ads, div[align]").remove()
-            val text = content.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
+        val content = doc.selectFirst(".chapter-content") ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .adsbygoogle, .chapter-ads, div[align]").remove()
+        val text = content.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

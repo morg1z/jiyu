@@ -107,21 +107,19 @@ class NihonKuniSource @Inject constructor(private val client: OkHttpClient) : Ma
             ?.takeIf { it.hasClass("info-field-value") }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val statusText = fieldValue(doc, "Status")?.text()?.trim()
-            manga.copy(
-                description = doc.selectFirst("meta[property=og:description]")?.attr("content")?.ifBlank { null },
-                author = fieldValue(doc, "Author(s)")?.selectFirst("a")?.text()?.trim(),
-                genres = fieldValue(doc, "Genre(s)")?.select("a")?.map { it.text() } ?: emptyList(),
-                status = when {
-                    statusText == null -> null
-                    statusText.contains("going", ignoreCase = true) -> "Ongoing"
-                    statusText.contains("complet", ignoreCase = true) -> "Completed"
-                    else -> statusText
-                },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val statusText = fieldValue(doc, "Status")?.text()?.trim()
+        manga.copy(
+            description = doc.selectFirst("meta[property=og:description]")?.attr("content")?.ifBlank { null },
+            author = fieldValue(doc, "Author(s)")?.selectFirst("a")?.text()?.trim(),
+            genres = fieldValue(doc, "Genre(s)")?.select("a")?.map { it.text() } ?: emptyList(),
+            status = when {
+                statusText == null -> null
+                statusText.contains("going", ignoreCase = true) -> "Ongoing"
+                statusText.contains("complet", ignoreCase = true) -> "Completed"
+                else -> statusText
+            },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -139,12 +137,10 @@ class NihonKuniSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img.chapter-img[src]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img.chapter-img[src]").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

@@ -205,53 +205,51 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
     // ─── Stranky ─────────────────────────────────────────────────────────────
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val key = chapter.url.substringAfter("/r/").substringBefore('/')
-            var resp = apiGetRaw("/readV3/$key?readerV=2")
-            if (resp.setCookies.none { it.startsWith("gc_reader_auth=") }) {
-                // reader-cdn vyzaduje JWT cookie gc_reader_auth, ale readV3 ji vyda az
-                // na dotaz s uz navazenou identitou - prvni dotaz v relaci dostane jen
-                // identitni gcg2_id/gcg2_hash (ulozi je WebViewCookieInterceptor). Bez
-                // retry proto prvni otevreni kazde kapitoly koncilo 401 na vsech
-                // strankach (overeno zive curl sekvenci 2026-12-23: 1. readV3 -> zadna
-                // auth cookie + image 401; 2. readV3 s identitou -> gc_reader_auth +
-                // image 200).
-                resp = apiGetRaw("/readV3/$key?readerV=2")
-            }
-            val results = resp.json
-                .optJSONObject("payload")?.optJSONObject("results") ?: return@withContext emptyList()
-            val access = results.optJSONObject("reader_cdn_access") ?: return@withContext emptyList()
-            val baseUrl = access.optString("base_url").trimEnd('/')
-            val releaseKey = access.optString("release_key").ifBlank { key }
-            val template = access.optString("url_template")
-                .ifBlank { "{base_url}/r/{release_key}/p/{order}/{quality}.webp" }
-                .replace("{base_url}", baseUrl).replace("{release_key}", releaseKey)
+        val key = chapter.url.substringAfter("/r/").substringBefore('/')
+        var resp = apiGetRaw("/readV3/$key?readerV=2")
+        if (resp.setCookies.none { it.startsWith("gc_reader_auth=") }) {
+            // reader-cdn vyzaduje JWT cookie gc_reader_auth, ale readV3 ji vyda az
+            // na dotaz s uz navazenou identitou - prvni dotaz v relaci dostane jen
+            // identitni gcg2_id/gcg2_hash (ulozi je WebViewCookieInterceptor). Bez
+            // retry proto prvni otevreni kazde kapitoly koncilo 401 na vsech
+            // strankach (overeno zive curl sekvenci 2026-12-23: 1. readV3 -> zadna
+            // auth cookie + image 401; 2. readV3 s identitou -> gc_reader_auth +
+            // image 200).
+            resp = apiGetRaw("/readV3/$key?readerV=2")
+        }
+        val results = resp.json
+            .optJSONObject("payload")?.optJSONObject("results") ?: return@withContext emptyList()
+        val access = results.optJSONObject("reader_cdn_access") ?: return@withContext emptyList()
+        val baseUrl = access.optString("base_url").trimEnd('/')
+        val releaseKey = access.optString("release_key").ifBlank { key }
+        val template = access.optString("url_template")
+            .ifBlank { "{base_url}/r/{release_key}/p/{order}/{quality}.webp" }
+            .replace("{base_url}", baseUrl).replace("{release_key}", releaseKey)
 
-            // ranges [[od,do],...] = stranky, ke kterym cookie gc_reader_auth povoluje pristup
-            // (u placenych cisel jen free nahled). page_objects s is_page_paid preskocime.
-            val paidOrders = results.optJSONArray("page_objects")?.let { arr ->
-                (0 until arr.length()).mapNotNull {
-                    arr.getJSONObject(it).takeIf { p -> p.optBoolean("is_page_paid") }?.optInt("order")
-                }.toSet()
-            } ?: emptySet()
-            val orders = mutableListOf<Int>()
-            access.optJSONArray("ranges")?.let { ranges ->
-                for (i in 0 until ranges.length()) {
-                    val r = ranges.getJSONArray(i)
-                    for (o in r.getInt(0)..r.getInt(1)) orders += o
-                }
+        // ranges [[od,do],...] = stranky, ke kterym cookie gc_reader_auth povoluje pristup
+        // (u placenych cisel jen free nahled). page_objects s is_page_paid preskocime.
+        val paidOrders = results.optJSONArray("page_objects")?.let { arr ->
+            (0 until arr.length()).mapNotNull {
+                arr.getJSONObject(it).takeIf { p -> p.optBoolean("is_page_paid") }?.optInt("order")
+            }.toSet()
+        } ?: emptySet()
+        val orders = mutableListOf<Int>()
+        access.optJSONArray("ranges")?.let { ranges ->
+            for (i in 0 until ranges.length()) {
+                val r = ranges.getJSONArray(i)
+                for (o in r.getInt(0)..r.getInt(1)) orders += o
             }
-            val pageKeys = access.optJSONObject("page_keys")
-            orders.sorted().filter { it !in paidOrders }.mapIndexed { idx, order ->
-                // reader-cdn.globalcomix.com od 2026-12 vyzaduje token z
-                // reader_cdn_access.page_keys[order] misto ciselneho poradi (jinak 404
-                // {"error":"not_found"} - overeno zive + v app.Crfzn58v.js:
-                // `t.page_keys?.[a.order] ?? String(a.order)`). Fallback na cislo zustava
-                // pro starsi/alternativni odpovedi bez page_keys.
-                val pageKey = pageKeys?.optString(order.toString())?.ifBlank { null } ?: order.toString()
-                Page(idx, template.replace("{order}", pageKey).replace("{quality}", "desktop"))
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        }
+        val pageKeys = access.optJSONObject("page_keys")
+        orders.sorted().filter { it !in paidOrders }.mapIndexed { idx, order ->
+            // reader-cdn.globalcomix.com od 2026-12 vyzaduje token z
+            // reader_cdn_access.page_keys[order] misto ciselneho poradi (jinak 404
+            // {"error":"not_found"} - overeno zive + v app.Crfzn58v.js:
+            // `t.page_keys?.[a.order] ?? String(a.order)`). Fallback na cislo zustava
+            // pro starsi/alternativni odpovedi bez page_keys.
+            val pageKey = pageKeys?.optString(order.toString())?.ifBlank { null } ?: order.toString()
+            Page(idx, template.replace("{order}", pageKey).replace("{quality}", "desktop"))
+        }
     }
 
     // ─── Tagy (zanry) ────────────────────────────────────────────────────────

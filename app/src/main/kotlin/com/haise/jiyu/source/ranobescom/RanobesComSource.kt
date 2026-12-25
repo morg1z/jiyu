@@ -182,21 +182,19 @@ class RanobesComSource(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
-            manga.copy(
-                title = doc.selectFirst("h1.title")?.ownText()?.trim() ?: manga.title,
-                description = doc.selectFirst(".r-fullstory .moreless, .r-fullstory-content, .fullstory")
-                    ?.text()?.trim()
-                    ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
-                status = doc.selectFirst("a[href*='/tags/status-trs/'], a[href*='/cloud/status-trs/']")?.text()?.trim(),
-                year = doc.selectFirst("a[href*='/tags/year/'], a[href*='/cloud/year/']")?.text()?.trim()?.toIntOrNull(),
-                coverUrl = doc.selectFirst(".r-fullstory figure.cover, figure.cover")?.attr("style")
-                    ?.substringAfter("url(", "")?.substringBefore(")")?.trim('"', '\'', ' ')
-                    ?.takeIf { it.isNotBlank() }?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, manga.url)))
+        manga.copy(
+            title = doc.selectFirst("h1.title")?.ownText()?.trim() ?: manga.title,
+            description = doc.selectFirst(".r-fullstory .moreless, .r-fullstory-content, .fullstory")
+                ?.text()?.trim()
+                ?: doc.selectFirst("meta[property='og:description']")?.attr("content"),
+            status = doc.selectFirst("a[href*='/tags/status-trs/'], a[href*='/cloud/status-trs/']")?.text()?.trim(),
+            year = doc.selectFirst("a[href*='/tags/year/'], a[href*='/cloud/year/']")?.text()?.trim()?.toIntOrNull(),
+            coverUrl = doc.selectFirst(".r-fullstory figure.cover, figure.cover")?.attr("style")
+                ?.substringAfter("url(", "")?.substringBefore(")")?.trim('"', '\'', ' ')
+                ?.takeIf { it.isNotBlank() }?.let { resolveSourceUrl(baseUrl, it) } ?: manga.coverUrl,
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -277,12 +275,10 @@ class RanobesComSource(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
-            val content = doc.selectFirst("#arrticle") ?: return@withContext emptyList()
-            content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form").remove()
-            val text = content.novelText()
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(baseUrl, chapter.url)))
+        val content = doc.selectFirst("#arrticle") ?: return@withContext emptyList()
+        content.select("script, style, iframe, ins, .pc-adv, .adsbygoogle, form").remove()
+        val text = content.novelText()
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

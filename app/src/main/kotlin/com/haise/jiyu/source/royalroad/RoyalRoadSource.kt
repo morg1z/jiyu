@@ -146,23 +146,21 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
-            manga.copy(
-                title = doc.selectFirst("h1.font-white, .fiction-name")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst(".thumbnail img, .fiction-image img")?.attr("src")
-                    ?.let { if (it.startsWith("/")) "$base$it" else it } ?: manga.coverUrl,
-                description = doc.selectFirst(".description .hidden-content, .description")
-                    ?.text()?.trim(),
-                genres = doc.select(".tags a, .fiction-tags a").map { it.text().trim() }
-                    .filter { it.isNotBlank() },
-                author = doc.selectFirst(".author a, [property='author'] a")?.text()?.trim(),
-                status = if (doc.selectFirst(".label-success, .ongoing") != null) "Ongoing"
-                         else if (doc.selectFirst(".label-default, .completed") != null) "Completed"
-                         else null,
-                contentType = "NOVEL",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
+        manga.copy(
+            title = doc.selectFirst("h1.font-white, .fiction-name")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst(".thumbnail img, .fiction-image img")?.attr("src")
+                ?.let { if (it.startsWith("/")) "$base$it" else it } ?: manga.coverUrl,
+            description = doc.selectFirst(".description .hidden-content, .description")
+                ?.text()?.trim(),
+            genres = doc.select(".tags a, .fiction-tags a").map { it.text().trim() }
+                .filter { it.isNotBlank() },
+            author = doc.selectFirst(".author a, [property='author'] a")?.text()?.trim(),
+            status = if (doc.selectFirst(".label-success, .ongoing") != null) "Ongoing"
+                     else if (doc.selectFirst(".label-default, .completed") != null) "Completed"
+                     else null,
+            contentType = "NOVEL",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -192,19 +190,17 @@ class RoyalRoadSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base)
-            // Text je v ".chapter-inner.chapter-content"; ".chapter-page" kolem něj obsahuje i navigaci
-            // a reklamu, takže je to jen záloha. Musí to být dva dotazy: "a, b" vrací první shodu
-            // v pořadí DOKUMENTU, a tou je vždycky vnější obal.
-            val content = doc.selectFirst(".chapter-content") ?: doc.selectFirst(".chapter-page")
-                ?: return@withContext emptyList()
-            content.select("script, style, .ads-holder, .portlet-body .hidden").remove()
-            // novelText zachovává odstavce (text() je slepil do jednoho blobu - nečitelné
-            // a překladová pipeline pak dělila věty místo přirozených odstavců).
-            val text = content.novelText().ifBlank { content.text().trim() }
-            if (text.isBlank()) emptyList()
-            else listOf(Page(0, text, "novel://text"))
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)), base)
+        // Text je v ".chapter-inner.chapter-content"; ".chapter-page" kolem něj obsahuje i navigaci
+        // a reklamu, takže je to jen záloha. Musí to být dva dotazy: "a, b" vrací první shodu
+        // v pořadí DOKUMENTU, a tou je vždycky vnější obal.
+        val content = doc.selectFirst(".chapter-content") ?: doc.selectFirst(".chapter-page")
+            ?: return@withContext emptyList()
+        content.select("script, style, .ads-holder, .portlet-body .hidden").remove()
+        // novelText zachovává odstavce (text() je slepil do jednoho blobu - nečitelné
+        // a překladová pipeline pak dělila věty místo přirozených odstavců).
+        val text = content.novelText().ifBlank { content.text().trim() }
+        if (text.isBlank()) emptyList()
+        else listOf(Page(0, text, "novel://text"))
     }
 }

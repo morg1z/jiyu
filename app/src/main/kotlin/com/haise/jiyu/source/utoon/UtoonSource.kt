@@ -116,13 +116,11 @@ class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaS
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            manga.copy(
-                title = doc.selectFirst("h1.series-title")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("div.series-description")?.text()?.trim()?.ifBlank { null },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        manga.copy(
+            title = doc.selectFirst("h1.series-title")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("div.series-description")?.text()?.trim()?.ifBlank { null },
+        )
     }
 
     private fun chapterFromArticle(article: org.jsoup.nodes.Element, mangaUrl: String): SChapter? {
@@ -164,13 +162,11 @@ class UtoonSource @Inject constructor(private val client: OkHttpClient) : MangaS
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url), chapter.url)
-            doc.select("img[data-src]").mapIndexedNotNull { i, img ->
-                val src = img.attr("data-src").trim().ifBlank { return@mapIndexedNotNull null }
-                if (src.startsWith("data:")) return@mapIndexedNotNull null
-                Page(i, src, src)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(chapter.url), chapter.url)
+        doc.select("img[data-src]").mapIndexedNotNull { i, img ->
+            val src = img.attr("data-src").trim().ifBlank { return@mapIndexedNotNull null }
+            if (src.startsWith("data:")) return@mapIndexedNotNull null
+            Page(i, src, src)
+        }
     }
 }

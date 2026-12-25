@@ -126,21 +126,19 @@ class FlameComicsSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val seriesId = manga.url.substringAfterLast("/")
-            val props = nextDataPageProps(get(resolveSourceUrl(base, manga.url))) ?: return@withContext manga
-            val s = props.optJSONObject("series") ?: return@withContext manga
-            val genres = s.optJSONArray("tags")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
-            val authors = s.optJSONArray("author")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
-            manga.copy(
-                title = s.optString("title").ifBlank { manga.title },
-                coverUrl = coverUrl(seriesId.toIntOrNull() ?: -1, s.optString("cover").ifBlank { null }) ?: manga.coverUrl,
-                description = org.jsoup.Jsoup.parse(s.optString("description")).text().ifBlank { null },
-                genres = genres,
-                author = authors.joinToString(", ").ifBlank { null },
-                status = s.optString("status").ifBlank { null },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val seriesId = manga.url.substringAfterLast("/")
+        val props = nextDataPageProps(get(resolveSourceUrl(base, manga.url))) ?: return@withContext manga
+        val s = props.optJSONObject("series") ?: return@withContext manga
+        val genres = s.optJSONArray("tags")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
+        val authors = s.optJSONArray("author")?.let { arr -> (0 until arr.length()).map { arr.optString(it) } } ?: emptyList()
+        manga.copy(
+            title = s.optString("title").ifBlank { manga.title },
+            coverUrl = coverUrl(seriesId.toIntOrNull() ?: -1, s.optString("cover").ifBlank { null }) ?: manga.coverUrl,
+            description = org.jsoup.Jsoup.parse(s.optString("description")).text().ifBlank { null },
+            genres = genres,
+            author = authors.joinToString(", ").ifBlank { null },
+            status = s.optString("status").ifBlank { null },
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -164,21 +162,19 @@ class FlameComicsSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val parts = chapter.url.split("/").filter { it.isNotBlank() }
-            val seriesId = parts.getOrNull(1) ?: return@withContext emptyList()
-            val token = parts.getOrNull(2) ?: return@withContext emptyList()
-            val props = nextDataPageProps(get(resolveSourceUrl(base, chapter.url))) ?: return@withContext emptyList()
-            val images = props.optJSONObject("chapter")?.optJSONObject("images") ?: return@withContext emptyList()
-            images.keys().asSequence()
-                .mapNotNull { key -> key.toIntOrNull()?.let { it to images.optJSONObject(key) } }
-                .sortedBy { it.first }
-                .mapIndexedNotNull { i, (_, img) ->
-                    val name = img?.optString("name")?.ifBlank { null } ?: return@mapIndexedNotNull null
-                    val url = "$cdn/$seriesId/$token/$name"
-                    Page(i, url, url)
-                }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val parts = chapter.url.split("/").filter { it.isNotBlank() }
+        val seriesId = parts.getOrNull(1) ?: return@withContext emptyList()
+        val token = parts.getOrNull(2) ?: return@withContext emptyList()
+        val props = nextDataPageProps(get(resolveSourceUrl(base, chapter.url))) ?: return@withContext emptyList()
+        val images = props.optJSONObject("chapter")?.optJSONObject("images") ?: return@withContext emptyList()
+        images.keys().asSequence()
+            .mapNotNull { key -> key.toIntOrNull()?.let { it to images.optJSONObject(key) } }
+            .sortedBy { it.first }
+            .mapIndexedNotNull { i, (_, img) ->
+                val name = img?.optString("name")?.ifBlank { null } ?: return@mapIndexedNotNull null
+                val url = "$cdn/$seriesId/$token/$name"
+                Page(i, url, url)
+            }
+            .toList()
     }
 }

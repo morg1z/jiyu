@@ -214,19 +214,17 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
             .optJSONArray("posts")?.optJSONObject(0)
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val post = fetchPost(slugOf(manga)) ?: return@withContext manga
-            val genres = post.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.trim()?.ifBlank { null } }
-            } ?: emptyList()
-            manga.copy(
-                title = post.optString("postTitle").trim().ifBlank { manga.title },
-                coverUrl = post.optString("featuredImage").ifBlank { manga.coverUrl },
-                genres = genres,
-                status = post.optString("seriesStatus").lowercase().ifBlank { null },
-                contentType = contentTypeOf(post),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val post = fetchPost(slugOf(manga)) ?: return@withContext manga
+        val genres = post.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name")?.trim()?.ifBlank { null } }
+        } ?: emptyList()
+        manga.copy(
+            title = post.optString("postTitle").trim().ifBlank { manga.title },
+            coverUrl = post.optString("featuredImage").ifBlank { manga.coverUrl },
+            genres = genres,
+            status = post.optString("seriesStatus").lowercase().ifBlank { null },
+            contentType = contentTypeOf(post),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -250,14 +248,12 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val images = getJson("$apiBase/api/chapter?chapterId=${chapter.url}")
-                .optJSONObject("chapter")?.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapNotNull { i ->
-                val img = images.optJSONObject(i) ?: return@mapNotNull null
-                val url = img.optString("url").ifBlank { return@mapNotNull null }
-                Page(img.optInt("order", i), url, url)
-            }.sortedBy { it.index }.mapIndexed { i, p -> p.copy(index = i) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val images = getJson("$apiBase/api/chapter?chapterId=${chapter.url}")
+            .optJSONObject("chapter")?.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapNotNull { i ->
+            val img = images.optJSONObject(i) ?: return@mapNotNull null
+            val url = img.optString("url").ifBlank { return@mapNotNull null }
+            Page(img.optInt("order", i), url, url)
+        }.sortedBy { it.index }.mapIndexed { i, p -> p.copy(index = i) }
     }
 }

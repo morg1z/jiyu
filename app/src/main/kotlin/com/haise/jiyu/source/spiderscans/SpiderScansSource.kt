@@ -119,18 +119,16 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
         }?.selectFirst("span.detail-meta-value")?.text()?.trim()?.ifBlank { null }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            manga.copy(
-                title = doc.selectFirst("h1.detail-title")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("div.detail-synopsis")?.text()?.trim()?.ifBlank { null },
-                genres = doc.select("a.detail-tag").map { it.text().trim() }.filter { it.isNotBlank() },
-                author = statValue(doc, "Author"),
-                status = statValue(doc, "Status")?.lowercase(),
-                year = statValue(doc, "Released")?.toIntOrNull(),
-                contentType = normalizeContentType(statValue(doc, "Type")),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        manga.copy(
+            title = doc.selectFirst("h1.detail-title")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("div.detail-synopsis")?.text()?.trim()?.ifBlank { null },
+            genres = doc.select("a.detail-tag").map { it.text().trim() }.filter { it.isNotBlank() },
+            author = statValue(doc, "Author"),
+            status = statValue(doc, "Status")?.lowercase(),
+            year = statValue(doc, "Released")?.toIntOrNull(),
+            contentType = normalizeContentType(statValue(doc, "Type")),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -152,12 +150,10 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
 
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(chapter.url))
-            doc.select("img.reader-page-img").mapIndexedNotNull { i, img ->
-                val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
-                Page(i, src, src)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(chapter.url))
+        doc.select("img.reader-page-img").mapIndexedNotNull { i, img ->
+            val src = img.attr("src").trim().ifBlank { return@mapIndexedNotNull null }
+            Page(i, src, src)
+        }
     }
 }

@@ -140,14 +140,12 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
-            val genres = doc.select(".detail-genres a").map { it.text().trim() }.filter { it.isNotBlank() }
-            manga.copy(
-                title = doc.selectFirst("h1.detail-title")?.text()?.trim() ?: manga.title,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)))
+        val genres = doc.select(".detail-genres a").map { it.text().trim() }.filter { it.isNotBlank() }
+        manga.copy(
+            title = doc.selectFirst("h1.detail-title")?.text()?.trim() ?: manga.title,
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -164,13 +162,11 @@ class MangaRaw4uSource @Inject constructor(private val client: OkHttpClient) : M
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-            doc.select("img").filter { it.attr("alt").contains(" - Page ") }.mapIndexedNotNull { i, img ->
-                val url = img.lazySrc().orEmpty().let { absoluteMediaUrl(base, it) }
-                    ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
+        doc.select("img").filter { it.attr("alt").contains(" - Page ") }.mapIndexedNotNull { i, img ->
+            val url = img.lazySrc().orEmpty().let { absoluteMediaUrl(base, it) }
+                ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

@@ -100,24 +100,22 @@ class MangaDotNetSource @Inject constructor(private val client: OkHttpClient) : 
     // v odpovedi ulozene jako string obsahujici serializovane JSON pole
     // (napr. "[\"Singsyong\",\"UMI\"]"), ne jako skutecne pole.
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val mangaId = manga.url.substringAfterLast("/")
-            val json = getJsonObject("$base/api/manga/$mangaId")
-            val m = json.getJSONObject("manga")
-            val genres = m.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).map { arr.getString(it) }
-            } ?: emptyList()
-            val authors = parseStringArray(m.optString("authors"))
+        val mangaId = manga.url.substringAfterLast("/")
+        val json = getJsonObject("$base/api/manga/$mangaId")
+        val m = json.getJSONObject("manga")
+        val genres = m.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).map { arr.getString(it) }
+        } ?: emptyList()
+        val authors = parseStringArray(m.optString("authors"))
 
-            manga.copy(
-                title = m.optString("title").ifBlank { manga.title },
-                coverUrl = absCover(m.optString("photo")) ?: manga.coverUrl,
-                description = m.optString("description").ifBlank { null },
-                author = authors.joinToString().ifBlank { null },
-                genres = genres,
-                status = m.optString("status").ifBlank { null },
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = m.optString("title").ifBlank { manga.title },
+            coverUrl = absCover(m.optString("photo")) ?: manga.coverUrl,
+            description = m.optString("description").ifBlank { null },
+            author = authors.joinToString().ifBlank { null },
+            genres = genres,
+            status = m.optString("status").ifBlank { null },
+        )
     }
 
     // Seznam kapitol je JSON pole primo, ne obalene v objektu:
@@ -160,15 +158,13 @@ class MangaDotNetSource @Inject constructor(private val client: OkHttpClient) : 
     // obrazky jsou verejne dostupne bez tokenu i kdyz stranka nacita i
     // /api/token/generate - ten se pouziva jen pro upload flow, ne pro cteni.
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterId = chapter.url.substringAfter("/chapter/").substringBefore("?")
-            val json = getJsonObject("$base/api/uploads/$chapterId/images")
-            val images = json.optJSONArray("images") ?: JSONArray()
-            (0 until images.length()).mapNotNull { i ->
-                val url = images.getJSONObject(i).optString("url").ifBlank { return@mapNotNull null }
-                val full = resolveSourceUrl(base, url)
-                Page(i, full, full)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val chapterId = chapter.url.substringAfter("/chapter/").substringBefore("?")
+        val json = getJsonObject("$base/api/uploads/$chapterId/images")
+        val images = json.optJSONArray("images") ?: JSONArray()
+        (0 until images.length()).mapNotNull { i ->
+            val url = images.getJSONObject(i).optString("url").ifBlank { return@mapNotNull null }
+            val full = resolveSourceUrl(base, url)
+            Page(i, full, full)
+        }
     }
 }

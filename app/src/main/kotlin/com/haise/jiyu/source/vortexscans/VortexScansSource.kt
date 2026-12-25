@@ -180,39 +180,34 @@ class VortexScansSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val slug = slugFromMangaUrl(manga.url)
-            if (slug.isBlank()) return@withContext manga
-            val root = JSONObject(get("$apiBase/api/post?postSlug=${URLEncoder.encode(slug, "UTF-8")}"))
-            val post = root.optJSONObject("post") ?: return@withContext manga
-            val rawDesc = post.optString("postContent").trim()
-            val desc = rawDesc.takeIf { it.isNotBlank() }?.let { Jsoup.parse(it).text().trim() }?.ifBlank { null }
-            val genres = post.optJSONArray("genres")?.let { arr ->
-                (0 until arr.length()).mapNotNull { idx ->
-                    arr.optJSONObject(idx)?.optString("name")?.trim()?.ifBlank { null }
-                }
-            }.orEmpty()
-            val altTitles = post.optString("alternativeTitles").trim()
-                .takeIf { it.isNotBlank() }
-                ?.split(Regex("""[,;/\n]+"""))
-                ?.map { it.trim() }
-                ?.filter { it.isNotBlank() }
-                .orEmpty()
-            manga.copy(
-                title = post.optString("postTitle").trim().ifBlank { null } ?: manga.title,
-                coverUrl = post.optString("featuredImage").trim().ifBlank { null } ?: manga.coverUrl,
-                description = desc ?: manga.description,
-                genres = genres.ifEmpty { manga.genres },
-                author = post.optString("author").trim().ifBlank { null } ?: manga.author,
-                artist = post.optString("artist").trim().ifBlank { null } ?: manga.artist,
-                status = normalizeStatus(post.optString("seriesStatus").ifBlank { null }) ?: manga.status,
-                contentType = normalizeContentType(post.optString("seriesType").ifBlank { null }, default = manga.contentType),
-                alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
-            )
-        } catch (e: Exception) {
-            e.rethrowIfControl()
-            manga
-        }
+        val slug = slugFromMangaUrl(manga.url)
+        if (slug.isBlank()) return@withContext manga
+        val root = JSONObject(get("$apiBase/api/post?postSlug=${URLEncoder.encode(slug, "UTF-8")}"))
+        val post = root.optJSONObject("post") ?: return@withContext manga
+        val rawDesc = post.optString("postContent").trim()
+        val desc = rawDesc.takeIf { it.isNotBlank() }?.let { Jsoup.parse(it).text().trim() }?.ifBlank { null }
+        val genres = post.optJSONArray("genres")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx ->
+                arr.optJSONObject(idx)?.optString("name")?.trim()?.ifBlank { null }
+            }
+        }.orEmpty()
+        val altTitles = post.optString("alternativeTitles").trim()
+            .takeIf { it.isNotBlank() }
+            ?.split(Regex("""[,;/\n]+"""))
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
+        manga.copy(
+            title = post.optString("postTitle").trim().ifBlank { null } ?: manga.title,
+            coverUrl = post.optString("featuredImage").trim().ifBlank { null } ?: manga.coverUrl,
+            description = desc ?: manga.description,
+            genres = genres.ifEmpty { manga.genres },
+            author = post.optString("author").trim().ifBlank { null } ?: manga.author,
+            artist = post.optString("artist").trim().ifBlank { null } ?: manga.artist,
+            status = normalizeStatus(post.optString("seriesStatus").ifBlank { null }) ?: manga.status,
+            contentType = normalizeContentType(post.optString("seriesType").ifBlank { null }, default = manga.contentType),
+            alternateTitles = altTitles.ifEmpty { manga.alternateTitles },
+        )
     }
 
     private fun parseChaptersArray(arr: JSONArray, mangaUrl: String, slug: String): List<SChapter> =

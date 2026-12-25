@@ -94,18 +94,16 @@ class LuaComicSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val mangaSlug = chapter.mangaUrl.substringAfter('/')
-            val html = get("$base/series/$mangaSlug/${chapter.url}")
-            // Stranky lezi pod uploads/series/{slug}/{uuid}/page_NNN.webp - filtr
-            // na "/series/" v ceste odfiltruje thumbnaily/UI assety ze stejneho CDN
-            // (driv koncily na ".webp.jpg" - audit 2026-11: suffix .jpg web odstranil).
-            Regex("""https://media\.luacomic\.org/[^"'\\]+/series/[^"'\\]+\.(?:webp|jpg|jpeg|png)""")
-                .findAll(html)
-                .map { it.value }
-                .distinct()
-                .toList()
-                .mapIndexed { i, url -> Page(i, url, url) }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val mangaSlug = chapter.mangaUrl.substringAfter('/')
+        val html = get("$base/series/$mangaSlug/${chapter.url}")
+        // Stranky lezi pod uploads/series/{slug}/{uuid}/page_NNN.webp - filtr
+        // na "/series/" v ceste odfiltruje thumbnaily/UI assety ze stejneho CDN
+        // (driv koncily na ".webp.jpg" - audit 2026-11: suffix .jpg web odstranil).
+        Regex("""https://media\.luacomic\.org/[^"'\\]+/series/[^"'\\]+\.(?:webp|jpg|jpeg|png)""")
+            .findAll(html)
+            .map { it.value }
+            .distinct()
+            .toList()
+            .mapIndexed { i, url -> Page(i, url, url) }
     }
 }

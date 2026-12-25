@@ -121,13 +121,11 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(manga.url)
-            val title = doc.selectFirst("h1.title-thai")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val artist = doc.select("a.tag-badge[data-tax=artist]").firstOrNull()?.text()?.trim()?.ifBlank { null }
-            val genres = doc.select("a.tag-badge[data-tax=tag]").mapNotNull { it.text().trim().ifBlank { null } }
-            manga.copy(title = title, artist = artist, genres = genres)
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = fetchDocument(manga.url)
+        val title = doc.selectFirst("h1.title-thai")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val artist = doc.select("a.tag-badge[data-tax=artist]").firstOrNull()?.text()?.trim()?.ifBlank { null }
+        val genres = doc.select("a.tag-badge[data-tax=tag]").mapNotNull { it.text().trim().ifBlank { null } }
+        manga.copy(title = title, artist = artist, genres = genres)
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -144,12 +142,10 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = fetchDocument(chapter.url)
-            doc.select(".reader-image-wrapper img").mapIndexedNotNull { i, img ->
-                val src = img.lazySrc().orEmpty().trim().ifBlank { return@mapIndexedNotNull null }
-                Page(index = i, url = src, imageUrl = src)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = fetchDocument(chapter.url)
+        doc.select(".reader-image-wrapper img").mapIndexedNotNull { i, img ->
+            val src = img.lazySrc().orEmpty().trim().ifBlank { return@mapIndexedNotNull null }
+            Page(index = i, url = src, imageUrl = src)
+        }
     }
 }

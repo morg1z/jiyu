@@ -143,22 +143,20 @@ class RoliaScanSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url))
-            val ld = doc.select("script[type=application/ld+json]").map { it.data() }
-                .firstOrNull { it.contains("\"ComicSeries\"") }
-                ?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val genres = doc.select("a[href*=\"/tag/\"]").map { it.text().trim() }.filter { it.isNotBlank() }.distinct()
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("#description-content-tab")?.text()?.trim()?.ifBlank { null }
-                    ?: ld?.optString("description")?.ifBlank { null } ?: manga.description,
-                genres = genres.ifEmpty { manga.genres },
-                author = ld?.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
-                status = ld?.optString("status")?.ifBlank { null } ?: manga.status,
-                contentType = normalizeContentType(ld?.optString("genre") ?: manga.contentType),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url))
+        val ld = doc.select("script[type=application/ld+json]").map { it.data() }
+            .firstOrNull { it.contains("\"ComicSeries\"") }
+            ?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val genres = doc.select("a[href*=\"/tag/\"]").map { it.text().trim() }.filter { it.isNotBlank() }.distinct()
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("#description-content-tab")?.text()?.trim()?.ifBlank { null }
+                ?: ld?.optString("description")?.ifBlank { null } ?: manga.description,
+            genres = genres.ifEmpty { manga.genres },
+            author = ld?.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
+            status = ld?.optString("status")?.ifBlank { null } ?: manga.status,
+            contentType = normalizeContentType(ld?.optString("genre") ?: manga.contentType),
+        )
     }
 
     private fun mangaId(doc: Document): String? = doc.selectFirst("body")?.attr("data-manga-id")?.ifBlank { null }
@@ -208,15 +206,13 @@ class RoliaScanSource @Inject constructor(private val client: OkHttpClient) : Ma
     private val chapterIdRegex = Regex("""-(\d+)/?$""")
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterId = chapterIdRegex.find(chapter.url.trimEnd('/'))?.groupValues?.get(1) ?: return@withContext emptyList()
-            val json = JSONObject(get("$base/auth/chapter-content?chapter_id=$chapterId"))
-            if (!json.optBoolean("success")) return@withContext emptyList()
-            val images = json.optJSONArray("images") ?: return@withContext emptyList()
-            (0 until images.length()).mapIndexedNotNull { i, _ ->
-                val url = images.optString(i)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val chapterId = chapterIdRegex.find(chapter.url.trimEnd('/'))?.groupValues?.get(1) ?: return@withContext emptyList()
+        val json = JSONObject(get("$base/auth/chapter-content?chapter_id=$chapterId"))
+        if (!json.optBoolean("success")) return@withContext emptyList()
+        val images = json.optJSONArray("images") ?: return@withContext emptyList()
+        (0 until images.length()).mapIndexedNotNull { i, _ ->
+            val url = images.optString(i)?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

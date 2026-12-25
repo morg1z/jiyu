@@ -112,30 +112,28 @@ class KaliScanSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(getHtml(resolveSourceUrl(base, manga.url)))
-            var author: String? = null
-            var status: String? = null
-            var genres: List<String> = emptyList()
-            doc.select("div.detail div.meta p").forEach { p ->
-                val label = p.text()
-                when {
-                    label.contains("Authors", ignoreCase = true) ->
-                        author = p.select("a").joinToString(", ") { it.text().trim() }.ifBlank { null }
-                    label.contains("Status", ignoreCase = true) ->
-                        status = p.selectFirst("a span")?.text()?.trim()
-                    label.contains("Genres", ignoreCase = true) ->
-                        genres = p.select("a").map { it.text().trim().removeSuffix(",").trim() }
-                }
+        val doc = Jsoup.parse(getHtml(resolveSourceUrl(base, manga.url)))
+        var author: String? = null
+        var status: String? = null
+        var genres: List<String> = emptyList()
+        doc.select("div.detail div.meta p").forEach { p ->
+            val label = p.text()
+            when {
+                label.contains("Authors", ignoreCase = true) ->
+                    author = p.select("a").joinToString(", ") { it.text().trim() }.ifBlank { null }
+                label.contains("Status", ignoreCase = true) ->
+                    status = p.selectFirst("a span")?.text()?.trim()
+                label.contains("Genres", ignoreCase = true) ->
+                    genres = p.select("a").map { it.text().trim().removeSuffix(",").trim() }
             }
-            manga.copy(
-                title = doc.selectFirst("div.detail div.name h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("div.summary p.content")?.text()?.trim(),
-                author = author,
-                status = status,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        }
+        manga.copy(
+            title = doc.selectFirst("div.detail div.name h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("div.summary p.content")?.text()?.trim(),
+            author = author,
+            status = status,
+            genres = genres,
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -169,13 +167,11 @@ class KaliScanSource @Inject constructor(private val client: OkHttpClient) : Man
     // `var chapImages = "url1,url2,...";` - JS na strance ho jen pouziva
     // pro lazy-load pri scrollovani, takze zadny dalsi request neni potreba.
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = getHtml(resolveSourceUrl(base, chapter.url))
-            val raw = Regex("""var\s+chapImages\s*=\s*"([^"]+)"""").find(html)
-                ?.groupValues?.get(1) ?: return@withContext emptyList()
-            raw.split(",").filter { it.isNotBlank() }.mapIndexed { i, url ->
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = getHtml(resolveSourceUrl(base, chapter.url))
+        val raw = Regex("""var\s+chapImages\s*=\s*"([^"]+)"""").find(html)
+            ?.groupValues?.get(1) ?: return@withContext emptyList()
+        raw.split(",").filter { it.isNotBlank() }.mapIndexed { i, url ->
+            Page(i, url, url)
+        }
     }
 }

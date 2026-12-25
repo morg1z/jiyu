@@ -66,15 +66,13 @@ class VoidScansSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                coverUrl = doc.selectFirst("img#manga-img")?.attr("src")?.let { absoluteMediaUrl(base, it) } ?: manga.coverUrl,
-                description = doc.selectFirst("h1 + p")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                contentType = "MANHWA",
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = get(manga.url)
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            coverUrl = doc.selectFirst("img#manga-img")?.attr("src")?.let { absoluteMediaUrl(base, it) } ?: manga.coverUrl,
+            description = doc.selectFirst("h1 + p")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            contentType = "MANHWA",
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
@@ -94,11 +92,9 @@ class VoidScansSource @Inject constructor(private val client: OkHttpClient) : Ma
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            get(chapter.url).select("img[data-elem=pinchzoomer]").mapIndexedNotNull { i, img ->
-                val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
-                Page(i, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        get(chapter.url).select("img[data-elem=pinchzoomer]").mapIndexedNotNull { i, img ->
+            val url = img.attr("src").let { absoluteMediaUrl(base, it) } ?: return@mapIndexedNotNull null
+            Page(i, url, url)
+        }
     }
 }

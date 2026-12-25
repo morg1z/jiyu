@@ -157,28 +157,26 @@ class ManhuaTopSource(
             ?.nextElementSibling()?.text()?.trim()?.takeIf { it.isNotBlank() && !it.equals("Not available", true) }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val url = resolveSourceUrl(root, manga.url)
-            val doc = Jsoup.parse(get(url), url)
-            val genres = doc.select("dd.genre-chips a, dd.genre-chips span")
-                .map { it.text().trim() }
-                .filter { it.isNotBlank() && !it.equals("Not available", true) }
-                .distinct()
-            val desc = doc.selectFirst(".detail-synopsis p, .synopsis-content, [itemprop=description]")?.text()?.trim()?.ifBlank { null }
-                ?: doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.ifBlank { null }
-            val cover = doc.selectFirst("meta[property='og:image']")?.attr("content")?.trim()?.ifBlank { null }
-            val typeText = metadataValue(doc, "Type")
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
-                coverUrl = manga.coverUrl ?: cover,
-                description = desc ?: manga.description,
-                author = metadataValue(doc, "Author") ?: manga.author,
-                artist = metadataValue(doc, "Artist") ?: manga.artist,
-                genres = genres.ifEmpty { manga.genres },
-                year = metadataValue(doc, "Release")?.toIntOrNull() ?: manga.year,
-                contentType = normalizeContentType(typeText, default = manga.contentType),
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val url = resolveSourceUrl(root, manga.url)
+        val doc = Jsoup.parse(get(url), url)
+        val genres = doc.select("dd.genre-chips a, dd.genre-chips span")
+            .map { it.text().trim() }
+            .filter { it.isNotBlank() && !it.equals("Not available", true) }
+            .distinct()
+        val desc = doc.selectFirst(".detail-synopsis p, .synopsis-content, [itemprop=description]")?.text()?.trim()?.ifBlank { null }
+            ?: doc.selectFirst("meta[name=description]")?.attr("content")?.trim()?.ifBlank { null }
+        val cover = doc.selectFirst("meta[property='og:image']")?.attr("content")?.trim()?.ifBlank { null }
+        val typeText = metadataValue(doc, "Type")
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim()?.ifBlank { null } ?: manga.title,
+            coverUrl = manga.coverUrl ?: cover,
+            description = desc ?: manga.description,
+            author = metadataValue(doc, "Author") ?: manga.author,
+            artist = metadataValue(doc, "Artist") ?: manga.artist,
+            genres = genres.ifEmpty { manga.genres },
+            year = metadataValue(doc, "Release")?.toIntOrNull() ?: manga.year,
+            contentType = normalizeContentType(typeText, default = manga.contentType),
+        )
     }
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {

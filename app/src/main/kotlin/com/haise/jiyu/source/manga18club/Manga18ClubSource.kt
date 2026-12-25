@@ -133,20 +133,18 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
         }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(manga.url), manga.url)
-            val title = doc.selectFirst(".detail_name h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
-            val cover = doc.selectFirst(".detail_avatar img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl
-            val description = doc.selectFirst(".detail_reviewContent")?.text()?.trim()?.ifBlank { null }
-            val status = infoItem(doc, "Status")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
-            val author = infoItem(doc, "Author")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
-            val artist = infoItem(doc, "Artist")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
-            val genres = infoItem(doc, "Categories")?.select(".info_value a")?.map { it.text().trim() }.orEmpty()
-            manga.copy(
-                title = title, coverUrl = cover, description = description,
-                status = status, author = author, artist = artist, genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val doc = Jsoup.parse(get(manga.url), manga.url)
+        val title = doc.selectFirst(".detail_name h1")?.text()?.trim()?.ifBlank { null } ?: manga.title
+        val cover = doc.selectFirst(".detail_avatar img")?.attr("src")?.trim()?.ifBlank { null } ?: manga.coverUrl
+        val description = doc.selectFirst(".detail_reviewContent")?.text()?.trim()?.ifBlank { null }
+        val status = infoItem(doc, "Status")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
+        val author = infoItem(doc, "Author")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
+        val artist = infoItem(doc, "Artist")?.selectFirst(".info_value")?.text()?.trim()?.ifBlank { null }
+        val genres = infoItem(doc, "Categories")?.select(".info_value a")?.map { it.text().trim() }.orEmpty()
+        manga.copy(
+            title = title, coverUrl = cover, description = description,
+            status = status, author = author, artist = artist, genres = genres,
+        )
     }
 
     // ─── Kapitoly ────────────────────────────────────────────────────────────
@@ -173,21 +171,19 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
     // ─── Stránky kapitoly ────────────────────────────────────────────────────
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val html = get(chapter.url)
-            val arrayBody = Regex("""var slides_p_path\s*=\s*\[(.*?)]\s*;""", RegexOption.DOT_MATCHES_ALL)
-                .find(html)?.groupValues?.get(1)
-                ?: return@withContext emptyList()
-            Regex("\"([^\"]*)\"").findAll(arrayBody)
-                .map { it.groupValues[1] }
-                .filter { it.isNotBlank() }
-                .mapIndexedNotNull { i, b64 ->
-                    val decoded = try {
-                        String(Base64.getDecoder().decode(b64))
-                    } catch (e: Exception) { e.rethrowIfControl(); null }
-                    decoded?.let { absoluteMediaUrl(base, it) }?.let { Page(i, it, it) }
-                }
-                .toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val html = get(chapter.url)
+        val arrayBody = Regex("""var slides_p_path\s*=\s*\[(.*?)]\s*;""", RegexOption.DOT_MATCHES_ALL)
+            .find(html)?.groupValues?.get(1)
+            ?: return@withContext emptyList()
+        Regex("\"([^\"]*)\"").findAll(arrayBody)
+            .map { it.groupValues[1] }
+            .filter { it.isNotBlank() }
+            .mapIndexedNotNull { i, b64 ->
+                val decoded = try {
+                    String(Base64.getDecoder().decode(b64))
+                } catch (e: Exception) { e.rethrowIfControl(); null }
+                decoded?.let { absoluteMediaUrl(base, it) }?.let { Page(i, it, it) }
+            }
+            .toList()
     }
 }

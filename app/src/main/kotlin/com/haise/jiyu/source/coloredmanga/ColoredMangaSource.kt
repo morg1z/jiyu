@@ -143,18 +143,16 @@ class ColoredMangaSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val html = get(manga.url)
-            val series = extractComicSeriesJson(html) ?: return@withContext manga
-            val genres = series.optJSONArray("genre")
-                ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
-                ?.ifEmpty { null } ?: manga.genres
-            manga.copy(
-                description = series.optString("description").ifBlank { null } ?: manga.description,
-                genres = genres,
-                author = series.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        val html = get(manga.url)
+        val series = extractComicSeriesJson(html) ?: return@withContext manga
+        val genres = series.optJSONArray("genre")
+            ?.let { arr -> (0 until arr.length()).map { arr.getString(it) } }
+            ?.ifEmpty { null } ?: manga.genres
+        manga.copy(
+            description = series.optString("description").ifBlank { null } ?: manga.description,
+            genres = genres,
+            author = series.optJSONObject("author")?.optString("name")?.ifBlank { null } ?: manga.author,
+        )
     }
 
     private fun parseChaptersFromHtml(html: String, mangaUrl: String, slug: String): List<SChapter> {
@@ -196,12 +194,10 @@ class ColoredMangaSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val chapterNum = chapter.url.trimEnd('/').substringAfterLast('/')
-            val html = get(chapter.url)
-            val regex = Regex("""https://cdn\.jsdelivr\.net/gh/[^"\\]+/pages/$chapterNum/\d+\.(?:webp|jpg|jpeg|png)""")
-            regex.findAll(html).map { it.value }.distinct().sorted()
-                .mapIndexed { i, url -> Page(i, url, url) }.toList()
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val chapterNum = chapter.url.trimEnd('/').substringAfterLast('/')
+        val html = get(chapter.url)
+        val regex = Regex("""https://cdn\.jsdelivr\.net/gh/[^"\\]+/pages/$chapterNum/\d+\.(?:webp|jpg|jpeg|png)""")
+        regex.findAll(html).map { it.value }.distinct().sorted()
+            .mapIndexed { i, url -> Page(i, url, url) }.toList()
     }
 }

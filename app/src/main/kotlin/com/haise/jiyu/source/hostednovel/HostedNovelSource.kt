@@ -145,28 +145,26 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
             ?.nextElementSibling()?.text()?.trim()
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(manga.url)
-            val novel = inertiaProps(doc)?.optJSONObject("novel")
-            if (novel != null) {
-                return@withContext manga.copy(
-                    title = novel.optString("name").ifBlank { manga.title },
-                    description = plainText(novel.optString("description")) ?: plainText(novel.optString("synopsis")),
-                    author = novel.optString("author").ifBlank { null },
-                    status = novel.optString("status").ifBlank { null }
-                        ?.replaceFirstChar { it.uppercase() },
-                    coverUrl = novel.optString("cover_url").ifBlank { null } ?: manga.coverUrl,
-                    contentType = "NOVEL",
-                )
-            }
-            manga.copy(
-                title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
-                description = doc.selectFirst("div.prose div")?.text()?.trim()?.takeIf { it.isNotBlank() },
-                author = ddFor(doc, "Author"),
-                status = ddFor(doc, "Status"),
+        val doc = get(manga.url)
+        val novel = inertiaProps(doc)?.optJSONObject("novel")
+        if (novel != null) {
+            return@withContext manga.copy(
+                title = novel.optString("name").ifBlank { manga.title },
+                description = plainText(novel.optString("description")) ?: plainText(novel.optString("synopsis")),
+                author = novel.optString("author").ifBlank { null },
+                status = novel.optString("status").ifBlank { null }
+                    ?.replaceFirstChar { it.uppercase() },
+                coverUrl = novel.optString("cover_url").ifBlank { null } ?: manga.coverUrl,
                 contentType = "NOVEL",
             )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        }
+        manga.copy(
+            title = doc.selectFirst("h1")?.text()?.trim() ?: manga.title,
+            description = doc.selectFirst("div.prose div")?.text()?.trim()?.takeIf { it.isNotBlank() },
+            author = ddFor(doc, "Author"),
+            status = ddFor(doc, "Status"),
+            contentType = "NOVEL",
+        )
     }
 
     // Kapitoly jsou v Inertia payloadu strankovane (100/stranka, vzestupne -
@@ -217,24 +215,21 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val doc = get(chapter.url)
-            // Inertia payload props.chapter.parsed_content - HTML fragment odstavcu.
-            val payload = inertiaProps(doc)?.optJSONObject("chapter")
-            // Server text ucelove zkracuje (~2200 znaku, orez uprostred vety) a zbytek vydava jen
-            // na webu po overeni (viz komentar tridy). Ukazku nesmime vydavat za celou kapitolu -
-            // ctenar by nepoznal, ze chybi vetsina textu, a stazeni by ji ulozilo natrvalo.
-            if (payload?.optBoolean("content_truncated") == true) {
-                throw ChapterPreviewOnlyException(chapter.url)
-            }
-            val parsedContent = payload?.optString("parsed_content").orEmpty()
-            val text = if (parsedContent.isNotBlank()) {
-                Jsoup.parse(parsedContent).text().trim()
-            } else {
-                doc.selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
-            }
-            if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
-        } catch (e: ChapterPreviewOnlyException) { throw e
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val doc = get(chapter.url)
+        // Inertia payload props.chapter.parsed_content - HTML fragment odstavcu.
+        val payload = inertiaProps(doc)?.optJSONObject("chapter")
+        // Server text ucelove zkracuje (~2200 znaku, orez uprostred vety) a zbytek vydava jen
+        // na webu po overeni (viz komentar tridy). Ukazku nesmime vydavat za celou kapitolu -
+        // ctenar by nepoznal, ze chybi vetsina textu, a stazeni by ji ulozilo natrvalo.
+        if (payload?.optBoolean("content_truncated") == true) {
+            throw ChapterPreviewOnlyException(chapter.url)
+        }
+        val parsedContent = payload?.optString("parsed_content").orEmpty()
+        val text = if (parsedContent.isNotBlank()) {
+            Jsoup.parse(parsedContent).text().trim()
+        } else {
+            doc.selectFirst("div#chapter-content")?.text()?.trim().orEmpty()
+        }
+        if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
     }
 }

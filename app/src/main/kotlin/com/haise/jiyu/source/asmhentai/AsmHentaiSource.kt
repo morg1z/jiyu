@@ -119,35 +119,33 @@ class AsmHentaiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        try {
-            val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
-            val title = doc.selectFirst("div.info h1")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
-            val cover = doc.selectFirst("div.cover img")?.attr("data-src")?.trim()?.takeIf { it.isNotBlank() }
-                ?.let { if (it.startsWith("//")) "https:$it" else it } ?: manga.coverUrl
+        val doc = Jsoup.parse(get(resolveSourceUrl(base, manga.url)), base)
+        val title = doc.selectFirst("div.info h1")?.text()?.trim()?.takeIf { it.isNotBlank() } ?: manga.title
+        val cover = doc.selectFirst("div.cover img")?.attr("data-src")?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { if (it.startsWith("//")) "https:$it" else it } ?: manga.coverUrl
 
-            val artist = (tagSection(doc, "Artists") + tagSection(doc, "Groups")).firstOrNull()
-            val genres = tagSection(doc, "Tags").take(20)
-            val parody = tagSection(doc, "Parodies")
-            val characters = tagSection(doc, "Characters")
-            val language = tagSection(doc, "Languages").firstOrNull()
-            val category = tagSection(doc, "Category").firstOrNull()
+        val artist = (tagSection(doc, "Artists") + tagSection(doc, "Groups")).firstOrNull()
+        val genres = tagSection(doc, "Tags").take(20)
+        val parody = tagSection(doc, "Parodies")
+        val characters = tagSection(doc, "Characters")
+        val language = tagSection(doc, "Languages").firstOrNull()
+        val category = tagSection(doc, "Category").firstOrNull()
 
-            val desc = buildString {
-                if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
-                if (characters.isNotEmpty()) append("Characters: ${characters.joinToString(", ")}\n")
-                if (!language.isNullOrBlank()) append("Language: $language\n")
-                if (!category.isNullOrBlank()) append("Category: $category")
-            }.trim()
+        val desc = buildString {
+            if (parody.isNotEmpty()) append("Parody: ${parody.joinToString(", ")}\n")
+            if (characters.isNotEmpty()) append("Characters: ${characters.joinToString(", ")}\n")
+            if (!language.isNullOrBlank()) append("Language: $language\n")
+            if (!category.isNullOrBlank()) append("Category: $category")
+        }.trim()
 
-            manga.copy(
-                title = title,
-                coverUrl = cover,
-                description = desc.takeIf { it.isNotBlank() },
-                author = artist,
-                artist = artist,
-                genres = genres,
-            )
-        } catch (e: Exception) { e.rethrowIfControl(); manga }
+        manga.copy(
+            title = title,
+            coverUrl = cover,
+            description = desc.takeIf { it.isNotBlank() },
+            author = artist,
+            artist = artist,
+            genres = genres,
+        )
     }
 
     private fun galleryId(mangaUrl: String) = mangaUrl.trim('/').substringAfterLast('/')
@@ -175,15 +173,13 @@ class AsmHentaiSource @Inject constructor(
     }
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
-        try {
-            val parts = chapter.url.split("|")
-            if (parts.size != 3) return@withContext emptyList()
-            val (dir, gid, pagesStr) = parts
-            val pages = pagesStr.toIntOrNull() ?: return@withContext emptyList()
-            (1..pages).map { n ->
-                val url = "$imgBase/$dir/$gid/$n.jpg"
-                Page(n - 1, url, url)
-            }
-        } catch (e: Exception) { e.rethrowIfControl(); emptyList() }
+        val parts = chapter.url.split("|")
+        if (parts.size != 3) return@withContext emptyList()
+        val (dir, gid, pagesStr) = parts
+        val pages = pagesStr.toIntOrNull() ?: return@withContext emptyList()
+        (1..pages).map { n ->
+            val url = "$imgBase/$dir/$gid/$n.jpg"
+            Page(n - 1, url, url)
+        }
     }
 }
