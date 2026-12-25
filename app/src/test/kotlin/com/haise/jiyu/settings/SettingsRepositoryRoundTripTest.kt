@@ -63,6 +63,16 @@ class SettingsRepositoryRoundTripTest {
         assertEquals(com.haise.jiyu.translate.ArtTextTranslationMode.DEFAULT, s.artTextTranslationMode.first())
     }
 
+    @Test
+    fun `novel reader appearance survives a restart`() = runTest {
+        val s = repository()
+        assertEquals(NovelAppearance(), s.novelAppearance.first())
+
+        val chosen = NovelAppearance(fontSize = 21f, lineSpacing = 2.1f, background = 2)
+        s.setNovelAppearance(chosen)
+        assertEquals(chosen, s.novelAppearance.first())
+    }
+
     // ── Fontové oblasti (JIYU-123) ───────────────────────────────────────────
 
     @Test

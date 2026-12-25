@@ -124,6 +124,7 @@ fun ReaderScreen(
     val oledMode             by viewModel.oledMode.collectAsStateWithLifecycle()
     val pageCurlEnabled      by viewModel.pageCurlEnabled.collectAsStateWithLifecycle()
     val novelFontKey         by viewModel.novelFont.collectAsStateWithLifecycle()
+    val novelAppearance      by viewModel.novelAppearance.collectAsStateWithLifecycle()
     val curlStyle            by viewModel.curlStyle.collectAsStateWithLifecycle()
     val incognitoMode        by viewModel.incognitoMode.collectAsStateWithLifecycle()
     val sessionElapsed       by viewModel.sessionElapsed.collectAsStateWithLifecycle()
@@ -295,6 +296,8 @@ fun ReaderScreen(
                 fontFamily = remember(novelFontKey) {
                     com.haise.jiyu.ui.theme.fontFamilyForKey(context, novelFontKey)
                 },
+                appearance = novelAppearance,
+                onAppearanceChange = { viewModel.setNovelAppearance(it) },
                 text = novelText,
                 chapterTitle = chapterTitle,
                 hasPrev = hasPrevChapter,

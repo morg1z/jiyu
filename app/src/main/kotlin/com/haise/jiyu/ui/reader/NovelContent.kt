@@ -59,6 +59,7 @@ import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Language
 import compose.icons.tablericons.Sun
+import com.haise.jiyu.settings.NovelAppearance
 import com.haise.jiyu.ui.theme.Accent
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,6 +71,8 @@ fun NovelContent(
     hasNext: Boolean,
     onPrev: () -> Unit,
     onNext: () -> Unit,
+    appearance: NovelAppearance = NovelAppearance(),
+    onAppearanceChange: (NovelAppearance) -> Unit = {},
     translateMode: Boolean = false,
     translatedText: String? = null,
     translating: Boolean = false,
@@ -99,9 +102,11 @@ fun NovelContent(
     initialScrollOffset: Int = 0,
     onProgressChanged: (index: Int, offsetPx: Int, totalItems: Int) -> Unit = { _, _, _ -> },
 ) {
-    var fontSize by remember { mutableStateOf(16f) }
-    var lineSpacing by remember { mutableStateOf(1.6f) }
-    var bgColorIndex by remember { mutableStateOf(0) }
+    // Místní kopie, ať se posuvník hýbe plynule; ukládá se až výsledná hodnota.
+    var fontSize by remember(appearance) { mutableStateOf(appearance.fontSize) }
+    var lineSpacing by remember(appearance) { mutableStateOf(appearance.lineSpacing) }
+    var bgColorIndex by remember(appearance) { mutableStateOf(appearance.background) }
+    fun saveAppearance() = onAppearanceChange(NovelAppearance(fontSize, lineSpacing, bgColorIndex))
     var showSettings by remember { mutableStateOf(false) }
     var showLangSettings by remember { mutableStateOf(false) }
     var showGlossarySheet by remember { mutableStateOf(false) }
@@ -255,10 +260,10 @@ fun NovelContent(
                     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
                         Text(stringResource(R.string.reader_font_size_label, fontSize.toInt()), color = Color(0xFFB0BEC5), fontSize = 13.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            IconButton(onClick = { if (fontSize > 10f) fontSize -= 1f }) {
+                            IconButton(onClick = { if (fontSize > 10f) { fontSize -= 1f; saveAppearance() } }) {
                                 Text(stringResource(R.string.reader_font_decrease), color = Color(0xFFE8E8E8), fontSize = 13.sp)
                             }
-                            IconButton(onClick = { if (fontSize < 30f) fontSize += 1f }) {
+                            IconButton(onClick = { if (fontSize < 30f) { fontSize += 1f; saveAppearance() } }) {
                                 Text(stringResource(R.string.reader_font_increase), color = Color(0xFFE8E8E8), fontSize = 17.sp)
                             }
                         }
@@ -266,6 +271,7 @@ fun NovelContent(
                     Text(stringResource(R.string.reader_line_spacing_label, String.format("%.1f", lineSpacing)), color = Color(0xFFB0BEC5), fontSize = 13.sp)
                     Slider(
                         value = lineSpacing, onValueChange = { lineSpacing = it },
+                        onValueChangeFinished = { saveAppearance() },
                         valueRange = 1.0f..2.5f,
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent),
                     )
@@ -277,7 +283,7 @@ fun NovelContent(
                             stringResource(R.string.reader_theme_white),
                         ).forEachIndexed { i, label ->
                             TextButton(
-                                onClick = { bgColorIndex = i },
+                                onClick = { bgColorIndex = i; saveAppearance() },
                                 colors = ButtonDefaults.textButtonColors(
                                     contentColor = if (bgColorIndex == i) Accent else Color(0xFFB0BEC5),
                                 ),
