@@ -24,6 +24,9 @@ class AutoDeleteWorker @AssistedInject constructor(
     private val settings: com.haise.jiyu.settings.SettingsRepository,
 ) : CoroutineWorker(context, params) {
 
+    /** Přepsatelné v unit testech pro deterministickou simulaci selhání mazání souborů (DATA-19). */
+    internal var deleteFiles: (Context, String) -> Boolean = ChapterStorage::deleteRecursively
+
     override suspend fun doWork(): Result {
         val chapterId = inputData.getString(KEY_CHAPTER_ID) ?: return Result.failure()
         // Nastaveni se cte AZ pri behu, ne pri naplanovani - uloha se planuje s delay az
@@ -34,14 +37,25 @@ class AutoDeleteWorker @AssistedInject constructor(
         if (chapter.read && chapter.downloadStatus == DownloadStatus.DOWNLOADED &&
             !ChapterStorage.isProtectedLocalImport(context, chapter.sourceId, chapter.localPath)
         ) {
-            chapter.localPath?.let { path -> ChapterStorage.deleteRecursively(context, path) }
+            val path = chapter.localPath?.takeIf { it.isNotBlank() }
+            if (path != null) {
+                // Nejprve zapsat do trvalého žurnálu - při pádu uprostřed mazání nebo selhání SAF
+                // nezůstane řádek bez souborů ani osiřelé soubory bez vlastníka (audit DATA-19).
+                settings.addPendingDownloadCleanups(mapOf(chapterId to path))
+                val deleted = deleteFiles(context, path)
+                if (!deleted) {
+                    return if (runAttemptCount < MAX_RETRY_ATTEMPTS) Result.retry() else Result.failure()
+                }
+            }
             repository.resetDownloadForChapter(chapterId)
+            settings.removePendingDownloadCleanups(listOf(chapterId))
         }
         return Result.success()
     }
 
     companion object {
         const val KEY_CHAPTER_ID = "chapter_id"
+        private const val MAX_RETRY_ATTEMPTS = 3
 
         fun schedule(context: Context, chapterId: String, delayDays: Long) {
             val data = Data.Builder().putString(KEY_CHAPTER_ID, chapterId).build()

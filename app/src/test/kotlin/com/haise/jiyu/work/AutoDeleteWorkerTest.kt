@@ -3,6 +3,7 @@ package com.haise.jiyu.work
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Data
+import androidx.work.ListenableWorker
 import androidx.work.WorkerParameters
 import androidx.work.impl.utils.taskexecutor.SerialExecutor
 import androidx.work.impl.utils.taskexecutor.TaskExecutor
@@ -63,7 +64,11 @@ class AutoDeleteWorkerTest {
         pageCount = 1,
     )
 
-    private fun worker(chapter: ChapterEntity): AutoDeleteWorker {
+    private fun worker(
+        chapter: ChapterEntity,
+        attempt: Int = 0,
+        deleteFiles: ((Context, String) -> Boolean)? = null,
+    ): AutoDeleteWorker {
         coEvery { repository.getChapter(chapter.id) } returns chapter
         val directSerialExecutor = object : SerialExecutor {
             override fun execute(command: Runnable) = command.run()
@@ -78,8 +83,11 @@ class AutoDeleteWorkerTest {
                 .putString(AutoDeleteWorker.KEY_CHAPTER_ID, chapter.id)
                 .build()
             every { taskExecutor } returns directTaskExecutor
+            every { runAttemptCount } returns attempt
         }
-        return AutoDeleteWorker(context, params, repository, settings)
+        return AutoDeleteWorker(context, params, repository, settings).apply {
+            if (deleteFiles != null) this.deleteFiles = deleteFiles
+        }
     }
 
     @Test
@@ -119,5 +127,23 @@ class AutoDeleteWorkerTest {
 
         assertTrue(File(dir, "001.jpg").isFile)
         coVerify(exactly = 0) { repository.resetDownloadForChapter("local-shaped") }
+    }
+
+    @Test
+    fun `failed file deletion retries without resetting chapter and preserves cleanup journal`() = runTest {
+        val dir = File(context.filesDir, "downloads/auto-delete-src/Manga/0001 - Ch 1")
+        dir.mkdirs()
+        File(dir, "001.jpg").writeBytes(byteArrayOf(1))
+        val chapter = chapter("ordinary", "source", dir.absolutePath)
+
+        val retryResult = worker(chapter, attempt = 0, deleteFiles = { _, _ -> false }).doWork()
+        org.junit.Assert.assertEquals(ListenableWorker.Result.retry(), retryResult)
+        coVerify(exactly = 1) { settings.addPendingDownloadCleanups(mapOf("ordinary" to dir.absolutePath)) }
+        coVerify(exactly = 0) { repository.resetDownloadForChapter("ordinary") }
+        coVerify(exactly = 0) { settings.removePendingDownloadCleanups(any()) }
+
+        val finalResult = worker(chapter, attempt = 3, deleteFiles = { _, _ -> false }).doWork()
+        org.junit.Assert.assertEquals(ListenableWorker.Result.failure(), finalResult)
+        coVerify(exactly = 0) { repository.resetDownloadForChapter("ordinary") }
     }
 }

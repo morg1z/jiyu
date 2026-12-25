@@ -124,6 +124,8 @@ object SettingsKeys {
     val DOWNLOAD_ONLY_WIFI     = booleanPreferencesKey("download_only_wifi")
     /** Uživatel pozastavil frontu stahování - musí přežít zavření obrazovky i restart appky. */
     val DOWNLOADS_PAUSED       = booleanPreferencesKey("downloads_paused")
+    /** Žurnál rozdělaných/selhaných mazání stažených kapitol (`{"chapterId": "localPath"}`, audit DATA-19). */
+    val PENDING_DOWNLOAD_CLEANUPS = stringPreferencesKey("pending_download_cleanups")
     /** Předstahování stránek čtené kapitoly jen na nezpoplatněné síti - viz ReaderViewModel.startChapterPrefetch. */
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
     /** DNS-over-HTTPS přes Cloudflare (výchozí zapnuto) - vypnutím jede resolving přes systémové DNS. */
@@ -1221,6 +1223,33 @@ class SettingsRepository @Inject constructor(
     val saveAsCbz: Flow<Boolean> =
         dataStore.data.map { it[SettingsKeys.SAVE_AS_CBZ] ?: false }
 
+    /** Mapa `chapterId -> localPath` stažených kapitol čekajících na dokončení/opakování mazání souborů (DATA-19). */
+    val pendingDownloadCleanups: Flow<Map<String, String>> =
+        dataStore.data.map { parsePendingCleanupMap(it[SettingsKeys.PENDING_DOWNLOAD_CLEANUPS]) }
+
+    suspend fun addPendingDownloadCleanups(entries: Map<String, String>) {
+        val valid = entries.filter { (id, path) -> id.isNotBlank() && path.isNotBlank() }
+        if (valid.isEmpty()) return
+        dataStore.edit { prefs ->
+            val merged = parsePendingCleanupMap(prefs[SettingsKeys.PENDING_DOWNLOAD_CLEANUPS]).toMutableMap()
+            merged.putAll(valid)
+            prefs[SettingsKeys.PENDING_DOWNLOAD_CLEANUPS] = serializePendingCleanupMap(merged)
+        }
+    }
+
+    suspend fun removePendingDownloadCleanups(chapterIds: Collection<String>) {
+        if (chapterIds.isEmpty()) return
+        dataStore.edit { prefs ->
+            val current = parsePendingCleanupMap(prefs[SettingsKeys.PENDING_DOWNLOAD_CLEANUPS]).toMutableMap()
+            var removed = false
+            chapterIds.forEach { id -> if (current.remove(id) != null) removed = true }
+            if (removed) {
+                if (current.isEmpty()) prefs.remove(SettingsKeys.PENDING_DOWNLOAD_CLEANUPS)
+                else prefs[SettingsKeys.PENDING_DOWNLOAD_CLEANUPS] = serializePendingCleanupMap(current)
+            }
+        }
+    }
+
     suspend fun setSaveAsCbz(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.SAVE_AS_CBZ] = enabled }
 
@@ -1335,4 +1364,27 @@ object DockStyle {
     const val CLASSIC = "classic"
     /** Vzdy plovouci pilulka bez ohledu na styl stranky. */
     const val PILL = "pill"
+}
+
+internal fun parsePendingCleanupMap(json: String?): Map<String, String> {
+    if (json.isNullOrBlank()) return emptyMap()
+    return try {
+        val obj = org.json.JSONObject(json)
+        val out = linkedMapOf<String, String>()
+        obj.keys().forEach { key ->
+            val path = obj.optString(key)
+            if (key.isNotBlank() && path.isNotBlank()) out[key] = path
+        }
+        out
+    } catch (_: Exception) {
+        emptyMap()
+    }
+}
+
+internal fun serializePendingCleanupMap(entries: Map<String, String>): String {
+    val obj = org.json.JSONObject()
+    entries.forEach { (id, path) ->
+        if (id.isNotBlank() && path.isNotBlank()) obj.put(id, path)
+    }
+    return obj.toString()
 }

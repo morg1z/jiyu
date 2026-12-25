@@ -30,7 +30,7 @@ class SettingsBackupManagerTest {
             "anilist_access_token",
             "cloudflare_clearance_cache", "mangacloud_session_cache",
             // Stav navazany na lokalni DB / zivy beh
-            "pending_removed_manga_ids", "local_data_owner_id",
+            "pending_removed_manga_ids", "pending_download_cleanups", "local_data_owner_id",
             "anilist_id_map", "pending_update_download_id",
             "sync_last_chapter_push_at", "cloudflare_warmup_hosts",
             // Statistiky - maji vlastni export

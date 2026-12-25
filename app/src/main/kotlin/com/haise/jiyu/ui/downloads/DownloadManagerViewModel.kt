@@ -64,18 +64,35 @@ class DownloadManagerViewModel @Inject constructor(
             .sortedBy { it.manga.title }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    /** Přepsatelné v unit testech pro deterministickou simulaci selhání mazání souborů (DATA-19). */
+    internal var deleteFiles: (Context, String) -> Boolean = ChapterStorage::deleteRecursively
+
     /**
-     * Nejdřív DB, potom soubory (na IO): když spadne zápis do DB, kapitola zůstane stažená i s
-     * daty; opačné pořadí by nechalo "staženou" kapitolu bez souborů. Smazání souborů (u SAF IPC)
-     * navíc nesmí běžet na Main.
+     * Žurnálované mazání stažených kapitol (audit DATA-19): nejprve zapíše cesty do úklidového
+     * žurnálu, smaže soubory na IO a z DB resetuje jen kapitoly, jejichž soubory se skutečně
+     * smazaly. Při selhání (např. odebrané SAF oprávnění) zůstane `localPath` i položka žurnálu
+     * zachovaná, aby šlo mazání opakovat.
      */
     private suspend fun resetAndDeleteFiles(chapters: List<ChapterEntity>) {
-        chapters.forEach { repository.resetDownloadForChapter(it.id) }
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            chapters.forEach { chapter ->
-                chapter.localPath?.let { path -> ChapterStorage.deleteRecursively(context, path) }
+        val deletable = chapters.filter {
+            !ChapterStorage.isProtectedLocalImport(context, it.sourceId, it.localPath)
+        }
+        if (deletable.isEmpty()) return
+        val pathById = deletable.mapNotNull { ch ->
+            ch.localPath?.takeIf { it.isNotBlank() }?.let { ch.id to it }
+        }.toMap()
+        if (pathById.isNotEmpty()) settings.addPendingDownloadCleanups(pathById)
+        val deletedIds = mutableListOf<String>()
+        for (chapter in deletable) {
+            val path = pathById[chapter.id]
+            val ok = if (path == null) true
+            else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { deleteFiles(context, path) }
+            if (ok) {
+                repository.resetDownloadForChapter(chapter.id)
+                deletedIds += chapter.id
             }
         }
+        if (deletedIds.isNotEmpty()) settings.removePendingDownloadCleanups(deletedIds)
     }
 
     fun deleteChapter(chapter: ChapterEntity) {
