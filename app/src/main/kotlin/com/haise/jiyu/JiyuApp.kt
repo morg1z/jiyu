@@ -138,6 +138,7 @@ class JiyuApp : Application(), Configuration.Provider {
             .crossfade(true)
             .respectCacheHeaders(false)
             .components {
+                add(com.haise.jiyu.util.LocalFileMapper())
                 add(MangaPlusImageFetcher.Factory(client))
                 // Stránky zdrojů s líným resolvováním (MangaHome, FanFox...) -
                 // jejich Page.url není obrázek, resolvuje se přes getImageUrl.
