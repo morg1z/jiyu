@@ -3235,8 +3235,11 @@ class TranslateRepository @Inject constructor(
          *   reduplikace obsahových replik (ええ/だめだめ/好好好) chycená starším
          *   repeat pravidlem - A1.8 ho ani nezesiluje, ani neřeší. Změna klasifikace
          *   → invalidace (SFX flag se cachuje).
+         * v78: restaurace diakritiky (v72) přepisovala platná slova bez diakritiky na jiná
+         *   („je"→„jé", „moc"→„moč", „za"→„ža") - viz MIN_RANK_RATIO v CzechDiacriticsRestorer.
+         *   Poškozený text je uložený v cache → invalidace.
          */
-        internal const val PIPELINE_VERSION = 77
+        internal const val PIPELINE_VERSION = 78
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
