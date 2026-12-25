@@ -362,7 +362,8 @@ class CloudflareInterceptor @Inject constructor(
                         return it
                     }
                 }
-                failureCache[host] = System.currentTimeMillis()
+                // Stejně jako u neúspěšného řešení výš: neúspěch na pozadí nesmí uživateli na 10 minut zavřít web.
+                if (!interactiveSuppressed) failureCache[host] = System.currentTimeMillis()
                 throw CloudflareProtectedException(host, request.url.toString())
             }
             logCf(host, "retry_ok code=${retried.code}")
