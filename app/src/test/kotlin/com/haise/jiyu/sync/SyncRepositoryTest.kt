@@ -370,4 +370,409 @@ class SyncRepositoryTest {
         val edge = local.copy(id = "edge", progressUpdatedAt = 299_000L)
         assertEquals(listOf("edge"), chaptersToPush(listOf(edge), lastPushAt = 300_000L).map { it.id })
     }
+
+    // ── DATA-04: inkrementální delta pull + bez full-table getAllLibraryChapters() ──
+
+    @Test
+    fun `fetchDeltaPages paginates by server_seq and stops cleanly`() = kotlinx.coroutines.runBlocking {
+        val calls = mutableListOf<Long>()
+        val rows = listOf(
+            remoteRow(true, 1, 1000L).copy(id = "c1", serverSeq = 11),
+            remoteRow(true, 2, 1000L).copy(id = "c2", serverSeq = 12),
+            remoteRow(true, 3, 1000L).copy(id = "c3", serverSeq = 15),
+        )
+        val result = fetchDeltaPages(afterSeq = 10L, pageSize = 2, seqOf = { it.serverSeq }) { after, limit ->
+            calls += after
+            rows.filter { it.serverSeq > after }.take(limit)
+        }
+        assertEquals(listOf("c1", "c2", "c3"), result.rows.map { it.id })
+        assertEquals(15L, result.maxServerSeq)
+        assertEquals(listOf(10L, 12L), calls)
+    }
+
+    @Test
+    fun `DATA-04 - unchanged second sync transfers zero chapter rows and never scans getAllLibraryChapters`() =
+        kotlinx.coroutines.runBlocking {
+            val now = 1_800_000_000_000L
+            val server = InMemorySyncServer(serverNowMs = { now })
+            val localManga = mutableMapOf("m1" to manga("m1", inLibrary = true, addedAt = now - 10_000L, stateChangedAt = now - 10_000L))
+            val localChapters = mutableMapOf(
+                "ch1" to local.copy(id = "ch1", mangaId = "m1", read = true, lastPageRead = 4, progressUpdatedAt = now - 5_000L),
+                "ch2" to local.copy(id = "ch2", mangaId = "m1", read = false, lastPageRead = 0, progressUpdatedAt = now - 5_000L),
+            )
+            server.seedManga("u1", "m1", inLibrary = true, updatedAt = now - 10_000L, writerId = deviceB)
+            server.seedChapter("u1", "ch1", "m1", read = true, lastPageRead = 4, updatedAt = now - 5_000L, writerId = deviceB)
+            server.seedChapter("u1", "ch2", "m1", read = true, lastPageRead = 8, updatedAt = now - 2_000L, writerId = deviceB)
+
+            val harness = SyncHarness(server, localManga, localChapters, nowProvider = { now })
+
+            // Sync #1: inicializace — stáhne obě kapitoly a uloží watermarky
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(2, server.lastChapterDeltaReturned)
+            assertEquals(true, localChapters.getValue("ch2").read)
+            assertEquals(8, localChapters.getValue("ch2").lastPageRead)
+
+            // Sync #2 bez změn: 0 přenesených kapitol a 0 volání getAllLibraryChapters()!
+            server.resetCounters()
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(0, server.totalChapterRowsPulled)
+            assertEquals(0, server.totalMangaRowsPulled)
+            assertEquals(0, harness.getAllLibraryChaptersCalls)
+
+            // Sync #3 po 1 změně na druhém zařízení: stáhne se PŘESNĚ 1 řádek
+            server.seedChapter("u1", "ch1", "m1", read = true, lastPageRead = 12, updatedAt = now - 1_000L, writerId = deviceB)
+            server.resetCounters()
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(1, server.totalChapterRowsPulled)
+            assertEquals(12, localChapters.getValue("ch1").lastPageRead)
+            assertEquals(0, harness.getAllLibraryChaptersCalls)
+        }
+
+    @Test
+    fun `DATA-04 - incomplete page failure does not advance watermark so retry fetches missed rows`() =
+        kotlinx.coroutines.runBlocking {
+            val now = 1_800_000_000_000L
+            val server = InMemorySyncServer(serverNowMs = { now })
+            val localManga = mutableMapOf("m1" to manga("m1", inLibrary = true, addedAt = now - 10_000L, stateChangedAt = now - 10_000L))
+            val localChapters = mutableMapOf<String, ChapterEntity>()
+            // 1005 kapitol -> vyžádá si 2 stránky po SYNC_PAGE_SIZE (1000)
+            for (i in 1..1005) {
+                val id = "ch-%04d".format(i)
+                localChapters[id] = local.copy(id = id, mangaId = "m1", read = false, lastPageRead = 0, progressUpdatedAt = 0L)
+                server.seedChapter("u1", id, "m1", read = true, lastPageRead = i, updatedAt = now - 1_000L, writerId = deviceB)
+            }
+            server.failChapterDeltaOnCall = 2
+            val harness = SyncHarness(server, localManga, localChapters, nowProvider = { now })
+
+            var failed = false
+            try {
+                harness.repo.sync()
+            } catch (_: IllegalStateException) {
+                failed = true
+            }
+            assertEquals(true, failed)
+            assertEquals("watermark nesmí poskočit po selhání druhé stránky", 0L, harness.state.chapterPullSeq)
+
+            // Retry po obnovení sítě: stáhne všech 1005 řádků a nic nechybí
+            server.failChapterDeltaOnCall = null
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(true, localChapters.getValue("ch-1005").read)
+            assertEquals(1005, localChapters.getValue("ch-1005").lastPageRead)
+            assertEquals(true, harness.state.chapterPullSeq > 0L)
+        }
+
+    @Test
+    fun `DATA-04 - fresh device backfills chapters once manga chapter list is fetched locally`() =
+        kotlinx.coroutines.runBlocking {
+            val now = 1_800_000_000_000L
+            val server = InMemorySyncServer(serverNowMs = { now })
+            server.seedManga("u1", "m1", inLibrary = true, updatedAt = now - 10_000L, writerId = deviceB)
+            server.seedChapter("u1", "ch1", "m1", read = true, lastPageRead = 7, updatedAt = now - 5_000L, writerId = deviceB)
+
+            // Čerstvé zařízení: prázdná DB (žádné mangy ani kapitoly)
+            val localManga = mutableMapOf<String, MangaEntity>()
+            val localChapters = mutableMapOf<String, ChapterEntity>()
+            val harness = SyncHarness(server, localManga, localChapters, nowProvider = { now })
+
+            // Sync #1: obnoví m1, ch1 zatím lokálně neexistuje -> zapíše m1 do pending backfill
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(true, localManga.containsKey("m1"))
+            assertEquals(setOf("m1"), harness.state.pendingChapterMangaIds)
+
+            // Uživatel otevře m1 a stáhne seznam kapitol ze zdroje (read=false, progressUpdatedAt=0)
+            localChapters["ch1"] = local.copy(id = "ch1", mangaId = "m1", read = false, lastPageRead = 0, progressUpdatedAt = 0L)
+
+            // Sync #2: cílený backfill obnoví read=true/page=7 a vyčistí pending množinu
+            server.resetCounters()
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(true, localChapters.getValue("ch1").read)
+            assertEquals(7, localChapters.getValue("ch1").lastPageRead)
+            assertEquals(emptySet<String>(), harness.state.pendingChapterMangaIds)
+            assertEquals(1, server.perMangaBackfillCalls)
+
+            // Sync #3: už 0 přenesených kapitol a 0 backfill volání
+            server.resetCounters()
+            assertEquals(SyncOutcome.SYNCED, harness.repo.sync())
+            assertEquals(0, server.totalChapterRowsPulled)
+            assertEquals(0, server.perMangaBackfillCalls)
+        }
+
+    // ── DATA-17: ochrana proti rozhozeným hodinám zařízení (+24h) ────────────
+
+    @Test
+    fun `DATA-17 - +24h skewed device does not permanently block real-time edits from second device`() =
+        kotlinx.coroutines.runBlocking {
+            val realNow = 1_800_000_000_000L
+            val skewedNow = realNow + 86_400_000L // +24 hodin napřed
+            var deviceAClock = skewedNow
+            var serverClock = realNow
+            val server = InMemorySyncServer(serverNowMs = { serverClock })
+
+            val localMangaA = mutableMapOf("m1" to manga("m1", inLibrary = true, addedAt = realNow - 10_000L, stateChangedAt = realNow - 10_000L))
+            val localChaptersA = mutableMapOf(
+                "ch1" to local.copy(id = "ch1", mangaId = "m1", read = true, lastPageRead = 3, progressUpdatedAt = skewedNow),
+            )
+            val harnessA = SyncHarness(server, localMangaA, localChaptersA, writerId = deviceA, nowProvider = { deviceAClock })
+
+            // 1) Zařízení A (+24h) pushne čtení -> server ořízne updated_at na realNow
+            assertEquals(SyncOutcome.SYNCED, harnessA.repo.sync())
+            val storedOnServer = server.chapters.getValue("ch1")
+            assertEquals("server nesmí uložit budoucí razítko", realNow, storedOnServer.updatedAt)
+
+            // 2) Hodiny na A se opraví; o 10 s později zařízení B zapíše novější reálnou změnu (read=false)
+            serverClock = realNow + 10_000L
+            deviceAClock = realNow + 20_000L
+            server.seedChapter("u1", "ch1", "m1", read = false, lastPageRead = 0, updatedAt = realNow + 10_000L, writerId = deviceB)
+
+            // 3) Zařízení A synchronizuje s opravenými hodinami -> reálná změna z B zvítězí a vyhojí lokální +24h řádek!
+            assertEquals(SyncOutcome.SYNCED, harnessA.repo.sync())
+            assertEquals(false, localChaptersA.getValue("ch1").read)
+            assertEquals(realNow + 10_000L, localChaptersA.getValue("ch1").progressUpdatedAt)
+        }
+
+    @Test
+    fun `DATA-17 - fresh device quarantines absurd future remote timestamps instead of adopting them`() {
+        val now = 1_800_000_000_000L
+        val poisonedRemote = remoteRow(read = true, lastPageRead = 9, updatedAt = now + 86_400_000L)
+        val freshLocal = local.copy(read = false, lastPageRead = 0, progressUpdatedAt = 0L)
+
+        assertNull(
+            "absurdní budoucí razítko ze vzdáleného řádku nesmí přepsat čerstvé zařízení",
+            freshLocal.mergeWithRemote(poisonedRemote, deviceA, referenceNowMs = now),
+        )
+        assertEquals(
+            false,
+            shouldRestoreRemote(mangaRow("m1", inLibrary = true, updatedAt = now + 86_400_000L), null, deviceA, referenceNowMs = now),
+        )
+    }
+
+    // ── Testovací infrastruktura pro SyncRepository ──────────────────────────
+
+    private class InMemorySyncServer(
+        private val serverNowMs: () -> Long,
+    ) : SyncCloudGateway {
+        private var seq = 0L
+        val mangas = LinkedHashMap<String, MangaSyncRow>()
+        val chapters = LinkedHashMap<String, ChapterSyncRow>()
+
+        var totalMangaRowsPulled = 0
+        var totalChapterRowsPulled = 0
+        var lastChapterDeltaReturned = 0
+        var perMangaBackfillCalls = 0
+        var failChapterDeltaOnCall: Int? = null
+        private var chapterDeltaCalls = 0
+
+        fun resetCounters() {
+            totalMangaRowsPulled = 0
+            totalChapterRowsPulled = 0
+            lastChapterDeltaReturned = 0
+            perMangaBackfillCalls = 0
+        }
+
+        fun seedManga(userId: String, id: String, inLibrary: Boolean, updatedAt: Long, writerId: String) {
+            mangas[id] = MangaSyncRow(
+                id = id, userId = userId, sourceId = "src", url = "/$id", title = "T-$id",
+                inLibrary = inLibrary, updatedAt = updatedAt, writerId = writerId,
+                revision = (mangas[id]?.revision ?: 0L) + 1L, serverSeq = ++seq,
+            )
+        }
+
+        fun seedChapter(userId: String, id: String, mangaId: String, read: Boolean, lastPageRead: Int, updatedAt: Long, writerId: String) {
+            chapters[id] = ChapterSyncRow(
+                id = id, userId = userId, mangaId = mangaId, read = read, lastPageRead = lastPageRead,
+                updatedAt = updatedAt, writerId = writerId,
+                revision = (chapters[id]?.revision ?: 0L) + 1L, serverSeq = ++seq,
+            )
+        }
+
+        override suspend fun rpcSyncPush(
+            userId: String,
+            mangaRows: List<MangaPushRow>,
+            chapterRows: List<ChapterPushRow>,
+        ): SyncPushResponse {
+            val now = serverNowMs()
+            var appliedManga = 0
+            var clampedManga = 0
+            for (r in mangaRows) {
+                val safeTs = sanitizeSyncTimestamp(r.updatedAt, now)
+                if (safeTs != r.updatedAt) clampedManga++
+                val existing = mangas[r.id]
+                val existingTime = existing?.updatedAt?.coerceAtMost(now + MAX_SYNC_FUTURE_SKEW_MS) ?: -1L
+                if (existing == null || lwwRemoteWins(safeTs, r.writerId, existingTime, existing.writerId)) {
+                    mangas[r.id] = MangaSyncRow(
+                        id = r.id, userId = userId, sourceId = r.sourceId, url = r.url, title = r.title,
+                        coverUrl = r.coverUrl, inLibrary = r.inLibrary, updatedAt = safeTs, writerId = r.writerId,
+                        revision = (existing?.revision ?: 0L) + 1L, serverSeq = ++seq,
+                    )
+                    appliedManga++
+                }
+            }
+            var appliedChapters = 0
+            var clampedChapters = 0
+            for (r in chapterRows) {
+                val safeTs = sanitizeSyncTimestamp(r.updatedAt, now)
+                if (safeTs != r.updatedAt) clampedChapters++
+                val existing = chapters[r.id]
+                val existingTime = existing?.updatedAt?.coerceAtMost(now + MAX_SYNC_FUTURE_SKEW_MS) ?: -1L
+                if (existing == null || lwwRemoteWins(safeTs, r.writerId, existingTime, existing.writerId)) {
+                    chapters[r.id] = ChapterSyncRow(
+                        id = r.id, userId = userId, mangaId = r.mangaId, read = r.read, lastPageRead = r.lastPageRead,
+                        updatedAt = safeTs, writerId = r.writerId,
+                        revision = (existing?.revision ?: 0L) + 1L, serverSeq = ++seq,
+                    )
+                    appliedChapters++
+                }
+            }
+            return SyncPushResponse(appliedManga, appliedChapters, clampedManga, clampedChapters, now)
+        }
+
+        override suspend fun legacyUpsertManga(dtos: List<MangaSyncDto>) = error("unused in delta test")
+        override suspend fun legacyFetchChapterTimestamps(userId: String, ids: List<String>) = error("unused in delta test")
+        override suspend fun legacyUpsertChapters(dtos: List<ChapterSyncDto>) = error("unused in delta test")
+
+        override suspend fun pullMangaDelta(afterSeq: Long, limit: Int): List<MangaSyncRow> {
+            val page = mangas.values.filter { it.serverSeq > afterSeq }.sortedBy { it.serverSeq }.take(limit)
+            totalMangaRowsPulled += page.size
+            return page
+        }
+
+        override suspend fun pullChapterDelta(afterSeq: Long, limit: Int): List<ChapterSyncRow> {
+            chapterDeltaCalls++
+            if (failChapterDeltaOnCall == chapterDeltaCalls) throw IllegalStateException("simulated page failure")
+            val page = chapters.values.filter { it.serverSeq > afterSeq }.sortedBy { it.serverSeq }.take(limit)
+            totalChapterRowsPulled += page.size
+            lastChapterDeltaReturned = page.size
+            return page
+        }
+
+        override suspend fun pullChaptersForManga(mangaIds: List<String>, afterId: String, limit: Int): List<ChapterSyncRow> {
+            perMangaBackfillCalls++
+            val set = mangaIds.toSet()
+            val page = chapters.values.filter { it.mangaId in set && it.id > afterId }.sortedBy { it.id }.take(limit)
+            totalChapterRowsPulled += page.size
+            return page
+        }
+
+        override suspend fun legacyPullMangaPage(userId: String, from: Long, to: Long) = error("unused in delta test")
+        override suspend fun legacyPullChapterPage(userId: String, from: Long, to: Long) = error("unused in delta test")
+    }
+
+    private class InMemorySyncSettingsState(var writerId: String) {
+        var ownerId: String? = "u1"
+        var lastChapterPushAt: Long = 0L
+        var mangaPullSeq: Long = 0L
+        var chapterPullSeq: Long = 0L
+        var pendingChapterMangaIds: Set<String> = emptySet()
+        var pendingRemoved: Set<String> = emptySet()
+        var pendingRemovedTs: Map<String, Long> = emptyMap()
+    }
+
+    private class SyncHarness(
+        server: InMemorySyncServer,
+        localManga: MutableMap<String, MangaEntity>,
+        localChapters: MutableMap<String, ChapterEntity>,
+        writerId: String = "device-aaa",
+        nowProvider: () -> Long,
+    ) {
+        val state = InMemorySyncSettingsState(writerId)
+        var getAllLibraryChaptersCalls = 0
+
+        private val authRepository: com.haise.jiyu.auth.AuthRepository = io.mockk.mockk {
+            io.mockk.every { currentUserId() } returns "u1"
+        }
+
+        private val mangaRepository: com.haise.jiyu.data.repository.MangaRepository = io.mockk.mockk {
+            io.mockk.coEvery { getAllLibraryManga() } answers { localManga.values.filter { it.inLibrary } }
+            io.mockk.coEvery { getManga(any()) } answers { localManga[firstArg()] }
+            io.mockk.coEvery { getMangasByIds(any()) } answers {
+                firstArg<List<String>>().mapNotNull { localManga[it] }
+            }
+            io.mockk.coEvery { upsertAllManga(any()) } answers {
+                firstArg<List<MangaEntity>>().forEach { localManga[it.id] = it }
+            }
+            io.mockk.coEvery { addExistingToLibrary(any(), any(), any()) } answers {
+                val id = firstArg<String>()
+                val ts = secondArg<Long>()
+                val w = thirdArg<String>()
+                localManga[id]?.let {
+                    localManga[id] = it.copy(inLibrary = true, libraryStateChangedAt = ts, libraryStateWriterId = w)
+                }
+            }
+            io.mockk.coEvery { removeFromLibrary(any(), any(), any(), any()) } answers {
+                val id = firstArg<String>()
+                val ts = secondArg<Long>()
+                val w = thirdArg<String>()
+                localManga[id]?.let {
+                    localManga[id] = it.copy(inLibrary = false, libraryStateChangedAt = ts, libraryStateWriterId = w)
+                }
+            }
+            io.mockk.coEvery { getAllLibraryChapters() } answers {
+                getAllLibraryChaptersCalls++
+                val libIds = localManga.values.filter { it.inLibrary }.map { it.id }.toSet()
+                localChapters.values.filter { it.mangaId in libIds }
+            }
+            io.mockk.coEvery { getLibraryChaptersForSyncPush(any()) } answers {
+                val minTs = firstArg<Long>()
+                val libIds = localManga.values.filter { it.inLibrary }.map { it.id }.toSet()
+                localChapters.values
+                    .filter { it.mangaId in libIds && (minTs <= 0L || it.progressUpdatedAt >= minTs) }
+                    .map {
+                        com.haise.jiyu.data.db.ChapterSyncPushProjection(
+                            it.id, it.mangaId, it.read, it.lastPageRead, it.progressUpdatedAt, it.progressWriterId,
+                        )
+                    }
+            }
+            io.mockk.coEvery { getChaptersForSyncPushByMangaIds(any(), any()) } answers {
+                val ids = firstArg<List<String>>().toSet()
+                val minTs = secondArg<Long>()
+                localChapters.values
+                    .filter { it.mangaId in ids && (minTs <= 0L || it.progressUpdatedAt >= minTs) }
+                    .map {
+                        com.haise.jiyu.data.db.ChapterSyncPushProjection(
+                            it.id, it.mangaId, it.read, it.lastPageRead, it.progressUpdatedAt, it.progressWriterId,
+                        )
+                    }
+            }
+            io.mockk.coEvery { getChaptersByIds(any()) } answers {
+                firstArg<List<String>>().mapNotNull { localChapters[it] }
+            }
+            io.mockk.coEvery { upsertAllChapters(any()) } answers {
+                firstArg<List<ChapterEntity>>().forEach { localChapters[it.id] = it }
+            }
+            io.mockk.coEvery { countChaptersForMangas(any()) } answers {
+                val ids = firstArg<List<String>>().toSet()
+                localChapters.values.filter { it.mangaId in ids }.groupingBy { it.mangaId }.eachCount()
+            }
+        }
+
+        private val settings: com.haise.jiyu.settings.SettingsRepository = io.mockk.mockk {
+            io.mockk.every { localDataOwnerId } answers { kotlinx.coroutines.flow.flowOf(state.ownerId) }
+            io.mockk.coEvery { setLocalDataOwnerId(any()) } answers { state.ownerId = firstArg() }
+            io.mockk.every { syncLastChapterPushAt } answers { kotlinx.coroutines.flow.flowOf(state.lastChapterPushAt) }
+            io.mockk.coEvery { setSyncLastChapterPushAt(any()) } answers { state.lastChapterPushAt = firstArg() }
+            io.mockk.every { syncLastMangaPullSeq } answers { kotlinx.coroutines.flow.flowOf(state.mangaPullSeq) }
+            io.mockk.every { syncLastChapterPullSeq } answers { kotlinx.coroutines.flow.flowOf(state.chapterPullSeq) }
+            io.mockk.every { syncPendingChapterMangaIds } answers { kotlinx.coroutines.flow.flowOf(state.pendingChapterMangaIds) }
+            io.mockk.coEvery { updateSyncPullState(any(), any(), any()) } answers {
+                state.mangaPullSeq = firstArg()
+                state.chapterPullSeq = secondArg()
+                state.pendingChapterMangaIds = thirdArg()
+            }
+            io.mockk.coEvery { resetSyncPullState() } answers {
+                state.mangaPullSeq = 0L
+                state.chapterPullSeq = 0L
+                state.pendingChapterMangaIds = emptySet()
+            }
+            io.mockk.every { pendingRemovedMangaIds } answers { kotlinx.coroutines.flow.flowOf(state.pendingRemoved) }
+            io.mockk.every { pendingRemovedMangaTimestamps } answers { kotlinx.coroutines.flow.flowOf(state.pendingRemovedTs) }
+            io.mockk.coEvery { clearPendingRemovedMangaIds(any()) } answers {
+                val clear = firstArg<Set<String>>()
+                state.pendingRemoved = state.pendingRemoved - clear
+                state.pendingRemovedTs = state.pendingRemovedTs - clear
+            }
+            io.mockk.coEvery { getOrCreateSyncWriterId() } answers { state.writerId }
+        }
+
+        val repo = SyncRepository(server, authRepository, mangaRepository, settings, nowProvider)
+    }
 }

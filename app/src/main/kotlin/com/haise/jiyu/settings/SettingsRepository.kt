@@ -71,6 +71,9 @@ object SettingsKeys {
     val FAVORITE_SOURCE_IDS    = stringSetPreferencesKey("favorite_source_ids")
     val PENDING_REMOVED_MANGA_IDS = stringSetPreferencesKey("pending_removed_manga_ids")
     val SYNC_LAST_CHAPTER_PUSH_AT = longPreferencesKey("sync_last_chapter_push_at")
+    val SYNC_LAST_MANGA_PULL_SEQ = longPreferencesKey("sync_last_manga_pull_seq")
+    val SYNC_LAST_CHAPTER_PULL_SEQ = longPreferencesKey("sync_last_chapter_pull_seq")
+    val SYNC_PENDING_CHAPTER_MANGA_IDS = stringSetPreferencesKey("sync_pending_chapter_manga_ids")
     val LOCAL_DATA_OWNER_ID = stringPreferencesKey("local_data_owner_id")
     val SYNC_WRITER_ID = stringPreferencesKey("sync_writer_id")
     val COMICK_UPD_COUNTRIES   = stringSetPreferencesKey("comick_upd_countries")
@@ -153,6 +156,8 @@ object SettingsKeys {
     val NOTIFY_NEW_CHAPTERS    = booleanPreferencesKey("notify_new_chapters")
     val NOTIFY_DOWNLOADS       = booleanPreferencesKey("notify_downloads")
     val BACKUP_FOLDER_URI      = stringPreferencesKey("backup_folder_uri")
+    /** True pokud poslední automatická záloha nemohla zapsat do vybrané SAF složky a spadla do interního úložiště (DATA-12). */
+    val AUTO_BACKUP_SAF_FALLBACK_WARNING = booleanPreferencesKey("auto_backup_saf_fallback_warning")
     val CLOUDFLARE_CLEARANCE_CACHE = stringPreferencesKey("cloudflare_clearance_cache")
     val CLOUDFLARE_WARMUP_HOSTS = stringPreferencesKey("cloudflare_warmup_hosts")
     val CLOUDFLARE_HOST_CLASSES = stringPreferencesKey("cloudflare_host_classes")
@@ -844,6 +849,38 @@ class SettingsRepository @Inject constructor(
 
     suspend fun setSyncLastChapterPushAt(millis: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] = millis }
 
+    /** Server-side monotonic sequence high-watermark pro delta pull `manga_sync` (audit DATA-04). */
+    val syncLastMangaPullSeq: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] ?: 0L }
+
+    suspend fun setSyncLastMangaPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] = seq }
+
+    /** Server-side monotonic sequence high-watermark pro delta pull `chapter_sync` (audit DATA-04). */
+    val syncLastChapterPullSeq: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] ?: 0L }
+
+    suspend fun setSyncLastChapterPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] = seq }
+
+    /**
+     * ID mang v knihovně, pro které cloud doručil řádky `chapter_sync` dřív, než lokální DB
+     * měla jejich kapitoly (čerstvé zařízení) — při dalším syncu po stažení kapitol se dotáhnou
+     * cíleně přes `sync_pull_chapters_for_manga` místo plného pullu celé knihovny (DATA-04).
+     */
+    val syncPendingChapterMangaIds: Flow<Set<String>> =
+        dataStore.data.map { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] ?: emptySet() }
+
+    suspend fun setSyncPendingChapterMangaIds(mangaIds: Set<String>) =
+        dataStore.edit { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] = mangaIds }
+
+    /** Atomicky uloží oba delta-pull watermarky i odložené backfill mangy po kompletním pullu. */
+    suspend fun updateSyncPullState(mangaSeq: Long, chapterSeq: Long, pendingChapterMangaIds: Set<String>) =
+        dataStore.edit { prefs ->
+            prefs[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] = mangaSeq
+            prefs[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] = chapterSeq
+            prefs[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] = pendingChapterMangaIds
+        }
+
+    /** Vynuluje delta-pull stav (odhlášení, převzetí / výměna účtu). */
+    suspend fun resetSyncPullState() = updateSyncPullState(0L, 0L, emptySet())
+
     /**
      * Stabilní identita TOHOTO zařízení pro deterministický tie-break synchronizace
      * (JIYU-05) - generuje se jednou a drží napříč syncy; dvě zařízení se rozhodují
@@ -1356,7 +1393,14 @@ class SettingsRepository @Inject constructor(
     suspend fun setBackupFolderUri(uri: String?) = dataStore.edit {
         if (uri == null) it.remove(SettingsKeys.BACKUP_FOLDER_URI)
         else it[SettingsKeys.BACKUP_FOLDER_URI] = uri
+        it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] = false
     }
+
+    val autoBackupSafFallbackWarning: Flow<Boolean> =
+        dataStore.data.map { it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] ?: false }
+
+    suspend fun setAutoBackupSafFallbackWarning(active: Boolean) =
+        dataStore.edit { it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] = active }
 
     suspend fun updateReadingStreak() = dataStore.edit { prefs ->
         val today = java.time.LocalDate.now().toString()

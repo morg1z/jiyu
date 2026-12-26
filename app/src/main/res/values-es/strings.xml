@@ -372,6 +372,7 @@
     <string name="settings_backup_folder_target">Destino de la copia automática: %1$s</string>
     <string name="settings_backup_folder_target_default">Destino de la copia automática: almacenamiento del dispositivo (por defecto)</string>
     <string name="settings_backup_folder_hint">Elige una carpeta sincronizada por Google Drive/Dropbox para copia en la nube sin configurar ninguna API.</string>
+    <string name="settings_backup_folder_fallback_warning">La carpeta elegida no estuvo disponible en la última copia automática: se guardó solo en el almacenamiento privado de la app. Elige la carpeta de nuevo.</string>
     <string name="settings_backup_pick_folder">Elegir carpeta</string>
     <string name="settings_backup_reset_folder">Restablecer</string>
     <string name="settings_backup_export_button">Exportar</string>
@@ -1364,7 +1365,7 @@
     <string name="onb_privacy_birthdate">Fecha de nacimiento</string>
     <string name="onb_privacy_birthdate_hint">Toca para elegir: desbloquea las fuentes para adultos</string>
     <string name="onb_privacy_data_title">Qué sale de tu teléfono</string>
-    <string name="onb_privacy_data_translation">El texto de los bocadillos va al servidor de traducción y de ahí a Gemini, Groq u OpenRouter.</string>
+    <string name="onb_privacy_data_translation">El texto de los bocadillos va al servidor de traducción y de ahí a Gemini, Groq, OpenRouter u OVH; en bocadillos difíciles de leer también puede enviarse un recorte de imagen para OCR visual.</string>
     <string name="onb_privacy_data_account">Tu correo, solo si inicias sesión.</string>
     <string name="onb_privacy_data_sync">Biblioteca e historial de lectura, solo si la sincronización está activada.</string>
     <string name="onb_privacy_crash_title">Enviar informes de fallos</string>

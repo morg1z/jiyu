@@ -32,7 +32,8 @@ class SettingsBackupManagerTest {
             // Stav navazany na lokalni DB / zivy beh
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map", "tracker_high_watermarks", "pending_update_download_id",
-            "sync_last_chapter_push_at", "cloudflare_warmup_hosts",
+            "sync_last_chapter_push_at", "sync_last_manga_pull_seq", "sync_last_chapter_pull_seq",
+            "sync_pending_chapter_manga_ids", "auto_backup_saf_fallback_warning", "cloudflare_warmup_hosts",
             // Statistiky - maji vlastni export
             "total_reading_time_ms", "daily_reading_time_ms", "daily_reading_day",
             "total_pages_read", "reading_streak_days", "last_read_date",

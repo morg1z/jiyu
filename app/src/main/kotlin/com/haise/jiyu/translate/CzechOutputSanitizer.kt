@@ -51,12 +51,14 @@ internal object CzechOutputSanitizer {
     }
 
     /**
-     * Dlouhý token (≥6 písmen) opakovaný adjacenty přes mezery nebo výpustku.
+     * Dlouhý token (≥6 písmen) opakovaný adjacenty přes mezery nebo přilepenou výpustku
+     * (např. MT degenerace „vychutnával…vychutnával“). Výpustka s mezerou („zázrak… zázrak“)
+     * se záměrně nekolabuje, aby zůstala legitimní rétorická anadiplozis (audit OCR-17).
      * Zpětný odkaz \\1 je case-insensitive přes IGNORE_CASE; zachovává se první instance.
      * Iteruje se do fixpointu (běží max 5 průchodů), protože „X X X" regex chytá po dvojicích.
      */
     private val LONG_TOKEN_REPEAT = Regex(
-        "(?<!\\p{L})(\\p{L}{6,})((?: +| *…+ *))\\1(?!\\p{L})",
+        "(?<!\\p{L})(\\p{L}{6,})((?: +|…+))\\1(?!\\p{L})",
         RegexOption.IGNORE_CASE,
     )
 

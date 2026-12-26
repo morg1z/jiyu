@@ -56,6 +56,10 @@ class SettingsBackupManager @Inject constructor(
             "tracker_high_watermarks",
             "pending_update_download_id",
             "sync_last_chapter_push_at",
+            "sync_last_manga_pull_seq",
+            "sync_last_chapter_pull_seq",
+            "sync_pending_chapter_manga_ids",
+            "auto_backup_saf_fallback_warning",
             "cloudflare_warmup_hosts",
             // Statistiky čtení - mají vlastní export (CSV/JSON), ne settings zálohu
             "total_reading_time_ms", "daily_reading_time_ms", "daily_reading_day",

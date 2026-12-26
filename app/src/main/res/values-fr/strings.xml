@@ -372,6 +372,7 @@
     <string name="settings_backup_folder_target">Cible de sauvegarde auto : %1$s</string>
     <string name="settings_backup_folder_target_default">Cible de sauvegarde auto : stockage de l\'appareil (par défaut)</string>
     <string name="settings_backup_folder_hint">Choisissez un dossier synchronisé par Google Drive/Dropbox pour une sauvegarde cloud sans configuration d\'API.</string>
+    <string name="settings_backup_folder_fallback_warning">Le dossier choisi était indisponible lors de la dernière sauvegarde automatique : elle a été enregistrée dans le stockage interne de l\'app. Sélectionnez à nouveau le dossier.</string>
     <string name="settings_backup_pick_folder">Choisir un dossier</string>
     <string name="settings_backup_reset_folder">Réinitialiser</string>
     <string name="settings_backup_export_button">Exporter</string>
@@ -1364,7 +1365,7 @@
     <string name="onb_privacy_birthdate">Date de naissance</string>
     <string name="onb_privacy_birthdate_hint">Touchez pour choisir — débloque les sources adultes</string>
     <string name="onb_privacy_data_title">Ce qui quitte votre téléphone</string>
-    <string name="onb_privacy_data_translation">Le texte des bulles part vers le serveur de traduction, puis vers Gemini, Groq ou OpenRouter.</string>
+    <string name="onb_privacy_data_translation">Le texte des bulles part vers le serveur de traduction, puis vers Gemini, Groq, OpenRouter ou OVH ; pour les bulles difficiles à lire, un recadrage d\'image peut aussi être envoyé pour l\'OCR visuel.</string>
     <string name="onb_privacy_data_account">Votre e-mail, uniquement si vous vous connectez.</string>
     <string name="onb_privacy_data_sync">Bibliothèque et historique de lecture, uniquement si la synchronisation est activée.</string>
     <string name="onb_privacy_crash_title">Envoyer les rapports de plantage</string>

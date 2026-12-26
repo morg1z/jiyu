@@ -978,6 +978,9 @@ class SettingsViewModel @Inject constructor(
     val backupFolderUri: StateFlow<String?> = settings.backupFolderUri
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val autoBackupSafFallbackWarning: StateFlow<Boolean> = settings.autoBackupSafFallbackWarning
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     fun setBackupFolderUri(uri: String?) = viewModelScope.launch { settings.setBackupFolderUri(uri) }
 
     // ── Kontrola aktualizací (GitHub Releases) ───────────────────────────────

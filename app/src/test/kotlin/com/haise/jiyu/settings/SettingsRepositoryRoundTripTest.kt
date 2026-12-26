@@ -661,11 +661,24 @@ class SettingsRepositoryRoundTripTest {
         val s = repository()
         assertNull(s.localDataOwnerId.first())
         assertEquals(0L, s.syncLastChapterPushAt.first())
+        assertEquals(0L, s.syncLastMangaPullSeq.first())
+        assertEquals(0L, s.syncLastChapterPullSeq.first())
+        assertTrue(s.syncPendingChapterMangaIds.first().isEmpty())
 
-        s.setLocalDataOwnerId("user-7"); s.setSyncLastChapterPushAt(123_456L)
+        s.setLocalDataOwnerId("user-7")
+        s.setSyncLastChapterPushAt(123_456L)
+        s.updateSyncPullState(mangaSeq = 42L, chapterSeq = 999L, pendingChapterMangaIds = setOf("m1", "m2"))
 
         assertEquals("user-7", s.localDataOwnerId.first())
         assertEquals(123_456L, s.syncLastChapterPushAt.first())
+        assertEquals(42L, s.syncLastMangaPullSeq.first())
+        assertEquals(999L, s.syncLastChapterPullSeq.first())
+        assertEquals(setOf("m1", "m2"), s.syncPendingChapterMangaIds.first())
+
+        s.resetSyncPullState()
+        assertEquals(0L, s.syncLastMangaPullSeq.first())
+        assertEquals(0L, s.syncLastChapterPullSeq.first())
+        assertTrue(s.syncPendingChapterMangaIds.first().isEmpty())
     }
 
     @Test
