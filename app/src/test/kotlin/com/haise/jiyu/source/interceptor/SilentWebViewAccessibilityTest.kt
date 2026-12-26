@@ -23,6 +23,9 @@ class SilentWebViewAccessibilityTest {
 
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, view.importantForAccessibility)
         assertFalse(view.isImportantForAccessibility)
+        assertFalse(view.isFocusable)
+        assertFalse(view.isFocusableInTouchMode)
+        assertFalse(view.isClickable)
         assertNull(view.accessibilityNodeProvider)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, view.importantForAutofill)

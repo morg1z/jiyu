@@ -24,6 +24,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -45,6 +48,11 @@ import org.json.JSONObject
 @Composable
 fun CloudflareChallengeHost() {
     val pending by CloudflareChallengeBridge.pending.collectAsStateWithLifecycle()
+    // Když aktivita přejde do ON_STOP (na pozadí / zhasnutý displej), collectAsStateWithLifecycle
+    // přestane odebírat _pending, ale ponechá poslední hodnotu — InvisibleAutoTapAttempt by tak
+    // zůstal živý a jeho postDelayed timer by na pozadí dál polloval i po timeoutu výzvy.
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    if (!lifecycleState.isAtLeast(Lifecycle.State.STARTED)) return
     pending?.let { challenge ->
         CloudflareChallengeAttempt(
             challenge = challenge,
@@ -93,6 +101,7 @@ private fun CloudflareChallengeAttempt(challenge: PendingChallenge, onDone: (Str
 @Composable
 private fun VisibleSolveDialog(challenge: PendingChallenge, onDone: (String?) -> Unit) {
     val stopped = remember(challenge) { booleanArrayOf(false) }
+    val pendingRunnables = remember(challenge) { mutableListOf<Runnable>() }
     DisposableEffect(challenge) { onDispose { stopped[0] = true } }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { onDone(null) },
@@ -166,11 +175,14 @@ private fun VisibleSolveDialog(challenge: PendingChallenge, onDone: (String?) ->
                                     }
                                 }
                             }
+                            pendingRunnables += poll
                             postDelayed(poll, 500L)
                             loadUrl(challenge.url)
                         }
                     },
                     onRelease = {
+                        pendingRunnables.forEach { r -> it.removeCallbacks(r) }
+                        pendingRunnables.clear()
                         it.stopLoading()
                         it.destroy()
                     },
@@ -191,6 +203,10 @@ internal class SilentWebView(context: android.content.Context) : WebView(context
     private var allowTouch = false
 
     init {
+        isFocusable = false
+        isFocusableInTouchMode = false
+        isClickable = false
+        isLongClickable = false
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -250,6 +266,7 @@ private fun InvisibleAutoTapAttempt(
     onGiveUp: () -> Unit,
 ) {
     val stopped = remember(challenge) { booleanArrayOf(false) }
+    val pendingRunnables = remember(challenge) { mutableListOf<Runnable>() }
     DisposableEffect(challenge) { onDispose { stopped[0] = true } }
 
     AndroidView(
@@ -293,8 +310,7 @@ private fun InvisibleAutoTapAttempt(
                         override fun run() {
                             if (stopped[0] || gaveUp) return
                             val currentUrl = url ?: challenge.url
-                            val cookies = CookieManager.getInstance().getCookie(currentUrl)
-                                ?: CookieManager.getInstance().getCookie(challenge.url)
+                            val cookies = cookieForHttpUrl(currentUrl) ?: cookieForHttpUrl(challenge.url)
                             if (cookies?.contains("cf_clearance") == true) {
                                 // Cookie sama nestačí - hotovo je až když se stránka opakovaně ohlásí jako
                                 // skutečná (cf_clearance se může změnit, zatímco mezistránka ještě běží).
@@ -337,21 +353,28 @@ private fun InvisibleAutoTapAttempt(
                             postDelayed(this, AUTO_TAP_POLL_MS)
                         }
                     }
+                    pendingRunnables += poll
                     postDelayed(poll, AUTO_TAP_POLL_MS)
                 }
+                // CF-09 / SEC-2: third-party cookies zůstávají pro neviditelný pokus zakázané
+                // (nastaveno výše přes WebViewHardening.blockThirdPartyCookies); 3P cookies
+                // se povolují až v uživatelem potvrzeném VisibleSolveDialog.
                 CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                postDelayed({
-                    if (!stopped[0]) {
+                val giveUpRunnable = Runnable {
+                    if (!stopped[0] && CloudflareChallengeBridge.pending.value?.id == challenge.id) {
                         gaveUp = true
                         onGiveUp()
                     }
-                }, AUTO_TAP_TIMEOUT_MS)
+                }
+                pendingRunnables += giveUpRunnable
+                postDelayed(giveUpRunnable, AUTO_TAP_TIMEOUT_MS)
                 // Stránka se načte až po prvním layoutu: Turnstile potřebuje skutečný viewport, ne WebView o velikosti nula.
                 doOnLayout { loadUrl(challenge.url) }
             }
         },
         onRelease = {
+            pendingRunnables.forEach { r -> it.removeCallbacks(r) }
+            pendingRunnables.clear()
             it.stopLoading()
             it.destroy()
         },
@@ -368,6 +391,14 @@ private fun InvisibleAutoTapAttempt(
  * by mohly dat mirne posunuty vysledek - viz komentar u volajici funkce,
  * cely auto-tap je "best effort", ne zaruceny bypass).
  */
+private fun cookieForHttpUrl(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+        return null
+    }
+    return CookieManager.getInstance().getCookie(url)
+}
+
 private fun parseTapPoint(raw: String?, density: Float): Pair<Float, Float>? {
     if (raw.isNullOrBlank() || raw == "null") return null
     return try {

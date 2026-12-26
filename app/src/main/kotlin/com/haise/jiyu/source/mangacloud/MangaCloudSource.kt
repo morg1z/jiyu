@@ -196,8 +196,9 @@ class WebViewMangaCloudSession(
                         mainHandler.postDelayed(poll, 8_000L)
                     }
                 }
+                // CF-09 / SEC-2: bootstrap zůstává bez 3P cookies (blockThirdPartyCookies výše).
+                // Ověřeno na SM-S948B (2026-12-26): mangacloud.org vydá s + s.sig za ~4 s.
                 CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                 loadUrl(webBase)
             }
             mainHandler.postDelayed({

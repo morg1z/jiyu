@@ -501,6 +501,44 @@ fun MangaPageCurlReader(
                 Triple(translatedPages[page], page in translateFailedPages, page in translateNoTextPages)
             }
 
+            // READER-02: 3-slotová cache rasterizovaných skupin — při otočení o stránku vpřed/vzad
+            // se hotová bitmapa current->prev a next->current přímo převezme bez nového
+            // `toImageBitmap()` i bez nového GPU uploadu (úspora 2 ze 3 celoobrazovkových kopií).
+            val bitmapCache = remember { CurlBitmapCache<CurlLayerKey, ImageBitmap>(maxEntries = 3) }
+            DisposableEffect(Unit) { onDispose { bitmapCache.clear() } }
+
+            val nextGroupIndex = currentGroupIndex + 1
+            val prevGroupIndex = currentGroupIndex - 1
+            val nextIndices = groups.getOrNull(nextGroupIndex)
+            val prevIndices = groups.getOrNull(prevGroupIndex)
+
+            fun layerKeyFor(indices: List<Int>?): CurlLayerKey? {
+                if (indices == null || widthPx <= 0f || heightPx <= 0f) return null
+                return CurlLayerKey(
+                    epoch = epoch,
+                    indices = indices,
+                    translateMode = translateMode,
+                    translationSignature = translationOf(indices),
+                    widthPx = widthPx.toInt(),
+                    heightPx = heightPx.toInt(),
+                    renderSignature = listOf(
+                        resolvedContentScale,
+                        cropBorders,
+                        textScale,
+                        reverseLayout,
+                        indices.map { page -> flippedBubbles.filter { it.startsWith("$page:") } },
+                    ),
+                )
+            }
+
+            val currentKey = layerKeyFor(currentIndices)
+            val nextKey = layerKeyFor(nextIndices)
+            val prevKey = layerKeyFor(prevIndices)
+
+            LaunchedEffect(currentKey, nextKey, prevKey) {
+                bitmapCache.retainOnly(setOfNotNull(prevKey, currentKey, nextKey))
+            }
+
             val currentLayer = rememberGraphicsLayer()
             var currentBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
             // Bug fix - Coil (síť/dekódování/rozskládání dlaždic) doběhne často AŽ PO téhle
@@ -537,26 +575,35 @@ fun MangaPageCurlReader(
                     referer = referer,
                 )
             }
-            // Klic `epoch` (ne `pages`) - append v nekonecnem cteni obsah vykreslene
-            // skupiny nemeni (stranky se prilepi za konec), takze re-rasterizovat je
-            // zbytecne; zmena kapitoly se chytne pres epoch+currentIndices.
-            LaunchedEffect(currentIndices, epoch, translateMode, translationOf(currentIndices), widthPx, heightPx, currentLoaded) {
-                currentBitmap = currentLayer.toImageBitmap()
+            // Klic `currentKey` (ne `pages`) - append v nekonecnem cteni ani preklad cizi stranky
+            // obsah skupiny nemeni. Pri cache hitu (otoceni na uz pred-rasterizovaneho souseda)
+            // odpada nove `toImageBitmap()` i novy OpenGL texture upload.
+            LaunchedEffect(currentKey, currentLoaded) {
+                val key = currentKey ?: return@LaunchedEffect
+                bitmapCache.get(key)?.let { cached ->
+                    CurlPerfCounters.bitmapCacheHits.incrementAndGet()
+                    currentBitmap = cached
+                    return@LaunchedEffect
+                }
+                if (!currentLoaded) {
+                    // Kdyz Coil jeste nacita, pockej kratce misto okamzite rasterizace prazdneho
+                    // placeholderu; u chybne stranky (loaded nikdy nenastane) vznikne fallback.
+                    kotlinx.coroutines.delay(250L)
+                }
+                val bmp = safeLayerToImageBitmap(currentLayer) ?: return@LaunchedEffect
+                CurlPerfCounters.rasterizations.incrementAndGet()
+                // Do sdílené 3-slotové cache zapisuj jen po úplném dekódování obrázku;
+                // 250ms fallback při pomalé síti zůstane jen lokální, aby po dokončení
+                // Coilu (`currentLoaded = true`) proběhla čistá přerasterizace.
+                if (currentLoaded) {
+                    bitmapCache.put(key, bmp)
+                }
+                currentBitmap = bmp
             }
 
-            // Fix Important 6 - dřív se sousední ("revealed") stránka rasterizovala jen JEDNOU,
-            // až v okamžiku, kdy `dragProgress` poprvé přestal být 0f (uživatel začal tahat),
-            // typicky předtím, než Coil dokončil dekódování obrázku - a nikdy znovu. První tah
-            // po otevření stránky tak často ukázal prázdnou/bílou plochu tam, kde měl být sused.
-            // Teď se OBĚ sousední skupiny (další i předchozí) rasterizují PRŮBĚŽNĚ, jakmile je
-            // jejich index znám - ne až na začátek gesta - takže Coil má čas dekódovat obrázek
-            // dřív, než uživatel vůbec začne táhnout. `revealedBitmap` pak jen VYBÍRÁ z už
-            // připravené dvojice podle aktuálního směru tahu.
-            val nextGroupIndex = currentGroupIndex + 1
-            val prevGroupIndex = currentGroupIndex - 1
-            val nextIndices = groups.getOrNull(nextGroupIndex)
-            val prevIndices = groups.getOrNull(prevGroupIndex)
-
+            // Fix Important 6 + READER-02: sousední skupiny se před-rasterizují až po dokončení
+            // dekódování Coilu (`nextLoaded`/`prevLoaded == true`) nebo se přímo převezmou z
+            // 3-slotové `bitmapCache` při otočení stránky — žádné dvojí 17MB kopie placeholderů.
             val nextLayer = rememberGraphicsLayer()
             var nextBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
             var nextLoaded by remember(nextIndices) { mutableStateOf(false) }
@@ -587,8 +634,25 @@ fun MangaPageCurlReader(
                     )
                 }
             }
-            LaunchedEffect(nextIndices, epoch, translateMode, translationOf(nextIndices), widthPx, heightPx, nextLoaded) {
-                nextBitmap = if (nextIndices != null) nextLayer.toImageBitmap() else null
+            LaunchedEffect(nextKey, nextLoaded) {
+                val key = nextKey
+                if (key == null) {
+                    nextBitmap = null
+                    return@LaunchedEffect
+                }
+                bitmapCache.get(key)?.let { cached ->
+                    CurlPerfCounters.bitmapCacheHits.incrementAndGet()
+                    nextBitmap = cached
+                    return@LaunchedEffect
+                }
+                if (!nextLoaded) {
+                    nextBitmap = null
+                    return@LaunchedEffect
+                }
+                val bmp = safeLayerToImageBitmap(nextLayer) ?: return@LaunchedEffect
+                CurlPerfCounters.rasterizations.incrementAndGet()
+                bitmapCache.put(key, bmp)
+                nextBitmap = bmp
             }
 
             val prevLayer = rememberGraphicsLayer()
@@ -621,8 +685,25 @@ fun MangaPageCurlReader(
                     )
                 }
             }
-            LaunchedEffect(prevIndices, epoch, translateMode, translationOf(prevIndices), widthPx, heightPx, prevLoaded) {
-                prevBitmap = if (prevIndices != null) prevLayer.toImageBitmap() else null
+            LaunchedEffect(prevKey, prevLoaded) {
+                val key = prevKey
+                if (key == null) {
+                    prevBitmap = null
+                    return@LaunchedEffect
+                }
+                bitmapCache.get(key)?.let { cached ->
+                    CurlPerfCounters.bitmapCacheHits.incrementAndGet()
+                    prevBitmap = cached
+                    return@LaunchedEffect
+                }
+                if (!prevLoaded) {
+                    prevBitmap = null
+                    return@LaunchedEffect
+                }
+                val bmp = safeLayerToImageBitmap(prevLayer) ?: return@LaunchedEffect
+                CurlPerfCounters.rasterizations.incrementAndGet()
+                bitmapCache.put(key, bmp)
+                prevBitmap = bmp
             }
 
             val revealedBitmap = when {

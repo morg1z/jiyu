@@ -93,6 +93,36 @@ object DeviceResourcePolicy {
         return minOf(cpuBudget, memBudget, MAX_OCR_PARALLELISM).coerceAtLeast(MIN_OCR_PARALLELISM)
     }
 
+    /**
+     * Odhad paměťového nároku OCR pro stránku o rozměrech [widthPx]×[heightPx] (OCR-13):
+     * `w × h × 4 B × 2,5` (zdrojová bitmapa + pracovní buffery), shora neomezeno a zdola
+     * podlaha [OCR_PER_WORKER_BYTES] pro běžné manga stránky.
+     */
+    internal fun estimatedPageOcrBytes(widthPx: Int, heightPx: Int): Long {
+        if (widthPx <= 0 || heightPx <= 0) return OCR_PER_WORKER_BYTES
+        val rawBytes = widthPx.toLong() * heightPx.toLong() * 4L
+        val estimated = (rawBytes * 5L) / 2L
+        return maxOf(OCR_PER_WORKER_BYTES, estimated)
+    }
+
+    /** Doporučená souběžnost OCR s ohledem na skutečné rozměry stránky (OCR-13). */
+    internal fun ocrConcurrencyForPage(
+        availableMemBytes: Long,
+        lowMemory: Boolean,
+        cpuCores: Int,
+        widthPx: Int,
+        heightPx: Int,
+    ): Int {
+        if (lowMemory) return MIN_OCR_PARALLELISM
+        val cpuBudget = ((cpuCores * 3) / 4).coerceAtLeast(1)
+        val memBudget = saturatingDiv(availableMemBytes, estimatedPageOcrBytes(widthPx, heightPx))
+        return minOf(cpuBudget, memBudget, MAX_OCR_PARALLELISM).coerceAtLeast(MIN_OCR_PARALLELISM)
+    }
+
+    /** True, když má bitmapa přes [TALL_STRIP_PIXEL_THRESHOLD] px (dlouhý webtoon pruh — serializovat OCR). */
+    fun isTallStripBitmap(widthPx: Int, heightPx: Int): Boolean =
+        widthPx > 0 && heightPx > 0 && widthPx.toLong() * heightPx.toLong() >= TALL_STRIP_PIXEL_THRESHOLD
+
     internal fun bitmapConcurrencyFor(availableMemBytes: Long, lowMemory: Boolean): Int {
         if (lowMemory) return MIN_BITMAP_PARALLELISM
         val memBudget = saturatingDiv(availableMemBytes, BITMAP_PER_WORKER_BYTES)
@@ -117,6 +147,9 @@ object DeviceResourcePolicy {
     // o zaznamenaném OOM incidentu na reálném zařízení).
     private const val OCR_PER_WORKER_BYTES = 90L * 1024 * 1024
     private const val BITMAP_PER_WORKER_BYTES = 40L * 1024 * 1024
+
+    /** Práh plochy dlouhého webtoon pruhu (12 MP ≈ 48 MB ARGB_8888) pro serializaci OCR (OCR-13). */
+    internal const val TALL_STRIP_PIXEL_THRESHOLD = 12_000_000L
 
     private const val MIN_OCR_PARALLELISM = 1
     private const val MAX_OCR_PARALLELISM = 6
