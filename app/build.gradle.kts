@@ -193,7 +193,7 @@ dependencies {
     // Síť a parsování
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
-    implementation("org.jsoup:jsoup:1.17.2")
+    implementation("org.jsoup:jsoup:1.24.1")
     // Na zařízení org.json dodává Android sám; do JVM unit testů (android.jar tam jsou jen stuby) ho přidáváme zvlášť.
     testImplementation("org.json:json:20240303")
     // JVM varianta onnxruntime pro testy RapidOCR pipeline s realnym modelem (produkce
