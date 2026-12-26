@@ -34,8 +34,10 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -52,6 +54,7 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,10 +82,14 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import coil.imageLoader
+import coil.request.Disposable
 import coil.request.ImageRequest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.yield
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
@@ -143,21 +150,15 @@ fun BrowseScreen(
 
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    // Eager prefetch faviconu vsech zdroju do Coil disk cache. Karty se v lazy
-    // mrizce komponuji az pri scrollu do view - bez predstahu se loga nacitala
-    // postupne "skokove", jak se scroluje (nahlaseno). Favicony jsou par kilobytu
-    // na zdroj, Coil enqueue si paralelitu rid sam (cca 4 requesty). Set brani
-    // duplicitum pri zmene seznamu (oblibene, filtry recompose ridi tentyz seznam).
-    val context = LocalContext.current
-    val prefetchedLogos = remember { mutableSetOf<String>() }
-    LaunchedEffect(sources) {
-        sources.forEach { source ->
-            val url = source.homepageUrl?.let(::faviconUrlFor)
-            if (url != null && prefetchedLogos.add(url)) {
-                context.imageLoader.enqueue(ImageRequest.Builder(context).data(url).build())
-            }
-        }
-    }
+    // Omezený prefetch faviconů jen kolem aktuálního viewportu a svázaný se životním
+    // cyklem obrazovky Procházet (audit UI-07): dřív se najednou zařadily stovky requestů
+    // bez možnosti zrušení při odchodu ze záložky a bez AlphaTrimTransformation (takže
+    // netrefily memory cache samotné ikony).
+    val gridState = rememberLazyGridState()
+    BrowseFaviconPrefetchEffect(
+        sources = sources,
+        gridState = gridState,
+    )
 
     // Hlavička (nadpis, přepínač hledání, vyhledávací pole, oba řádky filtrů i oblíbené
     // zdroje) je SOUČÁSTÍ mřížky, ne pruh nad ní. Dřív stála mimo a zůstávala přilepená
@@ -174,6 +175,7 @@ fun BrowseScreen(
             .statusBarsPadding()
     ) {
         LazyVerticalGrid(
+            state = gridState,
             columns = if (effectiveListLayout) GridCells.Adaptive(320.dp) else GridCells.Fixed(3),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = dockContentBottomPadding()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -471,8 +473,78 @@ internal fun languageFlag(code: String): String = when (code.lowercase()) {
     else -> "🌐"
 }
 
+/** Maximální počet zdrojů přednačítaných dopředu kolem aktuálního viewportu Procházet (UI-07). */
+internal const val BROWSE_FAVICON_PREFETCH_LOOKAHEAD = 18
+
+/**
+ * Spočítá rozsah indexů v `sources`, pro které má smysl přednačíst favicon: aktuálně viditelné
+ * zdroje + [lookahead] dopředu. Pokud ještě nejsou žádné zdrojové položky v layoutu (první
+ * snímek po kompozici), vrátí úvodní dávku `0 until min(totalSources, lookahead)`.
+ */
+internal fun faviconPrefetchRange(
+    visibleSourceIndices: List<Int>,
+    totalSources: Int,
+    lookahead: Int = BROWSE_FAVICON_PREFETCH_LOOKAHEAD,
+): IntRange {
+    if (totalSources <= 0 || lookahead <= 0) return IntRange.EMPTY
+    if (visibleSourceIndices.isEmpty()) {
+        return 0 until minOf(totalSources, lookahead)
+    }
+    val first = visibleSourceIndices.min().coerceIn(0, totalSources - 1)
+    val last = visibleSourceIndices.max().coerceIn(first, totalSources - 1)
+    val endInclusive = (last + lookahead).coerceAtMost(totalSources - 1)
+    return first..endInclusive
+}
+
+@Composable
+internal fun BrowseFaviconPrefetchEffect(
+    sources: List<MangaSource>,
+    gridState: LazyGridState,
+    imageLoader: ImageLoader = LocalContext.current.imageLoader,
+    headerItemCount: Int = 1,
+    lookahead: Int = BROWSE_FAVICON_PREFETCH_LOOKAHEAD,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(sources, gridState, imageLoader, headerItemCount, lookahead) {
+        if (sources.isEmpty()) return@LaunchedEffect
+        val prefetchedUrls = HashSet<String>()
+        val activeDisposables = mutableListOf<Disposable>()
+        try {
+            // Nechat doběhnout první snímek mřížky dřív, než začneme zakládat Coil úlohy.
+            yield()
+            snapshotFlow {
+                val visibleSourceIndices = gridState.layoutInfo.visibleItemsInfo
+                    .mapNotNull { info ->
+                        val idx = info.index - headerItemCount
+                        idx.takeIf { it in sources.indices }
+                    }
+                faviconPrefetchRange(visibleSourceIndices, sources.size, lookahead)
+            }
+                .distinctUntilChanged()
+                .collect { range ->
+                    if (range.isEmpty()) return@collect
+                    activeDisposables.removeAll { it.isDisposed }
+                    for (i in range) {
+                        val homepage = sources[i].homepageUrl ?: continue
+                        val url = faviconUrlFor(homepage)
+                        if (!prefetchedUrls.add(url)) continue
+                        val request = ImageRequest.Builder(context)
+                            .data(url)
+                            .transformations(com.haise.jiyu.ui.components.AlphaTrimTransformation())
+                            .build()
+                        activeDisposables += imageLoader.enqueue(request)
+                    }
+                }
+        } finally {
+            // Při opuštění Procházet nebo změně filtru okamžitě zrušit rozběhnuté požadavky.
+            activeDisposables.forEach { it.dispose() }
+            activeDisposables.clear()
+        }
+    }
+}
+
 /** URL veřejné favicon služby pro doménu webu zdroje - appka žádná loga zdrojů nebundluje. */
-private fun faviconUrlFor(homepageUrl: String): String {
+internal fun faviconUrlFor(homepageUrl: String): String {
     val domain = homepageUrl.removePrefix("https://").removePrefix("http://").substringBefore("/")
     return "https://www.google.com/s2/favicons?domain=$domain&sz=128"
 }
