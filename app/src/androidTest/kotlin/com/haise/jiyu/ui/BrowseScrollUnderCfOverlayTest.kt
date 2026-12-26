@@ -3,6 +3,7 @@ package com.haise.jiyu.ui
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -66,34 +67,44 @@ class BrowseScrollUnderCfOverlayTest {
 
     private fun text(resId: Int): String = composeRule.activity.getString(resId)
 
-    private fun sendOsVerticalSwipe(fromYFrac: Float, toYFrac: Float, steps: Int = 22, durationMs: Long = 380L) {
+    private fun sendWindowVerticalSwipe(fromYFrac: Float, toYFrac: Float, steps: Int = 22, durationMs: Long = 380L) {
         val inst = InstrumentationRegistry.getInstrumentation()
-        val dm = composeRule.activity.resources.displayMetrics
-        val x = dm.widthPixels * 0.5f
-        val y0 = dm.heightPixels * fromYFrac
-        val y1 = dm.heightPixels * toYFrac
+        val decor = composeRule.activity.window.decorView
+        val x = decor.width * 0.5f
+        val y0 = decor.height * fromYFrac
+        val y1 = decor.height * toYFrac
         val downTime = SystemClock.uptimeMillis()
-        val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, x, y0, 0)
-        inst.sendPointerSync(down)
-        down.recycle()
+
+        fun dispatch(action: Int, eventTime: Long, y: Float) {
+            inst.runOnMainSync {
+                val ev = MotionEvent.obtain(downTime, eventTime, action, x, y, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
+                try {
+                    decor.dispatchTouchEvent(ev)
+                } finally {
+                    ev.recycle()
+                }
+            }
+        }
+
+        // Dispatch přímo do DecorView projde celým reálným Android ViewGroup stromem
+        // (DecorView -> AndroidComposeView -> AndroidViewsHandler -> SilentWebView.dispatchTouchEvent
+        // -> Compose LazyVerticalGrid), ale nespadne na API 34 emulátoru kvůli systémovému
+        // oknu ImmersiveModeConfirmation (IllegalArgumentException: window not owned by uid).
+        dispatch(MotionEvent.ACTION_DOWN, downTime, y0)
         val stepDelay = (durationMs / steps).coerceAtLeast(5L)
         for (i in 1..steps) {
             val t = i.toFloat() / steps
             val y = y0 + (y1 - y0) * t
-            val ev = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x, y, 0)
-            inst.sendPointerSync(ev)
-            ev.recycle()
+            dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis(), y)
             SystemClock.sleep(stepDelay)
         }
         // Krátké podržení prstu na cíli před puštěním vynuluje rychlost flingu (deterministický
         // posun nezávislý na frikci zařízení a bez nárazu do horního EdgeEffect overscrollu).
         SystemClock.sleep(100)
-        val hold = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_MOVE, x, y1, 0)
-        inst.sendPointerSync(hold)
-        hold.recycle()
-        val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, x, y1, 0)
-        inst.sendPointerSync(up)
-        up.recycle()
+        dispatch(MotionEvent.ACTION_MOVE, SystemClock.uptimeMillis(), y1)
+        dispatch(MotionEvent.ACTION_UP, SystemClock.uptimeMillis(), y1)
     }
 
     /** Najde hlavičku „Procházet“ v horní polovině displeje (odliší ji od štítku ve spodním doku). */
@@ -211,7 +222,7 @@ class BrowseScrollUnderCfOverlayTest {
 
         // Fáze 1: posun dolů (~40 % výšky displeje, bez flingu) pod aktivním celoobrazovkovým SilentWebView.
         withLiveSilentWebViewOverlay {
-            sendOsVerticalSwipe(fromYFrac = 0.70f, toYFrac = 0.30f, steps = 22, durationMs = 360L)
+            sendWindowVerticalSwipe(fromYFrac = 0.70f, toYFrac = 0.30f, steps = 22, durationMs = 360L)
             SystemClock.sleep(300)
         }
         val topAfterDown = browseHeaderTopY()
@@ -223,7 +234,7 @@ class BrowseScrollUnderCfOverlayTest {
         // Fáze 2: návrat nahoru (~39 % výšky displeje — těsně pod hranou 0 bez horního EdgeEffect
         // overscrollu) pod aktivním celoobrazovkovým SilentWebView.
         withLiveSilentWebViewOverlay {
-            sendOsVerticalSwipe(fromYFrac = 0.31f, toYFrac = 0.70f, steps = 22, durationMs = 360L)
+            sendWindowVerticalSwipe(fromYFrac = 0.31f, toYFrac = 0.70f, steps = 22, durationMs = 360L)
             SystemClock.sleep(300)
         }
         val topAfterUp = browseHeaderTopY()
