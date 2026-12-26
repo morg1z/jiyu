@@ -53,7 +53,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 59,
+    version = 60,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -572,6 +572,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Audit OCR-14 + SRC-08:
+         * - translated_page: contentHash (otisk obrázku) a glossaryHash (otisk glosáře)
+         *   pro zneplatnění zastaralého překladu po re-releasu stránky nebo úpravě glosáře.
+         * - custom_source: language a nsfw, aby instalace z katalogu nezahazovala jazyk a 18+ filtr.
+         */
+        val MIGRATION_59_60 = object : Migration(59, 60) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `translated_page` ADD COLUMN `contentHash` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `translated_page` ADD COLUMN `glossaryHash` TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE `custom_source` ADD COLUMN `language` TEXT NOT NULL DEFAULT 'en'")
+                db.execSQL("ALTER TABLE `custom_source` ADD COLUMN `nsfw` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_58_59 = object : Migration(58, 59) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -742,6 +757,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_56_57,
             MIGRATION_57_58,
             MIGRATION_58_59,
+            MIGRATION_59_60,
         )
     }
 }

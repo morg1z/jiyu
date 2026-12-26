@@ -219,10 +219,8 @@ class TextPatchProvider @Inject constructor(
         // Souřadnice v `positioned` jsou v prostoru ZOBRAZENÉHO (případně oříznutého)
         // obrázku - bitmapa je ale vždy původní, takže před řezem pixelů inverzní
         // mapování crop->originál (viz cropsFractionsFor/remapForCrop v TranslationLayer).
-        val spanX = crop?.let { (1f - it.leftF - it.rightF).coerceAtLeast(0.01f) } ?: 1f
-        val spanY = crop?.let { (1f - it.topF - it.bottomF).coerceAtLeast(0.01f) } ?: 1f
-        val origX: (Float) -> Float = { f -> (crop?.leftF ?: 0f) + f * spanX }
-        val origY: (Float) -> Float = { f -> (crop?.topF ?: 0f) + f * spanY }
+        val origX: (Float) -> Float = { f -> cropToOriginalX(f, crop) }
+        val origY: (Float) -> Float = { f -> cropToOriginalY(f, crop) }
 
         // 1) Obnova obrysů z interiéru OCR boxů (viz [recoverBubble]). Běží před záplatami,
         //    protože nalezený obrys mění i obdélník, přes který se záplata počítá - u
@@ -327,22 +325,7 @@ class TextPatchProvider @Inject constructor(
                 // TranslationLayer), takže záplata se musí počítat přes TEN obdélník,
                 // ne přes původní heuristický box - jinak se roztáhne a maskované tahy
                 // dopadnou mimo písmena (= zbylý originál + rozmazané okolí).
-                val effRect = if (shape != null) {
-                    // Obnovený obrys je v souřadnicích PŮVODNÍ bitmapy (recovery běžela
-                    // nad ní) - tady se NEmapuje.
-                    PatchRect(
-                        leftF = shape.minOf { it.leftF },
-                        topF = shape.first().yF,
-                        rightF = shape.maxOf { it.rightF },
-                        bottomF = shape.last().yF,
-                    )
-                } else {
-                    // rect z plánu je v prostoru ZOBRAZENÉHO obrázku - přemapovat na originál.
-                    PatchRect(
-                        leftF = origX(rect.leftF), topF = origY(rect.topF),
-                        rightF = origX(rect.rightF), bottomF = origY(rect.bottomF),
-                    )
-                }
+                val effRect = computeEffectivePatchRect(rect, shape, crop)
                 // Guard ve zmenšeném (base) prostoru - velikost boxu vzhledem ke stránce je
                 // rozlišení-invariantní, takže "záplata přes půl stránky" se chytá stejně.
                 val left = (effRect.leftF * w).toInt()
@@ -380,17 +363,13 @@ class TextPatchProvider @Inject constructor(
                     val nBoxW = nRight - nLeft
                     val nBoxH = nBottom - nTop
                     if (nBoxW > 0 && nBoxH > 0) {
-                        var sample = 1
-                        while (sample < 16 &&
-                            nBoxW.toLong() * nBoxH / (sample.toLong() * sample) > NATIVE_PATCH_PIXEL_CAP
-                        ) {
-                            sample *= 2
-                        }
+                        val sample = computeNativePatchSample(nBoxW, nBoxH, NATIVE_PATCH_PIXEL_CAP)
                         // Počátek řezu pro přepočet souřadnic je CLIPNUTÝ levý horní roh -
                         // session.decode ořízne rect na stránku, takže tile px = (native -
                         // clipOrigin) / sample.
                         val cLeft = nLeft.coerceIn(0, session.width)
                         val cTop = nTop.coerceIn(0, session.height)
+                        val tileTextRect = mapTextBoxToNativeTile(b, crop, session.width, session.height, cLeft, cTop, sample)
                         val tile = session.decode(
                             android.graphics.Rect(nLeft, nTop, nRight, nBottom), sample,
                         )
@@ -406,10 +385,10 @@ class TextPatchProvider @Inject constructor(
                                 right = tileW,
                                 bottom = tileH,
                                 bgArgb = bgArgb,
-                                textLeft = (((origX(b.leftF) * session.width - cLeft) / sample)).toInt(),
-                                textTop = (((origY(b.topF) * session.height - cTop) / sample)).toInt(),
-                                textRight = (((origX(b.rightF) * session.width - cLeft) / sample)).toInt(),
-                                textBottom = (((origY(b.bottomF) * session.height - cTop) / sample)).toInt(),
+                                textLeft = tileTextRect.left,
+                                textTop = tileTextRect.top,
+                                textRight = tileTextRect.right,
+                                textBottom = tileTextRect.bottom,
                                 meanTextArgbOut = textArgbOut,
                                 // Flat-fill interiéru jen uvnitř obnoveného obrysu
                                 // (prokázaná bublina) - kresbu mimo něj to nepřejme.
@@ -596,7 +575,7 @@ class TextPatchProvider @Inject constructor(
          * = ~16 MB dočasné ARGB bitmapy. Větší řez se dekóduje vzorkovaně; pořád
          * kvalitnější než původní ~1600px base cesta.
          */
-        private const val NATIVE_PATCH_PIXEL_CAP = 4L * 1024 * 1024
+        internal const val NATIVE_PATCH_PIXEL_CAP = 4L * 1024 * 1024
 
         /** Strop celé vyrovnávací paměti záplat. */
         private const val CACHE_BYTES = 12 * 1024 * 1024
@@ -605,3 +584,75 @@ class TextPatchProvider @Inject constructor(
         private const val SHAPE_ENTRY_BYTES = 512
     }
 }
+
+internal data class NativeTileTextRect(
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+)
+
+/** Inverzní mapování X ze souřadnic zobrazeného (oříznutého) obrázku zpět do originálu (OCR-16). */
+internal fun cropToOriginalX(f: Float, crop: CropFractions?): Float {
+    val span = crop?.let { (1f - it.leftF - it.rightF).coerceAtLeast(0.01f) } ?: 1f
+    return (crop?.leftF ?: 0f) + f * span
+}
+
+/** Inverzní mapování Y ze souřadnic zobrazeného (oříznutého) obrázku zpět do originálu (OCR-16). */
+internal fun cropToOriginalY(f: Float, crop: CropFractions?): Float {
+    val span = crop?.let { (1f - it.topF - it.bottomF).coerceAtLeast(0.01f) } ?: 1f
+    return (crop?.topF ?: 0f) + f * span
+}
+
+/**
+ * Výsledný obdélník záplaty v prostoru původní bitmapy: obnovený obrys už v původním prostoru je,
+ * heuristický [planRect] se přemapuje z oříznutého prostoru (audit OCR-16).
+ */
+internal fun computeEffectivePatchRect(
+    planRect: PatchRect,
+    recoveredShape: List<BubbleShapePoint>?,
+    crop: CropFractions?,
+): PatchRect = if (recoveredShape != null && recoveredShape.isNotEmpty()) {
+    PatchRect(
+        leftF = recoveredShape.minOf { it.leftF },
+        topF = recoveredShape.first().yF,
+        rightF = recoveredShape.maxOf { it.rightF },
+        bottomF = recoveredShape.last().yF,
+    )
+} else {
+    PatchRect(
+        leftF = cropToOriginalX(planRect.leftF, crop),
+        topF = cropToOriginalY(planRect.topF, crop),
+        rightF = cropToOriginalX(planRect.rightF, crop),
+        bottomF = cropToOriginalY(planRect.bottomF, crop),
+    )
+}
+
+/** Nejmenší mocnina dvou (1..16), aby plocha nativního řezu nepřesáhla [pixelCap] (audit OCR-16). */
+internal fun computeNativePatchSample(
+    boxWidth: Int,
+    boxHeight: Int,
+    pixelCap: Long = TextPatchProvider.NATIVE_PATCH_PIXEL_CAP,
+): Int {
+    var sample = 1
+    while (sample < 16 && boxWidth.toLong() * boxHeight / (sample.toLong() * sample) > pixelCap) {
+        sample *= 2
+    }
+    return sample
+}
+
+/** Přepočet OCR boxu bubliny do souřadnic nativně dekódovaného dlaždicového výřezu (audit OCR-16). */
+internal fun mapTextBoxToNativeTile(
+    block: TranslatedBlock,
+    crop: CropFractions?,
+    sessionWidth: Int,
+    sessionHeight: Int,
+    clipLeft: Int,
+    clipTop: Int,
+    sample: Int,
+): NativeTileTextRect = NativeTileTextRect(
+    left = ((cropToOriginalX(block.leftF, crop) * sessionWidth - clipLeft) / sample).toInt(),
+    top = ((cropToOriginalY(block.topF, crop) * sessionHeight - clipTop) / sample).toInt(),
+    right = ((cropToOriginalX(block.rightF, crop) * sessionWidth - clipLeft) / sample).toInt(),
+    bottom = ((cropToOriginalY(block.bottomF, crop) * sessionHeight - clipTop) / sample).toInt(),
+)

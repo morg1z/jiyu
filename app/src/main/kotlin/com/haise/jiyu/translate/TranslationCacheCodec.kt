@@ -4,6 +4,7 @@ import com.haise.jiyu.data.db.entity.TranslatedPageEntity
 import com.haise.jiyu.util.report
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 
 // Klíče a (de)serializace cache přeložených stránek - vytaženo z TranslateRepository (bez změny chování).
 
@@ -39,6 +40,44 @@ internal fun novelCacheKey(chapterId: String, sourceLanguage: String, targetLang
     val base = "$chapterId::$sourceLanguage::$targetLanguage::v${TranslateRepository.PIPELINE_VERSION}"
     // A/B validacni salt (F) - viz pageCacheKey.
     return if (TranslationLaneOverride.gtOnly) "$base::gt" else base
+}
+
+/**
+ * Kanonický otisk glosáře (16 hex znaků SHA-256; prázdný řetězec pro prázdný glosář).
+ * Nezávisí na pořadí vložení do mapy (audit OCR-14).
+ */
+internal fun glossaryCacheFingerprint(glossary: Map<String, String>): String {
+    if (glossary.isEmpty()) return ""
+    val md = MessageDigest.getInstance("SHA-256")
+    glossary.entries
+        .map { it.key.trim().lowercase() to it.value.trim() }
+        .sortedWith(compareBy({ it.first }, { it.second }))
+        .forEach { (src, tgt) ->
+            md.update(src.toByteArray(Charsets.UTF_8))
+            md.update(0)
+            md.update(tgt.toByteArray(Charsets.UTF_8))
+            md.update('\n'.code.toByte())
+        }
+    return md.digest().take(8).joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Ověří, zda uložený záznam cache pořád odpovídá aktuálnímu obsahu stránky (a případně glosáři).
+ * Starší záznamy s prázdným otiskem (`""`) zůstávají platné (politika důvěry + backfill jako
+ * u novel v JIYU-12), neshoda neprázdných otisků znamená cache miss (audit OCR-14).
+ */
+internal fun isPageCacheValid(
+    entity: TranslatedPageEntity,
+    currentContentHash: String?,
+    currentGlossaryHash: String? = null,
+): Boolean {
+    if (currentContentHash != null && entity.contentHash.isNotEmpty() && entity.contentHash != currentContentHash) {
+        return false
+    }
+    if (currentGlossaryHash != null && entity.glossaryHash.isNotEmpty() && entity.glossaryHash != currentGlossaryHash) {
+        return false
+    }
+    return true
 }
 
 internal fun List<TranslatedBlock>.toCacheJson(): String = JSONArray().also { arr ->
