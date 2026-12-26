@@ -279,51 +279,60 @@ class PageSlicer @Inject constructor(
         referer: String?,
         wantCrop: Boolean,
         setReason: (String) -> Unit,
-    ): PageSlicePlan? = withContext(Dispatchers.IO) {
-        if (!imageProxyConfig.enabled) return@withContext null
-        if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
-        val diskCache = Coil.imageLoader(context).diskCache ?: return@withContext null
-        val diskKey = PageImageSource.diskKeyFor(pageUrl, imageProxyConfig.enabled)
-        val request = Request.Builder().url(pageUrl).apply {
-            if (!referer.isNullOrBlank()) header("Referer", referer)
-            // Bounds originálu - wsrv.nl bez resize parametrů rozměry nemění a řezy
-            // stejně vždy jedou z #original bajtů (kvalita před proxy úsporou).
-            header(com.haise.jiyu.source.interceptor.ImageProxyInterceptor.HEADER_ORIGINAL, "1")
-            header("Range", "bytes=0-${PROBE_BYTES - 1}")
-            // plan() volá jen zobrazovací cesta (stránka při složení) - interaktivní,
-            // při zpomaleném hostiteli přeskočí prefetch frontu.
-            header(com.haise.jiyu.source.interceptor.SlowdownInterceptor.HEADER_PRIORITY, "1")
-        }.build()
-        try {
-            httpClient.newCall(request).execute().use { resp ->
-                val body = if (resp.isSuccessful) resp.body else null
-                when {
-                    body == null -> null
-                    resp.code == 206 -> {
-                        val prefix = readUpTo(body, PROBE_BYTES)
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(prefix, 0, prefix.size, bounds)
-                        when {
-                            bounds.outWidth <= 0 || bounds.outHeight <= 0 -> null
-                            isAnimatedMagic(prefix) -> {
-                                setReason("animated/probe")
-                                PageSlicePlan.Single(bounds.outWidth.toFloat() / bounds.outHeight)
+    ): PageSlicePlan? {
+        if (!imageProxyConfig.enabled) return null
+        if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return null
+        return pageSource.withUrlLock(pageUrl) {
+            // Pod zámkem znovu ověřit disk: souběžný prefetch mohl proxied/originální
+            // kopii právě dopsat do Coil cache — v tom případě není třeba ani Range probe.
+            pageSource.withExistingFile(pageUrl) { file -> planFromFile(file, pageUrl, wantCrop, setReason) }
+                ?.let { return@withUrlLock it }
+            pageSource.withExistingFile(pageUrl, diskKey = pageUrl) { file -> planFromFile(file, pageUrl, wantCrop, setReason) }
+                ?.let { return@withUrlLock it }
+
+            val diskCache = Coil.imageLoader(context).diskCache ?: return@withUrlLock null
+            val diskKey = PageImageSource.diskKeyFor(pageUrl, imageProxyConfig.enabled)
+            val request = Request.Builder().url(pageUrl).apply {
+                if (!referer.isNullOrBlank()) header("Referer", referer)
+                // Bounds originálu - wsrv.nl bez resize parametrů rozměry nemění a řezy
+                // stejně vždy jedou z #original bajtů (kvalita před proxy úsporou).
+                header(com.haise.jiyu.source.interceptor.ImageProxyInterceptor.HEADER_ORIGINAL, "1")
+                header("Range", "bytes=0-${PROBE_BYTES - 1}")
+                // plan() volá jen zobrazovací cesta (stránka při složení) - interaktivní,
+                // při zpomaleném hostiteli přeskočí prefetch frontu.
+                header(com.haise.jiyu.source.interceptor.SlowdownInterceptor.HEADER_PRIORITY, "1")
+            }.build()
+            try {
+                pageSource.executeCancellable(httpClient.newCall(request)) { resp ->
+                    val body = if (resp.isSuccessful) resp.body else null
+                    when {
+                        body == null -> null
+                        resp.code == 206 -> {
+                            val prefix = readUpTo(body, PROBE_BYTES)
+                            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            BitmapFactory.decodeByteArray(prefix, 0, prefix.size, bounds)
+                            when {
+                                bounds.outWidth <= 0 || bounds.outHeight <= 0 -> null
+                                isAnimatedMagic(prefix) -> {
+                                    setReason("animated/probe")
+                                    PageSlicePlan.Single(bounds.outWidth.toFloat() / bounds.outHeight)
+                                }
+                                bounds.outHeight <= MAX_UNSLICED_HEIGHT -> {
+                                    setReason("probe ${bounds.outWidth}x${bounds.outHeight}")
+                                    PageSlicePlan.Single(bounds.outWidth.toFloat() / bounds.outHeight)
+                                }
+                                else -> null // vysoká stránka - řezy potřebují celý soubor
                             }
-                            bounds.outHeight <= MAX_UNSLICED_HEIGHT -> {
-                                setReason("probe ${bounds.outWidth}x${bounds.outHeight}")
-                                PageSlicePlan.Single(bounds.outWidth.toFloat() / bounds.outHeight)
-                            }
-                            else -> null // vysoká stránka - řezy potřebují celý soubor
                         }
+                        else -> pageSource.persistBodyToCache(pageUrl, body, diskKey, diskCache)
+                            ?.let { planFromFile(it, pageUrl, wantCrop, setReason) }
                     }
-                    else -> pageSource.persistBodyToCache(pageUrl, body, diskKey, diskCache)
-                        ?.let { planFromFile(it, pageUrl, wantCrop, setReason) }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            null
         }
     }
 
