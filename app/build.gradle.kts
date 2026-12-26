@@ -182,7 +182,7 @@ dependencies {
 
     // Hilt (dependency injection)
     implementation("com.google.dagger:hilt-android:2.57.2")
-    ksp("com.google.dagger:hilt-android-compiler:2.57.2")
+    ksp("com.google.dagger:hilt-android-compiler:2.61")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
 
     // Room (lokální databáze)
@@ -298,7 +298,7 @@ dependencies {
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.57.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
-    kspAndroidTest("com.google.dagger:hilt-android-compiler:2.57.2")
+    kspAndroidTest("com.google.dagger:hilt-android-compiler:2.61")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
 
