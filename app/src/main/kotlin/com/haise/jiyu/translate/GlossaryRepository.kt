@@ -1,6 +1,9 @@
 package com.haise.jiyu.translate
 
+import com.haise.jiyu.data.db.ChapterDao
 import com.haise.jiyu.data.db.GlossaryDao
+import com.haise.jiyu.data.db.TranslatedNovelDao
+import com.haise.jiyu.data.db.TranslatedPageDao
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import kotlinx.coroutines.flow.Flow
 import javax.inject.Inject
@@ -10,10 +13,17 @@ import javax.inject.Singleton
  * Tenký wrapper nad [GlossaryDao] - drží pojmy (jména, techniky, přezdívky) svázané na
  * konkrétní mangu a cílový jazyk, aby je [GeminiUltraPrompt] mohl vynutit jako závazné
  * napříč kapitolami (viz Problem F - "Gravity Magic" překládané pokaždé jinak).
+ *
+ * Audit OCR-14: ruční úprava glosáře ([addManual], [setProtectExact], [delete]) zneplatní
+ * kešované překlady kapitol daného titulu, aby se nový pojem předvídatelně projevil.
+ * Automatické učení ([upsert]) cache starších kapitol záměrně nemaže, aby nepálilo kvótu.
  */
 @Singleton
 class GlossaryRepository @Inject constructor(
     private val dao: GlossaryDao,
+    private val chapterDao: ChapterDao,
+    private val translatedPageDao: TranslatedPageDao,
+    private val translatedNovelDao: TranslatedNovelDao,
 ) {
     fun observeForManga(mangaId: String): Flow<List<GlossaryEntity>> = dao.observeForManga(mangaId)
 
@@ -57,10 +67,25 @@ class GlossaryRepository @Inject constructor(
         if (source.isBlank() || target.isBlank()) return false
         if (!isWithinGlossaryTermLimits(source, target)) return false
         upsert(mangaId, source, target, targetLanguage, protectExact)
+        invalidateMangaTranslationCache(mangaId)
         return true
     }
 
-    suspend fun setProtectExact(entry: GlossaryEntity, protectExact: Boolean) = dao.upsert(entry.copy(protectExact = protectExact))
+    suspend fun setProtectExact(entry: GlossaryEntity, protectExact: Boolean) {
+        dao.upsert(entry.copy(protectExact = protectExact))
+        invalidateMangaTranslationCache(entry.mangaId)
+    }
 
-    suspend fun delete(entry: GlossaryEntity) = dao.delete(entry)
+    suspend fun delete(entry: GlossaryEntity) {
+        dao.delete(entry)
+        invalidateMangaTranslationCache(entry.mangaId)
+    }
+
+    private suspend fun invalidateMangaTranslationCache(mangaId: String) {
+        val chapterIds = chapterDao.getIdsForManga(mangaId)
+        for (chapterId in chapterIds) {
+            translatedPageDao.deleteForChapter(chapterId)
+            translatedNovelDao.deleteForChapter(chapterId)
+        }
+    }
 }

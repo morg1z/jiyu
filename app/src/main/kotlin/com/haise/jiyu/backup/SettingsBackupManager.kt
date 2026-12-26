@@ -30,6 +30,9 @@ class SettingsBackupManager @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
     companion object {
+        /** Strop velikosti zálohy nastavení (audit SEC-06 — běžný export má jednotky KB). */
+        internal const val MAX_SETTINGS_BACKUP_BYTES = 4L * 1024L * 1024L
+
         /**
          * Klíče, které se nikdy neexportují ani neimportují přes settings zálohu.
          * Dvě kategorie:
@@ -111,7 +114,13 @@ class SettingsBackupManager @Inject constructor(
     }
 
     suspend fun importFromUri(uri: Uri): Result<Int> = runCatching {
-        val json = context.contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+        val sizeBytes = context.contentResolver.query(
+            uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null,
+        )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } ?: -1L
+        if (sizeBytes > MAX_SETTINGS_BACKUP_BYTES) {
+            throw BackupFileTooLargeException(MAX_SETTINGS_BACKUP_BYTES)
+        }
+        val json = context.contentResolver.openInputStream(uri)?.use { readUtf8Bounded(it, MAX_SETTINGS_BACKUP_BYTES) }
             ?: error(context.getString(R.string.backup_error_open_input))
         // JIYU-15: verze schématu - soubor bez "version" je legacy v1 (první exporty ho
         // psaly od začátku), vyšší než podporovaná znamená zálohu z novější appky - import

@@ -3,9 +3,8 @@ package com.haise.jiyu.translate
 import com.haise.jiyu.nativecore.BubbleGeometryNative
 
 /**
- * Interní most mezi segmentačním pipeline a Rust nativecore (EXPERIMENTAL -
- * větev experimental/rust-native-core, defaultně VYPNUTÝ přes
- * [BubbleGeometryNative.enabled]; viz docs/native-core/).
+ * Interní most mezi segmentačním pipeline a Rust nativecore (v produkci defaultně
+ * zapnutý přes [BubbleGeometryNative.enabled] = true; viz `docs/native-core/`).
  *
  * Vzor použití: když je native aktivní, zkusí se native cesta; jakékoli selhání
  * (null, výjimka, nekonzistentní výstup) se tiše odloží jako fallback na Kotlin

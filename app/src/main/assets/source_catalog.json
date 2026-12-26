@@ -32,30 +32,6 @@
     "nsfw": false
   },
   {
-    "id": "flamescans",
-    "name": "Flame Scans",
-    "baseUrl": "https://flamescans.org",
-    "language": "en",
-    "description": "Action manhwa — Solo Leveling a další",
-    "nsfw": false
-  },
-  {
-    "id": "reaperscans",
-    "name": "Reaper Scans",
-    "baseUrl": "https://reaperscans.com",
-    "language": "en",
-    "description": "Korejská manhwa v angličtině",
-    "nsfw": false
-  },
-  {
-    "id": "lscans",
-    "name": "Luminous Scans",
-    "baseUrl": "https://lscomic.com",
-    "language": "en",
-    "description": "Fantasy a akční manhwa",
-    "nsfw": false
-  },
-  {
     "id": "voidscans",
     "name": "Void Scans",
     "baseUrl": "https://void-scans.com",
@@ -64,27 +40,11 @@
     "nsfw": false
   },
   {
-    "id": "nightscans",
-    "name": "Night Scans",
-    "baseUrl": "https://nightscans.net",
-    "language": "en",
-    "description": "Manhwa a manga scanlation překlady",
-    "nsfw": false
-  },
-  {
     "id": "zeroscans",
     "name": "Zero Scans",
     "baseUrl": "https://zeroscans.com",
     "language": "en",
     "description": "Manhwa a manga překlady",
-    "nsfw": false
-  },
-  {
-    "id": "disasterscans",
-    "name": "Disaster Scans",
-    "baseUrl": "https://disasterscans.com",
-    "language": "en",
-    "description": "Manhwa scanlation skupina",
     "nsfw": false
   },
   {

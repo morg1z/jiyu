@@ -72,6 +72,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.source.catalog.CatalogSource
+import com.haise.jiyu.source.catalog.isCatalogEntryInstalled
+import com.haise.jiyu.util.toFriendlyMessage
 import com.haise.jiyu.ui.theme.Cyan
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.GlowViolet
@@ -219,6 +221,9 @@ private fun CatalogTab(
     viewModel: SettingsViewModel,
 ) {
     val customSources by viewModel.customSources.collectAsStateWithLifecycle()
+    val registeredSources by viewModel.allRegisteredSources.collectAsStateWithLifecycle()
+    val catalogLoadError = viewModel.catalogLoadError
+    val ctx = androidx.compose.ui.platform.LocalContext.current
 
     Text(
         text = stringResource(R.string.settings_source_catalog_catalog_desc),
@@ -229,11 +234,23 @@ private fun CatalogTab(
     Spacer(Modifier.height(4.dp))
 
     if (catalog.isEmpty()) {
-        Text(stringResource(R.string.settings_source_catalog_empty_catalog), color = TextSecondary, modifier = Modifier.padding(horizontal = 20.dp))
+        if (catalogLoadError != null) {
+            Text(
+                catalogLoadError.toFriendlyMessage(ctx),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+        } else {
+            Text(stringResource(R.string.settings_source_catalog_empty_catalog), color = TextSecondary, modifier = Modifier.padding(horizontal = 20.dp))
+        }
     } else {
         LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             items(catalog, key = { it.id }) { source ->
-                val installed = customSources.any { it.baseUrl.trimEnd('/') == source.baseUrl.trimEnd('/') }
+                val installed = isCatalogEntryInstalled(
+                    entry = source,
+                    registeredSources = registeredSources,
+                    customSources = customSources,
+                )
                 CatalogSourceCard(
                     source = source,
                     installed = installed,

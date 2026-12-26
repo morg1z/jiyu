@@ -423,13 +423,26 @@ class SettingsViewModel @Inject constructor(
         chapterListSelector: String? = null,
         pageImageSelector: String? = null,
         contentType: String = "MANGA",
+        language: String = "en",
+        nsfw: Boolean = false,
     ) = viewModelScope.launch {
-        repository.addCustomSource(
-            name, baseUrl,
-            listItemSelector, titleLinkSelector, descriptionSelector,
-            statusSelector, chapterListSelector, pageImageSelector,
-            contentType,
-        )
+        try {
+            repository.addCustomSource(
+                name = name,
+                baseUrl = baseUrl,
+                listItemSelector = listItemSelector,
+                titleLinkSelector = titleLinkSelector,
+                descriptionSelector = descriptionSelector,
+                statusSelector = statusSelector,
+                chapterListSelector = chapterListSelector,
+                pageImageSelector = pageImageSelector,
+                contentType = contentType,
+                language = language,
+                nsfw = nsfw,
+            )
+        } catch (e: IllegalArgumentException) {
+            _sourceTestState.value = SourceTestState.Failure(e.message ?: e.toFriendlyMessage(context))
+        }
     }
 
     fun deleteCustomSource(source: CustomSourceEntity) = viewModelScope.launch {
@@ -448,6 +461,7 @@ class SettingsViewModel @Inject constructor(
     ) = viewModelScope.launch {
         _sourceTestState.value = SourceTestState.Testing
         try {
+            val validUrl = com.haise.jiyu.util.CustomSourceUrlValidator.requireValid(baseUrl)
             val defaults = MadaraSelectors.DEFAULT
             val selectors = MadaraSelectors(
                 listItem = listItemSelector?.ifBlank { null } ?: defaults.listItem,
@@ -457,14 +471,14 @@ class SettingsViewModel @Inject constructor(
                 chapterList = chapterListSelector?.ifBlank { null } ?: defaults.chapterList,
                 pageImage = pageImageSelector?.ifBlank { null } ?: defaults.pageImage,
             )
-            val count = customSourceTester.countPopular(baseUrl, selectors)
+            val count = customSourceTester.countPopular(validUrl, selectors)
             _sourceTestState.value = if (count > 0) {
                 SourceTestState.Success(count)
             } else {
                 SourceTestState.Failure(context.getString(R.string.settings_source_catalog_test_no_items))
             }
         } catch (e: Exception) {
-            _sourceTestState.value = SourceTestState.Failure(e.toFriendlyMessage())
+            _sourceTestState.value = SourceTestState.Failure(e.toFriendlyMessage(context))
         }
     }
 
@@ -702,32 +716,41 @@ class SettingsViewModel @Inject constructor(
 
     fun clearSourceDomain(sourceId: String) = viewModelScope.launch { settings.setSourceDomainOverride(sourceId, null) }
 
-    /** ID všech aktuálně aktivních zdrojů (vestavěných i vlastních Madara) - detekce duplicit z katalogu. */
-    private val activeSourceIds: StateFlow<Set<String>> = sourceManager.observeAll()
-        .map { list -> list.map { it.id }.toSet() }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+    /** Chyba načtení katalogu `source_catalog.json`, pokud selhalo (SRC-08). */
+    val catalogLoadError: Throwable? get() = catalogManager.loadError
+
+    /** Všechny registrované zdroje (vč. 18+/broken/ComicK) — jediný zdroj pravdy pro detekci duplicit v katalogu (SRC-08). */
+    val allRegisteredSources: StateFlow<List<com.haise.jiyu.source.MangaSource>> =
+        sourceManager.observeAllRegistered()
 
     /**
      * Zdroj z katalogu je "nainstalovaný" i pokud už existuje jako vestavěný (MangaDex, ComicK,
-     * AsuraScans, ...) - jinak by šlo omylem vytvořit druhý, rozbitý generický Madara záznam
-     * nad webem, co má vlastní dedikovaný parser.
+     * MANGA Plus, Dynasty, Manhwa68, ...) podle ID nebo kanonického hostu - jinak by šlo omylem
+     * vytvořit druhý, rozbitý generický Madara záznam nad webem, co má vlastní dedikovaný parser.
      */
     fun isCatalogSourceInstalled(source: CatalogSource): Boolean =
-        activeSourceIds.value.contains(source.id) ||
-        customSources.value.any { it.baseUrl.trimEnd('/') == source.baseUrl.trimEnd('/') }
+        com.haise.jiyu.source.catalog.isCatalogEntryInstalled(
+            entry = source,
+            registeredSources = allRegisteredSources.value,
+            customSources = customSources.value,
+        )
 
     fun installCatalogSource(source: CatalogSource) = viewModelScope.launch {
         if (!isCatalogSourceInstalled(source)) {
-            repository.addCustomSource(
-                name = source.name,
-                baseUrl = source.baseUrl,
-                listItemSelector = null,
-                titleLinkSelector = null,
-                descriptionSelector = null,
-                statusSelector = null,
-                chapterListSelector = null,
-                pageImageSelector = null,
-            )
+            runCatching {
+                repository.addCustomSource(
+                    name = source.name,
+                    baseUrl = source.baseUrl,
+                    listItemSelector = null,
+                    titleLinkSelector = null,
+                    descriptionSelector = null,
+                    statusSelector = null,
+                    chapterListSelector = null,
+                    pageImageSelector = null,
+                    language = source.language,
+                    nsfw = source.nsfw,
+                )
+            }
         }
     }
 
@@ -969,12 +992,25 @@ class SettingsViewModel @Inject constructor(
     private val _updateCheckedAndNoneFound = MutableStateFlow(false)
     val updateCheckedAndNoneFound: StateFlow<Boolean> = _updateCheckedAndNoneFound.asStateFlow()
 
+    private val _updateCheckError = MutableStateFlow<String?>(null)
+    val updateCheckError: StateFlow<String?> = _updateCheckError.asStateFlow()
+
     fun checkForUpdate() = viewModelScope.launch {
         _updateCheckLoading.value = true
         _updateCheckedAndNoneFound.value = false
-        val result = updateChecker.checkForUpdate(appVersion)
-        _updateInfo.value = result
-        _updateCheckedAndNoneFound.value = result == null
+        _updateCheckError.value = null
+        when (val result = updateChecker.checkForUpdateResult(appVersion)) {
+            is com.haise.jiyu.update.UpdateCheckResult.Available -> {
+                _updateInfo.value = result.info
+            }
+            com.haise.jiyu.update.UpdateCheckResult.UpToDate -> {
+                _updateInfo.value = null
+                _updateCheckedAndNoneFound.value = true
+            }
+            is com.haise.jiyu.update.UpdateCheckResult.Error -> {
+                _updateCheckError.value = result.cause.toFriendlyMessage(context)
+            }
+        }
         _updateCheckLoading.value = false
     }
 

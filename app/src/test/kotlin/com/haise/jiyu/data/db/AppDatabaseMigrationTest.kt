@@ -544,4 +544,51 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(name)
     }
 
+    @Test
+    fun `MIGRATION_59_60 adds cache hashes to translated_page and language+nsfw to custom_source`() = runTest {
+        val context = context()
+        val name = "v60-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 59, name)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(59) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO translated_page (id, blocksJson, createdAt) VALUES ('ch1::0::Auto::Czech::v77', '[]', 1000)"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO custom_source (id, name, baseUrl, contentType) VALUES ('cs1', 'Old Source', 'https://old.example', 'MANGA')"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        db.openHelper.writableDatabase
+
+        val page = db.translatedPageDao().getById("ch1::0::Auto::Czech::v77")!!
+        assertEquals("", page.contentHash)
+        assertEquals("", page.glossaryHash)
+        db.translatedPageDao().upsert(page.copy(contentHash = "1122334455667788", glossaryHash = "aabbccddeeff0011"))
+        val updatedPage = db.translatedPageDao().getById("ch1::0::Auto::Czech::v77")!!
+        assertEquals("1122334455667788", updatedPage.contentHash)
+        assertEquals("aabbccddeeff0011", updatedPage.glossaryHash)
+
+        val cs = db.customSourceDao().getAllOnce().single()
+        assertEquals("en", cs.language)
+        assertEquals(false, cs.nsfw)
+        db.customSourceDao().upsert(cs.copy(language = "es", nsfw = true))
+        val updatedCs = db.customSourceDao().getAllOnce().single()
+        assertEquals("es", updatedCs.language)
+        assertEquals(true, updatedCs.nsfw)
+
+        db.close()
+        context.deleteDatabase(name)
+    }
+
 }

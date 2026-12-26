@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import coil.request.CachePolicy
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -15,6 +16,9 @@ import com.haise.jiyu.util.report
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.RandomAccessFile
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -116,6 +120,32 @@ class PageBitmapLoader @Inject constructor(
         }
     }
 
+    /**
+     * Lehký obsahový otisk lokálně dostupné stránky (stažený soubor `file://` nebo Coil disk
+     * cache snapshot) — nulové síťové požadavky, nulová alokace bitmapy (audit OCR-14).
+     * Vrací `null`, pokud obrázek zatím není lokálně na disku.
+     */
+    @OptIn(ExperimentalCoilApi::class)
+    suspend fun contentFingerprintIfLocal(url: String): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            if (url.startsWith("/") || url.startsWith("file://")) {
+                return@runCatching fileContentFingerprint(File(url.removePrefix("file://")))
+            }
+            val diskCache = Coil.imageLoader(context).diskCache ?: return@runCatching null
+            val dataUrl = if (com.haise.jiyu.util.LazyPageUrl.isMarked(url)) url else url.substringBeforeLast("#")
+            val candidateKeys = buildList {
+                if (imageProxyConfig.enabled) add(dataUrl.substringBeforeLast("#") + "#original")
+                add(dataUrl)
+            }
+            for (key in candidateKeys) {
+                diskCache.openSnapshot(key)?.use { snap ->
+                    return@runCatching fileContentFingerprint(snap.data.toFile())
+                }
+            }
+            null
+        }.getOrNull()
+    }
+
     /** Standardní Android vzor - největší mocnina 2, po které se obě strany pořád vejdou do [maxDimension]. */
     private fun calculateInSampleSize(width: Int, height: Int, maxDimension: Int): Int {
         var sampleSize = 1
@@ -123,5 +153,48 @@ class PageBitmapLoader @Inject constructor(
             sampleSize *= 2
         }
         return sampleSize
+    }
+
+    companion object {
+        private const val FINGERPRINT_SAMPLE_BYTES = 16 * 1024
+
+        /**
+         * Rychlý SHA-256 otisk (16 hex znaků) z délky souboru + prvních 16 KiB + posledních 16 KiB.
+         * U souborů ≤ 32 KiB hashuje celý obsah; u větších webtoonů přečte max 32 KiB (<0,3 ms).
+         */
+        internal fun fileContentFingerprint(file: File): String? {
+            if (!file.isFile) return null
+            val len = file.length()
+            if (len <= 0L) return null
+            val md = MessageDigest.getInstance("SHA-256")
+            md.update("v1:$len:".toByteArray(Charsets.UTF_8))
+            RandomAccessFile(file, "r").use { raf ->
+                val headLen = minOf(len, FINGERPRINT_SAMPLE_BYTES.toLong()).toInt()
+                val buf = ByteArray(headLen)
+                raf.readFully(buf)
+                md.update(buf)
+                if (len > FINGERPRINT_SAMPLE_BYTES) {
+                    val tailStart = maxOf(FINGERPRINT_SAMPLE_BYTES.toLong(), len - FINGERPRINT_SAMPLE_BYTES)
+                    val tailLen = (len - tailStart).toInt()
+                    val tailBuf = ByteArray(tailLen)
+                    raf.seek(tailStart)
+                    raf.readFully(tailBuf)
+                    md.update(tailBuf)
+                }
+            }
+            return md.digest().take(8).joinToString("") { "%02x".format(it) }
+        }
+
+        internal fun bytesContentFingerprint(bytes: ByteArray): String {
+            val md = MessageDigest.getInstance("SHA-256")
+            md.update("v1:${bytes.size}:".toByteArray(Charsets.UTF_8))
+            val headLen = minOf(bytes.size, FINGERPRINT_SAMPLE_BYTES)
+            md.update(bytes, 0, headLen)
+            if (bytes.size > FINGERPRINT_SAMPLE_BYTES) {
+                val tailStart = maxOf(FINGERPRINT_SAMPLE_BYTES, bytes.size - FINGERPRINT_SAMPLE_BYTES)
+                md.update(bytes, tailStart, bytes.size - tailStart)
+            }
+            return md.digest().take(8).joinToString("") { "%02x".format(it) }
+        }
     }
 }

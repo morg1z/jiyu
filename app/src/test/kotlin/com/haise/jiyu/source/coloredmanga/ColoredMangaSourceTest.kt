@@ -44,6 +44,16 @@ class ColoredMangaSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val unpaddedChapterHtml = """
+        <html><body>
+        <img src="https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/10.webp" />
+        <img src="https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/2.webp" />
+        <img src="https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/11.webp" />
+        <img src="https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/1.webp" />
+        <img src="https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/3.webp" />
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -54,6 +64,7 @@ class ColoredMangaSourceTest {
                     "/" -> MockResponse().setBody(homeHtml)
                     "/hajime-no-ippo" -> MockResponse().setBody(detailHtml)
                     "/hajime-no-ippo/chapter/1" -> MockResponse().setBody(chapterHtml)
+                    "/hajime-no-ippo/chapter/2" -> MockResponse().setBody(unpaddedChapterHtml)
                     "/one-piece" -> MockResponse().setResponseCode(451).setBody("error code: 1026")
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -86,6 +97,23 @@ class ColoredMangaSourceTest {
         assertEquals(2, pages.size)
         assertEquals("https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/1/001.webp", pages[0].url)
         assertEquals("https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/1/002.webp", pages[1].url)
+    }
+
+    @Test
+    fun `unpadded numeric page filenames sort numerically instead of lexicographically`() = runTest {
+        val chapters = source.getChapterList(SManga("coloredmanga", "https://colorizedmangas.com/hajime-no-ippo", "Hajime no Ippo", null))
+        val ch2 = chapters.first { it.chapterNumber == 2f }
+        val pages = source.getPageList(ch2)
+        assertEquals(
+            listOf(
+                "https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/1.webp",
+                "https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/2.webp",
+                "https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/3.webp",
+                "https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/10.webp",
+                "https://cdn.jsdelivr.net/gh/anon/ippo@abc/pages/2/11.webp",
+            ),
+            pages.map { it.url },
+        )
     }
 
     @Test(expected = SourceParseException::class)

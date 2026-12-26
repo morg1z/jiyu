@@ -3,9 +3,9 @@ package com.haise.jiyu.nativecore
 import java.nio.FloatBuffer
 
 /**
- * Kotlin adapter nad Rust nativecore (native/jiyu-core). EXPERIMENTAL - větev
- * experimental/rust-native-core, defaultně VYPNUTÉ ([enabled] = false), zapnutí
- * přes dev nastavení až po on-device verifikaci (docs/native-core/).
+ * Kotlin adapter nad Rust nativecore (`native/jiyu-core`). V produkci je defaultně
+ * ZAPNUTÝ ([enabled] = true, viz on-device verifikace níže v `docs/native-core/`),
+ * s transparentním Kotlin fallbackem.
  *
  * Bezpečnostní pozice:
  * - knihovna se nenačte/nespustí -> [available] false a volající použije Kotlin

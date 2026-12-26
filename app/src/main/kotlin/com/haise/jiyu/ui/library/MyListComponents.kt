@@ -133,7 +133,11 @@ import com.haise.jiyu.ui.theme.violetGlow
  * akci, radek seznamu a spodni panel filtru/razeni vcetne jeho chipu.
  */
 @Composable
-internal fun LibraryEmptyState(hasSearch: Boolean, onOpenBrowse: () -> Unit) {
+internal fun LibraryEmptyState(
+    hasSearch: Boolean,
+    isLibraryEmpty: Boolean = false,
+    onOpenBrowse: () -> Unit,
+) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -172,14 +176,20 @@ internal fun LibraryEmptyState(hasSearch: Boolean, onOpenBrowse: () -> Unit) {
                 }
                 Spacer(Modifier.height(24.dp))
                 Text(
-                    stringResource(R.string.mylist_no_titles_match_filter),
+                    stringResource(
+                        if (isLibraryEmpty) R.string.mylist_empty_library_title
+                        else R.string.mylist_no_titles_match_filter,
+                    ),
                     style = MaterialTheme.typography.titleLarge,
                     color = TextPrimary,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                 )
                 Text(
-                    stringResource(R.string.mylist_add_from_browse_or_change_filter),
+                    stringResource(
+                        if (isLibraryEmpty) R.string.mylist_empty_library_subtitle
+                        else R.string.mylist_add_from_browse_or_change_filter,
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextSecondary,
                     textAlign = TextAlign.Center,

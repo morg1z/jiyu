@@ -37,4 +37,8 @@ interface TranslatedNovelDao {
         WHERE id >= :oldChapterId || '::' AND id < :oldChapterId || ':;'
     """)
     suspend fun relinkChapter(oldChapterId: String, newChapterId: String)
+
+    /** Smaže kešované překlady novely pro danou kapitolu (např. po ruční úpravě glosáře — OCR-14). */
+    @Query("DELETE FROM translated_novel WHERE id >= :chapterId || '::' AND id < :chapterId || ':;'")
+    suspend fun deleteForChapter(chapterId: String)
 }

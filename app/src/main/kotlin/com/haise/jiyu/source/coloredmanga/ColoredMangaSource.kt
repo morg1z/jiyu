@@ -197,7 +197,15 @@ class ColoredMangaSource @Inject constructor(private val client: OkHttpClient) :
         val chapterNum = chapter.url.trimEnd('/').substringAfterLast('/')
         val html = get(chapter.url)
         val regex = Regex("""https://cdn\.jsdelivr\.net/gh/[^"\\]+/pages/$chapterNum/\d+\.(?:webp|jpg|jpeg|png)""")
-        regex.findAll(html).map { it.value }.distinct().sorted()
+        // SRC-17: číselné řazení podle jména souboru (1.webp, 2.webp, ..., 10.webp) místo
+        // lexikografického `.sorted()`, které u nezarovnaných čísel řadilo 1, 10, 11, 2.
+        regex.findAll(html).map { it.value }.distinct()
+            .sortedWith(
+                compareBy<String>(
+                    { it.substringAfterLast('/').substringBeforeLast('.').toIntOrNull() ?: Int.MAX_VALUE },
+                    { it },
+                )
+            )
             .mapIndexed { i, url -> Page(i, url, url) }.toList()
     }
 }

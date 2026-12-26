@@ -781,9 +781,12 @@ class PageGapFiller @Inject constructor(
         )
     }
 
+    /** Trvalá cache doplněných stránek (`filesDir/gapfill`) — omezená LRU stropem [MAX_PERSISTENT_GAPFILL_BYTES] (SRC-11). */
+    private val persistentGapRoot: File get() = File(context.filesDir, PERSISTENT_GAPFILL_DIR)
+
     /** Dočasné surové donor obrázky (source pro BitmapRegionDecoder) - cacheDir čistí systém,
      *  ale starší soubory mažeme sami, ať se při opakovaných pokusech nehromadí. */
-    private val gapDirRoot: File get() = File(context.cacheDir, "gapfill_src").apply { mkdirs() }
+    private val gapDirRoot: File get() = File(context.cacheDir, TEMP_GAPFILL_DIR).apply { mkdirs() }
 
     // ── Trvalá cache doplněného seznamu stránek ──────────────────────────────
 
@@ -793,7 +796,7 @@ class PageGapFiller @Inject constructor(
      * když zdroj změní svůj page list. Další řádky: `url\timageUrl` (`-` = null).
      */
     private fun cachedFillFile(dirKey: String): File =
-        File(context.filesDir, "gapfill/$dirKey/pages.txt")
+        File(persistentGapRoot, "$dirKey/pages.txt")
 
     /**
      * [marker] `host` = kompletní doplnění servovatelné jako cache hit; `partial` = částečné
@@ -813,6 +816,10 @@ class PageGapFiller @Inject constructor(
                     append(p.url).append('\t').append(p.imageUrl ?: "-").append('\n')
                 }
             })
+            val now = System.currentTimeMillis()
+            f.setLastModified(now)
+            f.parentFile?.setLastModified(now)
+            prunePersistentGapCache(persistentGapRoot, MAX_PERSISTENT_GAPFILL_BYTES, protectDirName = dirKey)
             if (BuildConfig.DEBUG) android.util.Log.i(TAG, "saved fill cache $dirKey (${filled.size} pages, $marker)")
         }
     }
@@ -836,7 +843,11 @@ class PageGapFiller @Inject constructor(
                 // file:// crop stránky musí fyzicky existovat - jinak cache zahodit
                 if (url.startsWith("file://") && !File(url.removePrefix("file://")).isFile) return null
                 Page(index = i, url = url, imageUrl = img)
-            }.takeIf { it.size > hostUrls.size }
+            }.takeIf { it.size > hostUrls.size }?.also {
+                val now = System.currentTimeMillis()
+                f.setLastModified(now)
+                f.parentFile?.setLastModified(now)
+            }
         }.getOrNull()
     }
 
@@ -928,34 +939,94 @@ class PageGapFiller @Inject constructor(
         return runCatching { parseFillCachePageUrls(f.readLines().drop(1)) }.getOrNull()
     }
 
-    private companion object {
-        const val TAG = "PageGapFiller"
+    fun clearPersistentCache() = clearPersistentCache(context)
+
+    companion object {
+        private const val TAG = "PageGapFiller"
+        internal const val PERSISTENT_GAPFILL_DIR = "gapfill"
+        internal const val TEMP_GAPFILL_DIR = "gapfill_src"
+        /** Strop trvalé cache doplněných stránek (`filesDir/gapfill`) — LRU evikce nejstarších kapitol (SRC-11). */
+        internal const val MAX_PERSISTENT_GAPFILL_BYTES = 150L * 1024 * 1024
+
+        /** Celková velikost trvalé gap-fill cache na disku v bajtech. */
+        fun persistentCacheBytes(context: Context): Long =
+            directorySizeBytes(File(context.filesDir, PERSISTENT_GAPFILL_DIR))
+
+        /** Smaže celou trvalou i dočasnou gap-fill cache (voláno z Nastavení → Úložiště). */
+        fun clearPersistentCache(context: Context) {
+            runCatching { File(context.filesDir, PERSISTENT_GAPFILL_DIR).deleteRecursively() }
+            runCatching { File(context.cacheDir, TEMP_GAPFILL_DIR).deleteRecursively() }
+        }
+
+        internal fun directorySizeBytes(dir: File): Long {
+            if (!dir.exists()) return 0L
+            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+
+        /**
+         * LRU ořez trvalé cache `filesDir/gapfill` na nejvýše [maxBytes] bajtů.
+         * Maže vždy celé složky nejstarších kapitol (kromě chráněné [protectDirName]),
+         * takže nikdy nevzniknou osiřelé `file://` odkazy v `pages.txt`.
+         */
+        internal fun prunePersistentGapCache(
+            root: File,
+            maxBytes: Long = MAX_PERSISTENT_GAPFILL_BYTES,
+            protectDirName: String? = null,
+        ): Int {
+            if (!root.isDirectory || maxBytes < 0L) return 0
+            data class DirEntry(val dir: File, val bytes: Long, val lastUsedMs: Long)
+            val children = root.listFiles()?.filter { it.isDirectory } ?: return 0
+            val entries = children.map { dir ->
+                var bytes = 0L
+                var newest = dir.lastModified()
+                dir.walkTopDown().forEach { f ->
+                    if (f.isFile) {
+                        bytes += f.length()
+                        if (f.lastModified() > newest) newest = f.lastModified()
+                    }
+                }
+                DirEntry(dir, bytes, newest)
+            }
+            var totalBytes = entries.sumOf { it.bytes }
+            if (totalBytes <= maxBytes) return 0
+            var evicted = 0
+            for (entry in entries.sortedBy { it.lastUsedMs }) {
+                if (totalBytes <= maxBytes) break
+                if (protectDirName != null && entry.dir.name == protectDirName) continue
+                if (entry.dir.deleteRecursively()) {
+                    totalBytes -= entry.bytes
+                    evicted++
+                }
+            }
+            return evicted
+        }
+
         /** Strop celého doplnění - nesmí blokovat načtení kapitoly. */
-        const val GAP_FILL_TIMEOUT_MS = 30_000L
+        private const val GAP_FILL_TIMEOUT_MS = 30_000L
         /** Jak dlouho se po bezvýsledném hledání nezkouší stejná kapitola znovu. */
-        const val FAILED_FILL_TTL_MS = 3 * 24 * 60 * 60 * 1000L
+        private const val FAILED_FILL_TTL_MS = 3 * 24 * 60 * 60 * 1000L
         /** Donorů navržených sweepu - parallel tries, scrambled/čas limit odfiltruje sám. */
-        const val MAX_DONOR_CANDIDATES = 6
+        private const val MAX_DONOR_CANDIDATES = 6
         /** Inward trim při ořezu - pár řádků překryvu mezery je horší než malá ztráta. */
-        const val TRIM_PX = 12
-        const val MIN_CROP_PX = 40
+        private const val TRIM_PX = 12
+        private const val MIN_CROP_PX = 40
         /** Kolik donor stránek nejdál od proporcí odhadnuté pozice se pro jednu mezeru
          *  stáhne - dost na odchylku řezání, málo na to, aby špatný donor vyžral čas. */
-        const val MAX_DONOR_SCAN_PAGES = 48
+        private const val MAX_DONOR_SCAN_PAGES = 48
         /** Souběžných downloadů donor stránek na mezeru - slušnost k serveru i síti. */
-        const val SCAN_CONCURRENCY = 4
+        private const val SCAN_CONCURRENCY = 4
         /** Pod-strop kontentového zarovnání jednoho donoru - po jeho vypršení se
          *  vrátí i částečné insertions místo ztráty všech v globálním timeoutu. */
-        const val CONTENT_ALIGN_BUDGET_MS = 20_000L
+        private const val CONTENT_ALIGN_BUDGET_MS = 20_000L
         /** Strop donor lookupu pro mrtvou stránku (viz donorPagesFor) - čtenář na
          *  doplnění čeká u obrazovky, takže kratší než GAP_FILL_TIMEOUT_MS. */
-        const val DONOR_LOOKUP_TIMEOUT_MS = 20_000L
+        private const val DONOR_LOOKUP_TIMEOUT_MS = 20_000L
         /** Uvolněný práh pro "implied" druhou kotvu - je podepřená silnou první
          *  kotvou, jen se ověřuje, že spočítaná donor stránka vůbec sedí. Margin
          *  zde řeší jen ambiguitu OFFSETU v rámci stránky (u cropu ≈ desítky px,
          *  částečně kryje TRIM_PX), takže stačí epsilon proti totální rovnicovosti.
          *  Live data: správná stránka měla score 0.9999 / margin 0.0065. */
-        const val RELAXED_MATCH_SCORE = 0.60f
-        const val RELAXED_MATCH_MARGIN = 0.002f
+        private const val RELAXED_MATCH_SCORE = 0.60f
+        private const val RELAXED_MATCH_MARGIN = 0.002f
     }
 }

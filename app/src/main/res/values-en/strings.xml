@@ -781,6 +781,8 @@
     <string name="library_remove_confirm_title">Remove \"%1$s\" from your library?</string>
     <string name="library_remove_confirm_body">This also deletes any downloaded chapters and all reading progress. This can\'t be undone.</string>
     <string name="mylist_try_different_term_or_search">Try a different term or search by author / genre</string>
+    <string name="mylist_empty_library_title">Your library is empty</string>
+    <string name="mylist_empty_library_subtitle">Add your first manga, manhwa, or novel from Browse</string>
     <string name="mylist_no_titles_match_filter">No titles match the filter</string>
     <string name="mylist_add_from_browse_or_change_filter">Add manga from Browse, or change the filter</string>
     <string name="mylist_bulk_read">Read</string>

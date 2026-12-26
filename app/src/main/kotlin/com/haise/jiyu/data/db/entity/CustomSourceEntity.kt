@@ -28,4 +28,8 @@ data class CustomSourceEntity(
     val pageImageSelector: String? = null,
     /** Typ obsahu: MANGA | MANHWA | MANHUA | NOVEL | COMIC */
     val contentType: String = "MANGA",
+    /** Jazyk obsahu (BCP-47, např. "en", "es", "fr") — zachováno z katalogu (audit SRC-08). */
+    val language: String = "en",
+    /** Příznak 18+ — řídí filtrování podle showAdultSources (audit SRC-08). */
+    val nsfw: Boolean = false,
 )

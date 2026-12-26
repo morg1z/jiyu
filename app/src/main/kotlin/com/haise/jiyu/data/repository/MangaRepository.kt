@@ -144,6 +144,21 @@ class MangaRepository @Inject constructor(
     fun observeReadChaptersCount(): Flow<Int> = chapterDao.observeReadCount()
     suspend fun getAllLibraryChapters(): List<ChapterEntity> = chapterDao.getAllForLibrary()
 
+    /** Keyset-stránkovaný průchod kapitolami knihovny po dávkách pro streamovaný export zálohy (DATA-05). */
+    suspend fun forEachLibraryChapterBatch(
+        batchSize: Int = 2_000,
+        onBatch: suspend (List<ChapterEntity>) -> Unit,
+    ) {
+        var afterId = ""
+        while (true) {
+            val batch = chapterDao.getForLibraryAfter(afterId, batchSize)
+            if (batch.isEmpty()) break
+            onBatch(batch)
+            if (batch.size < batchSize) break
+            afterId = batch.last().id
+        }
+    }
+
     /** Jednorázové čítače pro Statistiky - deduplikované přes skupinové verze kapitol
      * (viz ChapterDao.countDistinctInLibrary). */
     suspend fun countLibraryChaptersDistinct(): Int = chapterDao.countDistinctInLibrary()
@@ -1508,35 +1523,40 @@ class MangaRepository @Inject constructor(
         chapterListSelector: String? = null,
         pageImageSelector: String? = null,
         contentType: String = "MANGA",
+        language: String = "en",
+        nsfw: Boolean = false,
     ) {
-        // Validace uz pri ulozeni - poskozena adresa by se jinak uloukala a pri KAZDEM
-        // pouziti zdroje hazela IllegalArgumentException z Request.Builder.url (audit).
-        val parsedBase = runCatching { baseUrl.trim().toHttpUrl() }.getOrNull()
-            ?: throw IllegalArgumentException("Neplatná adresa zdroje: $baseUrl")
-        require(parsedBase.host.isNotBlank()) { "Adresa zdroje musí obsahovat doménu: $baseUrl" }
+        // Validace uz pri ulozeni - poskozena nebo lokalni/privatni adresa (SRC-14) se
+        // odmitne hned misto padu pri pozdejsim scrapingu nebo self-SSRF na LAN/loopback.
+        val validUrl = com.haise.jiyu.util.CustomSourceUrlValidator.requireValid(baseUrl)
         // Stejná adresa podruhé = úprava existujícího zdroje (nový nesmí vzniknout jako duplicita
         // se stejným katalogem a jiným id, na které by ukazovaly jen některé tituly).
-        val normalized = baseUrl.trim().trimEnd('/').lowercase()
+        val normalized = validUrl.trimEnd('/').lowercase()
         val existing = customSourceDao.getAllOnce()
             .firstOrNull { it.baseUrl.trim().trimEnd('/').lowercase() == normalized }
         customSourceDao.upsert(
-        (existing ?: CustomSourceEntity(name = name, baseUrl = baseUrl)).copy(
-            name = name,
-            baseUrl = baseUrl,
-            listItemSelector = listItemSelector,
-            titleLinkSelector = titleLinkSelector,
-            descriptionSelector = descriptionSelector,
-            statusSelector = statusSelector,
-            chapterListSelector = chapterListSelector,
-            pageImageSelector = pageImageSelector,
-            contentType = contentType,
-        )
+            (existing ?: CustomSourceEntity(name = name, baseUrl = validUrl)).copy(
+                name = name,
+                baseUrl = validUrl,
+                listItemSelector = listItemSelector,
+                titleLinkSelector = titleLinkSelector,
+                descriptionSelector = descriptionSelector,
+                statusSelector = statusSelector,
+                chapterListSelector = chapterListSelector,
+                pageImageSelector = pageImageSelector,
+                contentType = contentType,
+                language = language.ifBlank { "en" },
+                nsfw = nsfw,
+            )
         )
     }
     suspend fun deleteCustomSource(source: CustomSourceEntity) = customSourceDao.delete(source)
     suspend fun getAllCustomSourcesOnce(): List<CustomSourceEntity> = customSourceDao.getAllOnce()
-    /** Zachová původní id (na rozdíl od addCustomSource) - potřeba pro obnovu zálohy, kde na id ukazují sourceId manga. */
-    suspend fun upsertAllCustomSources(sources: List<CustomSourceEntity>) = customSourceDao.upsertAll(sources)
+    /** Zachová původní id (na rozdíl od addCustomSource) - potřeba pro obnovu zálohy; neplatné/lokální URL filtruje (SRC-14). */
+    suspend fun upsertAllCustomSources(sources: List<CustomSourceEntity>) {
+        val valid = sources.filter { com.haise.jiyu.util.CustomSourceUrlValidator.isAllowed(it.baseUrl) }
+        if (valid.isNotEmpty()) customSourceDao.upsertAll(valid)
+    }
 
     // ── Related manga (MangaDex) ──────────────────────────────────────────────
 

@@ -28,7 +28,7 @@ internal object YoloPreprocessing {
             val pixels = IntArray(size * size)
             canvasBitmap.getPixels(pixels, 0, size, 0, 0, size, size)
 
-            // Native cesta (experimental, defaultne vypnuta): planarni konverze primo do
+            // Native cesta (v produkci defaultne zapnuta): planarni konverze primo do
             // DIRECT bufferu bez mezicopií - docs/native-core/. Selhani = Kotlin fallback.
             if (com.haise.jiyu.nativecore.BubbleGeometryNative.active()) {
                 try {

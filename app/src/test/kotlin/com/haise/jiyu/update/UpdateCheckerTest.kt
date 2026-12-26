@@ -1,10 +1,15 @@
 package com.haise.jiyu.update
 
+import kotlinx.coroutines.test.runTest
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class UpdateCheckerTest {
 
@@ -80,5 +85,93 @@ class UpdateCheckerTest {
         // Neparsnutelné / prázdné.
         assertFalse(isAllowedApkUrl("not a url"))
         assertFalse(isAllowedApkUrl(""))
+    }
+
+    // UPD-L1: kontrola aktualizací musí rozlišit chybu sítě / HTTP / JSON od „máš nejnovější verzi“.
+    @Test
+    fun `checkForUpdateResult returns Available when remote tag is newer`() = runTest {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "tag_name": "v1.3.0",
+                  "html_url": "https://github.com/morg1z/jiyu/releases/tag/v1.3.0",
+                  "body": "Bug fixes\nsha256: ${"d".repeat(64)}",
+                  "assets": [
+                    {
+                      "name": "jiyu-1.3.0.apk",
+                      "browser_download_url": "https://github.com/morg1z/jiyu/releases/download/v1.3.0/jiyu-1.3.0.apk"
+                    }
+                  ]
+                }
+                """.trimIndent()
+            )
+        )
+        server.start()
+        try {
+            val checker = UpdateChecker(OkHttpClient(), server.url("/releases/latest").toString())
+            val res = checker.checkForUpdateResult("1.2.9")
+            assertTrue(res is UpdateCheckResult.Available)
+            val info = (res as UpdateCheckResult.Available).info
+            assertEquals("1.3.0", info.version)
+            assertEquals("d".repeat(64), info.sha256)
+            assertEquals("https://github.com/morg1z/jiyu/releases/download/v1.3.0/jiyu-1.3.0.apk", info.apkUrl)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `checkForUpdateResult returns UpToDate when already on latest version`() = runTest {
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"tag_name":"v1.2.9","html_url":"https://github.com/morg1z/jiyu/releases/tag/v1.2.9","body":"","assets":[]}"""
+            )
+        )
+        server.start()
+        try {
+            val checker = UpdateChecker(OkHttpClient(), server.url("/releases/latest").toString())
+            assertEquals(UpdateCheckResult.UpToDate, checker.checkForUpdateResult("1.2.9"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `checkForUpdateResult returns Error on HTTP 403 rate limit or 500 instead of UpToDate`() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"message":"API rate limit exceeded"}"""))
+        server.enqueue(MockResponse().setResponseCode(500).setBody("internal error"))
+        server.start()
+        try {
+            val checker = UpdateChecker(OkHttpClient(), server.url("/releases/latest").toString())
+            val r403 = checker.checkForUpdateResult("1.2.9")
+            assertTrue(r403 is UpdateCheckResult.Error)
+            assertTrue((r403 as UpdateCheckResult.Error).cause is IOException)
+
+            val r500 = checker.checkForUpdateResult("1.2.9")
+            assertTrue(r500 is UpdateCheckResult.Error)
+            assertTrue((r500 as UpdateCheckResult.Error).cause is IOException)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `checkForUpdateResult returns Error on malformed JSON and unreachable server`() = runTest {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().setResponseCode(200).setBody("not-json"))
+        server.start()
+        val url = server.url("/releases/latest").toString()
+        val checker = UpdateChecker(OkHttpClient(), url)
+
+        val badJson = checker.checkForUpdateResult("1.2.9")
+        assertTrue(badJson is UpdateCheckResult.Error)
+
+        server.shutdown()
+        val networkErr = checker.checkForUpdateResult("1.2.9")
+        assertTrue(networkErr is UpdateCheckResult.Error)
     }
 }

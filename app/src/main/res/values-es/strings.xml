@@ -778,6 +778,8 @@
     <string name="library_remove_confirm_title">¿Quitar «%1$s» de tu biblioteca?</string>
     <string name="library_remove_confirm_body">También se borrarán los capítulos descargados y todo el progreso de lectura. Esta acción no se puede deshacer.</string>
     <string name="mylist_try_different_term_or_search">Prueba otro término o busca por autor / género</string>
+    <string name="mylist_empty_library_title">Tu biblioteca está vacía</string>
+    <string name="mylist_empty_library_subtitle">Añade tu primer manga, manhwa o novela desde Explorar</string>
     <string name="mylist_no_titles_match_filter">Ningún título coincide con el filtro</string>
     <string name="mylist_add_from_browse_or_change_filter">Añade manga desde Explorar, o cambia el filtro</string>
     <string name="mylist_bulk_read">Leído</string>
@@ -832,6 +834,13 @@
     <string name="reader_panel_mode_desc">Viñeta por viñeta</string>
     <string name="reader_pick_chapter_desc">Elegir capítulo</string>
     <string name="reader_settings_desc">Ajustes de lectura</string>
+    <string name="reader_switch_source_desc">Cambiar de fuente</string>
+    <string name="reader_sources_sheet_title">Fuentes del título</string>
+    <string name="reader_source_chapters_range">cap. %1$s–%2$s · %3$d capítulos</string>
+    <string name="reader_source_chapters_count">%1$d capítulos</string>
+    <string name="reader_source_missing_chapter">falta este capítulo</string>
+    <string name="reader_source_scanning">Buscando más fuentes…</string>
+    <string name="reader_source_none">Ninguna otra fuente tiene este título</string>
     <string name="reader_settings_this_manga">Este título</string>
     <string name="reader_settings_defaults_section">Predeterminado para otros títulos</string>
     <string name="reader_chapters_sheet_title">Capítulos (%1$d)</string>

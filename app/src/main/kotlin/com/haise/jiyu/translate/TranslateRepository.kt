@@ -1034,10 +1034,14 @@ class TranslateRepository @Inject constructor(
         // zastaraleho coveru) - drive se zapisovalo jen pri coverOnPrevious/spanOnPrevious,
         // takze stale cover prezil i force-refresh (audit #32).
         if (marked != previousRaw) {
+            val prevId = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx)
+            val prevExisting = dao.getById(prevId)
             dao.upsert(
                 TranslatedPageEntity(
-                    id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
+                    id = prevId,
                     blocksJson = marked.serialize(),
+                    contentHash = prevExisting?.contentHash.orEmpty(),
+                    glossaryHash = prevExisting?.glossaryHash.orEmpty(),
                 ),
             )
             // Bez re-emise by čtečka držela in-memory starý seznam a fragment by se
@@ -1050,9 +1054,9 @@ class TranslateRepository @Inject constructor(
         // N(dole)/N+1(nahore) by prev-dedup výš neviděl a oba fragmenty by se vykreslily.
         // Voláme dropSliceBoundaryDuplicates s prohozenými rolemi: "current"=next stránka
         // (její horní fragmenty), "previous"=tahle (její spodní fragmenty).
-        val nextRaw = dao.getById(
-            cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
-        )?.deserialize().orEmpty()
+        val nextId = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx)
+        val nextExisting = dao.getById(nextId)
+        val nextRaw = nextExisting?.deserialize().orEmpty()
         if (nextRaw.isNotEmpty()) {
             // Dedup nad RAW záznamem (ne nad withManualEdits) - ruční opravy nemění
             // originalText ani geometrii, takže výsledek je identický a indexy jsou
@@ -1079,8 +1083,10 @@ class TranslateRepository @Inject constructor(
             if (nextDedup.kept != nextRaw) {
                 dao.upsert(
                     TranslatedPageEntity(
-                        id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
+                        id = nextId,
                         blocksJson = nextDedup.kept.serialize(),
+                        contentHash = nextExisting?.contentHash.orEmpty(),
+                        glossaryHash = nextExisting?.glossaryHash.orEmpty(),
                     ),
                 )
                 onAdjacentPageRewritten(pageIndex + 1, nextDedup.kept.withManualEdits(chapterId, pageIndex + 1, targetLanguage))
@@ -1118,7 +1124,14 @@ class TranslateRepository @Inject constructor(
         // degradaci držela dál). Kvalitu už hlídají per-blok gaty výše (lint, self-review,
         // safety gate) a refresh existuje přes manuální "přeložit znovu" na stránce.
         if (!isWrongTargetLanguage(cacheableText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
-            dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx), blocksJson = dedupedBlocks.serialize()))
+            dao.upsert(
+                TranslatedPageEntity(
+                    id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx),
+                    blocksJson = dedupedBlocks.serialize(),
+                    contentHash = safeLocalFingerprint(pageUrl).orEmpty(),
+                    glossaryHash = glossaryCacheFingerprint(glossary),
+                ),
+            )
         }
         // Ručně opravené bubliny se napařují AŽ TEĎ, na čerstvý strojový překlad, a do cache
         // se schválně neukládají - cache se při zvednutí PIPELINE_VERSION zahodí, kdežto oprava
@@ -1762,9 +1775,9 @@ class TranslateRepository @Inject constructor(
                 // fragment NA PŘEDCHOZÍ stránce, její cache záznam přepíšeme a readeru
                 // pošleme opravený seznam (putTranslatedPage jen přepíše mapu; progress
                 // se přitom nesmí navyšovat - viz emittedPages v ReaderViewModel).
-                val previousRaw = dao.getById(
-                    cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
-                )?.deserialize().orEmpty()
+                val prevId = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx)
+                val prevExisting = dao.getById(prevId)
+                val previousRaw = prevExisting?.deserialize().orEmpty()
                 val dedup = dropSliceBoundaryDuplicates(untrimmedPageBlocks, previousRaw)
                 var pageBlocks = dedup.kept
                 if (dedup.coverOnPrevious.isNotEmpty() || dedup.spanOnPrevious.isNotEmpty()) {
@@ -1780,8 +1793,10 @@ class TranslateRepository @Inject constructor(
                     }
                     dao.upsert(
                         TranslatedPageEntity(
-                            id = cacheId(chapterId, pageIndex - 1, targetLanguage, sourceLanguage, translateSfx),
+                            id = prevId,
                             blocksJson = marked.serialize(),
+                            contentHash = prevExisting?.contentHash.orEmpty(),
+                            glossaryHash = prevExisting?.glossaryHash.orEmpty(),
                         ),
                     )
                     onPageReady(pageIndex - 1, marked.withManualEdits(chapterId, pageIndex - 1, targetLanguage))
@@ -1790,9 +1805,9 @@ class TranslateRepository @Inject constructor(
                 // behu, kdyz tenhle zkusil stranku, co predtim selhala (napr. bitmapa se
                 // nestahla -> zadny cache zaznam). Bez kontroly by se dvojice fragmentu
                 // na rezu N/N+1 vykreslila obema smery (viz translatePage vyse).
-                val nextRaw = dao.getById(
-                    cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
-                )?.deserialize().orEmpty()
+                val nextId = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx)
+                val nextExisting = dao.getById(nextId)
+                val nextRaw = nextExisting?.deserialize().orEmpty()
                 if (nextRaw.isNotEmpty()) {
                     val nextDedup = dropSliceBoundaryDuplicates(nextRaw, pageBlocks)
                     if (nextDedup.coverOnPrevious.isNotEmpty() || nextDedup.spanOnPrevious.isNotEmpty()) {
@@ -1811,8 +1826,10 @@ class TranslateRepository @Inject constructor(
                     if (nextDedup.kept != nextRaw) {
                         dao.upsert(
                             TranslatedPageEntity(
-                                id = cacheId(chapterId, pageIndex + 1, targetLanguage, sourceLanguage, translateSfx),
+                                id = nextId,
                                 blocksJson = nextDedup.kept.serialize(),
+                                contentHash = nextExisting?.contentHash.orEmpty(),
+                                glossaryHash = nextExisting?.glossaryHash.orEmpty(),
                             ),
                         )
                         onPageReady(pageIndex + 1, nextDedup.kept.withManualEdits(chapterId, pageIndex + 1, targetLanguage))
@@ -1840,7 +1857,17 @@ class TranslateRepository @Inject constructor(
                     // při celodenně vyčerpané kvótě každé otevření kapitoly překládalo znovu.
                     val cacheableText = pageBlocks.filter { it.countsTowardTranslationStats() }.joinToString(" ") { it.translatedText }
                     if (!isWrongTargetLanguage(cacheableText, targetLanguage, identifyLanguage = ::identifyLanguageCode)) {
-                        dao.upsert(TranslatedPageEntity(id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx), blocksJson = pageBlocks.serialize()))
+                        val pageContentHash = pages.getOrNull(pageIndex)
+                            ?.let { safeLocalFingerprint(it) }
+                            .orEmpty()
+                        dao.upsert(
+                            TranslatedPageEntity(
+                                id = cacheId(chapterId, pageIndex, targetLanguage, sourceLanguage, translateSfx),
+                                blocksJson = pageBlocks.serialize(),
+                                contentHash = pageContentHash,
+                                glossaryHash = glossaryCacheFingerprint(glossary),
+                            ),
+                        )
                     }
                 }
                 onPageReady(pageIndex, pageBlocks)
@@ -2604,6 +2631,15 @@ class TranslateRepository @Inject constructor(
         val raw = rawEntity.deserialize() ?: return null
         if (pageUrl == null) return raw.withManualEdits(chapterId, pageIndex, targetLanguage)
 
+        // OCR-14: ověření obsahového otisku proti lokálně dostupnému obrázku stránky
+        // (stažený soubor / Coil disk cache — nulový síťový provoz). Neshoda znamená
+        // re-release/výměnu stránky -> cache miss; u legacy řádku bez otisku ho doplníme.
+        val localFingerprint = safeLocalFingerprint(pageUrl)
+        if (!isPageCacheValid(rawEntity, currentContentHash = localFingerprint)) return null
+        if (localFingerprint != null && rawEntity.contentHash.isEmpty()) {
+            dao.upsert(rawEntity.copy(contentHash = localFingerprint))
+        }
+
         val needsShapeMigration = raw.any { !it.isPreservedSfx() && it.shape == null }
         if (!needsShapeMigration) return raw.withManualEdits(chapterId, pageIndex, targetLanguage)
 
@@ -2619,13 +2655,26 @@ class TranslateRepository @Inject constructor(
             // tvarem by ho znicilo (audit #31) - upsert jen kdyz zaznam nezmenil.
             val current = dao.getById(id)
             if (current != null && current.blocksJson == rawEntity.blocksJson) {
-                dao.upsert(TranslatedPageEntity(id = id, blocksJson = m.serialize()))
+                dao.upsert(
+                    current.copy(
+                        blocksJson = m.serialize(),
+                        contentHash = current.contentHash.ifEmpty { localFingerprint.orEmpty() },
+                    ),
+                )
                 m
             } else {
                 current?.deserialize() ?: m
             }
         }
         return (migrated ?: raw).withManualEdits(chapterId, pageIndex, targetLanguage)
+    }
+
+    /** Best-effort obsahový otisk lokálně dostupné stránky (OCR-14) — selhání nesmí shodit čtení ani překlad. */
+    private suspend fun safeLocalFingerprint(pageUrl: String): String? = try {
+        pageBitmapLoader.contentFingerprintIfLocal(pageUrl)
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        null
     }
 
     /**

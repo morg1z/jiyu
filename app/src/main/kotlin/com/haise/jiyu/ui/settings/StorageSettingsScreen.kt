@@ -88,7 +88,8 @@ fun StorageSettingsScreen(
                     val imgContext = LocalContext.current
                     var diskCacheSize by remember { mutableStateOf(0L) }
                     LaunchedEffect(Unit) {
-                        diskCacheSize = coil.Coil.imageLoader(imgContext).diskCache?.size ?: 0L
+                        diskCacheSize = (coil.Coil.imageLoader(imgContext).diskCache?.size ?: 0L) +
+                            com.haise.jiyu.source.PageGapFiller.persistentCacheBytes(imgContext)
                     }
                     val sizeStr = when {
                         diskCacheSize >= 1_048_576L -> "%.1f MB".format(diskCacheSize / 1_048_576.0)
@@ -104,6 +105,7 @@ fun StorageSettingsScreen(
                     OutlinedButton(
                         onClick = {
                             coil.Coil.imageLoader(imgContext).diskCache?.clear()
+                            com.haise.jiyu.source.PageGapFiller.clearPersistentCache(imgContext)
                             diskCacheSize = 0L
                         },
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),

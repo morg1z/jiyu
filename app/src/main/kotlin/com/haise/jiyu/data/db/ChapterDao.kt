@@ -250,6 +250,9 @@ interface ChapterDao {
     @Query("SELECT * FROM chapter WHERE mangaId = :mangaId ORDER BY chapterNumber DESC")
     suspend fun getAllForManga(mangaId: String): List<ChapterEntity>
 
+    @Query("SELECT id FROM chapter WHERE mangaId = :mangaId")
+    suspend fun getIdsForManga(mangaId: String): List<String>
+
     /** Flow varianta [countReadDistinctInLibrary] pro StatsDialog - driv to byl prosty
      * COUNT(read=1): nafukoval se skupinovymi duplicitami ComicK (jedna kapitola = N radek
      * za N prekladatelskych skupin) a pocital i prectene kapitoly mimo knihovnu, takze
@@ -310,6 +313,18 @@ interface ChapterDao {
 
     @Query("SELECT * FROM chapter WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)")
     suspend fun getAllForLibrary(): List<ChapterEntity>
+
+    /** Keyset-stránkované čtení kapitol knihovny seřazené podle `id` pro streamovaný export zálohy (DATA-05). */
+    @Query(
+        """
+        SELECT c.* FROM chapter c
+        INNER JOIN manga m ON m.id = c.mangaId
+        WHERE m.inLibrary = 1 AND c.id > :afterId
+        ORDER BY c.id ASC
+        LIMIT :limit
+        """
+    )
+    suspend fun getForLibraryAfter(afterId: String, limit: Int): List<ChapterEntity>
 
     // ── Counts per manga ──────────────────────────────────────────────────────
 
