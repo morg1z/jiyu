@@ -7,7 +7,7 @@ import java.io.File
 /**
  * Smluvní hlídač paritní dokumentace a zabezpečení backendových artefaktů v `supabase/`
  * (audit DATA-11, SEC-08, OCR-06, OCR-08):
- * - každá RPC funkce definovaná v `supabase/migrations/*.sql` má spustitelné DDL v `supabase/schema.sql`,
+ * - každá RPC funkce definovaná v migracích (`supabase/migrations/`) má spustitelné DDL v `supabase/schema.sql`,
  * - `supabase/config.toml` drží `secure_password_change = true` a `verify_jwt = true` u `translate-proxy`,
  * - `translate-proxy` vynucuje reálný bajtový strop streamu a izoluje nedůvěryhodná metadata.
  */

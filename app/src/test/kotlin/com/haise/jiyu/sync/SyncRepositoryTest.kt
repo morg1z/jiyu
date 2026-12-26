@@ -747,9 +747,15 @@ class SyncRepositoryTest {
 
         private val settings: com.haise.jiyu.settings.SettingsRepository = io.mockk.mockk {
             io.mockk.every { localDataOwnerId } answers { kotlinx.coroutines.flow.flowOf(state.ownerId) }
-            io.mockk.coEvery { setLocalDataOwnerId(any()) } answers { state.ownerId = firstArg() }
+            io.mockk.coEvery { setLocalDataOwnerId(any()) } answers {
+                state.ownerId = firstArg()
+                androidx.datastore.preferences.core.emptyPreferences()
+            }
             io.mockk.every { syncLastChapterPushAt } answers { kotlinx.coroutines.flow.flowOf(state.lastChapterPushAt) }
-            io.mockk.coEvery { setSyncLastChapterPushAt(any()) } answers { state.lastChapterPushAt = firstArg() }
+            io.mockk.coEvery { setSyncLastChapterPushAt(any()) } answers {
+                state.lastChapterPushAt = firstArg()
+                androidx.datastore.preferences.core.emptyPreferences()
+            }
             io.mockk.every { syncLastMangaPullSeq } answers { kotlinx.coroutines.flow.flowOf(state.mangaPullSeq) }
             io.mockk.every { syncLastChapterPullSeq } answers { kotlinx.coroutines.flow.flowOf(state.chapterPullSeq) }
             io.mockk.every { syncPendingChapterMangaIds } answers { kotlinx.coroutines.flow.flowOf(state.pendingChapterMangaIds) }
@@ -757,11 +763,13 @@ class SyncRepositoryTest {
                 state.mangaPullSeq = firstArg()
                 state.chapterPullSeq = secondArg()
                 state.pendingChapterMangaIds = thirdArg()
+                androidx.datastore.preferences.core.emptyPreferences()
             }
             io.mockk.coEvery { resetSyncPullState() } answers {
                 state.mangaPullSeq = 0L
                 state.chapterPullSeq = 0L
                 state.pendingChapterMangaIds = emptySet()
+                androidx.datastore.preferences.core.emptyPreferences()
             }
             io.mockk.every { pendingRemovedMangaIds } answers { kotlinx.coroutines.flow.flowOf(state.pendingRemoved) }
             io.mockk.every { pendingRemovedMangaTimestamps } answers { kotlinx.coroutines.flow.flowOf(state.pendingRemovedTs) }
@@ -769,6 +777,7 @@ class SyncRepositoryTest {
                 val clear = firstArg<Set<String>>()
                 state.pendingRemoved = state.pendingRemoved - clear
                 state.pendingRemovedTs = state.pendingRemovedTs - clear
+                androidx.datastore.preferences.core.emptyPreferences()
             }
             io.mockk.coEvery { getOrCreateSyncWriterId() } answers { state.writerId }
         }

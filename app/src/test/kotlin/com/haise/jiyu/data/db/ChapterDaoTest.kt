@@ -392,8 +392,12 @@ class ChapterDaoTest {
     }
 
     @Test
-    fun `DATA-04 getLibraryChaptersForSyncPush filters by library membership and timestamp in SQL`() = runBlocking {
-        mangaDao.upsertAll(listOf(manga("lib", inLibrary = true), manga("browsed", inLibrary = false)))
+    fun `DATA-04 getLibraryChaptersForSyncPush filters by library membership and timestamp in SQL`() = runTest {
+        fun testManga(id: String, inLibrary: Boolean) = com.haise.jiyu.data.db.entity.MangaEntity(
+            id = id, sourceId = "mangadex", url = "/$id", title = "Title $id",
+            coverUrl = null, description = null, status = null, inLibrary = inLibrary,
+        )
+        db.mangaDao().upsertAll(listOf(testManga("lib", inLibrary = true), testManga("browsed", inLibrary = false)))
         dao.upsertAll(
             listOf(
                 chapter("old-lib", chapterNumber = 1f).copy(mangaId = "lib", progressUpdatedAt = 1_000L),
@@ -415,10 +419,17 @@ class ChapterDaoTest {
     }
 
     @Test
-    fun `DATA-17 updateProgress heals a poisoned +24h future progressUpdatedAt back to real time`() = runBlocking {
+    fun `DATA-17 updateProgress heals a poisoned +24h future progressUpdatedAt back to real time`() = runTest {
         val realNow = 1_800_000_000_000L
         val poisonedFuture = realNow + 86_400_000L
-        mangaDao.upsertAll(listOf(manga("m1", inLibrary = true)))
+        db.mangaDao().upsertAll(
+            listOf(
+                com.haise.jiyu.data.db.entity.MangaEntity(
+                    id = "m1", sourceId = "mangadex", url = "/m1", title = "M1",
+                    coverUrl = null, description = null, status = null, inLibrary = true,
+                ),
+            ),
+        )
         dao.upsertAll(
             listOf(
                 chapter("c1", chapterNumber = 1f).copy(mangaId = "m1", read = true, progressUpdatedAt = poisonedFuture),
