@@ -1466,7 +1466,12 @@ class TranslateRepository @Inject constructor(
                                     partial.set(it)
                                 }
                             }
-                            if (DeviceResourcePolicy.isTallStripBitmap(bitmap.width, bitmap.height)) {
+                            // runCatching chrání proti ne-relaxed MockK<Bitmap>() v unit testech
+                            // (kde getWidth()/getHeight() není stubnutý) i proti poškozené bitmapě.
+                            val isTallStrip = runCatching {
+                                DeviceResourcePolicy.isTallStripBitmap(bitmap.width, bitmap.height)
+                            }.getOrDefault(false)
+                            if (isTallStrip) {
                                 tallStripOcrGate.withPermit { runRecognize() }
                             } else {
                                 runRecognize()
