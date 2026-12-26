@@ -60,8 +60,9 @@ object FriendlyErrorResolver {
             if (ctx != null) {
                 try {
                     val localized = localizedContext(ctx)
-                    if (error.args.isEmpty()) localized.getString(error.resId)
+                    val resolved = if (error.args.isEmpty()) localized.getString(error.resId)
                     else localized.getString(error.resId, *error.args.toTypedArray())
+                    resolved.ifBlank { jvmFallback(error) }
                 } catch (_: Exception) {
                     jvmFallback(error)
                 }
