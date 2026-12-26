@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -92,7 +93,7 @@ class NovelResolverViewModel @Inject constructor(
                         if (!hasAutoResolved && candidate.isFavorite && candidate.matchedChapterCount > 0) {
                             hasAutoResolved = true
                             selectCandidate(candidate)
-                            searchJob?.cancel()
+                            coroutineContext.job.cancel()
                         }
                     }
             } catch (e: Exception) {
@@ -104,13 +105,18 @@ class NovelResolverViewModel @Inject constructor(
         }
     }
 
-    /** Otevře vybranou kopii jako ne-knihovní preview → navigace na detail. */
+    /** Otevře vybranou kopii jako ne-knihovní preview → navigace na detail (s už staženými kapitolami bez 2. síťového fetche). */
     fun selectCandidate(candidate: ResolvedCandidate) {
         if (_resolving.value) return
         _resolving.value = true
         viewModelScope.launch {
             try {
-                _openedMangaId.value = repository.registerPreview(candidate.manga)
+                val prefetched = candidate.prefetchedChapters
+                _openedMangaId.value = if (!prefetched.isNullOrEmpty()) {
+                    repository.seedPreview(candidate.manga, prefetched)
+                } else {
+                    repository.registerPreview(candidate.manga)
+                }
             } catch (e: Exception) {
                 e.report("novelresolver:selectCandidate")
                 _error.value = e.toFriendlyMessage()

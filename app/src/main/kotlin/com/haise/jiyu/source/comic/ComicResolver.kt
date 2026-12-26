@@ -10,14 +10,18 @@ import com.haise.jiyu.source.comick.ResolvedCandidate
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.normalizeMangaTitle
 import com.haise.jiyu.util.report
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -43,8 +47,12 @@ class ComicResolver @Inject constructor(
 ) {
     private data class CachedCandidate(val source: MangaSource, val manga: SManga, val chapters: List<SChapter>)
 
-    /** Položka cache s časem vzniku - potřebné pro TTL negativních výsledků (SRC-4). */
-    private class CacheEntry(val candidates: List<CachedCandidate>, val createdAtMs: Long)
+    /** Položka cache s časem vzniku - potřebné pro TTL negativních i částečných výsledků. */
+    private class CacheEntry(
+        val candidates: List<CachedCandidate>,
+        val createdAtMs: Long,
+        val complete: Boolean,
+    )
 
     // Stejná LRU sémantika jako ComicKChapterResolver (LinkedHashMap access-order,
     // čistý JDK - android.util.LruCache je v JVM testech no-op).
@@ -55,12 +63,36 @@ class ComicResolver @Inject constructor(
         },
     )
 
-    /** Čas se v testech nahrazuje (simulace vypršení negativní cache). */
+    /** Striped in-flight zámky: souběžná volání téhož titulu sdílí jeden sweep. */
+    private val inflightLocks = Array(16) { Mutex() }
+    private fun inflightLockFor(key: String) = inflightLocks[(key.hashCode() and Int.MAX_VALUE) % inflightLocks.size]
+
+    /** Čas se v testech nahrazuje (simulace vypršení negativní/částečné cache). */
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
 
+    private fun validCached(cacheKey: String, requestedChapterNumber: Float?): CacheEntry? {
+        val cached = cache.get(cacheKey) ?: return null
+        val ttl = when {
+            cached.candidates.isEmpty() -> NEGATIVE_CACHE_TTL_MS
+            cached.complete -> Long.MAX_VALUE
+            else -> PARTIAL_CACHE_TTL_MS
+        }
+        if (nowMs() - cached.createdAtMs >= ttl) {
+            cache.remove(cacheKey)
+            return null
+        }
+        if (!cached.complete && requestedChapterNumber != null) {
+            val covered = cached.candidates.any { c ->
+                c.chapters.any { abs(it.chapterNumber - requestedChapterNumber) < 0.01f }
+            }
+            if (!covered) return null
+        }
+        return cached
+    }
+
     /**
-     * Prohledá všechny COMIC zdroje a emituje kandidáty průběžně (stejný vzor
-     * jako NovelResolver.findCandidatesFlow). Klíč cache = normalizovaný název.
+     * Prohledá všechny aktivní EN COMIC zdroje (oblíbené → hlavní rychlé huby → ostatní)
+     * a emituje kandidáty průběžně. Klíč cache = normalizovaný název.
      */
     fun findCandidatesFlow(
         comicTitle: String,
@@ -68,28 +100,34 @@ class ComicResolver @Inject constructor(
     ): Flow<ResolvedCandidate> = channelFlow {
         val favorites = settings.favoriteSourceIds.first()
         val cacheKey = normalizeMangaTitle(comicTitle)
-        val cached = cache.get(cacheKey)
-        // Negativni vysledek ma TTL - transientni vypadek nesmi navzdy oznacit titul
-        // jako "zadny zdroj to nema" (audit SRC-4). Pozitivni je porad session-long.
-        if (cached != null && (cached.candidates.isNotEmpty() ||
-                nowMs() - cached.createdAtMs < NEGATIVE_CACHE_TTL_MS)
-        ) {
+        validCached(cacheKey, requestedChapterNumber)?.let { cached ->
             cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
             return@channelFlow
         }
-        if (cached != null) cache.remove(cacheKey)
-        val found = java.util.Collections.synchronizedList(mutableListOf<CachedCandidate>())
-        searchAndFetchStreaming(comicTitle) { candidate ->
-            val isNew = synchronized(found) {
-                if (found.none { it.source.id == candidate.source.id }) {
-                    found.add(candidate)
-                    true
-                } else false
+        inflightLockFor(cacheKey).withLock {
+            validCached(cacheKey, requestedChapterNumber)?.let { cached ->
+                cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
+                return@channelFlow
             }
-            if (isNew) send(toResolvedCandidate(candidate, favorites, requestedChapterNumber))
+            val found = java.util.Collections.synchronizedList(mutableListOf<CachedCandidate>())
+            val skippedOtherTier = try {
+                searchAndFetchStreaming(comicTitle, favorites, requestedChapterNumber) { candidate ->
+                    val isNew = synchronized(found) {
+                        if (found.none { it.source.id == candidate.source.id }) {
+                            found.add(candidate)
+                            true
+                        } else false
+                    }
+                    if (isNew) send(toResolvedCandidate(candidate, favorites, requestedChapterNumber))
+                }
+            } catch (e: CancellationException) {
+                if (found.isNotEmpty()) {
+                    cache.put(cacheKey, CacheEntry(found.toList(), nowMs(), complete = false))
+                }
+                throw e
+            }
+            cache.put(cacheKey, CacheEntry(found.toList(), nowMs(), complete = !skippedOtherTier))
         }
-        // Negativní výsledek se cachuje stejně jako pozitivní, ale s TTL (viz čtení výše).
-        cache.put(cacheKey, CacheEntry(found.toList(), nowMs()))
     }
 
     private fun toResolvedCandidate(c: CachedCandidate, favorites: Set<String>, requestedChapterNumber: Float?): ResolvedCandidate =
@@ -105,52 +143,99 @@ class ComicResolver @Inject constructor(
             },
             minChapterNumber = c.chapters.minOfOrNull { it.chapterNumber },
             maxChapterNumber = c.chapters.maxOfOrNull { it.chapterNumber },
+            prefetchedChapters = c.chapters,
         )
 
     /**
-     * Paralelní sweep přes COMIC zdroje - semafor 5, timeout 8 s na zdroj,
-     * rate-limited/chybové zdroje se přeskočí, Cloudflare dialog se potlačí.
+     * Vícevrstvý paralelní sweep přes aktivní EN COMIC zdroje (oblíbené → hlavní huby → ostatní),
+     * semafor 8, timeout 8 s na zdroj, rozbité zdroje se přeskakují.
+     * Pokud už oblíbený nebo hlavní hub našel titul s čísly (a případně požadovaným číslem),
+     * fáze 3 se přeskočí a vrací `true` (= částečný sweep).
      */
     private suspend fun searchAndFetchStreaming(
         comicTitle: String,
+        favorites: Set<String>,
+        requestedChapterNumber: Float?,
         onFound: suspend (CachedCandidate) -> Unit,
-    ) = coroutineScope {
+    ): Boolean = InteractiveChallengePolicy.suppressed {
         // Potlaceni interaktivni Cloudflare vyzvy je scope-bound na korutinu sweepu
-        // (InteractiveChallengePolicy ThreadLocal) - soubezne prime prochazeni uzivatelem
-        // ve foregroundu neni dotceno (driv globalni flag, audit SRC-2).
-        InteractiveChallengePolicy.suppressed {
-            val semaphore = Semaphore(5)
+        // (InteractiveChallengePolicy ThreadLocal) - coroutineScope musi byt UVNITR
+        // suppressed, aby ho zdedily vsechny launch korutiny.
+        coroutineScope {
+            val semaphore = Semaphore(SWEEP_CONCURRENCY)
             val normalizedTarget = normalizeMangaTitle(comicTitle)
             // includeInGlobalSearch se záměrně NEfiltruje - dedikovaný comic sweep
-            // má z podstaty pokrýt VŠECHNY comic zdroje (stejná logika jako Novel).
+            // pokrývá všechny aktivní EN comic zdroje, ale vyřazuje rozbité (`!it.isBroken`).
             val eligible = sourceManager.getAllForCrossSourceSearch()
-                .filter { contentTypeIncludes(it.contentType, "COMIC") && it.language == "en" }
-                .filter { !it.isAdult }
-            eligible.map { source ->
-                launch {
-                    semaphore.withPermit {
-                        try {
-                            withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
-                                val results = source.search(comicTitle, 1, MangaFilter())
-                                val match = results.firstOrNull { normalizeMangaTitle(it.title) == normalizedTarget }
-                                match?.let { m -> onFound(CachedCandidate(source, m, source.getChapterList(m))) }
+                .filter {
+                    !it.isBroken &&
+                        contentTypeIncludes(it.contentType, "COMIC") &&
+                        it.language.lowercase().startsWith("en") &&
+                        !it.isAdult
+                }
+            val (favSources, nonFav) = eligible.partition { it.id in favorites }
+            val (primaryHubsRaw, otherSources) = nonFav.partition { it.id in PRIMARY_HUB_RANK }
+            val primaryHubs = primaryHubsRaw.sortedBy { PRIMARY_HUB_RANK[it.id] ?: Int.MAX_VALUE }
+            val hasPrimaryMatch = AtomicBoolean(false)
+
+            suspend fun searchOne(source: MangaSource, trackSufficientMatch: Boolean) {
+                semaphore.withPermit {
+                    try {
+                        withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                            val results = source.search(comicTitle, 1, MangaFilter())
+                            val match = results.firstOrNull { normalizeMangaTitle(it.title) == normalizedTarget }
+                            match?.let { m ->
+                                val chapters = source.getChapterList(m)
+                                if (trackSufficientMatch && chapters.isNotEmpty()) {
+                                    val satisfiesTarget = requestedChapterNumber == null ||
+                                        chapters.any { abs(it.chapterNumber - requestedChapterNumber) < 0.01f }
+                                    if (satisfiesTarget) hasPrimaryMatch.set(true)
+                                }
+                                onFound(CachedCandidate(source, m, chapters))
                             }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: com.haise.jiyu.source.SourceRateLimitedException) {
-                        } catch (e: Exception) {
-                            e.report("comic:resolver:${source.id}")
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: com.haise.jiyu.source.SourceRateLimitedException) {
+                    } catch (e: Exception) {
+                        e.report("comic:resolver:${source.id}")
                     }
                 }
-            }.forEach { it.join() }
+            }
+
+            if (favSources.isNotEmpty()) {
+                favSources.map { s -> launch { searchOne(s, trackSufficientMatch = true) } }.forEach { it.join() }
+            }
+            if (primaryHubs.isNotEmpty()) {
+                primaryHubs.map { s -> launch { searchOne(s, trackSufficientMatch = true) } }.forEach { it.join() }
+            }
+            if (otherSources.isNotEmpty() && !hasPrimaryMatch.get()) {
+                otherSources.map { s -> launch { searchOne(s, trackSufficientMatch = false) } }.forEach { it.join() }
+                false
+            } else {
+                otherSources.isNotEmpty()
+            }
         }
     }
 
-    private companion object {
+    internal companion object {
+        val PRIMARY_COMIC_HUB_IDS: List<String> = listOf(
+            "readfreecomicsonline",
+            "batcave",
+            "globalcomix",
+            "comichubfree",
+            "comicbookplus",
+            "comicskingdom",
+            "grabberzone",
+        )
+        private val PRIMARY_HUB_RANK: Map<String, Int> =
+            PRIMARY_COMIC_HUB_IDS.withIndex().associate { (i, id) -> id to i }
+
         const val MAX_CACHED_TITLES = 128
         const val PER_SOURCE_TIMEOUT_MS = 8_000L
+        const val SWEEP_CONCURRENCY = 8
         /** TTL negativniho (prazdneho) vysledku sweepu - po jejim vyprseni se titul zkusi znovu (SRC-4). */
         const val NEGATIVE_CACHE_TTL_MS = 10 * 60 * 1000L
+        const val PARTIAL_CACHE_TTL_MS = 30 * 60 * 1000L
     }
 }

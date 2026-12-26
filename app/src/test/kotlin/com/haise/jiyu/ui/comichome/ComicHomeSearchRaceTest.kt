@@ -5,6 +5,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
@@ -64,5 +65,57 @@ class ComicHomeSearchRaceTest {
         found.complete(listOf(manga("Batman")))
 
         assertEquals(listOf("Popular title"), viewModel.items.value.map { it.representative.title })
+    }
+
+    @Test
+    fun `clearSearch restores cached popular feed with zero extra network calls`() {
+        coEvery { repository.getPopular(any(), any(), any(), any()) } returns listOf(manga("Popular title"))
+        coEvery { repository.search(any(), any(), any(), any()) } returns listOf(manga("Batman"))
+        val viewModel = ComicHomeViewModel(sourceManager, repository)
+
+        viewModel.search("Batman")
+        assertEquals(listOf("Batman"), viewModel.items.value.map { it.representative.title })
+
+        viewModel.clearSearch()
+
+        assertEquals(listOf("Popular title"), viewModel.items.value.map { it.representative.title })
+        coVerify(exactly = 1) { repository.getPopular("slow", 1, any(), false) }
+    }
+
+    @Test
+    fun `repeat search hits 2-minute cache until TTL expires`() {
+        var now = 1_000_000L
+        coEvery { repository.getPopular(any(), any(), any(), any()) } returns listOf(manga("Popular title"))
+        coEvery { repository.search(any(), any(), any(), any()) } returns listOf(manga("Batman"))
+        val viewModel = ComicHomeViewModel(sourceManager, repository).apply { nowMs = { now } }
+
+        viewModel.search("Batman")
+        viewModel.clearSearch()
+        viewModel.search("batman")
+        coVerify(exactly = 1) { repository.search("slow", any(), 1, any()) }
+
+        now += 2L * 60 * 1000L + 1
+        viewModel.search("Batman")
+        coVerify(exactly = 2) { repository.search("slow", any(), 1, any()) }
+    }
+
+    @Test
+    fun `broken comic sources are skipped in feed and search`() {
+        val broken = mockk<MangaSource>(relaxed = true) {
+            every { id } returns "broken-comic"
+            every { contentType } returns "COMIC"
+            every { language } returns "en"
+            every { isAdult } returns false
+            every { isBroken } returns true
+        }
+        coEvery { sourceManager.getAll() } returns listOf(broken, source)
+        coEvery { repository.getPopular(any(), any(), any(), any()) } returns listOf(manga("Popular title"))
+        coEvery { repository.search(any(), any(), any(), any()) } returns listOf(manga("Batman"))
+
+        val viewModel = ComicHomeViewModel(sourceManager, repository)
+        viewModel.search("Batman")
+
+        coVerify(exactly = 0) { repository.getPopular("broken-comic", any(), any(), any()) }
+        coVerify(exactly = 0) { repository.search("broken-comic", any(), any(), any()) }
     }
 }

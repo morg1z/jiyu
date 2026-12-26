@@ -71,9 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
@@ -771,6 +769,7 @@ private fun ComicSectionCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
 @Composable
 private fun ComicUpdateCard(update: ComicChapterUpdate, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    var coverFailed by remember(update.manga.coverUrl) { mutableStateOf(false) }
     Column(
         modifier = modifier.plainClickable { onClick() },
     ) {
@@ -779,24 +778,23 @@ private fun ComicUpdateCard(update: ComicChapterUpdate, onClick: () -> Unit, mod
                 .fillMaxWidth()
                 .aspectRatio(0.74f)
                 .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0D1526))
                 .border(1.dp, GlowCyan.copy(alpha = 0.2f), RoundedCornerShape(10.dp)),
         ) {
-            SubcomposeAsyncImage(
-                model = remember(update.manga.coverUrl, update.coverReferer) {
-                    comicCoverModel(context, update.manga.coverUrl, update.coverReferer)
-                },
-                contentDescription = update.manga.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val state = painter.state
-                if (update.manga.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)), contentAlignment = Alignment.Center) {
-                        Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary.copy(alpha = 0.3f), modifier = Modifier.size(32.dp))
-                    }
-                } else {
-                    SubcomposeAsyncImageContent()
+            if (update.manga.coverUrl.isNullOrBlank() || coverFailed) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary.copy(alpha = 0.3f), modifier = Modifier.size(32.dp))
                 }
+            } else {
+                AsyncImage(
+                    model = remember(update.manga.coverUrl, update.coverReferer) {
+                        comicCoverModel(context, update.manga.coverUrl, update.coverReferer)
+                    },
+                    contentDescription = update.manga.title,
+                    contentScale = ContentScale.Crop,
+                    onError = { coverFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
         Text(
@@ -823,6 +821,7 @@ private fun ComicUpdateCard(update: ComicChapterUpdate, onClick: () -> Unit, mod
 @Composable
 private fun ComicSearchResultRow(entry: ComicCatalogEntry, onClick: () -> Unit) {
     val context = LocalContext.current
+    var coverFailed by remember(entry.representative.coverUrl) { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -830,21 +829,27 @@ private fun ComicSearchResultRow(entry: ComicCatalogEntry, onClick: () -> Unit) 
             .plainClickable { onClick() },
         verticalAlignment = Alignment.Top,
     ) {
-        SubcomposeAsyncImage(
-            model = remember(entry.representative.coverUrl, entry.coverReferer) {
-                comicCoverModel(context, entry.representative.coverUrl, entry.coverReferer)
-            },
-            contentDescription = entry.representative.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.width(64.dp).height(90.dp).clip(RoundedCornerShape(8.dp)),
+        Box(
+            modifier = Modifier
+                .width(64.dp)
+                .height(90.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF0D1526)),
         ) {
-            val state = painter.state
-            if (entry.representative.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)), contentAlignment = Alignment.Center) {
+            if (entry.representative.coverUrl.isNullOrBlank() || coverFailed) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary.copy(alpha = 0.3f), modifier = Modifier.size(20.dp))
                 }
             } else {
-                SubcomposeAsyncImageContent()
+                AsyncImage(
+                    model = remember(entry.representative.coverUrl, entry.coverReferer) {
+                        comicCoverModel(context, entry.representative.coverUrl, entry.coverReferer)
+                    },
+                    contentDescription = entry.representative.title,
+                    contentScale = ContentScale.Crop,
+                    onError = { coverFailed = true },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
@@ -891,40 +896,41 @@ private fun ComicCatalogCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
         label = "comic_card_scale",
     )
 
+    var coverFailed by remember(manga.coverUrl) { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .aspectRatio(0.74f)
             .scale(scale)
             .violetGlow(radius = 14f, alpha = 0.12f)
             .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0D1526))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
             .plainCombinedClickable(interaction) { onClick() },
     ) {
         val coverContext = LocalContext.current
-        SubcomposeAsyncImage(
-            model = remember(manga.coverUrl, entry.coverReferer) {
-                comicCoverModel(coverContext, manga.coverUrl, entry.coverReferer)
-            },
-            contentDescription = manga.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val state = painter.state
-            if (manga.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                Box(
-                    modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        TablerIcons.Book,
-                        contentDescription = null,
-                        tint = TextSecondary.copy(alpha = 0.3f),
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-            } else {
-                SubcomposeAsyncImageContent()
+        if (manga.coverUrl.isNullOrBlank() || coverFailed) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    TablerIcons.Book,
+                    contentDescription = null,
+                    tint = TextSecondary.copy(alpha = 0.3f),
+                    modifier = Modifier.size(40.dp),
+                )
             }
+        } else {
+            AsyncImage(
+                model = remember(manga.coverUrl, entry.coverReferer) {
+                    comicCoverModel(coverContext, manga.coverUrl, entry.coverReferer)
+                },
+                contentDescription = manga.title,
+                contentScale = ContentScale.Crop,
+                onError = { coverFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         Box(
