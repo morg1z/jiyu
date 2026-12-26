@@ -18,6 +18,7 @@ import com.haise.jiyu.settings.SettingsRepository
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -69,10 +70,35 @@ class DockEndClearanceTest {
         hiltRule.inject()
     }
 
+    @After
+    fun tearDown() {
+        runBlocking {
+            settingsRepository.setDockStyle(DockStyle.AUTO)
+        }
+    }
+
     private fun text(resId: Int): String = composeRule.activity.getString(resId)
 
     @Test
     fun lastBrowseItemClearsDockAtMaxScroll() {
+        runBlocking {
+            settingsRepository.setGlassStyle(true)
+            settingsRepository.setDockStyle(DockStyle.PILL)
+        }
+        assertBrowseLastItemClearsDock()
+    }
+
+    @Test
+    fun lastBrowseItemClearsClassicDockAtMaxScroll() {
+        runBlocking {
+            settingsRepository.setGlassStyle(true)
+            settingsRepository.setDockStyle(DockStyle.CLASSIC)
+        }
+        assertBrowseLastItemClearsDock()
+    }
+
+    private fun assertBrowseLastItemClearsDock() {
+        composeRule.waitForIdle()
         composeRule.onNodeWithText(text(R.string.main_screen_tab_browse)).performClick()
         composeRule.waitForIdle()
         Thread.sleep(1500)
@@ -121,19 +147,10 @@ class DockEndClearanceTest {
         // s ostatky predchozich radku, proto assertujeme az po ustaleni
         composeRule.waitForIdle()
 
-        // Horni hrana docku: dock taby jsou texty dole; pilulka zacina nad nimi
-        // (ikona + padding). clearance mez = vrsek popisku tabu minus rezerva na
-        // ikonu/padding pilulky. Nejprisnejsi dostupna aproximace bez internich tagu.
-        val tabLabel = text(R.string.main_screen_tab_library)
-        val dockLabelTop = composeRule.onAllNodesWithText(tabLabel)
-            .fetchSemanticsNodes()
-            .map { it.boundsInRoot }
-            .filter { rect -> rect.top > 0 }
-            .maxByOrNull { rect -> rect.top }
-            ?.top ?: error("dock tab label not found")
-        // Popisek sedi pod ikonou uvnitr pilulky - horni hrana docku je vyrazne vy.
-        // Rezerva 48px (~18dp na 2.6x density emulatoru) pokryva ikonu + vnitrni padding.
-        val dockTopApprox = dockLabelTop - 48f
+        // Skutecna horni hrana docku primo z obaloveho kontejneru (bez aproximace
+        // z tab labelu, kde mergeDescendants vraci uz horni hranu celeho tabu).
+        val dockTop = composeRule.onNodeWithTag("main_dock_container")
+            .fetchSemanticsNode().boundsInRoot.top
 
         // Nejvyssi spodni hrana obsahu: skenujeme POUZE podstrom scroll kontejneru.
         // Scan celeho root stromu je nekorektni - dock chrome (tab labely, badge
@@ -163,8 +180,8 @@ class DockEndClearanceTest {
 
         assertTrue(
             "content must end above dock at max scroll: lowest content '$lowestLabel' " +
-                "bottom=$lowestContentBottom vs dock top ~$dockTopApprox",
-            lowestContentBottom < dockTopApprox,
+                "bottom=$lowestContentBottom vs dock top=$dockTop",
+            lowestContentBottom < dockTop,
         )
     }
 
