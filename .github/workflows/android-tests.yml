@@ -9,6 +9,11 @@ on:
   # suite na masteru po zmercovani PR (viz podminka jobu niz).
   workflow_dispatch:
 
+# Zruší zastaralé běhy téhož PR po novém pushi a sloučí po sobě jdoucí push běhy na masteru.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 # Nejnižší potřebná práva pro GITHUB_TOKEN; checks: write potřebuje jen dorny/test-reporter.
 permissions:
   contents: read
