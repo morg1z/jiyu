@@ -156,6 +156,30 @@ class HitomiSourceTest {
     }
 
     @Test
+    fun `getAvailableTags sorts by gallery count descending and filters out low-count spam tags`() = runTest {
+        val countedHtml = """
+            <html><body>
+            <ul class="posts">
+                <li><a href="/tag/full%20colour-all.html">full colour</a> (2)</li>
+                <li><a href="/tag/00ablack%20clover-all.html">00ablack clover</a> (1)</li>
+                <li><a href="/tag/full%20color-all.html">full color</a> (120299)</li>
+                <li><a href="/tag/female%3Abig%20breasts-all.html">big breasts ♀</a> (486000)</li>
+            </ul>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return if (path == "/alltags-f.html") MockResponse().setBody(countedHtml)
+                else MockResponse().setBody("<html></html>")
+            }
+        }
+        val freshSource = HitomiSource(redirectingClient(server))
+        val tags = freshSource.getAvailableTags()
+        assertEquals(listOf("female:big breasts", "full color"), tags.map { it.id })
+    }
+
+    @Test
     fun `getPopular with a selected genre reads the tag nozomi index`() = runTest {
         val result = source.getPopular(1, MangaFilter(genres = listOf("female:big breasts")))
         assertEquals(1, result.size)

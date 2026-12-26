@@ -10,6 +10,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.PageBatch
 import com.haise.jiyu.source.SChapter
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.fetchPagesBatched
 import com.haise.jiyu.source.SManga
 import kotlinx.coroutines.Dispatchers
@@ -127,10 +128,10 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
 
     // ck_genre je maly, staticky seznam (~19 polozek) - overeno zive 2026-09-04,
     // stejny vzor kesovani jako u ostatnich zdroju s vlastnim tag API.
-    @Volatile private var cachedGenres: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedGenres?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val arr = JSONArray(get("$api/ck_genre?per_page=100"))
             val tags = (0 until arr.length()).mapNotNull { i ->
@@ -139,7 +140,7 @@ class ComicsKingdomSource @Inject constructor(private val client: OkHttpClient) 
                 val name = o.optString("name").ifBlank { return@mapNotNull null }
                 FilterTag(id = genreId.toString(), label = name)
             }.sortedBy { it.label }
-            cachedGenres = tags
+            tagListCache.put(tags)
             tags
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }

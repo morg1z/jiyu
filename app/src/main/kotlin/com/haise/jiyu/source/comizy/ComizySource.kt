@@ -12,6 +12,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.TagListCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -151,10 +152,10 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
     // "/genres" stranka vrati kompletni (~70 polozek), staticky seznam zanru primo
     // v __NEXT_DATA__ - overeno zive 2026-09-04, stejny vzor kesovani jako u
     // ostatnich zdroju s vlastnim seznamem zanru.
-    @Volatile private var cachedGenres: List<FilterTag>? = null
+    private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
-        cachedGenres?.let { return@withContext it }
+        tagListCache.get()?.let { return@withContext it }
         try {
             val props = pageProps(nextData(get("$base/genres")) ?: return@withContext emptyList())
             val arr = props.getJSONArray("genres")
@@ -164,7 +165,7 @@ class ComizySource @Inject constructor(private val client: OkHttpClient) : Manga
                 val name = o.optString("name").ifBlank { return@mapNotNull null }
                 FilterTag(id = slug, label = name)
             }.sortedBy { it.label }
-            cachedGenres = tags
+            tagListCache.put(tags)
             tags
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }

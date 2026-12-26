@@ -267,6 +267,13 @@ interface MangaSource {
      */
     open fun authorSearchQuery(author: String): String? = null
 
+    /**
+     * Dotaz pro hledání podle tagu v případě, že tag z detailu není v lokálně
+     * načtené taxonomii [getAvailableTags] (např. nhentai načítá jen top 360 tagů
+     * ze ~4 700, nebo dotaz na tagy selhal). `null` = fallback na obyčejný fulltext.
+     */
+    open fun tagSearchQuery(tag: String): String? = null
+
     /** Fulltextové hledání podle názvu. */
     suspend fun search(query: String, page: Int = 1, filter: MangaFilter = MangaFilter()): List<SManga>
 

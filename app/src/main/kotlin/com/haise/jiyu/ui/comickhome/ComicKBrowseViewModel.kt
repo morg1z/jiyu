@@ -69,6 +69,12 @@ class ComicKBrowseViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    private val _hasMore = MutableStateFlow(true)
+    val hasMore: StateFlow<Boolean> = _hasMore.asStateFlow()
+
+    private val _loadMoreError = MutableStateFlow<String?>(null)
+    val loadMoreError: StateFlow<String?> = _loadMoreError.asStateFlow()
+
     private val _openingManga = MutableStateFlow<SManga?>(null)
     val openingManga: StateFlow<SManga?> = _openingManga.asStateFlow()
 
@@ -147,21 +153,36 @@ class ComicKBrowseViewModel @Inject constructor(
         page = 1
         _results.value = emptyList()
         _error.value = null
-        // Zrus rozbehnuty request stare stranky/dotazu, jinak by ho loadMore() bral za
-        // "loading" a prvni stranka noveho dotazu by se nikdy nespustila.
+        _loadMoreError.value = null
+        _hasMore.value = true
+        // Zrus rozbehnuty request stare stranky/dotazu a vynuluj _loading synchronne,
+        // protoze finally zruseneho jobu bezi asynchronne a jinak by loadMore() hned skoncilo.
         searchJob?.cancel()
+        _loading.value = false
+        loadMore()
+    }
+
+    fun retryLoadMore() {
+        _loadMoreError.value = null
         loadMore()
     }
 
     fun loadMore() {
-        if (_loading.value) return
+        if (_loading.value || !_hasMore.value) return
         searchJob = viewModelScope.launch {
             _loading.value = true
+            _loadMoreError.value = null
             try {
                 val f = _filters.value.copy(query = _query.value)
                 val next = comicKSource.searchAdvanced(page, f)
-                _results.value = (_results.value + next).distinctBy { it.sourceId + it.url }
-                if (next.isNotEmpty()) page++
+                if (next.isEmpty()) {
+                    _hasMore.value = false
+                } else {
+                    val merged = (_results.value + next).distinctBy { it.sourceId + it.url }
+                    _hasMore.value = merged.size > _results.value.size
+                    _results.value = merged
+                    if (_hasMore.value) page++
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Zruseny request (nove hledani / novy filtr) neni chyba - nesmi se reportovat
                 // ani psat _error, kdyz uzivatelovi rezultaty muze prave zobrazovat novy job.
@@ -169,6 +190,7 @@ class ComicKBrowseViewModel @Inject constructor(
             } catch (e: Exception) {
                 e.report("comickbrowse:searchAdvanced")
                 if (_results.value.isEmpty()) _error.value = e.toFriendlyMessage()
+                else _loadMoreError.value = e.toFriendlyMessage()
             } finally {
                 // Zruseny STARY search nesmi vynulovat loading NOVEHO jobu.
                 if (searchJob === coroutineContext.job) _loading.value = false

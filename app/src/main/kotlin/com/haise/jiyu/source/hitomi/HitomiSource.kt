@@ -1,6 +1,8 @@
 package com.haise.jiyu.source.hitomi
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
@@ -13,7 +15,10 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -61,25 +66,25 @@ class HitomiSource @Inject constructor(
     private val cdnDomain = "gold-usergeneratedcontent.net"
     private val itemsPerPage = 25
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .header("Referer", "$baseUrl/")
             .build()
-        return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(req).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun getRange(url: String, start: Long, end: Long): ByteArray {
+    private suspend fun getRange(url: String, start: Long, end: Long): ByteArray {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .header("Referer", "$baseUrl/")
             .header("Range", "bytes=$start-$end")
             .build()
-        return client.newCall(req).execute().use { resp ->
+        return client.newCall(req).executeCancellable { resp ->
             // 416 Range Not Satisfiable = offset za koncem binarniho indexu (konec strankovani).
-            if (resp.code == 416) return@use ByteArray(0)
+            if (resp.code == 416) return@executeCancellable ByteArray(0)
             if (!resp.isSuccessful) throw java.io.IOException("HTTP ${resp.code} při načítání $url")
             resp.body?.bytes() ?: ByteArray(0)
         }
@@ -118,36 +123,67 @@ class HitomiSource @Inject constructor(
     }
 
     // Tagy: index "/alltags-{a-z,123}.html" (27 stranek) vypisuje vsechny tagy
-    // jako "/tag/{encoded}-all.html" - nazev tagu muze byt sex-prefixovany
-    // ("female:big breasts") a v HTML href je percent-encoding. Tagovy index
-    // nozomi "/tag/{encoded}-all.nozomi" ma stejny 4B big-endian format jako
-    // index-all a cte se pres Range (overeno zive). FilterTag.id = dekodovane
-    // jmeno tagu; do URL se znovu percent-enkoduje (mezera=%20, ne "+").
-    // Vice tagu najednou index nepodporuje - pri vice vybranych se pouzije prvni.
+    // jako `<li><a href="/tag/{encoded}-all.html">label</a> (120299)</li>`.
+    // Dřív se stahovalo sekvenčně (~9 s) a bez počtů/třídění, takže v liště i pickeru
+    // byly na začátku stovky 1-dílových spam/emoji/překlepových tagů (např. `full colour (2)`
+    // vedle `full color (120299)`). Teď se stahuje paralelně (Semaphore 6), parsuje se počet
+    // galerií, odfiltruje se odpad (< MIN_TAG_COUNT) a tagy se řadí od nejpopulárnějších.
     private val tagListCache = TagListCache()
+
+    private data class ParsedHitomiTag(val id: String, val label: String, val count: Int?)
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         val letters = listOf("123") + ('a'..'z').map { it.toString() }
-        val out = mutableListOf<FilterTag>()
-        try {
-            for (letter in letters) {
-                val links = try {
-                    Jsoup.parse(get("$baseUrl/alltags-$letter.html"), baseUrl).select("a[href^=/tag/]")
-                } catch (e: Exception) { e.rethrowIfControl(); continue }
-                links.forEach { a ->
-                    val encoded = a.attr("href").removePrefix("/tag/").removeSuffix("-all.html")
-                        .ifBlank { return@forEach }
-                    val name = try {
-                        URLDecoder.decode(encoded, "UTF-8")
-                    } catch (e: Exception) { e.rethrowIfControl(); return@forEach }
-                    if (name.isBlank()) return@forEach
-                    val label = a.text().trim().ifBlank { name }
-                    out += FilterTag(id = name, label = label)
+        val gate = Semaphore(TAG_FETCH_CONCURRENCY)
+        val perLetter = coroutineScope {
+            letters.map { letter ->
+                async {
+                    gate.withPermit {
+                        try {
+                            val doc = Jsoup.parse(get("$baseUrl/alltags-$letter.html"), baseUrl)
+                            val parsed = doc.select("a[href^=/tag/]").mapNotNull { a ->
+                                val encoded = a.attr("href").removePrefix("/tag/").removeSuffix("-all.html")
+                                    .ifBlank { return@mapNotNull null }
+                                val name = try {
+                                    URLDecoder.decode(encoded, "UTF-8")
+                                } catch (e: Exception) { e.rethrowIfControl(); return@mapNotNull null }
+                                if (name.isBlank()) return@mapNotNull null
+                                val label = a.text().trim().ifBlank { name }
+                                val count = a.parent()?.text()?.let { parentText ->
+                                    TAG_COUNT_REGEX.find(parentText)?.groupValues?.get(1)
+                                        ?.replace(",", "")?.toIntOrNull()
+                                }
+                                ParsedHitomiTag(id = name, label = label, count = count)
+                            }
+                            Result.success(parsed)
+                        } catch (e: Exception) {
+                            e.rethrowIfControl()
+                            Result.failure(e)
+                        }
+                    }
                 }
-            }
-        } catch (e: Exception) { e.rethrowIfControl() }
-        val tags = out.distinctBy { it.id }
+            }.awaitAll()
+        }
+
+        val successes = perLetter.filter { it.isSuccess }
+        if (successes.isEmpty()) {
+            val failure = perLetter.firstOrNull { it.isFailure }?.exceptionOrNull()
+            if (failure != null) throw failure
+        }
+
+        val all = successes.flatMap { it.getOrDefault(emptyList()) }.distinctBy { it.id }
+        val hasCounts = all.any { it.count != null }
+        val ordered = if (hasCounts) {
+            val popular = all.filter { (it.count ?: 0) >= MIN_TAG_COUNT }
+            (popular.ifEmpty { all }).sortedWith(
+                compareByDescending<ParsedHitomiTag> { it.count ?: 0 }
+                    .thenBy { it.label.lowercase() },
+            )
+        } else {
+            all
+        }
+        val tags = ordered.map { FilterTag(id = it.id, label = it.label) }
         tagListCache.put(tags)
         tags
     }
@@ -178,10 +214,19 @@ class HitomiSource @Inject constructor(
     /** Cisla galerie je vzdy posledni "-oddeleny" segment nazvu souboru pred priponou. */
     private fun galleryIdOf(url: String) = url.substringAfterLast("-").removeSuffix(".html")
 
-    private fun galleryInfo(galleryId: String): JSONObject? {
+    private val galleryCacheLock = Any()
+    private val galleryCache = boundedLruMap<String, Pair<Long, JSONObject>>(GALLERY_CACHE_MAX)
+
+    private suspend fun galleryInfo(galleryId: String): JSONObject? {
+        val now = System.currentTimeMillis()
+        synchronized(galleryCacheLock) {
+            galleryCache[galleryId]?.takeIf { now - it.first < GALLERY_CACHE_TTL_MS }?.let { return it.second }
+        }
         val js = get("$ltnUrl/galleries/$galleryId.js")
         val jsonStr = js.substringAfter("=").trimEnd(';', '\n', '\r', ' ').trim()
-        return try { JSONObject(jsonStr) } catch (e: Exception) { e.rethrowIfControl(); null }
+        val parsed = try { JSONObject(jsonStr) } catch (e: Exception) { e.rethrowIfControl(); null } ?: return null
+        synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to parsed }
+        return parsed
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -225,7 +270,7 @@ class HitomiSource @Inject constructor(
      */
     private data class GgData(val b: String, val default: Int, val caseValue: Int, val cases: Set<Int>)
 
-    private fun fetchGg(): GgData {
+    private suspend fun fetchGg(): GgData {
         val js = get("$ltnUrl/gg.js")
         val b = Regex("""b:\s*'([^']*)'""").find(js)?.groupValues?.get(1).orEmpty()
         val default = Regex("""var o = (\d);""").find(js)?.groupValues?.get(1)?.toIntOrNull() ?: 1
@@ -253,5 +298,13 @@ class HitomiSource @Inject constructor(
             val url = fullImageUrl(hash, gg)
             Page(index = i, url = url, imageUrl = url)
         }
+    }
+
+    private companion object {
+        const val TAG_FETCH_CONCURRENCY = 6
+        const val MIN_TAG_COUNT = 10
+        const val GALLERY_CACHE_MAX = 16
+        const val GALLERY_CACHE_TTL_MS = 5L * 60 * 1000
+        val TAG_COUNT_REGEX = Regex("""\((\d[\d,]*)\)\s*$""")
     }
 }

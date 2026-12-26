@@ -146,14 +146,36 @@ class NhentaiSourceTest {
     }
 
     @Test
-    fun `genre filter combines multiple selected tags into an AND query`() = runTest {
+    fun `genre filter combines multiple selected tags and exclusions into a single query`() = runTest {
         // Driv se aplikoval jen prvni vybrany tag - nhentai query syntax ale umi
-        // "tag:a tag:b" (AND), coz je presne to, co uzivatel v pickeru oznaci.
-        source.getPopular(1, com.haise.jiyu.source.MangaFilter(genres = listOf("tag:big-breasts", "language:english")))
+        // "tag:a tag:b -tag:c" (AND / NOT), coz je presne to, co uzivatel v pickeru oznaci.
+        source.getPopular(
+            1,
+            com.haise.jiyu.source.MangaFilter(
+                genres = listOf("tag:big-breasts", "language:english"),
+                excludeGenres = listOf("tag:netorare"),
+            ),
+        )
 
         val request = server.takeRequest()
         assertTrue(request.path!!.startsWith("/api/v2/search"))
-        assertEquals("tag:big-breasts language:english", request.requestUrl!!.queryParameter("query"))
+        assertEquals("tag:big-breasts language:english -tag:netorare", request.requestUrl!!.queryParameter("query"))
+    }
+
+    @Test
+    fun `tagSearchQuery uses nhentai quoted tag syntax and gallery detail is cached between details and pages`() = runTest {
+        assertEquals("tag:\"full color\"", source.tagSearchQuery(" full color "))
+        assertTrue(source.supportsMultiSelectFilters)
+        assertTrue(source.supportsExcludeTags)
+
+        val manga = source.getPopular(1).first()
+        server.takeRequest() // consume /api/v2/galleries?page=1
+        source.getMangaDetails(manga)
+        val chapter = source.getChapterList(manga).first()
+        source.getPageList(chapter)
+
+        // getMangaDetails + getPageList for the same gallery hit /api/v2/galleries/999 only ONCE.
+        assertEquals(1, server.requestCount - 1)
     }
 
     @Test

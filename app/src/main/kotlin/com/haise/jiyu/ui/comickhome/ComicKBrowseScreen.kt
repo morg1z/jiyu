@@ -48,11 +48,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +117,8 @@ fun ComicKBrowseScreen(
     val results by viewModel.results.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val hasMore by viewModel.hasMore.collectAsStateWithLifecycle()
+    val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
     val openingManga by viewModel.openingManga.collectAsStateWithLifecycle()
     val openError by viewModel.openError.collectAsStateWithLifecycle()
     val showAdultContent by viewModel.showAdultContent.collectAsStateWithLifecycle()
@@ -138,15 +142,19 @@ fun ComicKBrowseScreen(
     }
 
     val listState = rememberLazyListState()
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val totalItems = listState.layoutInfo.totalItemsCount
-            lastVisible >= totalItems - 6 && totalItems > 0
+    LaunchedEffect(listState, results.size, hasMore, loading, loadMoreError) {
+        if (!hasMore || loading || loadMoreError != null || results.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && lastVisible >= total - 6
         }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && !loading) viewModel.loadMore()
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                viewModel.loadMore()
+            }
     }
 
     Scaffold(
@@ -283,6 +291,23 @@ fun ComicKBrowseScreen(
                 ) {
                     items(results, key = { it.sourceId + it.url }) { manga ->
                         ComicKSearchResultRow(manga = manga, onClick = { viewModel.openManga(manga, onOpenManga) })
+                    }
+                    if (loadMoreError != null) {
+                        item(key = "footer_error") {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                            ) {
+                                Text(loadMoreError ?: stringResource(R.string.comick_home_load_failed), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                                OutlinedButton(onClick = { viewModel.retryLoadMore() }) { Text(stringResource(R.string.common_retry), color = Violet) }
+                            }
+                        }
+                    } else if (loading) {
+                        item(key = "footer_loading") {
+                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
+                            }
+                        }
                     }
                 }
             }

@@ -22,6 +22,9 @@ class RateLimitInterceptor(private val slowdown: SourceSlowdown) : Interceptor {
             response.close()
             throw SourceRateLimitedException(retryAfterMs)
         }
+        if (response.code in 200..299) {
+            slowdown.noteSuccess(chain.request().url.host)
+        }
         return response
     }
 }

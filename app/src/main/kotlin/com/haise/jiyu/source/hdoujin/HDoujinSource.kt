@@ -9,6 +9,7 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.TagListCache
 import com.haise.jiyu.source.bodyOrThrow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,8 +96,13 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
      * listova stranka poskytne ~140 unikatnich tagu, takze tagy sklizime
      * z homepage a jedne popularni tag stranky.
      */
+    private val tagListCache = TagListCache()
+
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
+        tagListCache.get()?.let { return@withContext it }
         val acc = linkedMapOf<String, String>() // path ("44/group") -> label
+        var firstFailure: Exception? = null
+        var anySucceeded = false
         for (url in TAG_SEED_PAGES) {
             try {
                 Jsoup.parse(fetchHtml(url), url)
@@ -105,11 +111,18 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
                         val path = a.attr("href").trim().removePrefix("/tag/").trim('/')
                         if (path.isNotBlank()) acc.putIfAbsent(path, a.text().trim().ifBlank { path })
                     }
-            } catch (e: Exception) { e.rethrowIfControl() }
+                anySucceeded = true
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                if (firstFailure == null) firstFailure = e
+            }
             if (acc.size >= 120) break
         }
-        acc.map { (path, label) -> FilterTag(id = path, label = label) }
+        if (!anySucceeded && firstFailure != null) throw firstFailure
+        val tags = acc.map { (path, label) -> FilterTag(id = path, label = label) }
             .sortedBy { it.label.lowercase() }
+        tagListCache.put(tags)
+        tags
     }
 
     private companion object {
