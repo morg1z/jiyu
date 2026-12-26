@@ -211,6 +211,8 @@ fun AccountScreen(
                     onDismiss = { showAniListWebView = false },
                 )
             }
+
+            Spacer(Modifier.height(dockContentBottomPadding(16.dp)))
         }
 
         SnackbarHost(

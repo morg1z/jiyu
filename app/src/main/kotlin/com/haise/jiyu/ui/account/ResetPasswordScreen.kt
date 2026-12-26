@@ -146,6 +146,8 @@ fun ResetPasswordScreen(
                     }
                 }
             }
+
+            Spacer(Modifier.height(dockContentBottomPadding(16.dp)))
         }
 
         SnackbarHost(

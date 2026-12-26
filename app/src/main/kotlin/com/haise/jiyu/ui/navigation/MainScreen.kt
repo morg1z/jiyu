@@ -31,7 +31,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.haise.jiyu.ui.theme.LocalDockClearance
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -157,6 +159,8 @@ fun MainScreen(
             if (showNavBar) {
                 Box(
                     Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                        .testTag("main_dock_container")
+                        .onSizeChanged { dockHeightPx = it.height }
                         .onGloballyPositioned { dockHeightPx = it.size.height },
                 ) {
                     // Varianta docku: auto = podle GLOBALNIHO stylu aplikace (konstantni

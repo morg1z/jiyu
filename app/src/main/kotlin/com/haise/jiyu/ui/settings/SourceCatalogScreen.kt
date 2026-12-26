@@ -1,6 +1,7 @@
 package com.haise.jiyu.ui.settings
 
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 
 
 import compose.icons.TablerIcons
@@ -16,6 +17,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -244,7 +246,10 @@ private fun CatalogTab(
             Text(stringResource(R.string.settings_source_catalog_empty_catalog), color = TextSecondary, modifier = Modifier.padding(horizontal = 20.dp))
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = dockContentBottomPadding(16.dp)),
+        ) {
             items(catalog, key = { it.id }) { source ->
                 val installed = isCatalogEntryInstalled(
                     entry = source,
@@ -279,7 +284,10 @@ private fun MySourcesTab(
             }
         }
     } else {
-        LazyColumn(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            contentPadding = PaddingValues(bottom = dockContentBottomPadding(80.dp)),
+        ) {
             items(sources, key = { it.id }) { source ->
                 CustomSourceCard(source = source, onDelete = { onDelete(source) })
                 Spacer(Modifier.height(8.dp))
