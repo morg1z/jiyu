@@ -264,7 +264,7 @@ dependencies {
     implementation("androidx.security:security-crypto:1.1.0")
 
     // DocumentFile — zápis do uživatelem vybrané SAF složky (např. lokálně synchronizovaná Google Drive/Dropbox složka)
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     // App Widget (Glance — Compose-based home screen widget)
     implementation("androidx.glance:glance-appwidget:1.1.1")
