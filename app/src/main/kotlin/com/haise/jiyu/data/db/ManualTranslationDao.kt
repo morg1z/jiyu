@@ -18,6 +18,19 @@ interface ManualTranslationDao {
     @Query("SELECT * FROM manual_translation")
     suspend fun getAll(): List<ManualTranslationEntity>
 
+    /** Ruční překlady patřící kapitolám v knihovně — bez materializace množiny všech chapterId v paměti (DATA-05). */
+    @Query(
+        """
+        SELECT mt.* FROM manual_translation mt
+        WHERE EXISTS (
+            SELECT 1 FROM chapter c
+            INNER JOIN manga m ON m.id = c.mangaId
+            WHERE m.inLibrary = 1 AND c.id = mt.chapterId
+        )
+        """
+    )
+    suspend fun getAllForLibrary(): List<ManualTranslationEntity>
+
     /**
      * Opravy pro jednu stránku A cílový jazyk (audit TR-5) - volá se při každém načtení,
      * takže je to index-covered dotaz (index na chapterId+pageIndex zůží výběr,

@@ -64,11 +64,13 @@ class BackupRoundTripTest {
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
         repository = mockk(relaxed = true)
         coEvery { repository.getAllLibraryManga() } returns listOf(manga)
-        coEvery { repository.getAllLibraryChapters() } returns listOf(chapter)
+        coEvery { repository.forEachLibraryChapterBatch(any(), any()) } coAnswers {
+            secondArg<suspend (List<ChapterEntity>) -> Unit>().invoke(listOf(chapter))
+        }
         coEvery { repository.getAllCategories() } returns listOf(CategoryEntity("cat1", "Favorites", "#112233"))
         coEvery { repository.getAllCategoryMappings() } returns listOf(MangaCategoryMapping(manga.id, "cat1"))
         coEvery { repository.getAllCustomSourcesOnce() } returns
-            listOf(CustomSourceEntity(id = "cs1", name = "Vlastní", baseUrl = "https://x.test", contentType = "MANHWA"))
+            listOf(CustomSourceEntity(id = "cs1", name = "Vlastní", baseUrl = "https://x.test", contentType = "MANHWA", language = "es", nsfw = true))
         manager = BackupManager(
             context = context, repository = repository,
             mangaNoteDao = db.mangaNoteDao(), mangaTagDao = db.mangaTagDao(), readHistoryDao = db.readHistoryDao(),
@@ -107,6 +109,8 @@ class BackupRoundTripTest {
         assertEquals(listOf(manga.id to "cat1"), parsed.categoryAssignments)
         assertEquals(listOf(CategoryEntity("cat1", "Favorites", "#112233")), parsed.categories)
         assertEquals("MANHWA", parsed.customSources.single().contentType)
+        assertEquals("es", parsed.customSources.single().language)
+        assertEquals(true, parsed.customSources.single().nsfw)
         assertEquals("poznámka", parsed.notes.single().content)
         assertEquals(2, parsed.manualTranslations.size)
         val legacy = parsed.manualTranslations.single { it.centerX == null }
@@ -149,7 +153,7 @@ class BackupRoundTripTest {
     @Test
     fun `a failed export leaves an existing backup file untouched and no temp file behind`() = runTest {
         file.writeText("PREVIOUS BACKUP")
-        coEvery { repository.getAllLibraryChapters() } throws IllegalStateException("db down")
+        coEvery { repository.forEachLibraryChapterBatch(any(), any()) } throws IllegalStateException("db down")
 
         assertTrue(manager.exportToFile(file).isFailure)
 
@@ -159,7 +163,9 @@ class BackupRoundTripTest {
 
     @Test
     fun `unseen chapter stays unseen and an older backup counts as seen`() = runTest {
-        coEvery { repository.getAllLibraryChapters() } returns listOf(chapter.copy(seenAt = null))
+        coEvery { repository.forEachLibraryChapterBatch(any(), any()) } coAnswers {
+            secondArg<suspend (List<ChapterEntity>) -> Unit>().invoke(listOf(chapter.copy(seenAt = null)))
+        }
         assertTrue(manager.exportToFile(file).isSuccess)
         val json = file.readText()
 
