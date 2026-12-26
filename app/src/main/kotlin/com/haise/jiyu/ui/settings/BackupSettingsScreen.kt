@@ -64,6 +64,7 @@ fun BackupSettingsScreen(
     val settingsBackupState by viewModel.settingsBackupState.collectAsStateWithLifecycle()
     val autoBackupEnabled   by viewModel.autoBackupEnabled.collectAsStateWithLifecycle()
     val backupFolderUri     by viewModel.backupFolderUri.collectAsStateWithLifecycle()
+    val autoBackupSafFallbackWarning by viewModel.autoBackupSafFallbackWarning.collectAsStateWithLifecycle()
     val tachyImportResult      by viewModel.tachyImportResult.collectAsStateWithLifecycle()
     val tachyImportInProgress  by viewModel.tachyImportInProgress.collectAsStateWithLifecycle()
 
@@ -181,6 +182,14 @@ fun BackupSettingsScreen(
                                 fontSize = 10.sp,
                                 modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
                             )
+                            if (autoBackupSafFallbackWarning) {
+                                Text(
+                                    stringResource(R.string.settings_backup_folder_fallback_warning),
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(bottom = 6.dp),
+                                )
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(
                                     onClick = { backupFolderPicker.launch(null) },

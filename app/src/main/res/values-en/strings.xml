@@ -375,6 +375,7 @@
     <string name="settings_backup_folder_target">Auto-backup target: %1$s</string>
     <string name="settings_backup_folder_target_default">Auto-backup target: device storage (default)</string>
     <string name="settings_backup_folder_hint">Pick a folder synced by Google Drive/Dropbox for cloud backup without any API setup.</string>
+    <string name="settings_backup_folder_fallback_warning">The chosen backup folder was unavailable during the last auto-backup — it was saved to app-private storage instead. Pick the folder again.</string>
     <string name="settings_backup_pick_folder">Pick folder</string>
     <string name="settings_backup_reset_folder">Reset</string>
     <string name="settings_backup_export_button">Export</string>
@@ -1338,7 +1339,7 @@
     <string name="onb_privacy_birthdate">Date of birth</string>
     <string name="onb_privacy_birthdate_hint">Tap to pick — unlocks adult sources</string>
     <string name="onb_privacy_data_title">What leaves your phone</string>
-    <string name="onb_privacy_data_translation">Text from speech bubbles goes to the translation server, and on to Gemini, Groq or OpenRouter.</string>
+    <string name="onb_privacy_data_translation">Text from speech bubbles goes to the translation server, and on to Gemini, Groq, OpenRouter or OVH; for hard-to-read bubbles, an image crop may also be sent for vision OCR.</string>
     <string name="onb_privacy_data_account">Your e-mail, only if you sign in.</string>
     <string name="onb_privacy_data_sync">Library and reading history, only if sync is on.</string>
     <string name="onb_privacy_crash_title">Send crash reports</string>

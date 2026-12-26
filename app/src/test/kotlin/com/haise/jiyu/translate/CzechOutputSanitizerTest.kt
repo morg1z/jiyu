@@ -56,6 +56,13 @@ class CzechOutputSanitizerTest {
     }
 
     @Test
+    fun `spaced rhetorical anadiplosis across ellipsis is preserved`() {
+        // audit OCR-17: legitimni retoricke zopakovani s mezerou za vypustkou nesmi zmizet
+        val sentence = "Byl to zázrak… zázrak přírody, jaký se vidí jednou za sto let."
+        assertEquals(sentence, CzechOutputSanitizer.collapseRepetitions(sentence))
+    }
+
+    @Test
     fun `triple run collapses to single instance`() {
         assertEquals("ZAMĚSTNANCE", CzechOutputSanitizer.collapseRepetitions("ZAMĚSTNANCE ZAMĚSTNANCE ZAMĚSTNANCE"))
     }

@@ -410,6 +410,7 @@
     <string name="settings_backup_folder_target">Cíl auto-zálohy: %1$s</string>
     <string name="settings_backup_folder_target_default">Cíl auto-zálohy: úložiště zařízení (výchozí)</string>
     <string name="settings_backup_folder_hint">Vyber složku synchronizovanou appkou Google Drive/Dropbox pro cloudovou zálohu bez nastavování API.</string>
+    <string name="settings_backup_folder_fallback_warning">Vybraná složka nebyla při poslední automatické záloze dostupná — záloha se uložila jen do úložiště aplikace. Vyber složku znovu.</string>
     <string name="settings_backup_pick_folder">Vybrat složku</string>
     <string name="settings_backup_reset_folder">Reset</string>
     <string name="settings_backup_export_button">Exportovat</string>
@@ -1372,7 +1373,7 @@
     <string name="onb_privacy_birthdate">Datum narození</string>
     <string name="onb_privacy_birthdate_hint">Ťukni a vyber — odemyká zdroje pro dospělé</string>
     <string name="onb_privacy_data_title">Co odchází z telefonu</string>
-    <string name="onb_privacy_data_translation">Text z bublin jde na překladový server a odtud na Gemini, Groq nebo OpenRouter.</string>
+    <string name="onb_privacy_data_translation">Text z bublin jde na překladový server a odtud na Gemini, Groq, OpenRouter nebo OVH; u špatně čitelných bublin se může poslat i výřez obrázku pro rozpoznání textu.</string>
     <string name="onb_privacy_data_account">E-mail, jen když se přihlásíš.</string>
     <string name="onb_privacy_data_sync">Knihovna a historie čtení, jen když je zapnutá synchronizace.</string>
     <string name="onb_privacy_crash_title">Posílat hlášení pádů</string>

@@ -144,6 +144,23 @@ class MangaRepository @Inject constructor(
     fun observeReadChaptersCount(): Flow<Int> = chapterDao.observeReadCount()
     suspend fun getAllLibraryChapters(): List<ChapterEntity> = chapterDao.getAllForLibrary()
 
+    /** SQL-filtrovaná projekce kapitol knihovny pro cloud sync push (DATA-04). */
+    suspend fun getLibraryChaptersForSyncPush(minProgressUpdatedAt: Long): List<com.haise.jiyu.data.db.ChapterSyncPushProjection> =
+        chapterDao.getLibraryChaptersForSyncPush(minProgressUpdatedAt)
+
+    /** SQL-filtrovaná projekce kapitol odebraných titulů pro cloud sync push (DATA-04). */
+    suspend fun getChaptersForSyncPushByMangaIds(
+        mangaIds: List<String>,
+        minProgressUpdatedAt: Long,
+    ): List<com.haise.jiyu.data.db.ChapterSyncPushProjection> =
+        if (mangaIds.isEmpty()) emptyList()
+        else mangaIds.chunked(400).flatMap { chapterDao.getChaptersForSyncPushByMangaIds(it, minProgressUpdatedAt) }
+
+    /** Počty lokálních kapitol pro vybrané mangy jedním dávkovým dotazem (DATA-04 deferred backfill). */
+    suspend fun countChaptersForMangas(mangaIds: List<String>): Map<String, Int> =
+        if (mangaIds.isEmpty()) emptyMap()
+        else mangaIds.chunked(400).flatMap { chapterDao.countForMangas(it) }.associate { it.mangaId to it.count }
+
     /** Keyset-stránkovaný průchod kapitolami knihovny po dávkách pro streamovaný export zálohy (DATA-05). */
     suspend fun forEachLibraryChapterBatch(
         batchSize: Int = 2_000,

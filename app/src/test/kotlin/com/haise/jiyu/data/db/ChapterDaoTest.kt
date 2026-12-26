@@ -390,4 +390,58 @@ class ChapterDaoTest {
         val actual = dao.observeNonEmptyDownloads().first()
         assertEquals(listOf("a-ing", "a-q", "b-dl", "b-err"), actual.map { it.id })
     }
+
+    @Test
+    fun `DATA-04 getLibraryChaptersForSyncPush filters by library membership and timestamp in SQL`() = runTest {
+        fun testManga(id: String, inLibrary: Boolean) = com.haise.jiyu.data.db.entity.MangaEntity(
+            id = id, sourceId = "mangadex", url = "/$id", title = "Title $id",
+            coverUrl = null, description = null, status = null, inLibrary = inLibrary,
+        )
+        db.mangaDao().upsertAll(listOf(testManga("lib", inLibrary = true), testManga("browsed", inLibrary = false)))
+        dao.upsertAll(
+            listOf(
+                chapter("old-lib", chapterNumber = 1f).copy(mangaId = "lib", progressUpdatedAt = 1_000L),
+                chapter("new-lib", chapterNumber = 2f).copy(mangaId = "lib", progressUpdatedAt = 5_000L, read = true, lastPageRead = 4),
+                chapter("new-browsed", chapterNumber = 1f).copy(mangaId = "browsed", progressUpdatedAt = 6_000L),
+            ),
+        )
+
+        val incremental = dao.getLibraryChaptersForSyncPush(minProgressUpdatedAt = 3_000L)
+        assertEquals(listOf("new-lib"), incremental.map { it.id })
+        assertEquals(true, incremental.single().read)
+        assertEquals(4, incremental.single().lastPageRead)
+
+        val full = dao.getLibraryChaptersForSyncPush(minProgressUpdatedAt = 0L)
+        assertEquals(setOf("old-lib", "new-lib"), full.map { it.id }.toSet())
+
+        val removed = dao.getChaptersForSyncPushByMangaIds(listOf("browsed"), minProgressUpdatedAt = 3_000L)
+        assertEquals(listOf("new-browsed"), removed.map { it.id })
+    }
+
+    @Test
+    fun `DATA-17 updateProgress heals a poisoned +24h future progressUpdatedAt back to real time`() = runTest {
+        val realNow = 1_800_000_000_000L
+        val poisonedFuture = realNow + 86_400_000L
+        db.mangaDao().upsertAll(
+            listOf(
+                com.haise.jiyu.data.db.entity.MangaEntity(
+                    id = "m1", sourceId = "mangadex", url = "/m1", title = "M1",
+                    coverUrl = null, description = null, status = null, inLibrary = true,
+                ),
+            ),
+        )
+        dao.upsertAll(
+            listOf(
+                chapter("c1", chapterNumber = 1f).copy(mangaId = "m1", read = true, progressUpdatedAt = poisonedFuture),
+            ),
+        )
+
+        // Po opravě hodin uživatele další zápis vyhojí `progressUpdatedAt` místo nekonečného `poisoned + 1`
+        dao.updateProgress(id = "c1", read = false, lastPageRead = 0, lastReadAt = 0L, progressChangedAt = realNow)
+        assertEquals(realNow, dao.getById("c1")?.progressUpdatedAt)
+
+        // Normální zápis ve stejné milisekundě ale dál zachovává monotónní +1 ms
+        dao.updateProgress(id = "c1", read = true, lastPageRead = 2, lastReadAt = realNow, progressChangedAt = realNow)
+        assertEquals(realNow + 1L, dao.getById("c1")?.progressUpdatedAt)
+    }
 }

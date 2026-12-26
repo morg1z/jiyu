@@ -14,6 +14,13 @@ import kotlinx.coroutines.flow.first
 import java.io.File
 import java.time.LocalDate
 
+/** Výsledek běhu automatické zálohy pro zobrazení varování při selhání SAF složky (DATA-12). */
+internal enum class AutoBackupOutcome {
+    SAVED_TO_TARGET,
+    FELL_BACK_TO_APP_STORAGE,
+    FAILED,
+}
+
 @HiltWorker
 class AutoBackupWorker @AssistedInject constructor(
     @Assisted private val context: Context,
@@ -25,16 +32,29 @@ class AutoBackupWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         return try {
             val folderUri = settings.backupFolderUri.first()
-            val exported = if (folderUri != null) backupToSaf(folderUri) else backupToAppStorage()
-            // exportToUri/exportToFile vraci Result - drive se ignoroval, takze selhany
-            // export zanechal prazdny/oklesteny soubor, ktery se pocital jako validni
-            // zaloha a rotace smazala starsi funkcni (audit #38).
-            if (!exported) {
-                return if (runAttemptCount < 3) Result.retry() else Result.failure()
+            val outcome = if (folderUri != null) {
+                backupToSaf(folderUri)
+            } else {
+                if (backupToAppStorage()) AutoBackupOutcome.SAVED_TO_TARGET else AutoBackupOutcome.FAILED
             }
-            Result.success()
+            when (outcome) {
+                AutoBackupOutcome.SAVED_TO_TARGET -> {
+                    settings.setAutoBackupSafFallbackWarning(false)
+                    Result.success()
+                }
+                AutoBackupOutcome.FELL_BACK_TO_APP_STORAGE -> {
+                    // Audit DATA-12: uživatel musí v nastavení vidět, že vybraná SAF složka nebyla
+                    // dostupná a záloha skončila jen v interním úložišti aplikace.
+                    settings.setAutoBackupSafFallbackWarning(true)
+                    Result.success()
+                }
+                AutoBackupOutcome.FAILED -> {
+                    // exportToUri/exportToFile vrací Result - selhaný export nesmí spouštět rotaci.
+                    if (runAttemptCount < 3) Result.retry() else Result.failure()
+                }
+            }
         } catch (e: Exception) {
-            // Zruseni nesmi prejit do retry (audit #7).
+            // Zrušení nesmí přejít do retry (audit #7).
             if (e is kotlinx.coroutines.CancellationException) throw e
             // Trvalá chyba (např. uživatel odebral oprávnění k SAF složce) by se jinak
             // opakovala navždy při každém periodickém běhu - stejný strop jako SyncWorker.
@@ -42,43 +62,55 @@ class AutoBackupWorker @AssistedInject constructor(
         }
     }
 
-    /** Zálohuje do uživatelem vybrané SAF složky (může být lokálně synchronizovaná cloudová složka).
-     *  @return true jen když export dobehl - jinak se rotace vůbec nespustí. */
-    private suspend fun backupToSaf(folderUriString: String): Boolean {
+    /** Zálohuje do uživatelem vybrané SAF složky (může být lokálně synchronizovaná cloudová složka). */
+    private suspend fun backupToSaf(folderUriString: String): AutoBackupOutcome {
         val treeUri = Uri.parse(folderUriString)
-        val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return backupToAppStorage()
+        val dir = DocumentFile.fromTreeUri(context, treeUri)
+        if (dir == null || !dir.canWrite()) {
+            return if (backupToAppStorage()) AutoBackupOutcome.FELL_BACK_TO_APP_STORAGE else AutoBackupOutcome.FAILED
+        }
         val fileName = "jiyu_auto_${LocalDate.now()}.json"
+        val tempFileName = "jiyu_auto_${LocalDate.now()}.tmp.json"
 
-        // Na rozdíl od obyčejného File (viz backupToAppStorage) SAF createFile() při kolizi
-        // jména NEPŘEPÍŠE existující soubor, ale vytvoří rozlišený duplikát ("jiyu_auto_2026-...
-        // (1).json") - víc běhů workeru za den by tak bez tohohle smazání nechalo narůstat
-        // neomezené množství záloh se stejným dnešním datem.
-        dir.findFile(fileName)?.delete()
-        val newFile = dir.createFile("application/json", fileName) ?: return backupToAppStorage()
-        if (backupManager.exportToUri(newFile.uri).isFailure) {
-            // Oklesteny/prazdny soubor po selhanem exportu nesmi zustat jako "zaloha".
-            newFile.delete()
-            return false
+        // Audit DATA-12: nejdřív zapíšeme do dočasného souboru, aby při chybě exportu zůstal
+        // případný starší dnešní soubor zachován; starý dnešní soubor smažeme až po úspěchu.
+        dir.findFile(tempFileName)?.delete()
+        val tempFile = dir.createFile("application/json", tempFileName)
+            ?: return if (backupToAppStorage()) AutoBackupOutcome.FELL_BACK_TO_APP_STORAGE else AutoBackupOutcome.FAILED
+        if (backupManager.exportToUri(tempFile.uri).isFailure) {
+            // Oklestěný/prázdný soubor po selhaném exportu nesmí zůstat jako "záloha".
+            tempFile.delete()
+            return AutoBackupOutcome.FAILED
         }
 
-        // Rotace AŽ PO úspěšném zápisu nové zálohy - dřív běžela před vytvořením nového
-        // souboru, takže případná chyba exportu (zaplněná složka, ztracené oprávnění) mohla
-        // smazat staré zálohy dřív, než bylo jisté, že nová vůbec existuje.
+        val previousSameDay = dir.findFile(fileName)
+        previousSameDay?.delete()
+        tempFile.renameTo(fileName)
+
+        // Rotace AŽ PO úspěšném zápisu nové zálohy.
         dir.listFiles()
-            .filter { it.name?.startsWith("jiyu_auto_") == true }
+            .filter { it.name?.startsWith("jiyu_auto_") == true && it.name?.endsWith(".tmp.json") != true }
             .sortedByDescending { it.lastModified() }
             .drop(3)
             .forEach { it.delete() }
-        return true
+        return AutoBackupOutcome.SAVED_TO_TARGET
     }
 
     private suspend fun backupToAppStorage(): Boolean {
         val dir = File(context.getExternalFilesDir(null), "backups").also { it.mkdirs() }
-        val file = File(dir, "jiyu_auto_${LocalDate.now()}.json")
-        if (backupManager.exportToFile(file).isFailure) return false
+        val target = File(dir, "jiyu_auto_${LocalDate.now()}.json")
+        val temp = File(dir, "jiyu_auto_${LocalDate.now()}.tmp.json")
+        if (backupManager.exportToFile(temp).isFailure) {
+            temp.delete()
+            return false
+        }
+        if (!temp.renameTo(target)) {
+            temp.copyTo(target, overwrite = true)
+            temp.delete()
+        }
         // Keep only the 3 most recent auto-backups
         dir.listFiles()
-            ?.filter { it.name.startsWith("jiyu_auto_") }
+            ?.filter { it.name.startsWith("jiyu_auto_") && !it.name.endsWith(".tmp.json") }
             ?.sortedByDescending { it.lastModified() }
             ?.drop(3)
             ?.forEach { it.delete() }

@@ -24,6 +24,16 @@ data class MangaDownloadedCount(val mangaId: String, val count: Int)
  * `insertNewOnly` pri refreshi ignoruje (viz MangaRepository.refreshChapters). */
 data class ChapterLanguageUpdate(val id: String, val language: String?)
 
+/** Lehká projekce kapitoly pro přírůstkový push do cloudu (audit DATA-04) — bez `SELECT *` nad celou knihovnou. */
+data class ChapterSyncPushProjection(
+    val id: String,
+    val mangaId: String,
+    val read: Boolean,
+    val lastPageRead: Int,
+    val progressUpdatedAt: Long,
+    val progressWriterId: String,
+)
+
 data class UpdateItem(
     val chapterId: String,
     val chapterName: String,
@@ -100,7 +110,8 @@ interface ChapterDao {
         "UPDATE chapter SET read = :read, lastPageRead = :lastPageRead, lastReadAt = :lastReadAt, " +
             "verifiedPageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE verifiedPageCount END, " +
             "lastScrollOffset = CASE WHEN :lastPageRead = 0 AND :lastReadAt = 0 THEN 0 ELSE lastScrollOffset END, " +
-            "progressUpdatedAt = MAX(:progressChangedAt, progressUpdatedAt + 1), progressWriterId = '' " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :progressChangedAt + 300000 THEN :progressChangedAt ELSE MAX(:progressChangedAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' " +
             "WHERE id = :id"
     )
     suspend fun updateProgress(id: String, read: Boolean, lastPageRead: Int, lastReadAt: Long, pageCount: Int = 0, progressChangedAt: Long = if (lastReadAt > 0) lastReadAt else System.currentTimeMillis())
@@ -114,7 +125,8 @@ interface ChapterDao {
     @Query(
         "UPDATE chapter SET read = MAX(read, :read), lastPageRead = :lastPageRead, lastReadAt = :lastReadAt, " +
             "verifiedPageCount = CASE WHEN :pageCount > 0 THEN :pageCount ELSE verifiedPageCount END, " +
-            "progressUpdatedAt = MAX(:lastReadAt, progressUpdatedAt + 1), progressWriterId = '' " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :lastReadAt + 300000 THEN :lastReadAt ELSE MAX(:lastReadAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' " +
             "WHERE fallbackChapterId = :resolvedChapterId AND sourceId = 'comick'"
     )
     suspend fun propagateProgressToFallbackParents(
@@ -201,7 +213,11 @@ interface ChapterDao {
     // MangaDao.setInLibrary) - bez tohohle resetu by opetovne pridani te same mangy tise
     // "zdedilo" stary stav cteni (read/lastPageRead) z doby pred odebranim, takže by cerstve
     // pridany titul vypadal jako uz kompletne precteny.
-    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId = :mangaId")
+    @Query(
+        "UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :nowAt + 300000 THEN :nowAt ELSE MAX(:nowAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' WHERE mangaId = :mangaId"
+    )
     suspend fun resetProgressForManga(mangaId: String, nowAt: Long = System.currentTimeMillis())
 
     @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED', localPath = NULL, pageCount = 0 WHERE mangaId = :mangaId AND downloadStatus = 'DOWNLOADED'")
@@ -313,6 +329,35 @@ interface ChapterDao {
 
     @Query("SELECT * FROM chapter WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)")
     suspend fun getAllForLibrary(): List<ChapterEntity>
+
+    /**
+     * SQL-filtrovaná lehká projekce kapitol knihovny pro cloud push (audit DATA-04):
+     * místo `SELECT *` nad celou knihovnou čte jen 6 potřebných sloupců a filtruje změněné
+     * řádky přímo v SQLite.
+     */
+    @Query(
+        """
+        SELECT c.id, c.mangaId, c.read, c.lastPageRead, c.progressUpdatedAt, c.progressWriterId
+        FROM chapter c
+        INNER JOIN manga m ON m.id = c.mangaId
+        WHERE m.inLibrary = 1
+          AND (:minProgressUpdatedAt <= 0 OR c.progressUpdatedAt >= :minProgressUpdatedAt)
+        """
+    )
+    suspend fun getLibraryChaptersForSyncPush(minProgressUpdatedAt: Long): List<ChapterSyncPushProjection>
+
+    @Query(
+        """
+        SELECT id, mangaId, read, lastPageRead, progressUpdatedAt, progressWriterId
+        FROM chapter
+        WHERE mangaId IN (:mangaIds)
+          AND (:minProgressUpdatedAt <= 0 OR progressUpdatedAt >= :minProgressUpdatedAt)
+        """
+    )
+    suspend fun getChaptersForSyncPushByMangaIds(
+        mangaIds: List<String>,
+        minProgressUpdatedAt: Long,
+    ): List<ChapterSyncPushProjection>
 
     /** Keyset-stránkované čtení kapitol knihovny seřazené podle `id` pro streamovaný export zálohy (DATA-05). */
     @Query(
@@ -478,10 +523,18 @@ interface ChapterDao {
     // lastReadAt = :nowAt u vsech "oznacit prectene" UPDATE - SyncRepository.chaptersToPush
     // filtruje push podle lastReadAt >= lastPushAt, takze bez zapisu casu by se hromadne
     // oznaceni nikdy neodeslalo do cloudu a pull by je mohl prepsat zpet (audit).
-    @Query("UPDATE chapter SET read = 1, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)")
+    @Query(
+        "UPDATE chapter SET read = 1, lastReadAt = :nowAt, " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :nowAt + 300000 THEN :nowAt ELSE MAX(:nowAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' WHERE mangaId IN (SELECT id FROM manga WHERE inLibrary = 1)"
+    )
     suspend fun markAllRead(nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE mangaId IN (:mangaIds)")
+    @Query(
+        "UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :nowAt + 300000 THEN :nowAt ELSE MAX(:nowAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' WHERE mangaId IN (:mangaIds)"
+    )
     suspend fun markAllReadForMangas(mangaIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
     @Query("SELECT id FROM chapter WHERE downloadStatus IN ('QUEUED', 'DOWNLOADING')")
@@ -496,10 +549,18 @@ interface ChapterDao {
     @Query("SELECT * FROM chapter WHERE id IN (:chapterIds)")
     suspend fun getByIds(chapterIds: List<String>): List<ChapterEntity>
 
-    @Query("UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
+    @Query(
+        "UPDATE chapter SET read = 0, lastPageRead = 0, lastScrollOffset = 0, lastReadAt = 0, " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :nowAt + 300000 THEN :nowAt ELSE MAX(:nowAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' WHERE id IN (:chapterIds)"
+    )
     suspend fun markUnreadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, progressUpdatedAt = MAX(:nowAt, progressUpdatedAt + 1), progressWriterId = '' WHERE id IN (:chapterIds)")
+    @Query(
+        "UPDATE chapter SET read = 1, lastPageRead = 0, lastReadAt = :nowAt, " +
+            "progressUpdatedAt = CASE WHEN progressUpdatedAt > :nowAt + 300000 THEN :nowAt ELSE MAX(:nowAt, progressUpdatedAt + 1) END, " +
+            "progressWriterId = '' WHERE id IN (:chapterIds)"
+    )
     suspend fun markReadByIds(chapterIds: List<String>, nowAt: Long = System.currentTimeMillis())
 
     // ---- JIYU-114: evidence doruceni notifikaci + oddeleni seen od read ----

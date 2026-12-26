@@ -30,10 +30,12 @@ enroll_enabled = false
 verify_enabled = false
 
 [auth.email]
-enable_signup = true
+# Registrace e-mailem je trvale vypnutá (rozhodnutí 2026-12-25, zůstává Google OAuth);
+# secure_password_change = true vyžaduje čerstvé přihlášení (audit SEC-08).
+enable_signup = false
 double_confirm_changes = true
 enable_confirmations = true
-secure_password_change = false
+secure_password_change = true
 max_frequency = "1m0s"
 otp_length = 8
 otp_expiry = 3600
