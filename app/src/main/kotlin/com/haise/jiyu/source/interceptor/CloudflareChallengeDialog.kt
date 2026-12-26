@@ -1,8 +1,12 @@
 package com.haise.jiyu.source.interceptor
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.SystemClock
 import android.view.MotionEvent
+import android.view.View
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeProvider
 import android.webkit.CookieManager
 import androidx.core.view.doOnLayout
 import android.webkit.WebView
@@ -27,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.viewinterop.AndroidView
 import org.json.JSONObject
 
@@ -164,6 +170,10 @@ private fun VisibleSolveDialog(challenge: PendingChallenge, onDone: (String?) ->
                             loadUrl(challenge.url)
                         }
                     },
+                    onRelease = {
+                        it.stopLoading()
+                        it.destroy()
+                    },
                 )
             }
         }
@@ -173,11 +183,31 @@ private fun VisibleSolveDialog(challenge: PendingChallenge, onDone: (String?) ->
 /**
  * WebView, který ignoruje dotyky uživatele (celoobrazovkový neviditelný překryv by jinak blokoval appku), ale přijímá
  * dotyky, které do něj pošle appka sama přes [tap] (klik na Turnstile checkbox).
+ *
+ * UI-L1: Neviditelný překryv nesmí publikovat virtuální DOM strom Chromia do TalkBacku /
+ * accessibility služeb (jinak čtečka obrazovky nabízí neviditelné odkazy Cloudflare nad knihovnou).
  */
-private class SilentWebView(context: android.content.Context) : WebView(context) {
+internal class SilentWebView(context: android.content.Context) : WebView(context) {
     private var allowTouch = false
 
+    init {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean = allowTouch && super.dispatchTouchEvent(event)
+
+    override fun getAccessibilityNodeProvider(): AccessibilityNodeProvider? = null
+
+    override fun dispatchPopulateAccessibilityEvent(event: AccessibilityEvent?): Boolean = false
+
+    override fun onPopulateAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun sendAccessibilityEvent(eventType: Int) = Unit
+
+    override fun sendAccessibilityEventUnchecked(event: AccessibilityEvent?) = Unit
 
     fun tap(event: MotionEvent) {
         allowTouch = true
@@ -229,7 +259,10 @@ private fun InvisibleAutoTapAttempt(
         // neviditelnym, na WebView.dispatchTouchEvent() volane primo z kodu to
         // nema vliv (a bez pointer-input modifieru Compose skrz nej propousti
         // i skutecne uzivatelske dotyky na obsah pod nim).
-        modifier = Modifier.fillMaxSize().alpha(0f),
+        modifier = Modifier
+            .fillMaxSize()
+            .alpha(0f)
+            .clearAndSetSemantics { hideFromAccessibility() },
         factory = { ctx ->
             SilentWebView(ctx).apply {
                 com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
@@ -318,7 +351,10 @@ private fun InvisibleAutoTapAttempt(
                 doOnLayout { loadUrl(challenge.url) }
             }
         },
-        onRelease = { it.destroy() },
+        onRelease = {
+            it.stopLoading()
+            it.destroy()
+        },
     )
 }
 
