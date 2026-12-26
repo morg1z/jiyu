@@ -2,6 +2,8 @@ package com.haise.jiyu.data.tracking
 
 import android.net.Uri
 import com.haise.jiyu.security.SecureCredentialStore
+import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +26,7 @@ import javax.inject.Singleton
 class MalAuthManager @Inject constructor(
     private val secureStore: SecureCredentialStore,
     private val client: OkHttpClient,
+    private val settings: SettingsRepository,
 ) {
     companion object {
         private const val KEY_ACCESS_TOKEN  = "mal_access_token"
@@ -90,6 +93,7 @@ class MalAuthManager @Inject constructor(
             if (refreshToken.isNotBlank()) secureStore.set(KEY_REFRESH_TOKEN, refreshToken)
             _accessToken.value = accessToken
             secureStore.remove(KEY_CODE_VERIFIER, KEY_OAUTH_STATE)
+            settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.MAL)
             true
         } catch (_: Exception) { false }
     }
@@ -134,9 +138,10 @@ class MalAuthManager @Inject constructor(
 
     private val refreshMutex = Mutex()
 
-    private fun clearTokens() {
+    private suspend fun clearTokens() {
         secureStore.remove(KEY_ACCESS_TOKEN, KEY_REFRESH_TOKEN, KEY_CODE_VERIFIER, KEY_OAUTH_STATE)
         _accessToken.value = null
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.MAL)
     }
 
     suspend fun logout() = withContext(Dispatchers.IO) { clearTokens() }

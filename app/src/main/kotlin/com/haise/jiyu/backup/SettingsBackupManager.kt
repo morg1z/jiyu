@@ -50,6 +50,7 @@ class SettingsBackupManager @Inject constructor(
             // Stav navázaný na lokální DB / živý běh appky
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map",
+            "tracker_high_watermarks",
             "pending_update_download_id",
             "sync_last_chapter_push_at",
             "cloudflare_warmup_hosts",

@@ -3,6 +3,7 @@ package com.haise.jiyu.anilist
 import com.haise.jiyu.BuildConfig
 import com.haise.jiyu.security.SecureCredentialStore
 import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -80,6 +81,7 @@ class AniListRepository @Inject constructor(
         secureStore.remove(KEY_STATE)
         secureStore.set(KEY_TOKEN, token)
         _token.value = token
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.ANILIST)
         true
     }
 
@@ -87,6 +89,7 @@ class AniListRepository @Inject constructor(
         secureStore.remove(KEY_TOKEN, KEY_STATE)
         _token.value = null
         settings.saveAniListIdMap("{}")
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.ANILIST)
     }
 
     /** Vyhledá mangu na AniList a vrátí její ID. Cachuje výsledek. Mutex brání race condition. */
@@ -121,6 +124,7 @@ class AniListRepository @Inject constructor(
         val map = try { JSONObject(mapJson) } catch (_: Exception) { JSONObject() }
         map.remove(mangaId)
         settings.saveAniListIdMap(map.toString())
+        settings.clearTrackerHighWatermark("${TrackerWatermarkPrefix.ANILIST}$mangaId")
     }
 
     data class AniListManga(val id: Int, val title: String, val coverUrl: String?)
@@ -156,6 +160,7 @@ class AniListRepository @Inject constructor(
         val map = try { JSONObject(mapJson) } catch (_: Exception) { JSONObject() }
         map.put(mangaId, aniListId)
         settings.saveAniListIdMap(map.toString())
+        settings.clearTrackerHighWatermark("${TrackerWatermarkPrefix.ANILIST}$mangaId")
     }
 
     /** Aktualizuje počet přečtených kapitol na AniList. */

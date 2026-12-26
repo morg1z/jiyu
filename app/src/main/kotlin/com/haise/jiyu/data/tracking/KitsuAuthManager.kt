@@ -1,6 +1,8 @@
 package com.haise.jiyu.data.tracking
 
 import com.haise.jiyu.security.SecureCredentialStore
+import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.settings.TrackerWatermarkPrefix
 import com.haise.jiyu.util.report
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -21,6 +23,7 @@ import javax.inject.Singleton
 class KitsuAuthManager @Inject constructor(
     private val secureStore: SecureCredentialStore,
     private val client: OkHttpClient,
+    private val settings: SettingsRepository,
 ) {
     companion object {
         private const val KEY_TOKEN    = "kitsu_access_token"
@@ -68,6 +71,7 @@ class KitsuAuthManager @Inject constructor(
             secureStore.set(KEY_USERNAME, email)
             _token.value = token
             _username.value = email
+            settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.KITSU)
             true
         } catch (e: Exception) {
             e.report("tracking:kitsu:login")
@@ -115,17 +119,14 @@ class KitsuAuthManager @Inject constructor(
 
     private val refreshMutex = Mutex()
 
-    private fun clearSession() {
+    private suspend fun clearSession() {
         secureStore.remove(KEY_TOKEN, KEY_REFRESH, KEY_USERNAME, KEY_USER_ID)
         _token.value = null
         _username.value = ""
+        settings.clearTrackerHighWatermarksForPrefix(TrackerWatermarkPrefix.KITSU)
     }
 
     suspend fun saveUserId(id: String) = withContext(Dispatchers.IO) { secureStore.set(KEY_USER_ID, id) }
 
-    suspend fun logout() = withContext(Dispatchers.IO) {
-        secureStore.remove(KEY_TOKEN, KEY_REFRESH, KEY_USERNAME, KEY_USER_ID)
-        _token.value = null
-        _username.value = ""
-    }
+    suspend fun logout() = withContext(Dispatchers.IO) { clearSession() }
 }

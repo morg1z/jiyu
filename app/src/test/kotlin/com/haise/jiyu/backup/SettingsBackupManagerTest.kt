@@ -31,7 +31,7 @@ class SettingsBackupManagerTest {
             "cloudflare_clearance_cache", "mangacloud_session_cache",
             // Stav navazany na lokalni DB / zivy beh
             "pending_removed_manga_ids", "local_data_owner_id",
-            "anilist_id_map", "pending_update_download_id",
+            "anilist_id_map", "tracker_high_watermarks", "pending_update_download_id",
             "sync_last_chapter_push_at", "cloudflare_warmup_hosts",
             // Statistiky - maji vlastni export
             "total_reading_time_ms", "daily_reading_time_ms", "daily_reading_day",
