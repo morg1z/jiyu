@@ -187,6 +187,13 @@ interface MangaSource {
     val includeInGlobalSearch: Boolean get() = true
 
     /**
+     * Označuje obecný multi-group agregátor (např. Comix, Weeb Central, MangaFire, MangaDex, ComicK Art),
+     * který hostuje tituly napříč překladatelskými skupinami. ComicK resolver tyto zdroje prohledává
+     * přednostně před jednotlivými scanlation weby, když pro titul nemáme vlastní zdroj překladatelské skupiny.
+     */
+    val isAggregator: Boolean get() = false
+
+    /**
      * Znamená díra v číslování souborů chybějící stránku? Oficiální vydavatel má kapitoly úplné a
      * čísla přeskakuje záměrně (dvojstrany, barevné strany), takže hledat náhradu na jiných webech
      * by jen zdrželo otevření kapitoly - viz [PageGapFiller].

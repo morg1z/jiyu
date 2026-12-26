@@ -32,6 +32,7 @@ class SourceResolverViewModelTest {
         minChapter: Float? = null,
         maxChapter: Float? = null,
         isDirectMirror: Boolean = false,
+        isAggregator: Boolean = false,
     ): ResolvedCandidate {
         val source = FakeSource(sourceId, sourceId)
         val manga = SManga(sourceId = sourceId, url = "https://example/$sourceId", title = "Test", coverUrl = null)
@@ -44,6 +45,7 @@ class SourceResolverViewModelTest {
             minChapterNumber = minChapter,
             maxChapterNumber = maxChapter,
             isDirectMirror = isDirectMirror,
+            isAggregator = isAggregator,
         )
     }
 
@@ -113,6 +115,7 @@ class SourceResolverViewModelTest {
         val chapters = listOf(
             chapter(1f, "Asura"), chapter(1f, "TeamShadowi"),
             chapter(2f, "Asura"), chapter(2f, "TeamShadowi"),
+            chapter(3f, "Asura"),
             chapter(50f, "Someone Else"),
             chapter(122f, "Asura"),
             chapter(123f, "Asura"),
@@ -122,7 +125,62 @@ class SourceResolverViewModelTest {
 
         assertEquals(listOf("asura"), signals.activeTokens)
         assertEquals(listOf("asura", "teamshadowi"), signals.originTokens)
+        assertEquals(listOf("asura"), signals.consistentTokens)
         assertEquals(listOf("asura"), signals.preferredTokens)
+    }
+
+    @Test
+    fun `group present in first 3 chapters AND last or second-to-last chapter wins exclusively over a latecomer group`() {
+        val chapters = listOf(
+            chapter(1f, "OldTeam"),
+            chapter(2f, "Asura Scans"),
+            chapter(3f, "Asura Scans"),
+            chapter(50f, "MidGroup"),
+            chapter(199f, "Asura"),       // předposlední (fuzzy shoda s "Asura Scans" z kap. 2-3)
+            chapter(200f, "LateNewGroup"), // jen poslední kapitola - nedělala začátek
+        )
+
+        val signals = deriveGroupSignals(chapters, ::normalize, ::isGenericGroupToken)
+
+        assertEquals(listOf("asura", "asurascans"), signals.consistentTokens)
+        assertEquals(listOf("asura", "asurascans"), signals.preferredTokens)
+    }
+
+    @Test
+    fun `when no group spans both first 3 and last 2 chapters preferredTokens falls back to activeTokens`() {
+        val chapters = listOf(
+            chapter(1f, "StarterGroup"),
+            chapter(2f, "StarterGroup"),
+            chapter(3f, "StarterGroup"),
+            chapter(99f, "TakeoverGroup"),
+            chapter(100f, "TakeoverGroup"),
+        )
+
+        val signals = deriveGroupSignals(chapters, ::normalize, ::isGenericGroupToken)
+
+        assertEquals(emptyList<String>(), signals.consistentTokens)
+        assertEquals(listOf("takeovergroup"), signals.preferredTokens)
+    }
+
+    @Test
+    fun `complete aggregator outranks a non-aggregator non-favorite source but loses to favorite and mirror`() {
+        val other = candidate("random-scan", matchedChapterCount = 150)
+        val aggregator = candidate("comix", matchedChapterCount = 148, isAggregator = true)
+        val favorite = candidate("fav", matchedChapterCount = 145, isFavorite = true)
+        val mirror = candidate("comickart", matchedChapterCount = 145, isDirectMirror = true, isAggregator = true)
+
+        assertEquals(
+            "comix",
+            rankCandidates(listOf(other, aggregator), 150, ::noPreferredGroup).first().source.id,
+        )
+        assertEquals(
+            "fav",
+            rankCandidates(listOf(aggregator, favorite), 150, ::noPreferredGroup).first().source.id,
+        )
+        assertEquals(
+            "comickart",
+            rankCandidates(listOf(aggregator, favorite, mirror), 150, ::noPreferredGroup).first().source.id,
+        )
     }
 
     @Test

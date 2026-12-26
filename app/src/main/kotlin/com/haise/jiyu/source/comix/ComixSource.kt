@@ -53,6 +53,7 @@ class ComixSource @Inject constructor(
     override val id = "comix"
     override val name = "Comix"
     override val homepageUrl get() = BASE
+    override val isAggregator get() = true
     override val supportsTagFilter get() = true
     // Web ma jediny "score" sort (Popular = Highest rated) - "rating" by byl jen
     // duplikat "popular" se stejnym vysledkem, proto ho nenabizime.

@@ -40,6 +40,7 @@ private class FakeSource(
     override val isAdult: Boolean = false,
     override val language: String = "en",
     override val isBroken: Boolean = false,
+    override val isAggregator: Boolean = false,
 ) : MangaSource {
     override suspend fun search(query: String, page: Int, filter: MangaFilter) =
         if (failSearch) throw RuntimeException("boom") else searchResults
@@ -810,6 +811,52 @@ class ComicKChapterResolverTest {
 
         assertEquals(listOf("asura"), emitted)
         assertTrue("mirror probe should still be incomplete when Asura early-exited", !mirrorGate.isCompleted)
+    }
+
+    @Test
+    fun `when group source is not installed aggregators like comix and weebcentral are searched before single-group scanlators`() = runTest {
+        val match = SManga(sourceId = "x", url = "u1", title = "Solo Leveling", coverUrl = null)
+        val unrelatedScanlator = FakeSource("src-scan", "Random Scanlator", "MANHWA", searchResults = listOf(match.copy(sourceId = "src-scan")), chapters = listOf(chapter(1f)))
+        val comix = FakeSource("comix", "Comix", "MANGA", searchResults = listOf(match.copy(sourceId = "comix")), chapters = listOf(chapter(1f)), isAggregator = true)
+        val weebcentral = FakeSource("weebcentral", "Weeb Central", "MANGA", searchResults = listOf(match.copy(sourceId = "weebcentral")), chapters = listOf(chapter(1f)), isAggregator = true)
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(unrelatedScanlator, weebcentral, comix)
+
+        val result = resolver.findCandidatesFlow(
+            "comick-id-agg-order",
+            "https://api.comick.dev/comic/solo-leveling",
+            "Solo Leveling",
+            "MANHWA",
+            requestedChapterNumber = 1f,
+            priorityGroupTokens = listOf("unknowngroup"),
+        ).toList()
+
+        assertEquals(3, result.size)
+        // Agregátory (comix, weebcentral) doběhnou ve fázi 2b PŘED fází 3 (unrelatedScanlator).
+        assertEquals("src-scan", result.last().source.id)
+        assertTrue(result.first { it.source.id == "comix" }.isAggregator)
+        assertTrue(result.first { it.source.id == "weebcentral" }.isAggregator)
+        assertTrue(!result.first { it.source.id == "src-scan" }.isAggregator)
+    }
+
+    @Test
+    fun `favorites run before non-favorite aggregators which run before other scanlators`() = runTest {
+        settings.toggleFavoriteSource("src-fav")
+        val match = SManga(sourceId = "x", url = "u1", title = "Solo Leveling", coverUrl = null)
+        val other = FakeSource("src-other", "Other Scan", "MANHWA", searchResults = listOf(match.copy(sourceId = "src-other")), chapters = listOf(chapter(1f)))
+        val agg = FakeSource("weebcentral", "Weeb Central", "MANGA", searchResults = listOf(match.copy(sourceId = "weebcentral")), chapters = listOf(chapter(1f)), isAggregator = true)
+        val fav = FakeSource("src-fav", "My Favorite", "MANHWA", searchResults = listOf(match.copy(sourceId = "src-fav")), chapters = listOf(chapter(1f)))
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(other, agg, fav)
+
+        val result = resolver.findCandidatesFlow(
+            "comick-id-tier-order",
+            "https://api.comick.dev/comic/solo-leveling",
+            "Solo Leveling",
+            "MANHWA",
+            requestedChapterNumber = 1f,
+            priorityGroupTokens = listOf("notinstalled"),
+        ).toList()
+
+        assertEquals(listOf("src-fav", "weebcentral", "src-other"), result.map { it.source.id })
     }
 
     private fun chapter(number: Float) = SChapter(

@@ -57,6 +57,7 @@ class ComicKArtSource(
     override val id = SOURCE_ID
     override val name = "ComicK Art"
     override val homepageUrl = base
+    override val isAggregator = true
     override val supportsTagFilter = true
     // /api/search?status=&from=&to= - overeno zive (status=1 jen ongoing,
     // from=2020&to=2021 jen rok 2021).
