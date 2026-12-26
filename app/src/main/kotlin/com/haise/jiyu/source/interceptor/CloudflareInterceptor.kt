@@ -256,10 +256,25 @@ class CloudflareInterceptor @Inject constructor(
 
         val call = chain.call()
         val isCancelled = { call.isCanceled() || Thread.currentThread().isInterrupted }
-        // Po přijetí výzvy zachováváme typ chyby i při zrušení. Zrušení samo
-        // neznamená neúspěšné ověření a nesmí pro další požadavky založit cooldown.
+        // Omezení parkování vláken na zámku téhož hosta (audit CF-06):
+        // - potlačené požadavky na pozadí (hromadné obnovení / prefetch) nečekají za cizím řešením,
+        // - požadavky bez UI čekají nejvýš 1 souběžný řádek a max 25 s (tichý solver),
+        // - popředí s UI dovolí max 3 čekající (např. detail + kapitoly sdílejí 1 vyřešení).
+        // Odmítnutí ani zrušení nikdy nezakládá failure cooldown.
+        val suppressed = interactiveSuppressed
+        val hasUi = CloudflareChallengeBridge.hasUi
+        val maxWaiters = when {
+            suppressed -> 0
+            hasUi -> MAX_FOREGROUND_HOST_WAITERS
+            else -> MAX_NON_UI_HOST_WAITERS
+        }
+        val maxWaitMs = when {
+            suppressed -> 0L
+            hasUi -> AUTO_SOLVE_WAIT_SECONDS * 1000L
+            else -> NON_UI_HOST_LOCK_WAIT_MS
+        }
         val lock = try {
-            hostLocks.acquire(host, isCancelled)
+            hostLocks.acquire(host, maxWaiters = maxWaiters, maxWaitMs = maxWaitMs, isCancelled = isCancelled)
         } catch (_: java.io.InterruptedIOException) {
             throw CloudflareProtectedException(host, request.url.toString())
         }
@@ -475,7 +490,17 @@ class CloudflareInterceptor @Inject constructor(
 
     private suspend fun solve(url: String, allowDialog: Boolean): Boolean = withContext(Dispatchers.IO) {
         val host = try { url.toHttpUrl().host } catch (_: IllegalArgumentException) { return@withContext false }
-        val cookies = hostLocks.acquire(host) { !isActive }.use {
+        val lock = try {
+            // Warm-up (allowDialog=false) nesmí stát ve frontě za aktivním řešením uživatele (CF-06).
+            hostLocks.acquire(
+                host = host,
+                maxWaiters = if (allowDialog) MAX_FOREGROUND_HOST_WAITERS else 0,
+                maxWaitMs = if (allowDialog) AUTO_SOLVE_WAIT_SECONDS * 1000L else 0L,
+            ) { !isActive }
+        } catch (_: java.io.InterruptedIOException) {
+            return@withContext false
+        }
+        val cookies = lock.use {
             // Než se warm-up dostal na řadu, mohl výzvu vyřešit uživatelův požadavek - platnou clearance nezahazovat.
             if (!allowDialog && hasValidClearance(host)) return@withContext true
             failureCache.remove(host)
@@ -485,7 +510,7 @@ class CloudflareInterceptor @Inject constructor(
             obtainClearance(
                 allowDialog = allowDialog,
                 hasUi = CloudflareChallengeBridge.hasUi,
-                silent = { solveCloudflareSynchronously(url, host) { false }?.cookies },
+                silent = { solveCloudflareSynchronously(url, host) { !isActive }?.cookies },
                 dialog = { CloudflareChallengeBridge.awaitUserSolve(url, host, timeoutSeconds = AUTO_SOLVE_WAIT_SECONDS) },
             )
         }
@@ -811,6 +836,9 @@ class CloudflareInterceptor @Inject constructor(
  * solve_null po 25 s uprostřed manuálního řešení). callTimeout klienta (150 s) to pokrývá.
  */
 private const val AUTO_SOLVE_WAIT_SECONDS = 90L
+internal const val MAX_FOREGROUND_HOST_WAITERS = 3
+internal const val MAX_NON_UI_HOST_WAITERS = 1
+internal const val NON_UI_HOST_LOCK_WAIT_MS = 25_000L
 
 /** Strop per-host map (clearance/failure/locks/recorded) - viz clearanceCache. */
 private const val MAX_HOSTS = 256
