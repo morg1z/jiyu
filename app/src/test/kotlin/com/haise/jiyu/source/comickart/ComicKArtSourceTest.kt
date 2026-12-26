@@ -273,4 +273,18 @@ class ComicKArtSourceTest {
         assertTrue(path.contains("status=3"))
         assertTrue(path.contains("order_direction=asc"))
     }
+
+    @Test
+    fun `interleaved search for another query does not clobber active pagination cursor`() = runTest {
+        source.search("solo", 1)        // stores cursor for "solo"
+        source.search("other query", 1) // interleaved background resolver search
+        val page2 = source.search("solo", 2) // must still find cursor for "solo"
+        assertEquals(1, page2.size)
+        val req1 = server.takeRequest().path.orEmpty()
+        val req2 = server.takeRequest().path.orEmpty()
+        val req3 = server.takeRequest().path.orEmpty()
+        assertTrue(req1.contains("q=solo"))
+        assertTrue(req2.contains("q=other"))
+        assertTrue(req3.contains("q=solo") && req3.contains("cursor=abc123"))
+    }
 }

@@ -22,6 +22,9 @@ import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -138,13 +141,12 @@ private const val FALLBACK_PAGE_CHECK_TIMEOUT_MS = 15_000L
 
 /**
  * Kdyz je nainstalovany zdroj preferovane prekladatelske skupiny (Asura...), comick.art
- * mirror nesmi auto-otevrit hned po probe fazi 0 - skupinovy zdroj se prohledava az ve
- * sweepu (faze 1, po probeJob.join()) a bez teto brzdy by mirror early-exitem zrusil
- * hledani jeste pred jeho startem (nahlaseny bug: "Asuru mame, presto otevre comick.art").
- * Po uplynuti lhuty se vybere nejlepe zarazeny kandidat (typicky mirror) - lhuta je
- * vetsi nez per-source timeout sweepu (8 s), takze skupinove zdroje stihnou odpovedet.
+ * mirror nesmi auto-otevrit hned po probe fazi 0 - pocka na soubezne bezici skupinovy
+ * zdroj (faze 1 ted startuje od t=0 zaroven s probem, takze strop 8,5 s presne kryje
+ * 8s per-source timeout skupiny). Navic jakmile dorazi prvni kandidat z faze 2 (rest),
+ * vime ze faze 1 uz skoncila bez shody a mirror se otevre ihned bez cekani.
  */
-private const val MIRROR_GROUP_GRACE_MS = 12_000L
+private const val MIRROR_GROUP_GRACE_MS = 8_500L
 
 /**
  * Jak dlouho platí zapamatovaná resoluce bez KONTROLY zdroje vůbec (uživatelský
@@ -388,6 +390,7 @@ class SourceResolverViewModel @Inject constructor(
                 }
 
                 _searchingMore.value = true
+                val sweepStartMs = System.currentTimeMillis()
                 resolver.findCandidatesFlow(
                     comicKMangaId = manga.id,
                     comicKMangaUrl = manga.url,
@@ -475,31 +478,47 @@ class SourceResolverViewModel @Inject constructor(
                         // driv, nez sweep odstartuje) vyhrala vzdy a skupinovy zdroj se
                         // nikdy ani neprohledal (nahlaseny bug). V tom pripade se misto
                         // toho spusti odlozeny vyber - viz mirrorGraceJob nize.
+                        val isCompleteCandidate =
+                            candidate.hasRequestedChapter &&
+                                isCompleteEnoughForEarlyExit(candidate.matchedChapterCount, _totalComicKChapters.value) &&
+                                coversChapterRange(candidate.minChapterNumber, candidate.maxChapterNumber, comicKRange)
                         val mirrorMayEarlyExit = candidate.isDirectMirror && !hasInstalledGroupSource()
-                        if (!hasAutoResolved && candidate.hasRequestedChapter &&
-                            (candidate.isFavorite || matchesPreferredGroup(candidate) || mirrorMayEarlyExit) &&
-                            isCompleteEnoughForEarlyExit(candidate.matchedChapterCount, _totalComicKChapters.value) &&
-                            coversChapterRange(candidate.minChapterNumber, candidate.maxChapterNumber, comicKRange)
+                        if (!hasAutoResolved && isCompleteCandidate &&
+                            (candidate.isFavorite || matchesPreferredGroup(candidate) || mirrorMayEarlyExit)
                         ) {
                             hasAutoResolved = true
                             mirrorGraceJob?.cancel()
                             selectCandidate(candidate)
                             searchJob?.cancel()
                         } else if (!hasAutoResolved && candidate.isDirectMirror &&
+                            isCompleteCandidate &&
                             hasInstalledGroupSource() && mirrorGraceJob == null
                         ) {
-                            // Mirror dorazil, ale skupinovy zdroj se jeste muze najit ve
-                            // sweepu (faze 1 ho prohledava prednostne). Pockat lhutu -
-                            // kdyz se do ni skupinovy kandidat neobjevi/nevyhral, otevrit
-                            // nejlepe zarazeneho kandidata s pozadovanou kapitolou
-                            // (typicky tenhle mirror; skupinovy zdroj bez cilove kapitoly
-                            // ji v rankCandidates nepreskoci - viz doc tieru 1).
+                            // Kompletni mirror dorazil, ale skupinovy zdroj jeste dobiha ve fazi 1
+                            // (startoval od sweepStartMs soubezne s probem). Lhuta je jen
+                            // zbyvajici okno do dokonceni 8s timeoutu faze 1.
+                            val remainingGraceMs = (MIRROR_GROUP_GRACE_MS - (System.currentTimeMillis() - sweepStartMs))
+                                .coerceIn(1_500L, MIRROR_GROUP_GRACE_MS)
                             mirrorGraceJob = viewModelScope.launch {
-                                delay(MIRROR_GROUP_GRACE_MS)
+                                delay(remainingGraceMs)
                                 if (hasAutoResolved) return@launch
                                 val best = rankedCandidates().firstOrNull { it.hasRequestedChapter }
                                     ?: return@launch
                                 hasAutoResolved = true
+                                selectCandidate(best)
+                                searchJob?.cancel()
+                            }
+                        } else if (!hasAutoResolved && mirrorGraceJob?.isActive == true &&
+                            !candidate.isDirectMirror && !matchesPreferredGroup(candidate)
+                        ) {
+                            // Kandidat mimo mirror i preferovanou skupinu dorazil az z faze 2 (rest) -
+                            // faze 1 (skupinove zdroje) uz tedy skoncila bez uspesne shody.
+                            // Kompletni mirror (tier 2) uz nemuze zadny dalsi zdroj z rest porazit,
+                            // takze ho otevreme okamzite bez dobehani zbytku grace lhuty.
+                            val best = rankedCandidates().firstOrNull { it.hasRequestedChapter }
+                            if (best != null) {
+                                hasAutoResolved = true
+                                mirrorGraceJob?.cancel()
                                 selectCandidate(best)
                                 searchJob?.cancel()
                             }
@@ -632,6 +651,7 @@ class SourceResolverViewModel @Inject constructor(
         minChapterNumber = chapterNumbers.minOrNull(),
         maxChapterNumber = chapterNumbers.maxOrNull(),
         isDirectMirror = source.id == ComicKArtSource.SOURCE_ID,
+        chaptersAlreadyInDb = true,
     )
 
     /** Zapise/obnovi source_resolution zaznam po uspesnem resolvovani/validaci. */
@@ -683,6 +703,28 @@ class SourceResolverViewModel @Inject constructor(
         rank = rank,
     )
 
+    /**
+     * Připraví entitu a kapitoly kandidáta v Room bez zbytečného síťového re-fetche:
+     *  - zapamatovaný zdroj (`chaptersAlreadyInDb = true`): nulová síť (`registerPreview`),
+     *  - čerstvý kandidát ze sweepu (`prefetchedChapters`): nulová síť (`seedPreview`),
+     *  - fallback (např. prázdná DB nebo ručně sestavený kandidát): klasický `openPreview`.
+     */
+    private suspend fun prepareCandidateManga(candidate: ResolvedCandidate): Pair<String, List<ChapterEntity>> {
+        if (candidate.chaptersAlreadyInDb) {
+            val id = repository.registerPreview(candidate.manga)
+            val existing = repository.getAllChapters(id)
+            if (existing.isNotEmpty()) return id to existing
+        }
+        val prefetched = candidate.prefetchedChapters
+        if (!prefetched.isNullOrEmpty()) {
+            val id = repository.seedPreview(candidate.manga, prefetched)
+            val seeded = repository.getAllChapters(id)
+            if (seeded.isNotEmpty()) return id to seeded
+        }
+        val id = repository.openPreview(candidate.manga)
+        return id to repository.getAllChapters(id)
+    }
+
     fun selectCandidate(candidate: ResolvedCandidate) {
         val target = requestedChapterNumber ?: return
         _resolving.value = true
@@ -693,8 +735,7 @@ class SourceResolverViewModel @Inject constructor(
                 // se stat pri auto-vyberu sorted.first(), kdyz nejlepe hodnoceny
                 // zdroj pozadovanou kapitolu zatim nema).
                 var active = candidate
-                var mangaId = repository.openPreview(active.manga)
-                var resolvedChapters = repository.getAllChapters(mangaId)
+                var (mangaId, resolvedChapters) = prepareCandidateManga(active)
                 var bestMatch = resolvedChapters.englishOnlyChapters()
                     .firstOrNull { abs(it.chapterNumber - target) < 0.01f }
                 if (bestMatch == null) {
@@ -703,8 +744,9 @@ class SourceResolverViewModel @Inject constructor(
                     }
                     if (alt != null) {
                         active = alt
-                        mangaId = repository.openPreview(alt.manga)
-                        resolvedChapters = repository.getAllChapters(mangaId)
+                        val prepared = prepareCandidateManga(alt)
+                        mangaId = prepared.first
+                        resolvedChapters = prepared.second
                         bestMatch = resolvedChapters.englishOnlyChapters()
                             .firstOrNull { abs(it.chapterNumber - target) < 0.01f }
                     }
@@ -811,25 +853,29 @@ class SourceResolverViewModel @Inject constructor(
             return bestMatch
         }
 
-        // Podezrele kratka - zkusit az 3 dalsi jiz nalezene kandidaty se stejnou kapitolou.
-        val checked = mutableListOf<Pair<ChapterEntity, Int>>()
+        // Podezrele kratka - zkusit az 3 dalsi jiz nalezene kandidaty SOUBEZNE (driv sekvencne az 45 s).
         val alternatives = rankedCandidates().filter { it.hasRequestedChapter && it.source.id != candidate.source.id }.take(3)
-        for (alt in alternatives) {
-            try {
-                val altResult = kotlinx.coroutines.withTimeoutOrNull(FALLBACK_PAGE_CHECK_TIMEOUT_MS) {
-                    val altMangaId = repository.openPreview(alt.manga)
-                    val altChapters = repository.getAllChapters(altMangaId)
-                    val altChapter = altChapters.firstOrNull {
-                        abs(it.chapterNumber - target) < 0.01f && isEnglishChapterLanguage(it.language) &&
-                            volumesCompatible(bestMatch.volume, it.volume)
-                    } ?: return@withTimeoutOrNull null
-                    val altPages = repository.getChapterPages(altChapter.sourceId, altChapter.url, alt.manga.url)
-                    altChapter to altPages.size
+        val checked = coroutineScope {
+            alternatives.map { alt ->
+                async {
+                    try {
+                        kotlinx.coroutines.withTimeoutOrNull(FALLBACK_PAGE_CHECK_TIMEOUT_MS) {
+                            val (_, altChapters) = prepareCandidateManga(alt)
+                            val altChapter = altChapters.firstOrNull {
+                                abs(it.chapterNumber - target) < 0.01f && isEnglishChapterLanguage(it.language) &&
+                                    volumesCompatible(bestMatch.volume, it.volume)
+                            } ?: return@withTimeoutOrNull null
+                            val altPages = repository.getChapterPages(altChapter.sourceId, altChapter.url, alt.manga.url)
+                            altChapter to altPages.size
+                        }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.report("resolver:fallback:altPages:${alt.source.id}")
+                        null
+                    }
                 }
-                if (altResult != null) checked.add(altResult)
-            } catch (e: Exception) {
-                e.report("resolver:fallback:altPages:${alt.source.id}")
-            }
+            }.awaitAll().filterNotNull()
         }
 
         // Vybrat nejlepsi (nebo zustat u puvodni).

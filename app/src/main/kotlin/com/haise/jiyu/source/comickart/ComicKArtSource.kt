@@ -11,6 +11,8 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.fetchPagesParallel
 import com.haise.jiyu.source.interceptor.CloudflareInterceptor
+import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -89,11 +91,10 @@ class ComicKArtSource(
     // ma vlastni /api/comics/top feed, takze zbyva jen rating navic.
     override val availableSorts = setOf("popular", "latest", "rating")
 
-    /** Cursor stránkování /api/search jako (parametry dotazu -> next_cursor). Server-side
-     *  cursor je vazany na kontext dotazu; bez fingerprintu by prokluz dvou ruznych dotazu
-     *  (browse vs. global search, zmena filtru mezi strankami) pozil cizi cursor a vratil
-     *  stranku z jine sekvence. @Volatile staci - vzdy jde o atomicky swap reference. */
-    @Volatile private var nextCursor: Pair<String, String>? = null
+    /** Cursor stránkování /api/search mapovaný per fingerprint dotazu (bounded LRU):
+     *  background resolver (page=1 s vlastním query) tak nepřepíše aktivní cursor
+     *  uživatelova Procházet scrollu a nerozbije jeho stránku 2+. */
+    private val cursorByParams = boundedLruMap<String, String>(MAX_CACHED_CURSORS)
 
     private val tagListCache = TagListCache()
 
@@ -132,7 +133,7 @@ class ComicKArtSource(
     /** /api/comics/top - API od 2026-10 parametr "days" ignoruje (7/30/90 vraci
      * identicka data - audit DUP), odlisny je jen "type": stranka 1 = follow,
      * stranka 2 = most_follow_new, dalsi stranky neexistuji. */
-    private fun topComics(page: Int): List<SManga> {
+    private suspend fun topComics(page: Int): List<SManga> {
         if (page > 2) return emptyList()
         val type = if (page == 1) "follow" else "most_follow_new"
         val json = getObject("$base/api/comics/top?days=7&type=$type")
@@ -142,7 +143,7 @@ class ComicKArtSource(
     /** /api/chapters/latest - kapitoly napříč tituly; jedna položka = titul (dedupe podle slugu).
      *  "page" parametr endpoint ignoruje - kazda stranka vraci identicky feed
      *  (audit DUP, overeno zive), proto jen prvni stranka. */
-    private fun latestUpdates(page: Int): List<SManga> {
+    private suspend fun latestUpdates(page: Int): List<SManga> {
         if (page > 1) return emptyList()
         val json = getObject("$base/api/chapters/latest?order=new&page=$page")
         val arr = json.optJSONArray("data") ?: return emptyList()
@@ -163,7 +164,7 @@ class ComicKArtSource(
     }
 
     /** /api/search - cursor stránkování (cursor z předchozí odpovědi, ne číslo stránky). */
-    private fun apiSearch(page: Int, filter: MangaFilter, query: String?): List<SManga> {
+    private suspend fun apiSearch(page: Int, filter: MangaFilter, query: String?): List<SManga> {
         // Parametry dotazu zvlast - slouzi jako fingerprint pro vazbu cursoru.
         val params = buildString {
             append("$base/api/search?type=comic&showAll=false&exclude_mylist=false")
@@ -197,24 +198,26 @@ class ComicKArtSource(
             query?.trim()?.takeIf { it.length >= 3 }
                 ?.let { append("&q=${URLEncoder.encode(it, "UTF-8")}") }
         }
-        if (page == 1) nextCursor = null
-        // Cursor z minule stranky pouzijeme jen pro stejny dotaz - prokluz dvou
-        // sekvenci (nebo zmena filtru) by jinak vratila stranku z ciziho kontextu.
-        val cursor = nextCursor?.takeIf { it.first == params }?.second
-        // Pozadavek na stranku >1 BEZ cursoru = prokluz dvou paging flow (browse +
-        // resolver sdili nextCursor; mismatch na strane >=2). Fallback na `params`
-        // by znovu stahl STRANKU 1 -> stejne polozky v nekonecnem scrollu donekonecna
-        // (audit #9). Radne ukoncime sekvenci misto duplicit.
+        if (page == 1) synchronized(cursorByParams) { cursorByParams.remove(params) }
+        val cursor = synchronized(cursorByParams) { cursorByParams[params] }
+        // Pozadavek na stranku >1 BEZ cursoru = konec sekvence nebo chybejici cursor.
+        // Fallback na `params` by znovu stahl STRANKU 1 -> stejne polozky v nekonecnem
+        // scrollu donekonecna (audit #9). Radne ukoncime sekvenci misto duplicit.
         if (page > 1 && cursor == null) return emptyList()
         val url = if (page > 1 && cursor != null) "$params&cursor=${URLEncoder.encode(cursor, "UTF-8")}" else params
         val json = getObject(url)
-        nextCursor = (json.optString("next_cursor").ifBlank { null }
+        val next = (json.optString("next_cursor").ifBlank { null }
             ?: json.optString("cursor").ifBlank { null })
             ?.takeIf { it != "null" }
-            ?.let { params to it }
         val result = parseComicList(json.optJSONArray("data") ?: JSONArray())
         // Málo výsledků na stránce = pravděpodobně konec (stejná heuristika jako Kotatsu).
-        if (result.size < 10) nextCursor = null
+        synchronized(cursorByParams) {
+            if (result.size < 10 || next == null) {
+                cursorByParams.remove(params)
+            } else {
+                cursorByParams[params] = next
+            }
+        }
         return result
     }
 
@@ -338,7 +341,7 @@ class ComicKArtSource(
                 collected.addAll(first.items)
                 val last = first.lastPage.coerceAtMost(MAX_CHAPTER_PAGES)
                 if (last > 1) {
-                    collected.addAll(fetchPagesParallel(2, last) { page ->
+                    collected.addAll(fetchPagesParallel(2, last, parallelism = 5) { page ->
                         fetchChapterPage(slug, page)?.items ?: emptyList()
                     })
                 }
@@ -399,7 +402,7 @@ class ComicKArtSource(
     /** Jedna stránka chapter-list: položky (json, up_count) + last_page z pagination. */
     private class ChapterPage(val items: List<Pair<JSONObject, Int>>, val lastPage: Int)
 
-    private fun fetchChapterPage(slug: String, page: Int): ChapterPage? {
+    private suspend fun fetchChapterPage(slug: String, page: Int): ChapterPage? {
         val json = getObject("$base/api/comics/$slug/chapter-list?page=$page")
         val arr = json.optJSONArray("data") ?: return null
         val items = (0 until arr.length()).map { i ->
@@ -470,17 +473,15 @@ class ComicKArtSource(
     private fun requestBuilder(url: String) = Request.Builder().url(url)
         .header("User-Agent", CloudflareInterceptor.CHROME_UA)
 
-    private fun getObject(url: String): JSONObject {
-        client.newCall(requestBuilder(url).build()).execute().use { response ->
+    private suspend fun getObject(url: String): JSONObject =
+        client.newCall(requestBuilder(url).build()).executeCancellable { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) throw java.io.IOException("ComicK Art API chyba ${response.code}: $url")
-            return JSONObject(body)
+            JSONObject(body)
         }
-    }
 
-    private fun getHtml(url: String): org.jsoup.nodes.Document {
-        val body = client.newCall(requestBuilder(url).build()).execute()
-            .use { it.bodyOrThrow(url) }
+    private suspend fun getHtml(url: String): org.jsoup.nodes.Document {
+        val body = client.newCall(requestBuilder(url).build()).executeCancellable { it.bodyOrThrow(url) }
         return Jsoup.parse(body, url)
     }
 
@@ -492,6 +493,7 @@ class ComicKArtSource(
         private const val CHAPTER_LIST_TIMEOUT_MS = 60_000L
         /** Strop stránkování chapter-list (60/str. → 12 000 kapitol max). */
         private const val MAX_CHAPTER_PAGES = 200
+        private const val MAX_CACHED_CURSORS = 16
 
         /** `FilterTag.kind` hodnoty z /api/metadata - picker podle nich dělí sekce. */
         const val KIND_GENRE = "genre"

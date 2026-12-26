@@ -321,6 +321,24 @@ class MangaRepositoryRefreshDetailsTest {
         assertEquals("Known Author", m.author)
         assertEquals("MANHWA", m.contentType)
     }
+
+    @Test
+    fun `seedPreview persists prefetched chapters without calling source getChapterList`() = runTest {
+        val source = mockk<MangaSource>(relaxed = true)
+        coEvery { sourceManager.getById("asura") } returns source
+        val manga = SManga(sourceId = "asura", url = "https://asura.test/m1", title = "Solo Leveling", coverUrl = null)
+        val chapters = listOf(
+            SChapter("asura", manga.url, "/c/1", "Ch 1", 1f, 1000L, language = "en"),
+            SChapter("asura", manga.url, "/c/2", "Ch 2", 2f, 2000L, language = "en"),
+        )
+
+        val id = repository.seedPreview(manga, chapters)
+
+        val stored = chapterDao.getAllForManga(id)
+        assertEquals(2, stored.size)
+        assertEquals(listOf(2f, 1f), stored.map { it.chapterNumber }.sortedDescending())
+        io.mockk.coVerify(exactly = 0) { source.getChapterList(any()) }
+    }
     private fun storedChapter(id: String, number: Float, read: Boolean = false) = ChapterEntity(
         id = id, mangaId = "m1", sourceId = "mangadex", url = id.substringAfter("::"), name = "Ch $number",
         chapterNumber = number, dateUpload = 0L, read = read, lastPageRead = if (read) 7 else 0,

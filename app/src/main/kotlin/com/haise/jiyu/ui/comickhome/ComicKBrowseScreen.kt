@@ -37,6 +37,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -116,6 +117,8 @@ fun ComicKBrowseScreen(
     val genreOptions by viewModel.genreOptions.collectAsStateWithLifecycle()
     val results by viewModel.results.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val resultsGeneration by viewModel.resultsGeneration.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
     val hasMore by viewModel.hasMore.collectAsStateWithLifecycle()
     val loadMoreError by viewModel.loadMoreError.collectAsStateWithLifecycle()
@@ -134,6 +137,10 @@ fun ComicKBrowseScreen(
     // (uzivatelsky pozadavek: "jak to ma ComicK" - viz jejich vlastni "Recent" seznam).
     val showHistory = searchFieldFocused && query.isBlank() && searchHistory.isNotEmpty()
 
+    LaunchedEffect(Unit) {
+        viewModel.ensureCatalogLoaded()
+    }
+
     LaunchedEffect(openError) {
         openError?.let {
             snackbarHostState.showSnackbar(it)
@@ -142,6 +149,9 @@ fun ComicKBrowseScreen(
     }
 
     val listState = rememberLazyListState()
+    LaunchedEffect(resultsGeneration) {
+        if (resultsGeneration > 0) listState.scrollToItem(0)
+    }
     LaunchedEffect(listState, results.size, hasMore, loading, loadMoreError) {
         if (!hasMore || loading || loadMoreError != null || results.isEmpty()) return@LaunchedEffect
         snapshotFlow {
@@ -284,30 +294,39 @@ fun ComicKBrowseScreen(
                 // Seznam misto mrizky obalek (uzivatelsky pozadavek "jak to ma ComicK
                 // Search" - foto/nazev/pocet kapitol na radek, bez cisla poradi a bez
                 // popisku, co ma jejich verze navic) - viz ComicKSearchResultRow nize.
-                else -> LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
-                    modifier = Modifier.fillMaxSize(),
-                ) {
-                    items(results, key = { it.sourceId + it.url }) { manga ->
-                        ComicKSearchResultRow(manga = manga, onClick = { viewModel.openManga(manga, onOpenManga) })
+                else -> Box(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        items(results, key = { it.sourceId + it.url }) { manga ->
+                            ComicKSearchResultRow(manga = manga, onClick = { viewModel.openManga(manga, onOpenManga) })
+                        }
+                        if (loadMoreError != null) {
+                            item(key = "footer_error") {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                                ) {
+                                    Text(loadMoreError ?: stringResource(R.string.comick_home_load_failed), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                                    OutlinedButton(onClick = { viewModel.retryLoadMore() }) { Text(stringResource(R.string.common_retry), color = Violet) }
+                                }
+                            }
+                        } else if (loading && !refreshing) {
+                            item(key = "footer_loading") {
+                                Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
+                                }
+                            }
+                        }
                     }
-                    if (loadMoreError != null) {
-                        item(key = "footer_error") {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                            ) {
-                                Text(loadMoreError ?: stringResource(R.string.comick_home_load_failed), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-                                OutlinedButton(onClick = { viewModel.retryLoadMore() }) { Text(stringResource(R.string.common_retry), color = Violet) }
-                            }
-                        }
-                    } else if (loading) {
-                        item(key = "footer_loading") {
-                            Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
-                                JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
-                            }
-                        }
+                    if (refreshing) {
+                        LinearProgressIndicator(
+                            color = Violet,
+                            trackColor = Color.Transparent,
+                            modifier = Modifier.fillMaxWidth().height(2.dp).align(Alignment.TopCenter),
+                        )
                     }
                 }
             }

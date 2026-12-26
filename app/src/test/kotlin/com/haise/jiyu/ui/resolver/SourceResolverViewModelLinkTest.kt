@@ -163,4 +163,75 @@ class SourceResolverViewModelLinkTest {
         // Zadny poison link - pristi pokus resolvuje znovu (zdroj mezitim muze kap.62 pridat).
         coVerify(exactly = 0) { repository.setChapterFallbackTarget("c62", any()) }
     }
+
+    @Test
+    fun `candidate with prefetchedChapters uses seedPreview instead of re-fetching via openPreview`() {
+        val c62 = comickChapter(62f)
+        coEvery { repository.getChapter("c62") } returns c62
+        val prefetched = listOf(
+            SChapter("asura", "/m", "/r/60", "Ch 60", 60f, 0L, language = "en"),
+            SChapter("asura", "/m", "/r/61", "Ch 61", 61f, 0L, language = "en"),
+            SChapter("asura", "/m", "/r/62", "Ch 62", 62f, 0L, language = "en"),
+        )
+        val candidate = com.haise.jiyu.source.comick.ResolvedCandidate(
+            source = FakeSource("asura", "Asura"),
+            manga = SManga(sourceId = "asura", url = "/m", title = "Test", coverUrl = null),
+            matchedChapterCount = 3,
+            hasRequestedChapter = true,
+            isFavorite = false,
+            minChapterNumber = 60f,
+            maxChapterNumber = 62f,
+            prefetchedChapters = prefetched,
+        )
+        every {
+            resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any())
+        } returns flowOf(candidate)
+        coEvery { repository.seedPreview(candidate.manga, prefetched) } returns "m-asura"
+        coEvery { repository.getAllChapters("m-asura") } returns listOf(
+            resolvedChapter(60f), resolvedChapter(61f), resolvedChapter(62f),
+        )
+        coEvery { repository.getChapterPages(any(), any(), any()) } returns List(12) { Page(it, "https://img/$it.jpg") }
+
+        val vm = viewModel("c62")
+
+        assertEquals("r62-asura", vm.openedChapterId.value)
+        coVerify(exactly = 1) { repository.seedPreview(candidate.manga, prefetched) }
+        coVerify(exactly = 0) { repository.openPreview(any()) }
+    }
+
+    @Test
+    fun `fresh remembered source opens via registerPreview with zero network chapter refresh`() {
+        val c62 = comickChapter(62f)
+        val rememberedComick = comickManga.copy(resolvedMangaId = "m-asura")
+        val resolvedEntity = MangaEntity(
+            id = "m-asura", sourceId = "asura", url = "/m", title = "Test",
+            coverUrl = null, description = null, status = null,
+        )
+        coEvery { repository.getChapter("c62") } returns c62
+        coEvery { repository.getManga("cm") } returns rememberedComick
+        coEvery { repository.getManga("m-asura") } returns resolvedEntity
+        coEvery { sourceManager.getById("asura") } returns FakeSource("asura", "Asura")
+        every { settings.favoriteSourceIds } returns flowOf(emptySet())
+        coEvery { repository.getSourceResolution("cm") } returns com.haise.jiyu.data.db.entity.SourceResolutionEntity(
+            comickMangaId = "cm",
+            resolvedMangaId = "m-asura",
+            candidatesJson = "[]",
+            comicKLastChapter = 62f,
+            resolvedLastChapter = 62f,
+            resolvedAt = System.currentTimeMillis(),
+        )
+        coEvery { repository.registerPreview(any()) } returns "m-asura"
+        coEvery { repository.getAllChapters("m-asura") } returns listOf(
+            resolvedChapter(60f), resolvedChapter(61f), resolvedChapter(62f),
+        )
+        coEvery { repository.getChapterPages(any(), any(), any()) } returns List(12) { Page(it, "https://img/$it.jpg") }
+
+        val vm = viewModel("c62")
+
+        assertEquals("r62-asura", vm.openedChapterId.value)
+        coVerify(exactly = 1) { repository.registerPreview(any()) }
+        coVerify(exactly = 0) { repository.openPreview(any()) }
+        coVerify(exactly = 0) { repository.refreshChapters(any(), any()) }
+        io.mockk.verify(exactly = 0) { resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any()) }
+    }
 }

@@ -3857,7 +3857,12 @@ class ReaderViewModel @Inject constructor(
                     title = row.mangaTitle,
                     coverUrl = row.coverUrl,
                 )
-                val mangaId = repository.openPreview(smanga)
+                val cachedChapters = comicKResolver.getCachedChapters(parent.id, row.sourceId)
+                val mangaId = if (!cachedChapters.isNullOrEmpty()) {
+                    repository.seedPreview(smanga, cachedChapters)
+                } else {
+                    repository.openPreview(smanga)
+                }
                 val chapters = repository.getAllChapters(mangaId).englishOnlyChapters()
                 // PRESNA shoda jako resolver (abs < 0.01), zadny minByOrNull -
                 // "nejblizsi" by skocila na jinou kapitolu a link/setFallback pod

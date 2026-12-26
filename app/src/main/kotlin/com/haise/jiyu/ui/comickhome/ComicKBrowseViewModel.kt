@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -66,6 +67,14 @@ class ComicKBrowseViewModel @Inject constructor(
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
+    /** true při načítání 1. stránky nového dotazu/filtru nad existujícím seznamem (zamezí probliknutí prázdné obrazovky). */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing.asStateFlow()
+
+    /** Zvyšuje se při každém nahrazení 1. stránky - UI podle něj spolehlivě vrátí scroll na začátek. */
+    private val _resultsGeneration = MutableStateFlow(0)
+    val resultsGeneration: StateFlow<Int> = _resultsGeneration.asStateFlow()
+
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
@@ -81,7 +90,12 @@ class ComicKBrowseViewModel @Inject constructor(
     private val _openError = MutableStateFlow<String?>(null)
     val openError: StateFlow<String?> = _openError.asStateFlow()
 
+    private data class SearchRequestKey(val query: String, val filters: ComicKSearchFilters)
+
     private var page = 1
+    private var catalogMode = false
+    private var catalogInitialized = false
+    private var lastRequestedKey: SearchRequestKey? = null
 
     // Bez trackovaneho jobu se loadFirstPage() zavolane behem rozbehnuteho searchAdvanced
     // zastavilo na "if (_loading.value) return" v loadMore() - vysledky se uz vycistily,
@@ -90,7 +104,37 @@ class ComicKBrowseViewModel @Inject constructor(
     private var searchJob: kotlinx.coroutines.Job? = null
 
     init {
-        loadFirstPage()
+        // Záměrně nespouštíme katalog + /genre hned v init: ComicKHomeScreen drží
+        // instanci pro inline hledání i když lupa není otevřená, takže by každý start
+        // Domů zbytečně pálil 2 extra API requesty navíc k /top a /chapter.
+        // Samotná obrazovka Procházet volá [ensureCatalogLoaded].
+        viewModelScope.launch {
+            _query
+                .drop(1)
+                .map { it.trim() }
+                .distinctUntilChanged()
+                .debounce(SEARCH_DEBOUNCE_MS)
+                .collect { trimmed ->
+                    if (!catalogMode && trimmed.isEmpty()) {
+                        clearInlineResults()
+                        return@collect
+                    }
+                    val key = SearchRequestKey(trimmed, _filters.value)
+                    // Zamezí duplicitnímu API dotazu 250 ms po explicitním submitu / výběru z historie.
+                    if (key == lastRequestedKey && (_loading.value || _error.value == null)) {
+                        return@collect
+                    }
+                    loadFirstPage(bypassCache = false)
+                }
+        }
+    }
+
+    /** Aktivuje katalogový režim obrazovky Procházet (idempotentně načte 1. stránku + taxonomie žánrů). */
+    fun ensureCatalogLoaded() {
+        catalogMode = true
+        if (catalogInitialized) return
+        catalogInitialized = true
+        loadFirstPage(bypassCache = false)
         viewModelScope.launch {
             try {
                 _genreOptions.value = comicKSource.getGenreList()
@@ -98,26 +142,46 @@ class ComicKBrowseViewModel @Inject constructor(
                 e.report("comickbrowse:getGenreList")
             }
         }
-        // Zive hledani za psani (jako napoveda primo na comick.io - viz api.comick.dev/
-        // v1.0/search, kterou tam vola kazdy keystroke) - drive setQuery() jen menilo
-        // text pole a novy vysledek se natahnul az po explicitnim submitu/Enteru, takze
-        // seznam pod polem behem psani zustaval na starych vysledcich. drop(1) preskoci
-        // pocatecni prazdnou hodnotu (tu uz resi loadFirstPage() vyse), debounce necha
-        // dopsat kratkou pauzu pred dalsim pozadavkem, aby appka nebombardovala API
-        // pri kazdem jednom pismenu.
-        viewModelScope.launch {
-            _query.drop(1).distinctUntilChanged().debounce(350).collect { loadFirstPage() }
-        }
     }
 
     fun setQuery(text: String) {
         _query.value = text
         savedStateHandle["browseQuery"] = text
+        if (!catalogMode && text.isBlank()) {
+            clearInlineResults()
+        }
+    }
+
+    /** Vyčistí inline vyhledávání na ComicK Domů bez zbytečného síťového dotazu na prázdný katalog. */
+    fun clearInlineSearch() {
+        _query.value = ""
+        savedStateHandle["browseQuery"] = ""
+        clearInlineResults()
+    }
+
+    private fun clearInlineResults() {
+        searchJob?.cancel()
+        lastRequestedKey = null
+        page = 1
+        _loading.value = false
+        _refreshing.value = false
+        _results.value = emptyList()
+        _error.value = null
+        _loadMoreError.value = null
+        _hasMore.value = false
     }
 
     fun search() {
+        val trimmed = _query.value.trim()
+        if (!catalogMode && trimmed.isEmpty()) {
+            clearInlineResults()
+            return
+        }
         recordHistory()
-        loadFirstPage()
+        val key = SearchRequestKey(trimmed, _filters.value)
+        // Explicitní opakovaný submit stejného dotazu / retry po chybě obejde krátkodobou cache.
+        val bypassCache = _error.value != null || key == lastRequestedKey
+        loadFirstPage(bypassCache = bypassCache)
     }
 
     /** Zaznamená aktuální dotaz do historie - viz [searchHistory]. Volá se při odeslání
@@ -133,25 +197,28 @@ class ComicKBrowseViewModel @Inject constructor(
         viewModelScope.launch { settingsRepository.removeComickSearchHistory(query) }
     }
 
-    /** Vyplní dotaz z historie a rovnou spustí hledání - viz [ComicKBrowseScreen]. */
+    /** Vyplní dotaz z historie a rovnou spustí hledání (bez duplicitního debounce dotazu). */
     fun useHistoryItem(query: String) {
         _query.value = query
-        search()
+        savedStateHandle["browseQuery"] = query
+        recordHistory()
+        loadFirstPage(bypassCache = false)
     }
 
     fun applyFilters(newFilters: ComicKSearchFilters) {
         _filters.value = newFilters
-        loadFirstPage()
+        loadFirstPage(bypassCache = false)
     }
 
     fun clearFilters() {
         _filters.value = ComicKSearchFilters(sortBy = _filters.value.sortBy)
-        loadFirstPage()
+        loadFirstPage(bypassCache = false)
     }
 
-    private fun loadFirstPage() {
+    private fun loadFirstPage(bypassCache: Boolean = false) {
+        val trimmed = _query.value.trim()
+        lastRequestedKey = SearchRequestKey(trimmed, _filters.value)
         page = 1
-        _results.value = emptyList()
         _error.value = null
         _loadMoreError.value = null
         _hasMore.value = true
@@ -159,23 +226,33 @@ class ComicKBrowseViewModel @Inject constructor(
         // protoze finally zruseneho jobu bezi asynchronne a jinak by loadMore() hned skoncilo.
         searchJob?.cancel()
         _loading.value = false
-        loadMore()
+        _refreshing.value = _results.value.isNotEmpty()
+        loadMore(isFirstPage = true, bypassCache = bypassCache)
     }
 
     fun retryLoadMore() {
         _loadMoreError.value = null
-        loadMore()
+        loadMore(isFirstPage = false, bypassCache = true)
     }
 
-    fun loadMore() {
-        if (_loading.value || !_hasMore.value) return
+    fun loadMore() = loadMore(isFirstPage = false, bypassCache = false)
+
+    private fun loadMore(isFirstPage: Boolean, bypassCache: Boolean) {
+        if (_loading.value || (!_hasMore.value && !isFirstPage)) return
+        val requestPage = if (isFirstPage) 1 else page
         searchJob = viewModelScope.launch {
             _loading.value = true
             _loadMoreError.value = null
             try {
-                val f = _filters.value.copy(query = _query.value)
-                val next = comicKSource.searchAdvanced(page, f)
-                if (next.isEmpty()) {
+                val f = _filters.value.copy(query = _query.value.trim())
+                val next = comicKSource.searchAdvanced(requestPage, f, bypassCache = bypassCache)
+                if (isFirstPage) {
+                    val deduped = next.distinctBy { it.sourceId + it.url }
+                    _results.value = deduped
+                    _resultsGeneration.value++
+                    _hasMore.value = deduped.isNotEmpty()
+                    page = if (deduped.isNotEmpty()) 2 else 1
+                } else if (next.isEmpty()) {
                     _hasMore.value = false
                 } else {
                     val merged = (_results.value + next).distinctBy { it.sourceId + it.url }
@@ -189,13 +266,26 @@ class ComicKBrowseViewModel @Inject constructor(
                 throw e
             } catch (e: Exception) {
                 e.report("comickbrowse:searchAdvanced")
-                if (_results.value.isEmpty()) _error.value = e.toFriendlyMessage()
-                else _loadMoreError.value = e.toFriendlyMessage()
+                if (isFirstPage) {
+                    _results.value = emptyList()
+                    _error.value = e.toFriendlyMessage()
+                } else if (_results.value.isEmpty()) {
+                    _error.value = e.toFriendlyMessage()
+                } else {
+                    _loadMoreError.value = e.toFriendlyMessage()
+                }
             } finally {
                 // Zruseny STARY search nesmi vynulovat loading NOVEHO jobu.
-                if (searchJob === coroutineContext.job) _loading.value = false
+                if (searchJob === coroutineContext.job) {
+                    _loading.value = false
+                    _refreshing.value = false
+                }
             }
         }
+    }
+
+    private companion object {
+        const val SEARCH_DEBOUNCE_MS = 250L
     }
 
     fun openManga(manga: SManga, onOpened: (String) -> Unit) {

@@ -947,6 +947,152 @@ class ComicKSourceTest {
         assertEquals(listOf("Safe Title", "Ero Title"), titles)
     }
 
+    // ── Speed & reliability optimizations: shared detail/hid cache, searchAdvanced cache, getTop TTL/forceRefresh, getUpdatesPage ──
+
+    @Test
+    fun `comic detail cache shares one slug fetch across getMangaDetails, getTitleInfo, getComments and getRecommendations`() = runTest {
+        var detailRequests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/comic/test-series" -> {
+                        detailRequests++
+                        MockResponse().setBody(mangaDetailJson)
+                    }
+                    path.startsWith("/comment/comic/abcd") -> MockResponse().setBody(
+                        """{"comments":[{"id":1,"content":"Nice!","created_at":"2026-01-01T00:00:00Z"}],"total":1,"remaining":0}"""
+                    )
+                    path == "/comic/abcd/recommendations" -> MockResponse().setBody(
+                        """[{"up":5,"relates":{"title":"Rec One","slug":"rec-one","country":"kr","md_covers":[]}}]"""
+                    )
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val manga = com.haise.jiyu.source.SManga("comick", "https://api.comick.dev/comic/test-series", "Test Series", null)
+
+        source.getMangaDetails(manga)
+        source.getTitleInfo(manga.url)
+        val commentsP1 = source.getComments(manga.url, page = 1)
+        val commentsP2 = source.getComments(manga.url, page = 2)
+        val recs = source.getRecommendations(manga.url)
+
+        assertEquals(1, detailRequests)
+        assertEquals(1, commentsP1.comments.size)
+        assertEquals(1, commentsP2.comments.size)
+        assertEquals("Rec One", recs.single().manga.title)
+    }
+
+    @Test
+    fun `getComments invalidates stale cached hid on 404 and retries with fresh hid`() = runTest {
+        var currentHid = "old_hid"
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/comic/test-series" ->
+                        MockResponse().setBody("""{"comic":{"hid":"$currentHid","title":"Test Series"}}""")
+                    path.startsWith("/comment/comic/new_hid") ->
+                        MockResponse().setBody("""{"comments":[{"id":9,"content":"Fresh","created_at":"2026-01-01T00:00:00Z"}],"total":1,"remaining":0}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val url = "https://api.comick.dev/comic/test-series"
+        // Prime slugHidCache with old_hid
+        source.getTitleInfo(url)
+        currentHid = "new_hid"
+
+        val page = source.getComments(url, page = 1)
+
+        assertEquals(1, page.comments.size)
+        assertEquals("Fresh", page.comments[0].content)
+    }
+
+    @Test
+    fun `getTop honors TTL expiration, forceRefresh, and reacts immediately to adult toggle without refetching`() = runTest {
+        var now = 1_000_000L
+        source.nowMs = { now }
+        var topRequests = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                if (request.path == "/top") {
+                    topRequests++
+                    MockResponse().setBody("""{"news": [
+                        {"title": "Safe Title", "slug": "safe-t", "country": "kr", "content_rating": "safe"},
+                        {"title": "Ero Title", "slug": "ero-t", "country": "jp", "content_rating": "erotica"}
+                    ]}""")
+                } else MockResponse().setResponseCode(404)
+        }
+
+        // First call downloads once (adult off)
+        assertEquals(listOf("Safe Title"), source.getTop().recentlyAdded.map { it.title })
+        assertEquals(1, topRequests)
+
+        // Second call within TTL hits memoized TopFeed
+        assertEquals(listOf("Safe Title"), source.getTop().recentlyAdded.map { it.title })
+        assertEquals(1, topRequests)
+
+        // Adult toggle reparses from cached raw JSON without refetching
+        settings.setShowAdultSources(true)
+        assertEquals(listOf("Safe Title", "Ero Title"), source.getTop().recentlyAdded.map { it.title })
+        assertEquals(1, topRequests)
+
+        // forceRefresh bypasses cache
+        source.getTop(forceRefresh = true)
+        assertEquals(2, topRequests)
+
+        // TTL expiry (15 min) triggers refresh automatically
+        now += 15L * 60 * 1000L + 1
+        source.getTop()
+        assertEquals(3, topRequests)
+    }
+
+    @Test
+    fun `searchAdvanced caches non-empty results briefly and supports bypassCache and TTL expiry`() = runTest {
+        var now = 1_000_000L
+        source.nowMs = { now }
+        var hits = 0
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                hits++
+                return MockResponse().setBody(searchArrayJson)
+            }
+        }
+        val filters = ComicKSearchFilters(query = "solo")
+
+        assertEquals(1, source.searchAdvanced(1, filters).size)
+        assertEquals(1, source.searchAdvanced(1, filters).size)
+        assertEquals(1, hits)
+
+        // bypassCache hits network again
+        source.searchAdvanced(1, filters, bypassCache = true)
+        assertEquals(2, hits)
+
+        // TTL expiry (2 min) hits network again
+        now += 2L * 60 * 1000L + 1
+        source.searchAdvanced(1, filters)
+        assertEquals(3, hits)
+    }
+
+    @Test
+    fun `getUpdatesPage distinguishes client-side filtered empty page from true server end`() = runTest {
+        settings.setComickUpdatesCountries(setOf("cn")) // mixedUpdatesJson has only jp + kr
+        setUpdatesDispatcher()
+
+        val filteredPage = source.getUpdatesPage(order = "hot", page = 1)
+        assertTrue(filteredPage.items.isEmpty())
+        assertTrue("server returned non-empty raw array, so pagination must continue", filteredPage.hasMoreRaw)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody("[]")
+        }
+        val trueEnd = source.getUpdatesPage(order = "hot", page = 2)
+        assertTrue(trueEnd.items.isEmpty())
+        assertFalse(trueEnd.hasMoreRaw)
+    }
+
     private fun request() = server.takeRequest()
 }
 

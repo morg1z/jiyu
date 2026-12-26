@@ -40,6 +40,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -74,9 +75,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImagePainter
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.comick.ChapterUpdate
@@ -144,6 +143,10 @@ fun ComicKHomeScreen(
     val searchQuery by searchViewModel.query.collectAsStateWithLifecycle()
     val searchResults by searchViewModel.results.collectAsStateWithLifecycle()
     val searchLoading by searchViewModel.loading.collectAsStateWithLifecycle()
+    val searchRefreshing by searchViewModel.refreshing.collectAsStateWithLifecycle()
+    val searchHasMore by searchViewModel.hasMore.collectAsStateWithLifecycle()
+    val searchLoadMoreError by searchViewModel.loadMoreError.collectAsStateWithLifecycle()
+    val searchResultsGeneration by searchViewModel.resultsGeneration.collectAsStateWithLifecycle()
     val searchError by searchViewModel.error.collectAsStateWithLifecycle()
     val searchOpeningManga by searchViewModel.openingManga.collectAsStateWithLifecycle()
 
@@ -183,6 +186,23 @@ fun ComicKHomeScreen(
             if (searchActive) {
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 val searchListState = rememberLazyListState()
+                LaunchedEffect(searchResultsGeneration) {
+                    if (searchResultsGeneration > 0) searchListState.scrollToItem(0)
+                }
+                LaunchedEffect(searchListState, searchResults.size, searchHasMore, searchLoading, searchLoadMoreError, searchQuery) {
+                    if (searchQuery.isBlank() || !searchHasMore || searchLoading || searchLoadMoreError != null || searchResults.isEmpty()) return@LaunchedEffect
+                    snapshotFlow {
+                        val info = searchListState.layoutInfo
+                        val total = info.totalItemsCount
+                        val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                        total > 0 && lastVisible >= total - 6
+                    }
+                        .distinctUntilChanged()
+                        .filter { it }
+                        .collect {
+                            searchViewModel.loadMore()
+                        }
+                }
                 val headerContent: @Composable () -> Unit = {
                     ComicKHomeHeader(
                         searchActive = true,
@@ -190,12 +210,11 @@ fun ComicKHomeScreen(
                         searchFocusRequester = searchFocusRequester,
                         onBackFromSearch = {
                             searchActive = false
-                            searchViewModel.setQuery("")
-                            searchViewModel.search()
+                            searchViewModel.clearInlineSearch()
                         },
                         onQueryChange = { searchViewModel.setQuery(it) },
                         onSearchSubmit = { searchViewModel.search() },
-                        onClearQuery = { searchViewModel.setQuery(""); searchViewModel.search() },
+                        onClearQuery = { searchViewModel.clearInlineSearch() },
                         onSearchIconClick = {},
                         onTitleLongPress = {},
                         onOpenBrowse = onOpenBrowse,
@@ -211,7 +230,21 @@ fun ComicKHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { headerContent() }
+                    if (searchRefreshing) {
+                        item(key = "search_refreshing_bar") {
+                            LinearProgressIndicator(
+                                color = Violet,
+                                trackColor = Color.Transparent,
+                                modifier = Modifier.fillMaxWidth().height(2.dp),
+                            )
+                        }
+                    }
                     when {
+                        searchQuery.isBlank() -> item {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.comick_home_search_hint), color = TextSecondary, fontSize = 14.sp)
+                            }
+                        }
                         searchLoading && searchResults.isEmpty() -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) { JiyuLoadingIndicator() }
                         }
@@ -224,18 +257,32 @@ fun ComicKHomeScreen(
                                 }
                             }
                         }
-                        searchQuery.isBlank() -> item {
-                            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
-                                Text(stringResource(R.string.comick_home_search_hint), color = TextSecondary, fontSize = 14.sp)
-                            }
-                        }
                         searchResults.isEmpty() -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                                 Text(stringResource(R.string.comick_home_empty), color = TextSecondary, fontSize = 14.sp)
                             }
                         }
-                        else -> items(searchResults, key = { it.sourceId + it.url }) { manga ->
-                            ComicKSearchResultRow(manga = manga, onClick = { searchViewModel.openManga(manga, onOpenManga) })
+                        else -> {
+                            items(searchResults, key = { it.sourceId + it.url }) { manga ->
+                                ComicKSearchResultRow(manga = manga, onClick = { searchViewModel.openManga(manga, onOpenManga) })
+                            }
+                            if (searchLoadMoreError != null) {
+                                item(key = "search_footer_error") {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                                    ) {
+                                        Text(searchLoadMoreError ?: stringResource(R.string.comick_home_load_failed), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                                        OutlinedButton(onClick = { searchViewModel.retryLoadMore() }) { Text(stringResource(R.string.common_retry), color = Violet) }
+                                    }
+                                }
+                            } else if (searchLoading && !searchRefreshing) {
+                                item(key = "search_footer_loading") {
+                                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                        JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -803,20 +850,18 @@ internal fun ReviewCard(review: ReviewItem, onClick: () -> Unit, modifier: Modif
         Column {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
-                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(6.dp)),
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xFF0D1526)),
                 ) {
-                    SubcomposeAsyncImage(
-                        model = review.comic.coverUrl,
-                        contentDescription = review.comic.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    ) {
-                        val state = painter.state
-                        if (review.comic.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)))
-                        } else {
-                            SubcomposeAsyncImageContent()
-                        }
+                    if (!review.comic.coverUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = review.comic.coverUrl,
+                            contentDescription = review.comic.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
                     }
                 }
                 Text(
@@ -847,29 +892,30 @@ internal fun ComicKMangaCard(manga: SManga, onClick: () -> Unit) {
         label = "comick_manga_card_scale",
     )
 
+    var coverFailed by remember(manga.coverUrl) { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .width(110.dp)
             .aspectRatio(0.74f)
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF0D1526))
             .border(1.dp, GlowCyan.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
             .plainCombinedClickable(interaction) { onClick() },
     ) {
-        SubcomposeAsyncImage(
-            model = manga.coverUrl,
-            contentDescription = manga.title,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            val state = painter.state
-            if (manga.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)), contentAlignment = Alignment.Center) {
-                    Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary.copy(alpha = 0.3f), modifier = Modifier.size(32.dp))
-                }
-            } else {
-                SubcomposeAsyncImageContent()
+        if (manga.coverUrl.isNullOrBlank() || coverFailed) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(TablerIcons.Book, contentDescription = null, tint = TextSecondary.copy(alpha = 0.3f), modifier = Modifier.size(32.dp))
             }
+        } else {
+            AsyncImage(
+                model = manga.coverUrl,
+                contentDescription = manga.title,
+                contentScale = ContentScale.Crop,
+                onError = { coverFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
         Box(
             modifier = Modifier.fillMaxWidth().height(56.dp).align(Alignment.BottomCenter)
@@ -902,20 +948,16 @@ private fun UpdateGridCard(update: ChapterUpdate, onClick: () -> Unit, modifier:
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(0.74f)
-                .clip(RoundedCornerShape(10.dp)),
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF0D1526)),
         ) {
-            SubcomposeAsyncImage(
-                model = update.comic.coverUrl,
-                contentDescription = update.comic.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                val state = painter.state
-                if (update.comic.coverUrl.isNullOrBlank() || state is AsyncImagePainter.State.Error) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0D1526)))
-                } else {
-                    SubcomposeAsyncImageContent()
-                }
+            if (!update.comic.coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = update.comic.coverUrl,
+                    contentDescription = update.comic.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         }
         Row(

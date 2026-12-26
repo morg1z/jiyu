@@ -49,6 +49,11 @@ data class ResolvedCandidate(
      * stejné skupinové verze jako ComicK, proto pro early-exit stačí kvalitní brány
      * (požadovaná kapitola + kompletnost + rozsah) bez podmínky oblíbený/skupina. */
     val isDirectMirror: Boolean = false,
+    /** Už stažený seznam kapitol ze sweepu/probu - `SourceResolverViewModel` je přes
+     * `MangaRepository.seedPreview` zapíše rovnou do DB bez druhého síťového `getChapterList`. */
+    val prefetchedChapters: List<SChapter>? = null,
+    /** true = kapitoly zapamatovaného zdroje už jsou v Room DB (fast-path bez sítě). */
+    val chaptersAlreadyInDb: Boolean = false,
 )
 
 /**
@@ -108,6 +113,22 @@ class ComicKChapterResolver @Inject constructor(
     internal var nowMs: () -> Long = { System.currentTimeMillis() }
 
     /**
+     * Vrátí už stažený seznam kapitol z paměťové cache pro kombinaci `(comicKMangaId, sourceId)`,
+     * pokud je záznam ještě platný — čtečka při přepnutí zdroje pak nemusí znovu stahovat celý
+     * chapter list ze sítě.
+     */
+    fun getCachedChapters(comicKMangaId: String, sourceId: String): List<SChapter>? {
+        val cached = cache.get(comicKMangaId) ?: return null
+        val ttl = when {
+            cached.candidates.isEmpty() -> NEGATIVE_CACHE_TTL_MS
+            cached.complete -> Long.MAX_VALUE
+            else -> PARTIAL_CACHE_TTL_MS
+        }
+        if (nowMs() - cached.createdAtMs >= ttl) return null
+        return cached.candidates.firstOrNull { it.source.id == sourceId }?.chapters?.takeIf { it.isNotEmpty() }
+    }
+
+    /**
      * Stejné jako dřívější `findCandidates`, jen misto cekani na uplne vsechny zdroje najednou
      * (awaitAll) emituje kazdeho kandidata hned, jak ho najde - viz [searchAndFetchStreaming].
      * Cachovany vysledek (druhe a dalsi otevreni stejneho titulu) se posle vsechen naraz, tam
@@ -164,11 +185,11 @@ class ComicKChapterResolver @Inject constructor(
         }
         val found = java.util.Collections.synchronizedList(mutableListOf<CachedCandidate>())
         try {
-            searchAndFetchStreaming(comicKMangaUrl, comicKTitle, comicKContentType, priorityGroupTokens) { candidate ->
+            searchAndFetchStreaming(comicKMangaUrl, comicKTitle, comicKContentType, priorityGroupTokens, favorites) { candidate ->
             // Dedupe podle source.id: comick.art muze prijit dvakrat - z probe faze 0
             // (slug, isDirectMirror) i z bezneho sweepu (title-search, kdyz mirror ma
             // titul pod jinym slugem). Prvni emise vyhrava a je to vzdy probe -
-            // sweep se pousti az po probeJob.join(), viz searchAndFetchStreamingInternal.
+            // sweep (faze 2) se pousti az po probeJob.join(), viz searchAndFetchStreamingInternal.
             val isNew = synchronized(found) {
                 if (found.none { it.source.id == candidate.source.id }) {
                     found.add(candidate)
@@ -218,6 +239,7 @@ class ComicKChapterResolver @Inject constructor(
             minChapterNumber = enChapters.minOfOrNull { it.chapterNumber },
             maxChapterNumber = enChapters.maxOfOrNull { it.chapterNumber },
             isDirectMirror = c.isDirectMirror,
+            prefetchedChapters = c.chapters,
         )
     }
 
@@ -240,6 +262,7 @@ class ComicKChapterResolver @Inject constructor(
         comicKTitle: String,
         comicKContentType: String,
         priorityGroupTokens: List<String>,
+        favorites: Set<String>,
         onFound: suspend (CachedCandidate) -> Unit,
     ) {
         // Hromadne prohledavani desitek zdroju najednou nema interaktivni Cloudflare vyzvu
@@ -249,7 +272,7 @@ class ComicKChapterResolver @Inject constructor(
         // soubezne prime prochazeni zdroje uzivatelem ve foregroundu tim neni nikdy
         // dotceno (driv globalni flag, audit SRC-2).
         InteractiveChallengePolicy.suppressed {
-            searchAndFetchStreamingInternal(comicKMangaUrl, comicKTitle, comicKContentType, priorityGroupTokens, onFound)
+            searchAndFetchStreamingInternal(comicKMangaUrl, comicKTitle, comicKContentType, priorityGroupTokens, favorites, onFound)
         }
     }
 
@@ -258,17 +281,16 @@ class ComicKChapterResolver @Inject constructor(
         comicKTitle: String,
         comicKContentType: String,
         priorityGroupTokens: List<String>,
+        favorites: Set<String>,
         onFound: suspend (CachedCandidate) -> Unit,
     ) = coroutineScope {
-        val semaphore = Semaphore(5)
-        // Fáze 0: přímý slug-probe comick.art mirroru - uzivatelsky pozadavek:
-        // comick.art se prohledava jako PRVNÍ zdroj u KAZDEHO titulu (at je 18+
-        // nebo ne). Probe bezi soubezne jen s fetch titleInfo (nezavisi na nem)
-        // a sweep se pusti az PO jeho dokonceni (probeJob.join() nize) - mirror
-        // kandidat tak emituje pred kazdym sweep vysledkem a kompletni mirror
-        // vyhraje early-exit/auto-open, nez se vubec rozjede fuzzy hledani.
-        // Zpozdeni sweepu o probe stoji typicky ~0.3-1s; pri nedostupnem mirroru
-        // strop je MIRROR_PROBE_TIMEOUT_MS.
+        val semaphore = Semaphore(SWEEP_CONCURRENCY)
+        // Fáze 0: přímý slug-probe comick.art mirroru - běží hned od t=0 souběžně s
+        // getTitleInfo. Pokud existují preferované skupinové zdroje (fáze 1 - např. Asura),
+        // rozběhnou se HNED po titleInfo paralelně s probeJob (nečekají až 5 s na pomalý
+        // mirror, když skupina stejně vyhrává tier-1). Fáze 2 (rest) startuje až po dokončení
+        // OBOU (probeJob + priority), takže bez nainstalované skupiny mirror stále vyhraje
+        // early-exit ještě před rozjetím zbytku zdrojů a dedupe comick.art vždy vyhraje probe.
         val probeJob = launch {
             probeComicKArtMirror(comicKMangaUrl, comicKTitle, comicKContentType, onFound)
         }
@@ -282,7 +304,6 @@ class ComicKChapterResolver @Inject constructor(
             titleInfoFetchFailed = true
             ComicKTitleInfo(alternateTitles = emptyList(), contentRating = null)
         }
-        probeJob.join()
         val alternateTitles = titleInfo.alternateTitles
         // Selhani requestu neznamena, ze titul NENI adult - jen ze to nevime. Radeji
         // prohledat i adult zdroje navic (levne - presna shoda nazvu je stejne odfiltruje),
@@ -306,7 +327,9 @@ class ComicKChapterResolver @Inject constructor(
             .distinctBy { normalizeMangaTitle(it) }
             .take(MAX_QUERY_TITLES)
         val eligible = sourceManager.getAllForCrossSourceSearch()
-            .filter { it.id != "comick" && it.includeInGlobalSearch && isSameContentGroup(it.contentType, comicKContentType) }
+            // Vyradit rozbite/mrtve zdroje (!it.isBroken - stejne jako CrossSourceSearch):
+            // bez toho sweep marnil sloty semaforu a az 8 s timeouty na ~25 mrtvych domenach.
+            .filter { it.id != "comick" && it.includeInGlobalSearch && !it.isBroken && isSameContentGroup(it.contentType, comicKContentType) }
             // Ne-adult ComicK titul nikdy neprohledává isAdult zdroje (i kdyz je uzivatel
             // globalne povolil v Nastaveni). Potvrzeny adult titul se prohledava JEN
             // v adult zdrojich + comick.art mirror (patri do "18+ sady" - mirror nese
@@ -324,36 +347,46 @@ class ComicKChapterResolver @Inject constructor(
             // Hledá se jen v anglických zdrojích: ComicK je anglický katalog, překlad do jiného jazyka (ru, pt, es...)
             // by při otevření kapitoly dal titul, který uživatel nemůže číst, a zbytečně by zatěžoval hledání.
             .filter { isSearchLanguage(it.language) }
-        // Dvě fáze: nejdřív zdroje skupin, které titul překládají TEĎ (skupiny posledních kapitol) - když ten zdroj
-        // máme a má titul kompletní, hledání se ukončí hned (viz early-exit ve ViewModelu); teprve potom všechny
-        // ostatní anglické zdroje včetně agregátorů (hubů).
-        val (priority, rest) = eligible.partition { matchesGroupSource(it.name, priorityGroupTokens) }
-        for (phase in listOf(priority, rest)) {
-            phase.map { source ->
-                launch {
-                    semaphore.withPermit {
-                        try {
-                            withTimeoutOrNull(8_000) {
-                                var match: SManga? = null
-                                for (query in queryTitles) {
-                                    val results = source.search(query, 1, MangaFilter())
-                                    match = results.firstOrNull { normalizeMangaTitle(it.title) in normalizedTargets }
-                                    if (match != null) break
-                                }
-                                match?.let { m -> onFound(CachedCandidate(source, m, source.getChapterList(m))) }
-                            }
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (_: com.haise.jiyu.source.SourceRateLimitedException) {
-                            // Zdroj je docasne omezeny (429) - proste se pro tenhle titul preskoci,
-                            // ostatni zdroje bezi dal a nema to jit do Crashlytics jako chyba.
-                        } catch (e: Exception) {
-                            e.report("comick:resolver:${source.id}")
-                        }
-                    }
-                }
-            }.forEach { it.join() }
+        // Dvě fáze: nejdřív zdroje skupin, které titul překládají TEĎ (skupiny posledních kapitol) -
+        // comickart necháváme v `rest` (probe fáze 0 ho už paralelně kontroluje podle slugu).
+        val (priority, restRaw) = eligible.partition {
+            it.id != com.haise.jiyu.source.comickart.ComicKArtSource.SOURCE_ID &&
+                matchesGroupSource(it.name, priorityGroupTokens)
         }
+        // Oblíbené zdroje vpředu v `rest`: získají první sloty semaforu a spustí early-exit
+        // v podsekundě místo čekání za desítkami neoblíbených webů.
+        val rest = if (favorites.isEmpty()) restRaw else restRaw.sortedByDescending { it.id in favorites }
+
+        suspend fun searchSource(source: MangaSource) {
+            semaphore.withPermit {
+                try {
+                    withTimeoutOrNull(8_000) {
+                        var match: SManga? = null
+                        for (query in queryTitles) {
+                            val results = source.search(query, 1, MangaFilter())
+                            match = results.firstOrNull { normalizeMangaTitle(it.title) in normalizedTargets }
+                            if (match != null) break
+                        }
+                        match?.let { m -> onFound(CachedCandidate(source, m, source.getChapterList(m))) }
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: com.haise.jiyu.source.SourceRateLimitedException) {
+                    // Zdroj je docasne omezeny (429) - proste se pro tenhle titul preskoci,
+                    // ostatni zdroje bezi dal a nema to jit do Crashlytics jako chyba.
+                } catch (e: Exception) {
+                    e.report("comick:resolver:${source.id}")
+                }
+            }
+        }
+
+        // Fáze 1 (preferované skupinové zdroje) běží paralelně s probeJob, ne až za ním.
+        val priorityJobs = priority.map { source -> launch { searchSource(source) } }
+        probeJob.join()
+        priorityJobs.forEach { it.join() }
+
+        // Fáze 2: všechny ostatní anglické zdroje (oblíbené na začátku fronty).
+        rest.map { source -> launch { searchSource(source) } }.forEach { it.join() }
     }
 
     /**
@@ -376,7 +409,7 @@ class ComicKChapterResolver @Inject constructor(
         try {
             val slug = comicKMangaUrl.substringAfterLast("/").ifBlank { return }
             val source = sourceManager.getAllForCrossSourceSearch()
-                .find { it.id == com.haise.jiyu.source.comickart.ComicKArtSource.SOURCE_ID && it.includeInGlobalSearch }
+                .find { it.id == com.haise.jiyu.source.comickart.ComicKArtSource.SOURCE_ID && it.includeInGlobalSearch && !it.isBroken }
                 ?.takeIf { isSameContentGroup(it.contentType, comicKContentType) }
                 ?: return
             val manga = SManga(
@@ -428,5 +461,7 @@ class ComicKChapterResolver @Inject constructor(
          * jeho strop je zaroven nejhorsi zpozdeni zbytku hledani pri visicim mirroru.
          * 5s (kratsi nez per-source 8s): jeden request, zdravy mirror odpovi za <2s. */
         const val MIRROR_PROBE_TIMEOUT_MS = 5_000L
+        /** Počet souběžně prohledávaných zdrojů (různé hosty, ThrottleInterceptor drží per-host limit). */
+        const val SWEEP_CONCURRENCY = 8
     }
 }

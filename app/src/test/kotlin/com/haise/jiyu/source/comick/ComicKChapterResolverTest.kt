@@ -39,6 +39,7 @@ private class FakeSource(
     private val failSearch: Boolean = false,
     override val isAdult: Boolean = false,
     override val language: String = "en",
+    override val isBroken: Boolean = false,
 ) : MangaSource {
     override suspend fun search(query: String, page: Int, filter: MangaFilter) =
         if (failSearch) throw RuntimeException("boom") else searchResults
@@ -729,6 +730,86 @@ class ComicKChapterResolverTest {
         assertTrue(r1.isNotEmpty())
         assertEquals(r1.map { it.source.id }, r2.map { it.source.id })
         assertEquals("sweep smel probehnout jen jednou - druhy caller mel cekat na cache", 1, searchCalls)
+    }
+
+    @Test
+    fun `broken sources are skipped during sweep and mirror probe`() = runTest {
+        val match = SManga(sourceId = "x", url = "u1", title = "Solo Leveling", coverUrl = null)
+        var brokenCalls = 0
+        val brokenSource = object : MangaSource {
+            override val id = "src-broken"
+            override val name = "Dead Site"
+            override val contentType = "MANHWA"
+            override val isBroken = true
+            override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> {
+                brokenCalls++
+                return listOf(match)
+            }
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga) = listOf(chapter(1f))
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        val healthy = FakeSource("src-ok", "Healthy Site", "MANHWA", searchResults = listOf(match.copy(sourceId = "src-ok")), chapters = listOf(chapter(1f)))
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(brokenSource, healthy)
+
+        val result = resolver.findCandidates("comick-id-broken", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = 1f)
+
+        assertEquals(0, brokenCalls)
+        assertEquals(listOf("src-ok"), result.map { it.source.id })
+    }
+
+    @Test
+    fun `emitted candidates carry prefetchedChapters and getCachedChapters returns them`() = runTest {
+        val match = SManga(sourceId = "src-a", url = "u1", title = "Solo Leveling", coverUrl = null)
+        val chList = listOf(chapter(1f), chapter(2f))
+        val source = FakeSource("src-a", "Site A", "MANHWA", searchResults = listOf(match), chapters = chList)
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(source)
+
+        val result = resolver.findCandidates("comick-id-prefetch", "u1", "Solo Leveling", "MANHWA", requestedChapterNumber = 2f)
+
+        assertEquals(chList, result.single().prefetchedChapters)
+        assertEquals(chList, resolver.getCachedChapters("comick-id-prefetch", "src-a"))
+    }
+
+    @Test
+    fun `priority group source emits without waiting for a slow comickart mirror probe`() = runTest {
+        val mirrorGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val mirror = object : MangaSource {
+            override val id = "comickart"
+            override val name = "ComicK Art"
+            override val contentType = "MANGA"
+            override suspend fun search(query: String, page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getPopular(page: Int, filter: MangaFilter) = emptyList<SManga>()
+            override suspend fun getMangaDetails(manga: SManga) = manga
+            override suspend fun getChapterList(manga: SManga): List<SChapter> {
+                mirrorGate.await()
+                return listOf(chapter(1f))
+            }
+            override suspend fun getPageList(chapter: SChapter) = emptyList<com.haise.jiyu.source.Page>()
+        }
+        val asuraMatch = SManga("asura", "u-asura", "Solo Leveling", null)
+        val asura = FakeSource("asura", "Asura Scans", "MANHWA", searchResults = listOf(asuraMatch), chapters = listOf(chapter(1f)))
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(mirror, asura)
+
+        val emitted = mutableListOf<String>()
+        val job = launch {
+            resolver.findCandidatesFlow(
+                "comick-id-concurrent-prio",
+                "https://api.comick.dev/comic/solo-leveling",
+                "Solo Leveling",
+                "MANHWA",
+                requestedChapterNumber = 1f,
+                priorityGroupTokens = listOf("asura"),
+            ).collect {
+                emitted += it.source.id
+                if (it.source.id == "asura") throw kotlinx.coroutines.CancellationException("early-exit")
+            }
+        }
+        job.join()
+
+        assertEquals(listOf("asura"), emitted)
+        assertTrue("mirror probe should still be incomplete when Asura early-exited", !mirrorGate.isCompleted)
     }
 
     private fun chapter(number: Float) = SChapter(

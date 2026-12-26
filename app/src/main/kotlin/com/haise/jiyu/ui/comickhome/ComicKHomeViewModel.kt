@@ -118,7 +118,7 @@ class ComicKHomeViewModel @Inject constructor(
     }
 
     fun retry() {
-        loadTop()
+        loadTop(forceRefresh = true)
         if (_updates.value.isEmpty()) loadUpdatesFirstPage()
     }
 
@@ -128,7 +128,7 @@ class ComicKHomeViewModel @Inject constructor(
     private var topJob: Job? = null
     private var updatesJob: Job? = null
 
-    private fun loadTop() {
+    private fun loadTop(forceRefresh: Boolean = false) {
         // Stary request zrusit - retry za letu by jinak dva joby prepsaly loading/feed
         // v nespravnem poradi (audit).
         topJob?.cancel()
@@ -136,7 +136,7 @@ class ComicKHomeViewModel @Inject constructor(
             _loading.value = true
             _error.value = null
             try {
-                _topFeed.value = comicKSource.getTop()
+                _topFeed.value = comicKSource.getTop(forceRefresh = forceRefresh)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,6 +154,7 @@ class ComicKHomeViewModel @Inject constructor(
     fun setMostRecentPopularWindow(window: String) { _mostRecentPopularWindow.value = window }
 
     fun setUpdatesOrder(order: String) {
+        if (_updatesOrder.value == order && _updates.value.isNotEmpty() && _updatesError.value == null) return
         _updatesOrder.value = order
         loadUpdatesFirstPage()
     }
@@ -183,14 +184,38 @@ class ComicKHomeViewModel @Inject constructor(
             _updatesLoading.value = true
             _updatesLoadMoreError.value = null
             try {
-                val page = comicKSource.getUpdates(_updatesOrder.value, updatesPage)
-                if (page.isEmpty()) {
-                    _updatesHasMore.value = false
-                } else {
-                    val merged = (_updates.value + page).distinctBy { it.chapter.sourceId + it.chapter.url }
-                    _updatesHasMore.value = merged.size > _updates.value.size
+                // Pokud klientsky filtr (Preferences: zeme/demografie/mature) vyprazdni
+                // celou stranku, ale server jeste vratil data (hasMoreRaw=true), posuneme
+                // se az o MAX_EMPTY_FILTER_PAGES stranek dal misto predcasneho ukonceni scrollu.
+                var emptyFilteredPages = 0
+                while (true) {
+                    val pageResult = comicKSource.getUpdatesPage(_updatesOrder.value, updatesPage)
+                    if (!pageResult.hasMoreRaw) {
+                        _updatesHasMore.value = false
+                        break
+                    }
+                    updatesPage++
+                    if (pageResult.items.isEmpty()) {
+                        emptyFilteredPages++
+                        if (emptyFilteredPages >= MAX_EMPTY_FILTER_PAGES) {
+                            // Nenecháme nekonečnou smyčku - další scroll může zkusit navazující stránky.
+                            _updatesHasMore.value = true
+                            break
+                        }
+                        continue
+                    }
+                    val merged = (_updates.value + pageResult.items).distinctBy { it.chapter.sourceId + it.chapter.url }
+                    val addedNew = merged.size > _updates.value.size
                     _updates.value = merged
-                    if (_updatesHasMore.value) updatesPage++
+                    if (addedNew) {
+                        _updatesHasMore.value = true
+                        break
+                    }
+                    emptyFilteredPages++
+                    if (emptyFilteredPages >= MAX_EMPTY_FILTER_PAGES) {
+                        _updatesHasMore.value = false
+                        break
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -202,6 +227,10 @@ class ComicKHomeViewModel @Inject constructor(
                 if (updatesJob === coroutineContext.job) _updatesLoading.value = false
             }
         }
+    }
+
+    private companion object {
+        const val MAX_EMPTY_FILTER_PAGES = 4
     }
 
     fun openManga(manga: SManga, onOpened: (String) -> Unit) {

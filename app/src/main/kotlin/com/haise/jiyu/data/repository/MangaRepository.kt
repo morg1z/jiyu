@@ -274,6 +274,31 @@ class MangaRepository @Inject constructor(
     suspend fun registerPreview(manga: SManga): String =
         upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = false)
 
+    /**
+     * Rychlá varianta [openPreview] pro ComicK resolver / přepínač zdrojů: když už
+     * [com.haise.jiyu.source.comick.ComicKChapterResolver] seznam kapitol stáhl během
+     * sweepu, zapíše metadata a tyto kapitoly přímo do DB bez opakovaného síťového
+     * `getChapterList` a bez blokujícího `verifyContentType`.
+     */
+    suspend fun seedPreview(manga: SManga, chapters: List<SChapter>): String {
+        val id = upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = false)
+        if (chapters.isNotEmpty()) {
+            val existing = mangaDao.getById(id)
+            val knownKeys = chapterDao.getChapterKeys(id)
+                .mapTo(HashSet()) { it.chapterNumber to it.language?.lowercase() }
+            persistFetchedChapters(
+                mangaId = id,
+                manga = manga,
+                chapters = chapters,
+                knownKeys = knownKeys,
+                baselineTs = existing?.addedAt ?: 0L,
+                incrementalResult = null,
+                nowMs = System.currentTimeMillis(),
+            )
+        }
+        return id
+    }
+
     /** Přepne již existující (např. dříve jen prohlíženou) mangu do knihovny.
      *  `stateChangedAt`/`writerId` předává jen sync pull s hodnotami vzdálené změny -
      *  lokální přidání nechává výchozí "teď a z tohoto zařízení". */
@@ -875,6 +900,26 @@ class MangaRepository @Inject constructor(
             incrementalResult = null
             chapters = source.getChapterList(manga)
         }
+        return persistFetchedChapters(
+            mangaId = mangaId,
+            manga = manga,
+            chapters = chapters,
+            knownKeys = knownKeys,
+            baselineTs = baselineTs,
+            incrementalResult = incrementalResult,
+            nowMs = nowMs,
+        )
+    }
+
+    private suspend fun persistFetchedChapters(
+        mangaId: String,
+        manga: SManga,
+        chapters: List<SChapter>,
+        knownKeys: HashSet<Pair<Float, String?>>,
+        baselineTs: Long,
+        incrementalResult: com.haise.jiyu.source.IncrementalChapterResult?,
+        nowMs: Long,
+    ): List<ChapterEntity> {
         val hadRows = knownKeys.isNotEmpty()
         // discoveredAt se pouziva jen pri SKUTECNEM prvnim vlozeni radku (insertNewOnly nize
         // duplicity ignoruje) - proto staci jedno "ted" pro celou davku, ne per-kapitola cas.
