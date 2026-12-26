@@ -134,6 +134,12 @@ fun SourceBrowseScreen(
     val loading           by viewModel.loading.collectAsStateWithLifecycle()
     val error             by viewModel.error.collectAsStateWithLifecycle()
     val errorAction       by viewModel.errorAction.collectAsStateWithLifecycle()
+    val openingManga      by viewModel.openingManga.collectAsStateWithLifecycle()
+    val openError         by viewModel.openError.collectAsStateWithLifecycle()
+    val hasMore           by viewModel.hasMore.collectAsStateWithLifecycle()
+    val loadMoreError     by viewModel.loadMoreError.collectAsStateWithLifecycle()
+    val loadMoreErrorAction by viewModel.loadMoreErrorAction.collectAsStateWithLifecycle()
+    val activeFilter      by viewModel.activeFilter.collectAsStateWithLifecycle()
     // Po návratu z webu zdroje (přihlášení / akce) se načtení zopakuje.
     var openedSourceWeb by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
@@ -143,12 +149,6 @@ fun SourceBrowseScreen(
             else viewModel.retry()
         }
     }
-    val openingManga      by viewModel.openingManga.collectAsStateWithLifecycle()
-    val openError         by viewModel.openError.collectAsStateWithLifecycle()
-    val hasMore           by viewModel.hasMore.collectAsStateWithLifecycle()
-    val loadMoreError     by viewModel.loadMoreError.collectAsStateWithLifecycle()
-    val loadMoreErrorAction by viewModel.loadMoreErrorAction.collectAsStateWithLifecycle()
-    val activeFilter      by viewModel.activeFilter.collectAsStateWithLifecycle()
     var knownTags by remember(source?.id) { mutableStateOf<List<FilterTag>?>(null) }
     // rememberSaveable - rotace by jinak smazala rozpsany dotaz (audit).
     var query by rememberSaveable { mutableStateOf("") }
