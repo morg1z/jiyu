@@ -645,8 +645,11 @@ class CloudflareInterceptor @Inject constructor(
                         return !(reqHost == host || reqHost.endsWith(".$host"))
                     }
                 }
+                // CF-09 / SEC-2: tichý solver nesmí ukládat third-party tracking cookies.
+                // Ověřeno na reálném SM-S948B (2026-12-26): dragontea.ink (3,1 s) i
+                // mangahub.fr (3,2 s) získají platnou cf_clearance i se zablokovanými 3P cookies.
                 CookieManager.getInstance().setAcceptCookie(true)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                com.haise.jiyu.util.WebViewHardening.blockThirdPartyCookies(this)
                 loadUrl(url)
             }
 
