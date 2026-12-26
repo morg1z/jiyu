@@ -158,11 +158,14 @@ class TrackerSyncCoordinatorTest {
             val firstRun = TrackerSyncCoordinator(aniList, mal, kitsu, mu, comick, comickAuth, settings1)
             firstRun.syncReadProgress(manga(malId = 42, comickHid = "h1"), chapter(12.5f))
         } finally {
-            scope1.cancel()
+            scope1.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin()
         }
 
-        // Nová instance DataStore + koordinátoru nad stejným souborem simuluje restart procesu.
-        val (settings2, scope2) = createRealSettings(dsFile)
+        // Kopie zapsaného DataStore souboru na novou cestu ověřuje skutečnou perzistenci
+        // na disku a současně brání souběhu s procesovým OkioStorage.activeFiles v téže JVM.
+        val reopenedFile = File(tempFolder.newFolder("restart_reopened"), "settings.preferences_pb")
+        dsFile.copyTo(reopenedFile, overwrite = true)
+        val (settings2, scope2) = createRealSettings(reopenedFile)
         try {
             every { comickAuth.hasWriteScope } returns flowOf(true)
             val afterRestart = TrackerSyncCoordinator(aniList, mal, kitsu, mu, comick, comickAuth, settings2)
@@ -182,7 +185,7 @@ class TrackerSyncCoordinatorTest {
             coVerify(exactly = 1) { mal.updateMangaStatus(42, "reading", null, 15) }
             coVerify(exactly = 1) { aniList.updateProgress("m1", "Title", 15f) }
         } finally {
-            scope2.cancel()
+            scope2.coroutineContext[kotlinx.coroutines.Job]?.cancelAndJoin()
         }
     }
 
