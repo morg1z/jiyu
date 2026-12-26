@@ -49,7 +49,11 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     private fun parseList(doc: Document): List<SManga> =
-        doc.select("div.visual").mapNotNull { el ->
+        // Sidebar ul.list-hot ma stejne div.visual karty a na kazde strance se opakuje -
+        // vyradime ho, aby nepletl strankovani ani nevyrabel duplicity mezi strankami.
+        doc.select("div.visual")
+            .filter { it.closest("ul.list-hot") == null }
+            .mapNotNull { el ->
             val link = el.selectFirst("a[href]") ?: return@mapNotNull null
             val href = link.attr("href").ifBlank { return@mapNotNull null }
             val title = el.parent()?.selectFirst("h3.title")?.text()?.trim().orEmpty()
@@ -61,7 +65,7 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
             // IllegalArgumentException, ktera se ztrati v try/catch jako prazdny seznam.
             val absoluteHref = href.let { absoluteMediaUrl(base, it) } ?: (base + href)
             SManga(sourceId = id, url = absoluteHref, title = title, coverUrl = cover, contentType = "MANHWA")
-        }
+        }.distinctBy { it.url }
 
     // "/genre/{slug}" archiv pouziva stejne "div.visual" karty jako "/popular" a
     // "/search" - overeno zive (odlisne tituly pro "action" vs "romance"). Genrovy
@@ -92,9 +96,9 @@ class ManhuaBuddySource @Inject constructor(private val client: OkHttpClient) : 
         if (genre != null) {
             return@withContext parseList(get("$base/genre/$genre?page=$page"))
         }
-        // /popular a /new-manga jsou samostatne cesty, ne query parametr - overeno zivě,
-        // vraci prokazatelne jine tituly.
-        val path = if (filter.sortBy == "latest") "new-manga" else "popular"
+        // /top-manhwa a /new-manga jsou skutecne strankovane archivy (puvodni /popular
+        // web vyhodnocoval jako fulltextovy dotaz "popular" se 3 vysledky + sidebar).
+        val path = if (filter.sortBy == "latest") "new-manga" else "top-manhwa"
         parseList(get("$base/$path?page=$page"))
     }
 

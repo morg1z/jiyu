@@ -153,7 +153,9 @@ class MeowingToonsEscalationTest {
     @Test
     fun `listing z SSR karet - tituly, slugy, wsrv covery`() = runTest {
         dispatch(mapOf("/recently-updated" to recentHtml))
-        val list = source().getPopular(1, MangaFilter())
+        val s = source()
+        assertEquals(false, s.supportsSortOrder)
+        val list = s.getPopular(1, MangaFilter())
         assertEquals(2, list.size)
         val first = list[0]
         assertEquals("Soul Blade Chronicles", first.title)

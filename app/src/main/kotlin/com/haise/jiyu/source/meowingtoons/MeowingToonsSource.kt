@@ -48,8 +48,11 @@ class MeowingToonsSource(
     private val baseUrl: String,
     private val client: OkHttpClient,
     private val domScraper: com.haise.jiyu.source.domscraper.DomScraper? = null,
+    /** Pouze LEGACY generace (nyanukafe) rozlisuje /library/ vs /latest/; NEW ma jen /recently-updated. */
+    private val supportsSort: Boolean = false,
 ) : MangaSource {
     override val homepageUrl get() = baseUrl
+    override val supportsSortOrder: Boolean get() = supportsSort
     private val root get() = baseUrl.trimEnd('/')
 
     private fun get(url: String): String {

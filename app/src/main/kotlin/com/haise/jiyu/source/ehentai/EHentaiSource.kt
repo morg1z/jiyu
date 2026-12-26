@@ -1,6 +1,8 @@
 package com.haise.jiyu.source.ehentai
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -46,16 +48,24 @@ class EHentaiSource @Inject constructor(
 
     private val base = "https://e-hentai.org"
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .header("Referer", "$base/")
             .build()
-        return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(req).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun parseListing(html: String): List<SManga> {
+    private val cursorLock = Any()
+    private val nextPageCursors = boundedLruMap<String, String>(64)
+
+    private fun parseListingWithCursor(html: String, cursorKey: String, page: Int): List<SManga> {
         val doc = Jsoup.parse(html, base)
+        val nextHref = doc.selectFirst("a#unext[href]")?.absUrl("href")?.takeIf { it.isNotBlank() }
+        synchronized(cursorLock) {
+            val nextKey = "$cursorKey|${page + 1}"
+            if (nextHref != null) nextPageCursors[nextKey] = nextHref else nextPageCursors.remove(nextKey)
+        }
         return doc.select("table.itg tr").mapNotNull { row ->
             val link = row.selectFirst("td.glname a[href]") ?: return@mapNotNull null
             val href = link.attr("href").takeIf { it.isNotBlank() } ?: return@mapNotNull null
@@ -108,28 +118,39 @@ class EHentaiSource @Inject constructor(
         return "f_cats=$excludeMask"
     }
 
+    override fun tagSearchQuery(tag: String): String =
+        "\"${tag.trim().replace("\"", "")}$\""
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // Bez parametru web řadí čistě chronologicky (nejnovější nahrání) - "Populární"
-        // tab potřebuje samostatnou "/popular" stránku (ověřeno živě, jiný obsah).
-        // Web "?page=N" na front listing ignoruje (vraci identickou stranku 1 -
-        // audit DUP; realna paginace jede pres "next=" gid cursor, zatim nepodporujeme).
-        if (page > 1) return@withContext emptyList()
         val cats = catsFilterValue(filter)
-        val url = if (filter.sortBy == "popular") {
-            "$base/popular" + if (cats != null) "?$cats" else ""
+        // /popular ukazuje jen ~50 denních top galerií (např. Non-H tam často má 0 položek)
+        // a nemá stránkování; při filtru kategorií nebo v Latest používáme hlavní katalog s
+        // kurzorovou paginací `a#unext` (`?next=<gid>`).
+        val usePopularOnly = filter.sortBy == "popular" && cats == null
+        val cursorKey = "pop|${filter.sortBy}|${cats.orEmpty()}"
+        val url = if (page <= 1) {
+            if (usePopularOnly) "$base/popular"
+            else "$base/" + if (cats != null) "?$cats" else ""
         } else {
-            "$base/?page=${page - 1}" + if (cats != null) "&$cats" else ""
+            if (usePopularOnly) return@withContext emptyList()
+            synchronized(cursorLock) { nextPageCursors["$cursorKey|$page"] }
+                ?: return@withContext emptyList()
         }
-        parseListing(get(url))
+        parseListingWithCursor(get(url), cursorKey, page)
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
         val q = URLEncoder.encode(query.trim(), "UTF-8")
         val cats = catsFilterValue(filter)
-        val url = "$base/?f_search=$q&page=${page - 1}" + if (cats != null) "&$cats" else ""
-        parseListing(get(url))
+        val cursorKey = "search|$q|${cats.orEmpty()}"
+        val url = if (page <= 1) {
+            "$base/?f_search=$q" + if (cats != null) "&$cats" else ""
+        } else {
+            synchronized(cursorLock) { nextPageCursors["$cursorKey|$page"] }
+                ?: return@withContext emptyList()
+        }
+        parseListingWithCursor(get(url), cursorKey, page)
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

@@ -57,7 +57,7 @@ object CommunitySources {
         )
 
         return listOf(
-        m("ext:allporn_comic", "AllPornComic", "https://allporncomic.com", "en", adult = true, list = "porncomic", tag = "porncomic-cat", date = "MMMM dd, yyyy"),
+        m("ext:allporn_comic", "AllPornComic", "https://allporncomic.com", "en", adult = true, list = "porncomic", tag = "porncomic-category", date = "MMMM dd, yyyy"),
         m("ext:apoll_comics", "ApollComics", "https://apollcomics.es", "es", adult = true, tag = "manga-genre", tags = false),
         // ArabToons - přešel z Madara (/manga/page/1/ -> 404) na Nuxt + Laravel JSON REST API
         // (/api/browse, /api/latest_releases, /api/manga/{slug}, /api/manga/{slug}/{ch}).

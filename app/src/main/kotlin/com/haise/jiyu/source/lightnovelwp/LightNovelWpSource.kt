@@ -43,6 +43,8 @@ class LightNovelWpSource(
     private val isAdultOverride: Boolean = false,
     private val dateLocale: Locale = Locale.ENGLISH,
     private val inGlobalSearch: Boolean = false,
+    /** Web stránkuje cestou `/{archivePath}/page/{N}/?...` místo `?page=N` (např. namevt.com). */
+    private val pathPagination: Boolean = false,
     override val isBroken: Boolean = false,
     override val brokenReason: String? = null,
 ) : MangaSource {
@@ -79,7 +81,8 @@ class LightNovelWpSource(
         }.distinctBy { it.url }
 
     private fun archiveUrl(page: Int, filter: MangaFilter): String {
-        val sb = StringBuilder("$root/$archivePath/?")
+        val baseArchive = if (pathPagination && page > 1) "$root/$archivePath/page/$page/?" else "$root/$archivePath/?"
+        val sb = StringBuilder(baseArchive)
         filter.genres.forEach { sb.append("genre[]=").append(URLEncoder.encode(it, "UTF-8")).append('&') }
         val order = when (filter.sortBy) {
             "latest" -> "update"
@@ -87,7 +90,7 @@ class LightNovelWpSource(
             else -> "popular"
         }
         sb.append("order=").append(order)
-        if (page > 1) sb.append("&page=").append(page)
+        if (!pathPagination && page > 1) sb.append("&page=").append(page)
         return sb.toString()
     }
 

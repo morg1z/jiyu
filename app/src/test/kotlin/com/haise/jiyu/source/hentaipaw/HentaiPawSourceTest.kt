@@ -45,7 +45,7 @@ class HentaiPawSourceTest {
         </script></body></html>
     """.trimIndent()
 
-    // Vyrez z zive odpovedi https://hentaipaw.com/tags?page=1 - nazev tagu je
+    // Vyrez z zive odpovedi https://hentaipaw.com/tags/popular?page=1 - nazev tagu je
     // v "title" atributu; specialni "/tags/popular" odkaz se preskakuje.
     private val tagsHtml = """
         <html><body>
@@ -62,7 +62,7 @@ class HentaiPawSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path == "/tags" || path.startsWith("/tags?") -> MockResponse().setBody(
+                    path.startsWith("/tags/popular") -> MockResponse().setBody(
                         if (path.endsWith("page=1")) tagsHtml else ""
                     )
                     path.startsWith("/tags/") -> MockResponse().setBody(homeHtml)

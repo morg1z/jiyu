@@ -758,7 +758,7 @@ class SourceManager @Inject constructor(
         // Nyanu Kafe (nyanukafe.com) - LEGACY generace meowing sablony (/library/,
         // /series/{hash}/, img[uid] stranky v SSR u free kapitol; paid chapters zamcene).
         // Maly katalog (6 serii). Detekce generace je automaticke v MeowingToonsSource.
-        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper),
+        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper, supportsSort = true),
         // Asmodeus Scans / Asmotoon (asmotoon.com) - NEW generace meowing sablony
         // (/recently-updated ru-card listing, /{slug} detail, chapters fragment endpoint).
         // Vetsi katalog (225 titulu).

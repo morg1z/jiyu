@@ -224,6 +224,7 @@ class ZeistMangaSourceTest {
     @Test
     fun `only the latest sort is offered and the source stays out of global search`() {
         val s = source()
+        assertEquals(false, s.supportsSortOrder)
         assertEquals(setOf("latest"), s.availableSorts)
         assertEquals(false, s.includeInGlobalSearch)
     }

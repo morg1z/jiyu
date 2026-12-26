@@ -17,6 +17,7 @@ class Raw1001SourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: Raw1001Source
+    private val recordedPaths = mutableListOf<String>()
 
     private val listHtml = """
         <html><body>
@@ -48,10 +49,12 @@ class Raw1001SourceTest {
 
     @Before
     fun setUp() {
+        recordedPaths.clear()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
+                recordedPaths += path
                 return when {
                     path == "/" -> MockResponse().setBody(homeHtml)
                     path.startsWith("/genres/") -> MockResponse().setBody(listHtml)
@@ -113,10 +116,15 @@ class Raw1001SourceTest {
     }
 
     @Test
-    fun `getPopular with a selected genre reads the genre archive`() = runTest {
+    fun `getPopular with a selected genre reads the genre archive and paginates by path`() = runTest {
         val result = source.getPopular(1, MangaFilter(genres = listOf("academy")))
         assertEquals(1, result.size)
         assertEquals("Test Series", result[0].title)
+        assertEquals("/genres/academy", recordedPaths.last())
+
+        val page2 = source.getPopular(2, MangaFilter(genres = listOf("academy")))
+        assertEquals(1, page2.size)
+        assertEquals("/genres/academy/2/", recordedPaths.last())
     }
 
     @Test

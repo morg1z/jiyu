@@ -104,6 +104,21 @@ class Manga18ClubSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val listingPage2Html = """
+        <html><body>
+        <div class="col-md-3 col-sm-3 col-xs-6">
+           <div class="story_item">
+              <div class="story_images">
+                 <a href="/manhwa/page-two-title" title=""><img src="placeholder.gif" data-src="https://cdn.manga18.club/manga/page-two-title/cover.webp" class="img-responsive lazy"></a>
+              </div>
+              <div class="mg_info">
+                 <div class="mg_name"><a href="/manhwa/page-two-title">Page Two Title</a></div>
+              </div>
+           </div>
+        </div>
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -111,7 +126,8 @@ class Manga18ClubSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path == "/latest-release/1" -> MockResponse().setBody(listingHtml)
+                    path == "/list-manga/1" -> MockResponse().setBody(listingHtml)
+                    path == "/list-manga/2" -> MockResponse().setBody(listingPage2Html)
                     path.startsWith("/search?search=") -> MockResponse().setBody(searchJson)
                     path == "/manhwa/secret-class" -> MockResponse().setBody(detailHtml)
                     path == "/manhwa/secret-class/chapter-312" -> MockResponse().setBody(chapterHtml)
@@ -129,12 +145,16 @@ class Manga18ClubSourceTest {
     }
 
     @Test
-    fun `getPopular reads title and cover from story_item cards`() = runTest {
+    fun `getPopular reads title and cover from story_item cards and paginates list-manga`() = runTest {
         val result = source.getPopular(1)
         assertEquals(2, result.size)
         assertEquals("beautiful days raw", result[0].title)
         assertEquals("https://manga18.club/manhwa/beautiful-days-raw", result[0].url)
         assertEquals("https://cdn.manga18.club/manga/beautiful-days-raw/cover/cover_thumb_2.webp", result[0].coverUrl)
+
+        val page2 = source.getPopular(2)
+        assertEquals(1, page2.size)
+        assertEquals("Page Two Title", page2[0].title)
     }
 
     @Test

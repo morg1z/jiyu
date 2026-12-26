@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.hentaifox
 
+import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -68,6 +69,20 @@ class HentaiFoxSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val categoriesHtml = """
+        <html><body>
+        <div class="tag_item"><a class="tag_btn" href="/category/doujinshi/"><h3 class="list_tag">Doujinshi</h3></a></div>
+        <div class="tag_item"><a class="tag_btn" href="/category/manga/"><h3 class="list_tag">Manga</h3></a></div>
+        </body></html>
+    """.trimIndent()
+
+    private val popularTagsHtml = """
+        <html><body>
+        <a class="tag_btn" href="/tag/big-breasts/"><h3 class="list_tag">Big Breasts</h3></a>
+        <a class="tag_btn" href="/tag/sole-female/"><h3 class="list_tag">Sole Female</h3></a>
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -76,6 +91,9 @@ class HentaiFoxSourceTest {
                 val path = request.path.orEmpty()
                 return when {
                     path == "/" -> MockResponse().setBody(homeHtml)
+                    path == "/categories/" -> MockResponse().setBody(categoriesHtml)
+                    path == "/tags/popular/" -> MockResponse().setBody(popularTagsHtml)
+                    path == "/tag/big-breasts/" || path == "/tag/big-breasts/pag/2/" -> MockResponse().setBody(homeHtml)
                     path == "/gallery/169933/" -> MockResponse().setBody(detailHtml)
                     path == "/g/169933/1/" -> MockResponse().setBody(readerHtml(1, "jpg"))
                     path == "/g/169933/2/" -> MockResponse().setBody(readerHtml(2, "webp"))
@@ -141,6 +159,16 @@ class HentaiFoxSourceTest {
         // extenze se lisi stranku od stranky (jpg vs webp) - nejde ji uhodnout z thumbnailu
         assertEquals("https://i3.hentaifox.com/004/4108430/1.jpg", source.getImageUrl(pages[0]))
         assertEquals("https://i3.hentaifox.com/004/4108430/2.webp", source.getImageUrl(pages[1]))
+    }
+
+    @Test
+    fun `getAvailableTags loads categories and popular tags and paginates tag archive`() = runTest {
+        val tags = source.getAvailableTags()
+        assertTrue(tags.any { it.id == "doujinshi" && it.kind == "genre" })
+        assertTrue(tags.any { it.id == "big-breasts" && it.kind == "tag" })
+
+        assertEquals(2, source.getPopular(1, MangaFilter(tags = listOf("big-breasts"))).size)
+        assertEquals(2, source.getPopular(2, MangaFilter(tags = listOf("big-breasts"))).size)
     }
 
     @Test

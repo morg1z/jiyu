@@ -1,5 +1,6 @@
 package com.haise.jiyu.source
 
+import com.haise.jiyu.util.isHttpNotFound
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -136,9 +137,14 @@ class LiveSourceTagsAndPaginationAuditTest {
                 val pop1Set = pop1Urls.toSet()
 
                 delay(120)
-                val pop2 = runCatching { src.getPopular(2) }
-                    .onFailure { issues += "pop2 err: ${it.javaClass.simpleName}: ${it.message?.take(60)}" }
-                    .getOrNull()
+                val pop2Result = runCatching { src.getPopular(2) }
+                val pop2 = pop2Result.getOrElse { err ->
+                    if (err.isHttpNotFound()) emptyList()
+                    else {
+                        issues += "pop2 err: ${err.javaClass.simpleName}: ${err.message?.take(60)}"
+                        null
+                    }
+                }
                 if (pop2 != null) {
                     val newOnP2 = pop2.count { it.url !in pop1Set }
                     obj.put("pop2", "$newOnP2/${pop2.size}")
@@ -233,9 +239,14 @@ class LiveSourceTagsAndPaginationAuditTest {
         if (p1.size >= 8) {
             delay(120)
             val p1Set = p1.map { it.url }.toSet()
-            val p2 = runCatching { src.getPopular(2, filter) }
-                .onFailure { issues += "$slot '${tag.label}' p2 err: ${it.javaClass.simpleName}" }
-                .getOrNull()
+            val p2Result = runCatching { src.getPopular(2, filter) }
+            val p2 = p2Result.getOrElse { err ->
+                if (err.isHttpNotFound()) emptyList()
+                else {
+                    issues += "$slot '${tag.label}' p2 err: ${err.javaClass.simpleName}"
+                    null
+                }
+            }
             if (p2 != null) {
                 val newP2 = p2.count { it.url !in p1Set }
                 p2Label = "$newP2/${p2.size}"

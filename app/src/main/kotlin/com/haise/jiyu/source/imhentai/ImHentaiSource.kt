@@ -12,6 +12,8 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
+import com.haise.jiyu.source.TagListCache
+import com.haise.jiyu.util.executeCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -41,40 +43,64 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
 
     private val base = "https://imhentai.xxx"
 
-    // Plny seznam tagu na /tags/ ma pres 16 000 polozek (SKIPPED-TOO-LARGE by
-    // se hodilo na tag urovni) - misto toho pouzivame vlastni hrubsi taxonomii
-    // webu "Categories" (viz /advsearch/ formular: hidden inputy m/d/w/i/a/g),
-    // ktera ma jen 6 polozek a existuje pro ni i dedikovana archivni cesta
-    // "/category/{slug}/" (overeno zive - jina sada galerii nez /popular/).
+    // 6 pevných kategorií (kind="genre", opravené slugy image-set/artist-cg/game-cg
+    // místo dřívějších 404 bez pomlčky) + top populární tagy z /tags/popular/ (kind="tag").
     override val supportsTagFilter: Boolean get() = true
 
     private val categoryParams = linkedMapOf(
         "doujinshi" to "d",
         "manga" to "m",
         "western" to "w",
-        "imageset" to "i",
-        "artistcg" to "a",
-        "gamecg" to "g",
+        "image-set" to "i",
+        "artist-cg" to "a",
+        "game-cg" to "g",
     )
 
-    override suspend fun getAvailableTags(): List<FilterTag> = listOf(
-        FilterTag("doujinshi", "Doujinshi"),
-        FilterTag("manga", "Manga"),
-        FilterTag("western", "Western"),
-        FilterTag("imageset", "Image Set"),
-        FilterTag("artistcg", "Artist CG"),
-        FilterTag("gamecg", "Game CG"),
+    private val categories = listOf(
+        FilterTag("doujinshi", "Doujinshi", kind = "genre"),
+        FilterTag("manga", "Manga", kind = "genre"),
+        FilterTag("western", "Western", kind = "genre"),
+        FilterTag("image-set", "Image Set", kind = "genre"),
+        FilterTag("artist-cg", "Artist CG", kind = "genre"),
+        FilterTag("game-cg", "Game CG", kind = "genre"),
     )
 
-    private fun get(url: String): String {
+    private val tagListCache = TagListCache()
+
+    override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
+        tagListCache.get()?.let { return@withContext it }
+        val popularTags = mutableListOf<FilterTag>()
+        for (p in 1..TAG_POPULAR_PAGES) {
+            val url = if (p <= 1) "$base/tags/popular/" else "$base/tags/popular/?page=$p"
+            val doc = try {
+                fetchDoc(url)
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                break
+            }
+            val found = doc.select("a[href^=/tag/]").mapNotNull { a ->
+                val slug = a.attr("href").removePrefix("/tag/").trim('/').ifBlank { return@mapNotNull null }
+                val label = a.selectFirst("h3, span.tag_name")?.text()?.trim()?.ifBlank { null }
+                    ?: a.ownText().trim().ifBlank { slug.replace('-', ' ') }
+                FilterTag(id = slug, label = label, kind = "tag")
+            }
+            if (found.isEmpty()) break
+            popularTags += found
+        }
+        val combined = (categories + popularTags.distinctBy { it.id })
+        if (popularTags.isNotEmpty()) tagListCache.put(combined)
+        combined
+    }
+
+    private suspend fun get(url: String): String {
         val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .header("Referer", "$base/")
             .build()
-        return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(req).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun fetchDoc(url: String): Document = Jsoup.parse(get(url), url)
+    private suspend fun fetchDoc(url: String): Document = Jsoup.parse(get(url), url)
 
     private fun parseThumb(thumb: Element): SManga? {
         val a = thumb.selectFirst("div.thumbnail a[href^=/gallery/]") ?: return null
@@ -95,16 +121,24 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
         doc.select("div.thumb").mapNotNull(::parseThumb).distinctBy { it.url }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        val url = if (filter.genres.isNotEmpty()) {
-            val slug = filter.genres.first()
-            if (page <= 1) "$base/category/$slug/" else "$base/category/$slug/?page=$page"
-        } else if (filter.sortBy == "latest") {
-            // Overeno zive: homepage je razena podle nejnovejsich pridanych galerii
-            // (sestupne ID), zatimco "/popular/" ma vlastni zebricek popularity - jine
-            // ID poradi uz od druhe polozky. Obe podporuji strankovani pres "?page=N".
-            if (page <= 1) "$base/" else "$base/?page=$page"
-        } else {
-            if (page <= 1) "$base/popular/" else "$base/popular/?page=$page"
+        val url = when {
+            filter.tags.isNotEmpty() -> {
+                val slug = filter.tags.first()
+                if (page <= 1) "$base/tag/$slug/" else "$base/tag/$slug/?page=$page"
+            }
+            filter.genres.isNotEmpty() -> {
+                val slug = filter.genres.first()
+                if (page <= 1) "$base/category/$slug/" else "$base/category/$slug/?page=$page"
+            }
+            filter.sortBy == "latest" -> {
+                // Overeno zive: homepage je razena podle nejnovejsich pridanych galerii
+                // (sestupne ID), zatimco "/popular/" ma vlastni zebricek popularity - jine
+                // ID poradi uz od druhe polozky. Obe podporuji strankovani pres "?page=N".
+                if (page <= 1) "$base/" else "$base/?page=$page"
+            }
+            else -> {
+                if (page <= 1) "$base/popular/" else "$base/popular/?page=$page"
+            }
         }
         parseList(fetchDoc(url))
     }
@@ -118,6 +152,7 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        if (filter.tags.isNotEmpty()) return@withContext getPopular(page, filter)
         if (query.isBlank()) return@withContext getPopular(page, filter)
         val q = URLEncoder.encode(query.trim(), "UTF-8")
         val catParam = filter.genres.firstOrNull()?.let(::categoryQuery) ?: ""
@@ -178,5 +213,9 @@ class ImHentaiSource @Inject constructor(private val client: OkHttpClient) : Man
         val doc = fetchDoc(page.url)
         doc.selectFirst("img#gimg")?.let { img -> img.lazySrc().orEmpty() }
             ?.trim()?.let { absoluteMediaUrl(base, it) } ?: page.url
+    }
+
+    private companion object {
+        const val TAG_POPULAR_PAGES = 3
     }
 }

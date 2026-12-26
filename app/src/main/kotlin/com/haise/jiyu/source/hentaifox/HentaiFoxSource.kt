@@ -4,6 +4,7 @@ import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
@@ -44,15 +45,15 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
 
     private val base = "https://hentaifox.com"
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .header("Referer", "$base/")
             .build()
-        return client.newCall(req).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(req).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun fetchDoc(url: String): Document = Jsoup.parse(get(url), url)
+    private suspend fun fetchDoc(url: String): Document = Jsoup.parse(get(url), url)
 
     private fun parseThumb(thumb: Element): SManga? {
         val a = thumb.selectFirst("div.inner_thumb a[href^=/gallery/]") ?: return null
@@ -80,35 +81,55 @@ class HentaiFoxSource @Inject constructor(private val client: OkHttpClient) : Ma
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         try {
-            val doc = fetchDoc("$base/categories/")
-            val tags = doc.select("div.tag_item a.tag_btn").mapNotNull { a ->
+            val catDoc = fetchDoc("$base/categories/")
+            val categories = catDoc.select("div.tag_item a.tag_btn, a.tag_btn[href^=/category/]").mapNotNull { a ->
                 val href = a.attr("href").ifBlank { return@mapNotNull null }
                 val slug = href.trim('/').substringAfterLast('/')
                 val label = a.selectFirst("h3.list_tag")?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
-                FilterTag(id = slug, label = label)
+                FilterTag(id = slug, label = label, kind = "genre")
+            }.distinctBy { it.id }
+
+            // Vedle 7 kategorií dotáhneme i populární tagy z /tags/popular/ (ověřeno živě:
+            // "big breasts", "sole female", "sole male"... -> /tag/{slug}/pag/{page}/).
+            val popularTags = try {
+                fetchDoc("$base/tags/popular/").select("a.tag_btn[href^=/tag/]").mapNotNull { a ->
+                    val slug = a.attr("href").removePrefix("/tag/").trim('/').ifBlank { return@mapNotNull null }
+                    val label = a.selectFirst("h3.list_tag")?.text()?.trim()?.ifBlank { null }
+                        ?: a.ownText().trim().ifBlank { return@mapNotNull null }
+                    FilterTag(id = slug, label = label, kind = "tag")
+                }.distinctBy { it.id }
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                emptyList()
             }
-            tagListCache.put(tags)
-            tags
+
+            val combined = categories + popularTags
+            if (popularTags.isNotEmpty()) tagListCache.put(combined)
+            combined
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
-    // Stranka 1 kategorie je na /category/{slug}/, dalsi stranky ale (na rozdil
-    // od home "/page/N/") pouzivaji jine slovo v ceste - "/category/{slug}/pag/N/"
-    // (overeno zive: obsah page 1 vs pag/2/ vs pag/3/ je pokazde jiny).
-    private fun categoryUrl(slug: String, page: Int): String =
-        if (page <= 1) "$base/category/$slug/" else "$base/category/$slug/pag/$page/"
+    // Stranka 1 kategorie/tagu je na /{type}/{slug}/, dalsi stranky pouzivaji "/pag/N/".
+    private fun taxonomyUrl(type: String, slug: String, page: Int): String =
+        if (page <= 1) "$base/$type/$slug/" else "$base/$type/$slug/pag/$page/"
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        if (filter.tags.isNotEmpty()) {
+            return@withContext parseList(fetchDoc(taxonomyUrl("tag", filter.tags.first(), page)))
+        }
         if (filter.genres.isNotEmpty()) {
-            return@withContext parseList(fetchDoc(categoryUrl(filter.genres.first(), page)))
+            return@withContext parseList(fetchDoc(taxonomyUrl("category", filter.genres.first(), page)))
         }
         val url = if (page <= 1) "$base/" else "$base/page/$page/"
         parseList(fetchDoc(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        if (filter.tags.isNotEmpty()) {
+            return@withContext parseList(fetchDoc(taxonomyUrl("tag", filter.tags.first(), page)))
+        }
         if (filter.genres.isNotEmpty()) {
-            return@withContext parseList(fetchDoc(categoryUrl(filter.genres.first(), page)))
+            return@withContext parseList(fetchDoc(taxonomyUrl("category", filter.genres.first(), page)))
         }
         if (query.isBlank()) return@withContext getPopular(page, filter)
         val q = URLEncoder.encode(query.trim(), "UTF-8")

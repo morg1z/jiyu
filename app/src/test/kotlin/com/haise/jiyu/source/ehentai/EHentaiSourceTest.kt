@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.ehentai
 
+import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -29,6 +30,17 @@ class EHentaiSourceTest {
         <td class="gl3c glname"><a href="https://e-hentai.org/g/4108576/1e6649c50f/"><div class="glink">Test Gallery Title</div>
         <div><div class="gt" title="parody:bocchi the rock">bocchi the rock</div></div></a></td>
         <td class="gl4c glhide"><div><a href="https://e-hentai.org/uploader/tester">tester</a></div><div>154 pages</div></td></tr>
+        </table>
+        <a id="unext" href="https://e-hentai.org/?f_cats=767&amp;next=4108576">Next &gt;</a>
+        </body></html>
+    """.trimIndent()
+
+    private val listingPage2Html = """
+        <html><body>
+        <table class="itg gltc"><tr><th></th><th>Published</th><th>Title</th><th class="glhide">Uploader</th></tr>
+        <tr><td class="gl1c glcat"><div class="cn ct6">Non-H</div></td>
+        <td class="gl2c"><div class="glthumb"><div><img alt="cover" data-src="https://ehgt.org/w/page2.webp" /></div></div></td>
+        <td class="gl3c glname"><a href="https://e-hentai.org/g/4108000/aaaaaaaaaa/"><div class="glink">Page 2 Gallery</div></a></td></tr>
         </table>
         </body></html>
     """.trimIndent()
@@ -73,8 +85,10 @@ class EHentaiSourceTest {
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
-                val path = request.path.orEmpty().substringBefore("?")
+                val rawPath = request.path.orEmpty()
+                val path = rawPath.substringBefore("?")
                 return when {
+                    rawPath == "/?f_cats=767&next=4108576" -> MockResponse().setBody(listingPage2Html)
                     path == "/" -> MockResponse().setBody(listingHtml)
                     path == "/popular" -> MockResponse().setBody(listingHtml)
                     path == "/g/4108576/1e6649c50f/" -> MockResponse().setBody(detailHtml)
@@ -129,6 +143,19 @@ class EHentaiSourceTest {
         assertEquals(2, pages.size)
         val resolved = source.getImageUrl(pages[0])
         assertEquals("https://example-cdn.test/page1.webp", resolved)
+    }
+
+    @Test
+    fun `category filter queries root index and follows unext cursor for page 2`() = runTest {
+        val filter = MangaFilter(genres = listOf("256"))
+        val page1 = source.getPopular(1, filter)
+        assertEquals(1, page1.size)
+        assertEquals("Test Gallery Title", page1[0].title)
+
+        val page2 = source.getPopular(2, filter)
+        assertEquals(1, page2.size)
+        assertEquals("Page 2 Gallery", page2[0].title)
+        assertEquals("\"big breasts$\"", source.tagSearchQuery("big breasts"))
     }
 
     @Test

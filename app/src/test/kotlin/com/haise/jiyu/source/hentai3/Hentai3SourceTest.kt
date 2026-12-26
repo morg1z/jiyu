@@ -17,6 +17,7 @@ class Hentai3SourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: Hentai3Source
+    private val recordedPaths = mutableListOf<String>()
 
     // Zkraceny, ale strukturalne realny vyrez z zive odpovedi https://3hentai.net/language/english?page=1
     private val listHtml = """
@@ -70,8 +71,8 @@ class Hentai3SourceTest {
         </body></html>
     """.trimIndent()
 
-    // Vyrez z zive odpovedi https://3hentai.net/tags?page=1 - index tagu, odkazy
-    // jsou absolutni "/tags/{slug}".
+    // Vyrez z zive odpovedi https://3hentai.net/tags-popular - index popularnich tagu,
+    // odkazy jsou absolutni "/tags/{slug}".
     private val tagsHtml = """
         <html><body>
         <a href="https://3hentai.net/tags/ahegao-female">ahegao (female)</a>
@@ -81,14 +82,15 @@ class Hentai3SourceTest {
 
     @Before
     fun setUp() {
+        recordedPaths.clear()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
+                recordedPaths += path
                 return when {
-                    path == "/tags" || path.startsWith("/tags?") -> MockResponse().setBody(
-                        if (path.endsWith("page=1")) tagsHtml else ""
-                    )
+                    path == "/tags-popular" -> MockResponse().setBody(tagsHtml)
+                    path.startsWith("/tags-popular/") -> MockResponse().setBody("")
                     path.startsWith("/tags/") -> MockResponse().setBody(listHtml)
                     path.startsWith("/language/english") -> MockResponse().setBody(listHtml)
                     path.startsWith("/search") -> MockResponse().setBody(listHtml)
@@ -154,6 +156,18 @@ class Hentai3SourceTest {
         val result = source.getPopular(1, MangaFilter(genres = listOf("ahegao-female")))
         assertEquals(1, result.size)
         assertEquals("[Cammy] Couldn't Mother in law be \"USED\" 3?", result[0].title)
+    }
+
+    @Test
+    fun `pagination uses path segments for popular, latest and tag archives`() = runTest {
+        source.getPopular(2, MangaFilter(sortBy = "popular"))
+        assertEquals("/language/english/2?sort=popular", recordedPaths.last())
+
+        source.getPopular(2, MangaFilter(sortBy = "latest"))
+        assertEquals("/language/english/2", recordedPaths.last())
+
+        source.getPopular(2, MangaFilter(genres = listOf("ahegao-female")))
+        assertEquals("/tags/ahegao-female/2", recordedPaths.last())
     }
 
     @Test

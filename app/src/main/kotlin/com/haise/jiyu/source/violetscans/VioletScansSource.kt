@@ -91,8 +91,10 @@ class VioletScansSource @Inject constructor(private val client: OkHttpClient) : 
     private val siteStatuses = setOf("ongoing", "completed", "hiatus")
     private val siteTypes = setOf("manga", "manhwa", "manhua", "comic", "novel")
 
+    // Žánrový archiv `/genres/{slug}/` na rozdíl od `/comics/?page=N` stránkuje cestou
+    // `/genres/{slug}/page/{N}/` (ověřeno živě 2026-12-26: `?page=2` opakuje stranu 1).
     private fun genreUrl(slug: String, page: Int): String =
-        if (page <= 1) "$base/genres/$slug/" else "$base/genres/$slug/?page=$page"
+        if (page <= 1) "$base/genres/$slug/" else "$base/genres/$slug/page/$page/"
 
     private fun comicsUrl(page: Int, filter: MangaFilter): String = buildString {
         append("$base/comics/?order=").append(if (filter.sortBy == "latest") "update" else "popular")

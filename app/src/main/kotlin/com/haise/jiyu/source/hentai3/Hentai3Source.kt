@@ -2,6 +2,7 @@ package com.haise.jiyu.source.hentai3
 
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -45,15 +46,15 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
 
     private val base = "https://3hentai.net"
 
-    private fun fetchHtml(url: String): String {
+    private suspend fun fetchHtml(url: String): String {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .build()
-        return client.newCall(request).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(request).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
+    private suspend fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
 
     private fun parseGalleryList(doc: Document): List<SManga> =
         doc.select("a.cover[href]").mapNotNull { a ->
@@ -64,26 +65,25 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
             SManga(sourceId = id, url = url, title = title, coverUrl = cover, contentType = "MANGA")
         }
 
-    // Tagovy index "/tags" (strankovany, odkazy jako absolutni "/tags/{slug}") a
-    // archivy "/tags/{slug}?page=N" - overeno zive. Slug nese i suffix typu tagu
-    // ("-female"/"-male" apod.) - pouziva se cely, jak ho web generuje. Vice tagu
-    // najednou web nepodporuje - pri vice vybranych se pouzije prvni.
+    // Populární tagy na "/tags-popular" a "/tags-popular/2" (~420 nejpoužívanějších tagů:
+    // "big breasts (female)", "sole female", "sole male"...). Dříve se tahalo 60 stránek
+    // abecedního "/tags?page=N", které začínalo 4-dílovým "35 machi".
     private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         val tags = try {
             val out = mutableListOf<FilterTag>()
-            var p = 1
-            while (p <= 60) {
-                val links = fetchDocument("$base/tags?page=$p").select("a[href*=/tags/]")
+            for (p in 1..TAG_POPULAR_PAGES) {
+                val url = if (p <= 1) "$base/tags-popular" else "$base/tags-popular/$p"
+                val links = fetchDocument(url).select("a[href*=/tags/]")
                 if (links.isEmpty()) break
                 links.forEach { a ->
-                    val slug = a.attr("href").substringAfter("/tags/").trim('/').ifBlank { return@forEach }
+                    val slug = a.attr("href").substringAfter("/tags/").substringBefore('/').substringBefore('?').trim()
+                        .ifBlank { return@forEach }
                     val label = a.text().trim().ifBlank { return@forEach }
                     out += FilterTag(id = slug, label = label)
                 }
-                p++
             }
             out.distinctBy { it.id }
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
@@ -92,25 +92,22 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // Web "?page=N" ignoruje - stranka 2 vraci bajtove identicky obsah jako
-        // stranka 1 (audit DUP, overeno zive na /language/english i /search).
-        if (page > 1) return@withContext emptyList()
+        // 3hentai stránkuje cestou "/{page}" (ne "?page=N", které web ignoroval):
+        // ověřeno živě na /language/english/2, /language/english/2?sort=popular i /tags/{slug}/2.
+        val pageSuffix = if (page > 1) "/$page" else ""
         if (filter.genres.isNotEmpty()) {
-            return@withContext parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}?page=$page"))
+            return@withContext parseGalleryList(fetchDocument("$base/tags/${filter.genres.first()}$pageSuffix"))
         }
-        // Bez parametru je vychozi razeni podle data (nejnovejsi) - "Popularni:" je
-        // tu jen bocni widget s vlastnim sort=popular (navic 24h/7d varianty, ktere
-        // appka nepouziva). Overeno zive: oba dotazy vraci skutecne odlisne seznamy.
-        val sort = if (filter.sortBy == "popular") "?sort=popular&page=$page" else "?page=$page"
-        parseGalleryList(fetchDocument("$base/language/english$sort"))
+        val sort = if (filter.sortBy == "popular") "?sort=popular" else ""
+        parseGalleryList(fetchDocument("$base/language/english$pageSuffix$sort"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
+        if (page > 1) return@withContext emptyList()
         val q = URLEncoder.encode(query.trim(), "UTF-8")
-        parseGalleryList(fetchDocument("$base/search?q=$q&page=$page"))
+        parseGalleryList(fetchDocument("$base/search?q=$q"))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -156,5 +153,9 @@ class Hentai3Source @Inject constructor(private val client: OkHttpClient) : Mang
             val full = "$dir$num.$ext"
             Page(index = i, url = full, imageUrl = full)
         }
+    }
+
+    private companion object {
+        const val TAG_POPULAR_PAGES = 2
     }
 }

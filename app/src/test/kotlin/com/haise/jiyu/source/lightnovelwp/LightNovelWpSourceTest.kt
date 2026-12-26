@@ -186,4 +186,27 @@ class LightNovelWpSourceTest {
         assertEquals("Final Dawn", chapters[0].name)
         assertEquals("https://x.test/worlds-apocalypse-242451/", chapters[0].url)
     }
+
+    @Test
+    fun `pathPagination uses archive page segment instead of query page param`() = runTest {
+        val seen = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                seen += request.path.orEmpty()
+                return MockResponse().setBody(archiveHtml)
+            }
+        }
+        val pathPagedSource = LightNovelWpSource(
+            id = "ext:namevt",
+            name = "Namevt",
+            baseUrl = server.url("/").toString().trimEnd('/'),
+            client = OkHttpClient(),
+            archivePath = "seri",
+            pathPagination = true,
+        )
+        assertEquals(1, pathPagedSource.getPopular(1).size)
+        assertEquals("/seri/?order=popular", seen.last())
+        assertEquals(1, pathPagedSource.getPopular(2).size)
+        assertEquals("/seri/page/2/?order=popular", seen.last())
+    }
 }

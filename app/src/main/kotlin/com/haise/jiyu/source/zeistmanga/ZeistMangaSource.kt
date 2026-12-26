@@ -63,6 +63,7 @@ class ZeistMangaSource(
     override val isAdult: Boolean get() = isAdultOverride
     override val homepageUrl: String get() = baseUrl
     override val supportsTagFilter: Boolean get() = supportsTags
+    override val supportsSortOrder: Boolean get() = false
     override val availableSorts: Set<String> get() = setOf("latest")
     override val includeInGlobalSearch: Boolean get() = false
 
