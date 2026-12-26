@@ -40,6 +40,22 @@ class HDoujinSourceTest {
                 </div>
             </div>
         </div>
+        <a href="?next=CURSOR_PAGE_2&amp;p=2" class="btn-page" data-i18n="page_next">Next</a>
+        </body></html>
+    """.trimIndent()
+
+    private val homePage2Html = """
+        <html><body>
+        <div class="story-grid">
+            <div class="story-card" data-story-id="700001">
+                <a href="/n/700001/page-two-gallery" class="card-image-wrapper">
+                    <img src="https://d1.hentaithai.net/thumb/p2.jpg" alt="Page Two Gallery">
+                </a>
+                <div class="card-info">
+                    <a href="/n/700001/page-two-gallery" class="card-title" title="Page Two Gallery">Page Two Gallery</a>
+                </div>
+            </div>
+        </div>
         </body></html>
     """.trimIndent()
 
@@ -78,6 +94,7 @@ class HDoujinSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
+                    path == "/?next=CURSOR_PAGE_2&p=2" -> MockResponse().setBody(homePage2Html)
                     path.startsWith("/?page=") || path == "/" -> MockResponse().setBody(homeHtml)
                     path.startsWith("/en/1332") -> MockResponse().setBody(galleryHtml)
                     else -> MockResponse().setResponseCode(404)
@@ -129,6 +146,15 @@ class HDoujinSourceTest {
         assertEquals(2, pages.size)
         assertEquals("https://s1.hentaithai.net/english/2026/2026-08-09/01332/1.webp", pages[0].url)
         assertEquals("https://s1.hentaithai.net/english/2026/2026-08-09/01332/2.webp", pages[1].url)
+    }
+
+    @Test
+    fun `getPopular follows cursor pagination link for page 2`() = runTest {
+        val page1 = source.getPopular(1)
+        assertEquals(2, page1.size)
+        val page2 = source.getPopular(2)
+        assertEquals(1, page2.size)
+        assertEquals("Page Two Gallery", page2[0].title)
     }
 
     @Test

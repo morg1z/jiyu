@@ -96,7 +96,9 @@ class MadaraSource(
     // /page/N/ paginaci jako archiv - overeno zive na toonily.com (odlisne tituly na
     // strance 1 vs 2). Prepsatelne pro weby, kde je taxonomie jinak pojmenovana.
     private val genreUrl: (root: String, slug: String, page: Int) -> String =
-        { root, slug, page -> "$root/$tagPrefix/$slug/page/$page/" },
+        { root, slug, page ->
+            if (page <= 1) "$root/$tagPrefix/$slug/" else "$root/$tagPrefix/$slug/page/$page/"
+        },
     /** Jazyk webu (BCP-47) - ukazuje se na kartě zdroje a řídí filtr jazyků v Procházet. */
     private val languageOverride: String = "en",
     /** Vzor data kapitoly konkrétního webu (např. "dd/MM/yyyy"); zkouší se před obecným parserem. */
@@ -171,6 +173,8 @@ class MadaraSource(
             "hiatus" to "on-hold",
             "cancelled" to "canceled",
         )
+
+        private val TRAILING_COUNT_REGEX = Regex("""\((\d[\d,]*)\)\s*$""")
     }
 
     // ─── Vyhledávání & browse ────────────────────────────────────────────────
@@ -201,7 +205,7 @@ class MadaraSource(
             val doc = try {
                 fetchDocument("$root/search/")
             } catch (e: Exception) { e.rethrowIfControl(); null }
-            val tags = doc?.select("label.genre-item")?.mapNotNull { label ->
+            val rawTags = doc?.select("label.genre-item")?.mapNotNull { label ->
                 // Nektere weby maji ve value uz percent-encoded slug (napr. arabske
                 // taxonomie) - dekodujeme, jinak by genreUrl slug znovu zakodoval
                 // na %25 a archivni stranka by vratila prazdno. No-op pro ascii.
@@ -211,10 +215,10 @@ class MadaraSource(
                 val text = label.selectFirst("span")?.text()?.trim()?.ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = text)
             }.orEmpty().ifEmpty {
-                // Nektere Madara weby (novelove child-themes) nemaji /search/ formular -
-                // fallback: zanrove odkazy na archivni strance /{listPath}/ a homepage
+                // Nektere Madara weby (novelove child-themes / allporncomic) nemaji /search/ formular -
+                // fallback: zanrove odkazy na archivni strance /{listPath}/, /genres/ a homepage
                 // (a[href*={tagPrefix}/]), pokud tam web taxonomii opravdu vystavuje.
-                listOf("$root/$listPath/", root).asSequence().flatMap { url ->
+                listOf("$root/$listPath/", "$root/genres/", root).asSequence().flatMap { url ->
                     try {
                         fetchDocument(url).select("a[href*='/$tagPrefix/']").asSequence()
                     } catch (e: Exception) { e.rethrowIfControl(); emptySequence() }
@@ -223,8 +227,32 @@ class MadaraSource(
                         .substringBefore('/')
                         .let { java.net.URLDecoder.decode(it, "UTF-8") }
                         .takeIf(::isSafeGenreSlug) ?: return@mapNotNull null
-                    FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
+                    val badgeCount = a.selectFirst("em, span.count, span.badge")?.text()?.trim()
+                        ?.takeIf { it.isNotBlank() && it.all { ch -> ch.isDigit() || ch == ',' } }
+                    val rawLabel = if (badgeCount != null) {
+                        val nameOnly = a.selectFirst("span:not(.count):not(.badge)")?.text()?.trim()?.ifBlank { null }
+                            ?: a.ownText().trim().ifBlank { slug }
+                        "$nameOnly ($badgeCount)"
+                    } else {
+                        a.text().trim().ifBlank { slug }
+                    }
+                    FilterTag(id = slug, label = rawLabel)
                 }.distinctBy { it.id }.toList()
+            }
+            // Zdroje s počty v popisku (např. "Action (0)", "Comedia (37)"): prázdné (0)
+            // žánry vyhodíme a seřadíme sestupně podle počtu, aby nebyly prázdné/1-dílové první.
+            val counted = rawTags.map { tag ->
+                val count = TRAILING_COUNT_REGEX.find(tag.label)?.groupValues?.get(1)
+                    ?.replace(",", "")?.toIntOrNull()
+                tag to count
+            }
+            val tags = if (counted.any { it.second != null }) {
+                val nonEmpty = counted.filter { (_, count) -> count == null || count > 0 }
+                (nonEmpty.ifEmpty { counted })
+                    .sortedWith(compareByDescending<Pair<FilterTag, Int?>> { (_, count) -> count ?: -1 })
+                    .map { (tag, _) -> tag }
+            } else {
+                rawTags
             }
             tagListCache.put(tags)
             tags

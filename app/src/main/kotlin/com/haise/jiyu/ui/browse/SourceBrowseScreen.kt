@@ -65,12 +65,15 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,18 +134,21 @@ fun SourceBrowseScreen(
     val loading           by viewModel.loading.collectAsStateWithLifecycle()
     val error             by viewModel.error.collectAsStateWithLifecycle()
     val errorAction       by viewModel.errorAction.collectAsStateWithLifecycle()
+    val openingManga      by viewModel.openingManga.collectAsStateWithLifecycle()
+    val openError         by viewModel.openError.collectAsStateWithLifecycle()
+    val hasMore           by viewModel.hasMore.collectAsStateWithLifecycle()
+    val loadMoreError     by viewModel.loadMoreError.collectAsStateWithLifecycle()
+    val loadMoreErrorAction by viewModel.loadMoreErrorAction.collectAsStateWithLifecycle()
+    val activeFilter      by viewModel.activeFilter.collectAsStateWithLifecycle()
     // Po návratu z webu zdroje (přihlášení / akce) se načtení zopakuje.
     var openedSourceWeb by remember { mutableStateOf(false) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
         if (openedSourceWeb) {
             openedSourceWeb = false
-            viewModel.retry()
+            if (loadMoreError != null && results.isNotEmpty()) viewModel.retryLoadMore()
+            else viewModel.retry()
         }
     }
-    val openingManga      by viewModel.openingManga.collectAsStateWithLifecycle()
-    val openError         by viewModel.openError.collectAsStateWithLifecycle()
-    val hasMore           by viewModel.hasMore.collectAsStateWithLifecycle()
-    val activeFilter      by viewModel.activeFilter.collectAsStateWithLifecycle()
     var knownTags by remember(source?.id) { mutableStateOf<List<FilterTag>?>(null) }
     // rememberSaveable - rotace by jinak smazala rozpsany dotaz (audit).
     var query by rememberSaveable { mutableStateOf("") }
@@ -161,15 +167,22 @@ fun SourceBrowseScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val focusManager = LocalFocusManager.current
 
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            val totalItems = listState.layoutInfo.totalItemsCount
-            lastVisible >= totalItems - 5 && totalItems > 0
+    // Reaktivní spouštěč stránkování: klíčuje se i na `results.size`, `hasMore`, `loading` a `loadMoreError`,
+    // takže po dotažení malé stránky nebo po ručním retry se znovu vyhodnotí i bez odscrollování nahoru,
+    // a při chybě stránkování (`loadMoreError != null`) nespamuje server ve smyčce.
+    LaunchedEffect(listState, results.size, hasMore, loading, loadMoreError) {
+        if (!hasMore || loading || loadMoreError != null || results.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val total = info.totalItemsCount
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            total > 0 && lastVisible >= total - 5
         }
-    }
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore && hasMore) viewModel.loadMore()
+            .distinctUntilChanged()
+            .filter { it }
+            .collect {
+                viewModel.loadMore()
+            }
     }
 
     LaunchedEffect(openError) {
@@ -350,7 +363,51 @@ fun SourceBrowseScreen(
                             viewModel.openManga(manga, onOpenManga)
                         }, onCoverMissing = { viewModel.fetchCoverIfMissing(manga) })
                     }
-                    if (hasMore || loading) {
+                    if (loadMoreError != null) {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "footer_error") {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                            ) {
+                                Text(
+                                    text = loadMoreError ?: stringResource(R.string.source_browse_load_failed),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary,
+                                    modifier = Modifier.padding(bottom = 10.dp),
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { viewModel.retryLoadMore() }) {
+                                        Text(stringResource(R.string.common_retry), color = Violet)
+                                    }
+                                    val action = loadMoreErrorAction
+                                    if (action != null) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                if (action is com.haise.jiyu.util.ErrorAction.OpenSourceWeb) {
+                                                    openedSourceWeb = true
+                                                    onOpenSourceWeb(action.url)
+                                                } else {
+                                                    viewModel.performLoadMoreErrorAction()
+                                                }
+                                            },
+                                        ) {
+                                            Text(
+                                                when (action) {
+                                                    is com.haise.jiyu.util.ErrorAction.SolveCloudflare ->
+                                                        stringResource(R.string.error_action_solve_cloudflare)
+                                                    is com.haise.jiyu.util.ErrorAction.UseNewDomain ->
+                                                        stringResource(R.string.error_action_use_new_domain, action.host)
+                                                    is com.haise.jiyu.util.ErrorAction.OpenSourceWeb ->
+                                                        stringResource(R.string.error_action_open_web)
+                                                },
+                                                color = GlowViolet,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if (hasMore || loading) {
                         item(span = { GridItemSpan(maxLineSpan) }, key = "footer") {
                             Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                 JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)
@@ -423,7 +480,8 @@ private fun GenreBar(
     if ((requested || hasSelection) && tags == null) {
         LaunchedEffect(source.id) {
             try {
-                onLoaded(source.getAvailableTags())
+                val loaded = source.getAvailableTags()
+                if (loaded.isNotEmpty()) onLoaded(loaded) else requested = false
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -1079,14 +1137,22 @@ private fun TagPickerSheet(
 ) {
     val allTags = cachedTags
     var loadFailed by remember { mutableStateOf(false) }
+    var loadedEmpty by remember { mutableStateOf(false) }
+    var retryNonce by remember { mutableIntStateOf(0) }
     var query by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf(selectedIds.toSet()) }
     var excluded by remember { mutableStateOf(excludedIds.toSet()) }
     val canExclude = source.supportsExcludeTags
 
-    LaunchedEffect(source.id) {
+    LaunchedEffect(source.id, retryNonce) {
+        if (allTags != null) return@LaunchedEffect
+        loadFailed = false
+        loadedEmpty = false
         try {
-            if (allTags == null) onTagsLoaded(source.getAvailableTags())
+            val loaded = source.getAvailableTags()
+            if (loaded.isNotEmpty()) onTagsLoaded(loaded) else loadedEmpty = true
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             loadFailed = true
         }
@@ -1135,14 +1201,29 @@ private fun TagPickerSheet(
             }
 
             when {
-                allTags == null && !loadFailed -> {
+                allTags == null && !loadFailed && !loadedEmpty -> {
                     Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                         JiyuLoadingIndicator()
                     }
                 }
-                loadFailed || allTags?.isEmpty() == true -> {
+                loadFailed -> {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.fillMaxWidth().padding(32.dp),
+                    ) {
+                        Text(
+                            stringResource(R.string.source_browse_tags_load_failed),
+                            color = TextSecondary,
+                            modifier = Modifier.padding(bottom = 12.dp),
+                        )
+                        OutlinedButton(onClick = { retryNonce++ }) {
+                            Text(stringResource(R.string.common_retry), color = Violet)
+                        }
+                    }
+                }
+                loadedEmpty || allTags?.isEmpty() == true -> {
                     Text(
-                        if (loadFailed) stringResource(R.string.source_browse_tags_load_failed) else stringResource(R.string.source_browse_tags_empty),
+                        stringResource(R.string.source_browse_tags_empty),
                         color = TextSecondary,
                         modifier = Modifier.padding(32.dp),
                     )

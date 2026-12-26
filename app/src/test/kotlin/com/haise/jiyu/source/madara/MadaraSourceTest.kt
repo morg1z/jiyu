@@ -676,4 +676,36 @@ class MadaraSourceTest {
             pages[0].url,
         )
     }
+
+    @Test
+    fun `getAvailableTags drops empty (0) genres, sorts descending by count, and falls back to genres page`() = runTest {
+        val genresPageHtml = """
+            <html><body>
+            <a href="${server.url("/manga-genre/empty-genre/")}">Empty Genre (0)</a>
+            <a href="${server.url("/manga-genre/small-genre/")}"><span>Small Genre</span><em>3</em></a>
+            <a href="${server.url("/manga-genre/popular-genre/")}">Popular Genre (1,250)</a>
+            </body></html>
+        """.trimIndent()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when (path) {
+                    "/genres/" -> MockResponse().setBody(genresPageHtml)
+                    "/manga/" -> MockResponse().setBody("<html><body>no genre links</body></html>")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val countedSource = MadaraSource(
+            id = "madara:counted",
+            name = "Counted Madara",
+            baseUrl = server.url("/").toString(),
+            client = OkHttpClient(),
+            tagPrefix = "manga-genre",
+        )
+
+        val tags = countedSource.getAvailableTags()
+        assertEquals(listOf("popular-genre", "small-genre"), tags.map { it.id })
+        assertEquals("Small Genre (3)", tags[1].label)
+    }
 }

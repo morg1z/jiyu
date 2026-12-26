@@ -217,9 +217,10 @@ class SourceBrowseViewModelTest {
     }
 
     @Test
-    fun `a failed loadMore rewinds the page counter so retry asks for the SAME page`() = runTest(dispatcher) {
+    fun `a failed loadMore rewinds the page counter, surfaces loadMoreError, and retryLoadMore retries the SAME page`() = runTest(dispatcher) {
         // Jadro veci: kdyby se citac nevratil, dalsi pokus by stranku 2 preskocil a
-        // uzivateli by 20 titulu tise zmizelo, aniz by se cokoli tvarilo jako chyba.
+        // uzivateli by 20 titulu tise zmizelo; bez loadMoreError by se dole tocil
+        // vecny spinner bez moznosti kliknout na Zkusit znovu.
         coEvery { repository.getPopular("src", 1, any(), any()) } returns fullPage()
         coEvery { repository.getPopular("src", 2, any()) } throws RuntimeException("503")
 
@@ -228,12 +229,61 @@ class SourceBrowseViewModelTest {
         vm.loadMore()
         advanceUntilIdle()
 
+        assertTrue("chyba strankovani musi byt viditelna v paticce", vm.loadMoreError.value != null)
+        assertEquals("celoobrazovkova chyba nesmi prepsat nactenou mrizku", null, vm.error.value)
+        assertTrue(vm.hasMore.value)
+
         coEvery { repository.getPopular("src", 2, any()) } returns listOf(manga(21))
-        vm.loadMore()
+        vm.retryLoadMore()
         advanceUntilIdle()
 
         coVerify(exactly = 2) { repository.getPopular("src", 2, any()) }
+        assertEquals(null, vm.loadMoreError.value)
         assertEquals(21, vm.results.value.size)
+    }
+
+    @Test
+    fun `initial tag falls back to source tagSearchQuery when taxonomy does not contain it`() = runTest(dispatcher) {
+        val src = mockk<com.haise.jiyu.source.MangaSource>(relaxed = true)
+        coEvery { src.getAvailableTags() } returns emptyList()
+        every { src.tagSearchQuery("obscure tag") } returns "tag:\"obscure tag\""
+        coEvery { sourceManager.getById("src") } returns src
+        coEvery { repository.search("src", "tag:\"obscure tag\"", 1, any()) } returns listOf(manga(1))
+
+        val vm = SourceBrowseViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("sourceId" to "src", "tag" to "obscure tag")),
+            repository = repository,
+            sourceManager = sourceManager,
+            networkMonitor = networkMonitor,
+            appContext = context,
+            errorActionHandler = mockk(relaxed = true),
+        )
+        advanceUntilIdle()
+
+        assertEquals("tag:\"obscure tag\"", vm.prefilledQuery.value)
+        coVerify(exactly = 1) { repository.search("src", "tag:\"obscure tag\"", 1, any()) }
+    }
+
+    @Test
+    fun `initial tag matches taxonomy labels ignoring Hitomi gender suffixes`() = runTest(dispatcher) {
+        val src = mockk<com.haise.jiyu.source.MangaSource>(relaxed = true)
+        coEvery { src.getAvailableTags() } returns listOf(
+            com.haise.jiyu.source.FilterTag(id = "female:big breasts", label = "big breasts ♀"),
+        )
+        coEvery { sourceManager.getById("src") } returns src
+        coEvery { repository.getPopular("src", 1, any(), any()) } returns listOf(manga(1))
+
+        val vm = SourceBrowseViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("sourceId" to "src", "tag" to "big breasts")),
+            repository = repository,
+            sourceManager = sourceManager,
+            networkMonitor = networkMonitor,
+            appContext = context,
+            errorActionHandler = mockk(relaxed = true),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("female:big breasts"), vm.activeFilter.value.genres)
     }
 
     @Test

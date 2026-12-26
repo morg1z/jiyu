@@ -101,7 +101,9 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
         if (filter.genres.isNotEmpty()) {
             return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page)), base))
         }
-        parseListing(Jsoup.parse(get("$base/latest-release/$page"), base))
+        // /latest-release/1 na webu presmerovava na homepage s 120 kartami a pohlcuje
+        // stranku 2; /list-manga/{page} je skutecny strankovany vypis (20 titulu/strana).
+        parseListing(Jsoup.parse(get("$base/list-manga/$page"), base))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

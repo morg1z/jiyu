@@ -96,12 +96,15 @@ class MangaFreakSource @Inject constructor(private val client: OkHttpClient) : M
         tagListCache.get()?.let { return@withContext it }
         try {
             val doc = Jsoup.parse(get("$base/Genre"), base)
-            val tags = doc.select("div.genre_list a[href^=/Genre/]").mapNotNull { a ->
+            val rawTags = doc.select("div.genre_list a[href^=/Genre/]").mapNotNull { a ->
                 val slug = a.attr("href").removePrefix("/Genre/").trim().ifBlank { null } ?: return@mapNotNull null
                 if (slug.equals("All", ignoreCase = true)) return@mapNotNull null
                 val label = a.text().trim().ifBlank { null } ?: return@mapNotNull null
                 FilterTag(id = slug, label = label)
             }
+            // Web má v seznamu žánrů rozbitý překlep "Actions" (0 děl) hned vedle funkčního "Action".
+            val hasAction = rawTags.any { it.id.equals("Action", ignoreCase = true) }
+            val tags = if (hasAction) rawTags.filterNot { it.id.equals("Actions", ignoreCase = true) } else rawTags
             tagListCache.put(tags)
             tags
         } catch (e: Exception) { e.rethrowIfControl(); throw e }

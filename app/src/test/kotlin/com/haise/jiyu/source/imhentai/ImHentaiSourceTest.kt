@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.imhentai
 
+import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -62,6 +63,13 @@ class ImHentaiSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val popularTagsHtml = """
+        <html><body>
+        <a href="/tag/big-breasts/"><h3 class="tag_name">Big Breasts</h3></a>
+        <a href="/tag/full-color/"><h3 class="tag_name">Full Color</h3></a>
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -71,6 +79,10 @@ class ImHentaiSourceTest {
                 return when {
                     path == "/" -> MockResponse().setBody(homeHtml)
                     path == "/popular/" -> MockResponse().setBody(homeHtml)
+                    path == "/tags/popular/" -> MockResponse().setBody(popularTagsHtml)
+                    path.startsWith("/tags/popular/?page=") -> MockResponse().setBody("<html><body></body></html>")
+                    path.startsWith("/category/image-set/") -> MockResponse().setBody(homeHtml)
+                    path.startsWith("/tag/big-breasts/") -> MockResponse().setBody(homeHtml)
                     path == "/gallery/1714318/" -> MockResponse().setBody(detailHtml)
                     path == "/view/1714318/1/" -> MockResponse().setBody(readerHtml(1, "webp"))
                     path == "/view/1714318/2/" -> MockResponse().setBody(readerHtml(2, "jpg"))
@@ -123,6 +135,18 @@ class ImHentaiSourceTest {
         val pages = source.getPageList(chapter)
         assertEquals("https://m11.imhentai.xxx/032/mtsf5q6a30/1.webp", source.getImageUrl(pages[0]))
         assertEquals("https://m11.imhentai.xxx/032/mtsf5q6a30/2.jpg", source.getImageUrl(pages[1]))
+    }
+
+    @Test
+    fun `getAvailableTags combines hyphenated categories with popular tags and routes tag filters`() = runTest {
+        val tags = source.getAvailableTags()
+        assertTrue(tags.any { it.id == "image-set" && it.kind == "genre" })
+        assertTrue(tags.any { it.id == "artist-cg" && it.kind == "genre" })
+        assertTrue(tags.any { it.id == "game-cg" && it.kind == "genre" })
+        assertTrue(tags.any { it.id == "big-breasts" && it.kind == "tag" })
+
+        assertEquals(2, source.getPopular(1, MangaFilter(genres = listOf("image-set"))).size)
+        assertEquals(2, source.getPopular(2, MangaFilter(tags = listOf("big-breasts"))).size)
     }
 
     @Test

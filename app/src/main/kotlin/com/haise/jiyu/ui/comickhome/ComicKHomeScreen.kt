@@ -49,11 +49,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -286,21 +288,27 @@ fun ComicKHomeScreen(
                         val updates by viewModel.updates.collectAsStateWithLifecycle()
                         val updatesOrder by viewModel.updatesOrder.collectAsStateWithLifecycle()
                         val updatesLoading by viewModel.updatesLoading.collectAsStateWithLifecycle()
+                        val updatesHasMore by viewModel.updatesHasMore.collectAsStateWithLifecycle()
                         val updatesError by viewModel.updatesError.collectAsStateWithLifecycle()
+                        val updatesLoadMoreError by viewModel.updatesLoadMoreError.collectAsStateWithLifecycle()
                         val homeListState = rememberLazyListState()
 
                         // Aktualizace na Domu uz nejsou oreznuty nahled s "Zobrazit vse" -
                         // uzivatelsky pozadavek: maji se nacitat vsechny, rovnou tady dole,
                         // stejne jako na vlastni zalozce Aktualizace.
-                        val shouldLoadMoreUpdates by remember {
-                            derivedStateOf {
-                                val lastVisible = homeListState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                val totalItems = homeListState.layoutInfo.totalItemsCount
-                                lastVisible >= totalItems - 4 && totalItems > 0
+                        LaunchedEffect(homeListState, updates.size, updatesHasMore, updatesLoading, updatesLoadMoreError) {
+                            if (!updatesHasMore || updatesLoading || updatesLoadMoreError != null || updates.isEmpty()) return@LaunchedEffect
+                            snapshotFlow {
+                                val info = homeListState.layoutInfo
+                                val total = info.totalItemsCount
+                                val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+                                total > 0 && lastVisible >= total - 4
                             }
-                        }
-                        LaunchedEffect(shouldLoadMoreUpdates) {
-                            if (shouldLoadMoreUpdates && !updatesLoading) viewModel.loadMoreUpdates()
+                                .distinctUntilChanged()
+                                .filter { it }
+                                .collect {
+                                    viewModel.loadMoreUpdates()
+                                }
                         }
 
                         LazyColumn(state = homeListState, contentPadding = PaddingValues(bottom = dockContentBottomPadding())) {
@@ -390,7 +398,17 @@ fun ComicKHomeScreen(
                                     }
                                 }
                             }
-                            if (updatesLoading) {
+                            if (updatesLoadMoreError != null) {
+                                item(key = "updates_footer_error") {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                                    ) {
+                                        Text(updatesLoadMoreError ?: stringResource(R.string.comick_home_load_failed), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
+                                        OutlinedButton(onClick = { viewModel.retryLoadMoreUpdates() }) { Text(stringResource(R.string.common_retry), color = Violet) }
+                                    }
+                                }
+                            } else if (updatesLoading) {
                                 item {
                                     Box(modifier = Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                                         JiyuLoadingIndicator(size = 24.dp, strokeWidth = 2.dp)

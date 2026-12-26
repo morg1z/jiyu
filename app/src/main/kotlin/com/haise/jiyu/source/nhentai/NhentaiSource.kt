@@ -2,6 +2,8 @@ package com.haise.jiyu.source.nhentai
 
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
+import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -55,10 +57,14 @@ class NhentaiSource @Inject constructor(
     // stranka je dalsi request. Query syntax "tag:slug" funguje v /api/v2/search
     // stejne jako "category:manga"/"language:english" (overeno zive).
     override val supportsTagFilter: Boolean get() = true
+    override val supportsMultiSelectFilters: Boolean get() = true
+    override val supportsExcludeTags: Boolean get() = true
 
     private val tagListCache = TagListCache()
+    private val galleryCacheLock = Any()
+    private val galleryCache = boundedLruMap<String, Pair<Long, JSONObject>>(GALLERY_CACHE_MAX)
 
-    private fun fetchTagType(tagType: String, pages: Int = 1): List<FilterTag> {
+    private suspend fun fetchTagType(tagType: String, pages: Int = 1): List<FilterTag> {
         val out = mutableListOf<FilterTag>()
         for (page in 1..pages) {
             val json = fetch("$apiBase/tags/$tagType?page=$page")
@@ -93,23 +99,42 @@ class NhentaiSource @Inject constructor(
 
     private fun sortParam(sortBy: String) = if (sortBy == "latest") "date" else "popular"
 
-    private fun fetch(url: String): JSONObject {
+    private suspend fun fetch(url: String): JSONObject {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
             .header("Referer", "https://nhentai.net")
             .header("Accept", "application/json")
             .build()
-        val body = client.newCall(req).execute().use { it.bodyOrThrow(url) }.ifBlank { "{}" }
+        val body = client.newCall(req).executeCancellable { it.bodyOrThrow(url) }.ifBlank { "{}" }
         // popular/search vraci bud primo pole, nebo {"result": [...]}; zabalime pole do objektu.
         return if (body.trimStart().startsWith("[")) JSONObject().put("result", JSONArray(body))
         else JSONObject(body)
+    }
+
+    private suspend fun fetchGalleryDetail(galleryId: String): JSONObject {
+        val now = System.currentTimeMillis()
+        synchronized(galleryCacheLock) {
+            galleryCache[galleryId]?.takeIf { now - it.first < GALLERY_CACHE_TTL_MS }?.let { return it.second }
+        }
+        val json = fetch("$apiBase/galleries/$galleryId")
+        if (json.has("id") || json.optJSONArray("pages") != null) {
+            synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to json }
+        }
+        return json
     }
 
     /** nhentai query syntax `artist:"..."` - stejny jako tag:slug, jen jiny namespace.
      * Uvozovky kvuli vice-slovnym jmenum ("laliberte" x "shiba x inu"). */
     override fun authorSearchQuery(author: String): String =
         "artist:\"${author.trim().replace("\"", "")}\""
+
+    /** Fallback pro klik na tag z detailu mimo top 360 tagu (nebo kdyz selze getAvailableTags). */
+    override fun tagSearchQuery(tag: String): String =
+        "tag:\"${tag.trim().replace("\"", "")}\""
+
+    private fun buildFilterTerms(filter: MangaFilter): List<String> =
+        filter.genres + filter.excludeGenres.map { "-$it" }
 
     /** Listing (popular/search) - jen ploche pole, bez plnych tag objektu. */
     private fun listItemToSManga(obj: JSONObject): SManga {
@@ -132,10 +157,11 @@ class NhentaiSource @Inject constructor(
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // nhentai query syntax umi vic tagu najednou ("tag:a tag:b" = AND) - drive
-        // se aplikoval jen prvni vybrany, coz filtr znevaznoval.
-        if (filter.genres.isNotEmpty()) {
-            val q = URLEncoder.encode(filter.genres.joinToString(" "), "UTF-8")
+        // nhentai query syntax umi vic tagu najednou ("tag:a tag:b -tag:c" = AND / NOT) - drive
+        // se aplikoval jen prvni vybrany a exclude se ignorovalo.
+        val terms = buildFilterTerms(filter)
+        if (terms.isNotEmpty()) {
+            val q = URLEncoder.encode(terms.joinToString(" "), "UTF-8")
             return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
         }
         // "/galleries/popular" NENÍ stránkovaný výpis - podle OpenAPI schématu appky
@@ -148,8 +174,9 @@ class NhentaiSource @Inject constructor(
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (filter.genres.isNotEmpty()) {
-            val tagQuery = filter.genres.joinToString(" ")
+        val terms = buildFilterTerms(filter)
+        if (terms.isNotEmpty()) {
+            val tagQuery = terms.joinToString(" ")
             val combined = if (query.isNotBlank()) "${query.trim()} $tagQuery" else tagQuery
             val q = URLEncoder.encode(combined, "UTF-8")
             return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
@@ -161,7 +188,7 @@ class NhentaiSource @Inject constructor(
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         val galleryId = manga.url.substringAfterLast("/")
-        val json = fetch("$apiBase/galleries/$galleryId")
+        val json = fetchGalleryDetail(galleryId)
 
         val titleObj = json.optJSONObject("title")
         val title = titleObj?.optString("english")?.takeIf { it.isNotBlank() }
@@ -203,7 +230,7 @@ class NhentaiSource @Inject constructor(
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         val galleryId = chapter.url.substringAfterLast("/")
-        val json = fetch("$apiBase/galleries/$galleryId")
+        val json = fetchGalleryDetail(galleryId)
         val pages = json.optJSONArray("pages") ?: return@withContext emptyList()
         (0 until pages.length()).map { i ->
             val path = pages.getJSONObject(i).optString("path")
@@ -217,5 +244,7 @@ class NhentaiSource @Inject constructor(
          * podle poctu pouziti) - 3 stranky = 360 nejcastejsich tagu, zbytek je
          * long-tail, ktery v chipovem pickeru nikoho nezajima. */
         const val TAG_TOP_PAGES = 3
+        const val GALLERY_CACHE_MAX = 16
+        const val GALLERY_CACHE_TTL_MS = 5L * 60 * 1000
     }
 }

@@ -1,6 +1,7 @@
 package com.haise.jiyu.source.hentaipaw
 
 import com.haise.jiyu.source.SourceHttp
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
@@ -48,15 +49,15 @@ class HentaiPawSource @Inject constructor(
 
     private val base = "https://hentaipaw.com"
 
-    private fun fetchHtml(url: String): String {
+    private suspend fun fetchHtml(url: String): String {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .build()
-        return client.newCall(request).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(request).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
+    private suspend fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
 
     private fun parseGalleryList(doc: Document): List<SManga> =
         doc.select("a[href^=/articles/]").mapNotNull { a ->
@@ -67,22 +68,18 @@ class HentaiPawSource @Inject constructor(
             SManga(sourceId = id, url = url, title = title, coverUrl = cover, contentType = "MANGA")
         }.distinctBy { it.url }
 
-    // Tagovy index "/tags?page=N" (100 tagu/strana, odkazy "/tags/{numericId}",
-    // nazev v "title" atributu - cisty text obsahuje i pocet galerii). Vedle ciselnych
-    // ID tam je i specialni "/tags/popular" odkaz - ten se preskakuje. Archiv
-    // "/tags/{id}?page=N" vraci stejne galerii karty jako homepage. Vice tagu
-    // najednou web nepodporuje - pri vice vybranych se pouzije prvni.
+    // Tagovy index "/tags/popular?page=N" (100 nejpouzivanejsich tagu/strana -
+    // "sole female", "big breasts", "sole male"...). Drive se tahalo 30 stranek
+    // abecedniho "/tags?page=N", ktere zacinalo spamem ("🟢") a na 14. strance
+    // vzdy spadlo na HTTP 429. Top 3 stranky populárních = 300 tagu bez 429.
     private val tagListCache = TagListCache()
 
     override suspend fun getAvailableTags(): List<FilterTag> = withContext(Dispatchers.IO) {
         tagListCache.get()?.let { return@withContext it }
         val tags = try {
-            // Záměrně sekvenční (neparalelizovat): hentaipaw.com uplatňuje HTTP 429
-            // rate-limit při rychlém stránkování /tags?page=N (ověřeno živým auditem).
             val out = mutableListOf<FilterTag>()
-            var p = 1
-            while (p <= 30) {
-                val pageTags = fetchDocument("$base/tags?page=$p").select("a[href^=/tags/]").mapNotNull { a ->
+            for (p in 1..TAG_POPULAR_PAGES) {
+                val pageTags = fetchDocument("$base/tags/popular?page=$p").select("a[href^=/tags/]").mapNotNull { a ->
                     val tagId = a.attr("href").substringAfter("/tags/").trim('/')
                     if (!tagId.all { it.isDigit() } || tagId.isBlank()) return@mapNotNull null
                     val label = a.attr("title").trim().ifBlank { a.text().trim() }.ifBlank { return@mapNotNull null }
@@ -90,7 +87,6 @@ class HentaiPawSource @Inject constructor(
                 }
                 if (pageTags.isEmpty()) break
                 out += pageTags
-                p++
             }
             out.distinctBy { it.id }
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
@@ -153,5 +149,9 @@ class HentaiPawSource @Inject constructor(
             .sortedBy { it.second }
             .mapIndexed { i, (url, _) -> Page(index = i, url = url, imageUrl = url) }
             .toList()
+    }
+
+    private companion object {
+        const val TAG_POPULAR_PAGES = 3
     }
 }

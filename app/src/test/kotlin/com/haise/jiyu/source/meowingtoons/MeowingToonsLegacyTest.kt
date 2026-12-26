@@ -36,7 +36,7 @@ class MeowingToonsLegacyTest {
     }
 
     private fun source(client: OkHttpClient) =
-        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, null)
+        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, null, supportsSort = true)
 
     // --- fixtures (orezane rezy live HTML, struktura zachovana) ---
 

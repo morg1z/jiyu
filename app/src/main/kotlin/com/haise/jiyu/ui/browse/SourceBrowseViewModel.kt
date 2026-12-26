@@ -95,6 +95,14 @@ class SourceBrowseViewModel @Inject constructor(
     private val _hasMore = MutableStateFlow(false)
     val hasMore: StateFlow<Boolean> = _hasMore.asStateFlow()
 
+    /** Chyba stránkování (page > 1): zobrazuje se v patičce s tlačítkem „Zkusit znovu“
+     * místo zamrzlého nekonečného spinneru, aniž by smazala už načtenou mřížku. */
+    private val _loadMoreError = MutableStateFlow<String?>(null)
+    val loadMoreError: StateFlow<String?> = _loadMoreError.asStateFlow()
+
+    private val _loadMoreErrorAction = MutableStateFlow<com.haise.jiyu.util.ErrorAction?>(null)
+    val loadMoreErrorAction: StateFlow<com.haise.jiyu.util.ErrorAction?> = _loadMoreErrorAction.asStateFlow()
+
     private var currentPage = 1
     private var lastQuery: String? = null
 
@@ -119,11 +127,12 @@ class SourceBrowseViewModel @Inject constructor(
                 if (resolveInitialTag(src, initialTag)) {
                     loadPopular(_activeFilter.value)
                 } else {
-                    // Taxonomie tag nezna - fallback na fulltext je lepsi nez ticha
-                    // ignorace (uzivatel by jinak koukal na nefiltrovany katalog
-                    // a nechapal, proc kliknuti nic neudelalo).
-                    _prefilledQuery.value = initialTag
-                    search(initialTag)
+                    // Taxonomie tag nezna (nebo selhalo jeji nacteni) - pokud zdroj umi
+                    // vlastni tagovy dotaz (napr. nhentai `tag:"..."`), pouzijeme ho misto
+                    // holeho fulltextu v nazvech, ktery vraci jen 1-3 nahodne shody.
+                    val fallbackQuery = src.tagSearchQuery(initialTag) ?: initialTag
+                    _prefilledQuery.value = fallbackQuery
+                    search(fallbackQuery)
                 }
             } else {
                 loadPopular(_activeFilter.value)
@@ -132,7 +141,11 @@ class SourceBrowseViewModel @Inject constructor(
         // Auto-retry when connectivity is restored after an error
         viewModelScope.launch {
             networkMonitor.networkState.drop(1).collect { online ->
-                if (online && _error.value != null && !_loading.value) retry()
+                if (!online || _loading.value) return@collect
+                when {
+                    _error.value != null -> retry()
+                    _loadMoreError.value != null -> retryLoadMore()
+                }
             }
         }
     }
@@ -140,13 +153,22 @@ class SourceBrowseViewModel @Inject constructor(
     /** Label z detailu -> id v taxonomii zdroje. true = filtr aplikovan. */
     private suspend fun resolveInitialTag(src: MangaSource, label: String): Boolean {
         val tags = try { src.getAvailableTags() } catch (e: Exception) { e.rethrowIfControl(); return false }
-        val match = tags.firstOrNull { it.label.equals(label.trim(), ignoreCase = true) } ?: return false
+        val normalized = label.trim()
+        val match = tags.firstOrNull { it.label.equals(normalized, ignoreCase = true) }
+            ?: tags.firstOrNull { stripTagDecorators(it.label).equals(normalized, ignoreCase = true) }
+            ?: return false
         _activeFilter.value = if (match.kind == "tag")
             _activeFilter.value.copy(tags = listOf(match.id))
         else
             _activeFilter.value.copy(genres = listOf(match.id))
         return true
     }
+
+    private fun stripTagDecorators(label: String): String =
+        label.trim()
+            .replace(Regex("""\s*\(\d[\d,.\s]*\)\s*$"""), "")
+            .replace(Regex("""\s*[♀♂]\s*$"""), "")
+            .trim()
 
     // "hasMore" se dřív rozhodovalo podle `page.size >= 20` - domněnka, že plná
     // stránka má vždy 20 položek. Řada zdrojů (MangaWorld, KuraManga a dalších ~17,
@@ -163,11 +185,18 @@ class SourceBrowseViewModel @Inject constructor(
 
     fun loadMore() {
         if (_loading.value || !_hasMore.value) return
+        if (!networkMonitor.isOnline) {
+            _loadMoreError.value = appContext.getString(R.string.detail_error_no_internet)
+            _loadMoreErrorAction.value = null
+            return
+        }
         currentPage++
         val q = lastQuery
         val filter = _activeFilter.value
         loadMoreJob = viewModelScope.launch {
             _loading.value = true
+            _loadMoreError.value = null
+            _loadMoreErrorAction.value = null
             try {
                 val page = if (q == null)
                     repository.getPopular(sourceId, currentPage, filter)
@@ -198,17 +227,32 @@ class SourceBrowseViewModel @Inject constructor(
                     _hasMore.value = false
                     currentPage--
                 } else {
-                    // Načtení stránky selhalo - vracíme čítač, ať retry zkusí tu samou. Bez
-                    // hlášení se rozbitý zdroj (změněné HTML, blokace) navenek projeví úplně
-                    // stejně jako "tady prostě nic není", což je přesně to, co dlouhodobě
-                    // maskovalo mrtvé zdroje v katalogu.
+                    // Načtení stránky selhalo - vracíme čítač a vystavíme chybu v patičce,
+                    // aby se nezasekl nekonečný spinner a uživatel mohl dát „Zkusit znovu“.
                     e.report("source:$sourceId:${if (q == null) "popular" else "search"}")
                     currentPage--
+                    _loadMoreError.value = e.toFriendlyMessage()
+                    _loadMoreErrorAction.value = e.toErrorAction()
                 }
             } finally {
                 // Zruseny STARY job nesmi vynulovat loading NOVEHO listovani.
                 if (loadMoreJob === coroutineContext.job) _loading.value = false
             }
+        }
+    }
+
+    fun retryLoadMore() {
+        _loadMoreError.value = null
+        _loadMoreErrorAction.value = null
+        loadMore()
+    }
+
+    fun performLoadMoreErrorAction() {
+        val action = _loadMoreErrorAction.value ?: return
+        viewModelScope.launch {
+            _loading.value = true
+            val retry = try { errorActionHandler.perform(action) } finally { _loading.value = false }
+            if (retry) retryLoadMore()
         }
     }
 
@@ -285,6 +329,8 @@ class SourceBrowseViewModel @Inject constructor(
         searchJob?.cancel()
         listingJob?.cancel()
         loadMoreJob?.cancel()
+        _loadMoreError.value = null
+        _loadMoreErrorAction.value = null
         if (!networkMonitor.isOnline) {
             _error.value = appContext.getString(R.string.detail_error_no_internet)
             _results.value = emptyList()
@@ -328,6 +374,8 @@ class SourceBrowseViewModel @Inject constructor(
         listingJob?.cancel()
         loadMoreJob?.cancel()
         searchJob?.cancel()
+        _loadMoreError.value = null
+        _loadMoreErrorAction.value = null
         if (!networkMonitor.isOnline) {
             _error.value = appContext.getString(R.string.detail_error_no_internet)
             _results.value = emptyList()

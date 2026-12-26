@@ -55,10 +55,12 @@ object NovelCommunitySources {
         // ── LightNovelWP (LNReader rodina "lightnovelwp") ───────────────────
         fun lnwp(
             id: String, name: String, url: String, lang: String,
-            archive: String = "series", dateLocale: Locale = Locale.ENGLISH, broken: String? = null,
+            archive: String = "series", dateLocale: Locale = Locale.ENGLISH,
+            pathPagination: Boolean = false, broken: String? = null,
         ) = LightNovelWpSource(
             id = id, name = name, baseUrl = url, client = client,
             archivePath = archive, languageOverride = lang, dateLocale = dateLocale,
+            pathPagination = pathPagination,
             isBroken = broken != null, brokenReason = broken,
         )
 
@@ -102,7 +104,13 @@ object NovelCommunitySources {
             // Sleepy /search/ vraci 404 i s mobilnim UA - web zanry nevystavuje.
             m("ext:sleepytranslations", "SleepyTranslations", "https://sleepytranslations.com", "en",
                 list = "series", ua = com.haise.jiyu.source.SourceHttp.USER_AGENT_ANDROID, tags = false),
-            m("ext:sonicmtl", "SonicMTL", "https://www.sonicmtl.com", "en", list = "novel", tag = "novel-genre"),
+            // SonicMTL přešel na vlastní Madara child-theme karty `article.m-card`
+            // (`h3.m-card__title a`, ověřeno živě 2026-12-26).
+            m("ext:sonicmtl", "SonicMTL", "https://www.sonicmtl.com", "en", list = "novel", tag = "novel-genre",
+                selectors = MadaraSelectors.DEFAULT.copy(
+                    listItem = "article.m-card, div.page-item-detail, div.c-tabs-item__content",
+                    titleLink = "h3.m-card__title a, .post-title a, a[href]",
+                )),
             m("ext:translatinotaku", "TranslatinOtaku", "https://translatinotaku.net", "en", list = "novel", tag = "manga-genre"),
             m("ext:meionovel", "MeioNovel", "https://meionovels.com", "id", list = "novel", tag = "novel-genre"),
             // vanovel.com ODSTRANENO (audit 2026-09-23): /novel/ presmerovava na
@@ -131,8 +139,9 @@ object NovelCommunitySources {
             lnwp("ext:teamchman", "TC & Sega", "https://teamchmantranslations.com", "es",
                 dateLocale = Locale.forLanguageTag("es"),
                 broken = "Domena teamchmantranslations.com je mrtva (NXDOMAIN, inventura JIYU-61 2026-07)"),
+            // namevt.com ignoruje `?page=N` a stránkuje cestou `/seri/page/N/` (ověřeno živě 2026-12-26).
             lnwp("ext:namevt", "Namevt", "https://namevt.com", "tr", archive = "seri",
-                dateLocale = Locale.forLanguageTag("tr")),
+                dateLocale = Locale.forLanguageTag("tr"), pathPagination = true),
 
             // ReadWN engine (fanmtl/wuxiaspot)
             ReadWnSource("ext:fanmtl", "FanNovel (FanMTL)", "https://www.fanmtl.com", client),

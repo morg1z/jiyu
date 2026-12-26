@@ -65,6 +65,7 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
     // "genrez" panel, ciselne id) - stejny endpoint prijima "?genre[]=<id>" jako extra filtr,
     // overeno zive (17 vs 30 titulu pro genre "Academy" vs bez filtru).
     override val supportsTagFilter: Boolean get() = true
+    override val supportsMultiSelectFilters: Boolean get() = true
 
     private val tagListCache = TagListCache()
 
@@ -76,6 +77,8 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
                 val value = input.attr("value").ifBlank { null } ?: return@mapNotNull null
                 val label = doc.selectFirst("label[for=${input.attr("id")}]")?.text()?.trim()?.ifBlank { null }
                     ?: return@mapNotNull null
+                // Na webu je prázdný sirotčí překlep "ac" (id 1257, 0 děl) hned na začátku seznamu.
+                if (label.equals("ac", ignoreCase = true)) return@mapNotNull null
                 FilterTag(id = value, label = label)
             }
             tagListCache.put(tags)
@@ -97,10 +100,10 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
         FilterTag(id = "novel", label = "Novel"),
     )
 
-    private fun archiveUrl(page: Int, orderby: String, genreId: String?, filter: MangaFilter? = null): String {
-        val base0 = if (page <= 1) "$base/comics/?order=$orderby" else "$base/comics/page/$page/?order=$orderby"
-        val sb = StringBuilder(base0)
-        if (genreId != null) sb.append("&genre%5B%5D=").append(genreId)
+    private fun archiveUrl(page: Int, orderby: String, genres: List<String>, filter: MangaFilter? = null): String {
+        val sb = StringBuilder("$base/comics/?order=$orderby")
+        if (page > 1) sb.append("&page=").append(page)
+        genres.forEach { sb.append("&genre%5B%5D=").append(URLEncoder.encode(it, "UTF-8")) }
         filter?.status?.takeIf { it in SITE_STATUSES }?.let { sb.append("&status=").append(it) }
         filter?.comicTypes?.firstOrNull()?.takeIf { it in SITE_TYPES }?.let { sb.append("&type=").append(it) }
         return sb.toString()
@@ -116,17 +119,15 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // Archivni "/comics/page/N/" web ignoruje - vraci identickou stranku 1
-        // (audit DUP, overeno zive). WP search "/page/N/?s=" naproti tomu funguje.
-        if (page > 1) return@withContext emptyList()
-        val url = archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)
+        // MangaThemesia na en-thunderscans.com stránkuje query parametrem "?page=N" (ověřeno
+        // živě: /comics/?order=popular&page=2 vrací jiné tituly; /comics/page/2/ ignoruje).
+        val url = archiveUrl(page, orderbyOf(filter.sortBy), filter.genres, filter)
         parseList(get(url))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty() || filter.status != null || filter.comicTypes.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
-            return@withContext parseList(get(archiveUrl(page, orderbyOf(filter.sortBy), filter.genres.firstOrNull(), filter)))
+            return@withContext parseList(get(archiveUrl(page, orderbyOf(filter.sortBy), filter.genres, filter)))
         }
         val q = URLEncoder.encode(query, "UTF-8")
         val url = if (page <= 1) "$base/?s=$q" else "$base/page/$page/?s=$q"

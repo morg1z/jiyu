@@ -95,6 +95,12 @@ class ComicKHomeViewModel @Inject constructor(
     private val _updatesLoading = MutableStateFlow(false)
     val updatesLoading: StateFlow<Boolean> = _updatesLoading.asStateFlow()
 
+    private val _updatesHasMore = MutableStateFlow(true)
+    val updatesHasMore: StateFlow<Boolean> = _updatesHasMore.asStateFlow()
+
+    private val _updatesLoadMoreError = MutableStateFlow<String?>(null)
+    val updatesLoadMoreError: StateFlow<String?> = _updatesLoadMoreError.asStateFlow()
+
     private var updatesPage = 1
 
     private val _openingManga = MutableStateFlow<SManga?>(null)
@@ -157,25 +163,41 @@ class ComicKHomeViewModel @Inject constructor(
         // prazdny stav vysledky stareho filtru (vysledek: po zmene razeni/filtru se
         // ukazala data z puvodniho dotazu - audit).
         updatesJob?.cancel()
+        _updatesLoading.value = false
         updatesPage = 1
         _updates.value = emptyList()
         _updatesError.value = null
+        _updatesLoadMoreError.value = null
+        _updatesHasMore.value = true
+        loadMoreUpdates()
+    }
+
+    fun retryLoadMoreUpdates() {
+        _updatesLoadMoreError.value = null
         loadMoreUpdates()
     }
 
     fun loadMoreUpdates() {
-        if (_updatesLoading.value) return
+        if (_updatesLoading.value || !_updatesHasMore.value) return
         updatesJob = viewModelScope.launch {
             _updatesLoading.value = true
+            _updatesLoadMoreError.value = null
             try {
                 val page = comicKSource.getUpdates(_updatesOrder.value, updatesPage)
-                _updates.value = (_updates.value + page).distinctBy { it.chapter.sourceId + it.chapter.url }
-                if (page.isNotEmpty()) updatesPage++
+                if (page.isEmpty()) {
+                    _updatesHasMore.value = false
+                } else {
+                    val merged = (_updates.value + page).distinctBy { it.chapter.sourceId + it.chapter.url }
+                    _updatesHasMore.value = merged.size > _updates.value.size
+                    _updates.value = merged
+                    if (_updatesHasMore.value) updatesPage++
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 e.report("comickhome:getUpdates")
                 if (_updates.value.isEmpty()) _updatesError.value = e.toFriendlyMessage()
+                else _updatesLoadMoreError.value = e.toFriendlyMessage()
             } finally {
                 if (updatesJob === coroutineContext.job) _updatesLoading.value = false
             }

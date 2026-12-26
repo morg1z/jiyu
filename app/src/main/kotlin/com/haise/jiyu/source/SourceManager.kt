@@ -758,7 +758,7 @@ class SourceManager @Inject constructor(
         // Nyanu Kafe (nyanukafe.com) - LEGACY generace meowing sablony (/library/,
         // /series/{hash}/, img[uid] stranky v SSR u free kapitol; paid chapters zamcene).
         // Maly katalog (6 serii). Detekce generace je automaticke v MeowingToonsSource.
-        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper),
+        MeowingToonsSource("nyanukafe", "Nyanu Kafe", "https://nyanukafe.com", client, webViewDomScraper, supportsSort = true),
         // Asmodeus Scans / Asmotoon (asmotoon.com) - NEW generace meowing sablony
         // (/recently-updated ru-card listing, /{slug} detail, chapters fragment endpoint).
         // Vetsi katalog (225 titulu).
@@ -907,11 +907,12 @@ class SourceManager @Inject constructor(
         // puvodni premium reskin selektory (.manga-card-v, div.stat-v-box) tam nejsou,
         // proto sdileny engine misto puvodni bespoke tridy. Archiv je "/series" se
         // strankovanim "/series/page/N/" a standardnimi genre[] checkboxy.
-        // "/series/page/N/" web ignoruje - stranka 2 vraci identicke tituly jako
-        // stranka 1 (re-audit DUP, overeno zive) - katalog se vejde na jednu stranku.
-        MangaThemesiaSource("evascans", "Eva Scans", "https://evascans.net", client, listPath = "series", pathPagination = true, hasPagination = false),
-        // Scythe Scans - "/manga/page/2/" vraci identickou stranku 1 (audit DUP, overeno zive).
-        MangaThemesiaSource("scythescans", "Scythe Scans", "https://scythescans.com", client, pathPagination = true, hasChapterComments = true, hasPagination = false),
+        // Eva Scans strankuje query parametrem "?page=N" (overeno zive 2026-12-26:
+        // /series/?order=popular&page=2 vraci nove tituly pres 8+ stran; /series/page/2/ ignoruje).
+        MangaThemesiaSource("evascans", "Eva Scans", "https://evascans.net", client, listPath = "series", pathPagination = false, hasPagination = true),
+        // Scythe Scans strankuje query parametrem "?page=N" (overeno zive 2026-12-26:
+        // /manga/?order=popular&page=2 vraci nove tituly pres 4+ stran; /manga/page/2/ ignoruje).
+        MangaThemesiaSource("scythescans", "Scythe Scans", "https://scythescans.com", client, pathPagination = false, hasChapterComments = true, hasPagination = true),
         // Ken Scans bezi na sdilene komercni Astro sablone "vcomics"
         // (build cesta /_vcomics/..., identicka struktura dat) - overeno zive,
         // proto spolecna generic trida VComicsSource.

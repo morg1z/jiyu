@@ -107,12 +107,46 @@ class SourceSlowdownTest {
     }
 
     @Test
-    fun `retry-after is a floor for the interval`() {
-        slowdown.noteRateLimited("site.test", retryAfterMs = 8_000L)
-        assertEquals(8_000L, slowdown.currentIntervalMs("site.test"))
-        // Kratší Retry-Than aktuální interval ho nesníží.
+    fun `retry-after shifts the one-time blackout without slamming the steady interval to max`() {
+        // Jednorázové Retry-After: 60s (reset minutového bucketu, např. nhentai) posune
+        // frontu (blackout cap MAX_QUEUE_MS=30s), ale trvalý odstup začíná jemně na INTERVAL_MS,
+        // nesmí hned skočit na 12,8 s pro všechny budoucí požadavky.
+        slowdown.noteRateLimited("site.test", retryAfterMs = 60_000L)
+        assertEquals(SourceSlowdown.INTERVAL_MS, slowdown.currentIntervalMs("site.test"))
+        assertEquals(SourceSlowdown.MAX_QUEUE_MS, slowdown.reserve("site.test"))
+        // Opakované 429 uvnitř okna odstup eskaluje postupně (1,6 s -> 3,2 s).
         slowdown.noteRateLimited("site.test", retryAfterMs = 1_000L)
-        assertEquals(16_000L.coerceAtMost(SourceSlowdown.MAX_INTERVAL_MS), slowdown.currentIntervalMs("site.test"))
+        assertEquals(2 * SourceSlowdown.INTERVAL_MS, slowdown.currentIntervalMs("site.test"))
+    }
+
+    @Test
+    fun `consecutive 2xx responses gradually halve the interval and exit slowdown early`() {
+        slowdown.noteRateLimited("site.test") // 1600
+        slowdown.noteRateLimited("site.test") // 3200
+        assertEquals(3_200L, slowdown.currentIntervalMs("site.test"))
+
+        repeat(SourceSlowdown.RECOVERY_SUCCESS_STREAK - 1) { slowdown.noteSuccess("site.test") }
+        assertEquals(3_200L, slowdown.currentIntervalMs("site.test"))
+
+        // 4. úspěch zkrátí interval na polovinu (3200 -> 1600).
+        slowdown.noteSuccess("site.test")
+        assertEquals(SourceSlowdown.INTERVAL_MS, slowdown.currentIntervalMs("site.test"))
+
+        // Další 4 úspěchy při základním intervalu zpomalení úplně ukončí.
+        repeat(SourceSlowdown.RECOVERY_SUCCESS_STREAK) { slowdown.noteSuccess("site.test") }
+        assertEquals(0L, slowdown.currentIntervalMs("site.test"))
+        assertEquals(0L, slowdown.reserve("site.test"))
+    }
+
+    @Test
+    fun `single unescalated 429 is not persisted across restarts`() {
+        val dir = java.nio.file.Files.createTempDirectory("slowdown-single").toFile()
+        val ctx = mockk<android.content.Context>()
+        every { ctx.filesDir } returns dir
+        val s1 = SourceSlowdown(ctx)
+        s1.noteRateLimited("site.test", retryAfterMs = 60_000L)
+        val s2 = SourceSlowdown(ctx)
+        assertEquals(0L, s2.currentIntervalMs("site.test"))
     }
 
     // ── interceptory ─────────────────────────────────────────────────────────
@@ -164,10 +198,21 @@ class SourceSlowdownTest {
             RateLimitInterceptor(slowdown).intercept(chain(429, headers = arrayOf("Retry-After" to "30")))
         }
         assertEquals(30_000L, e.retryAfterMs)
-        // Retry-After:30 posune celou frontu (cap MAX_QUEUE_MS=30s) i interval (cap 12,8s).
+        // Retry-After:30 posune frontu (cap MAX_QUEUE_MS=30s), ale interval zůstává jemný (INTERVAL_MS).
+        assertEquals(SourceSlowdown.INTERVAL_MS, slowdown.currentIntervalMs("site.test"))
         assertEquals("fronta posunutá za Retry-After", 30_000L, slowdown.reserve("site.test"))
-        // Další slot (30 s + 12,8 s) je už za horizontem fronty - pustí se hned.
+        // Další slot (30 s + 1,6 s) je už za horizontem fronty - pustí se hned.
         assertEquals("za horizontem fronty = bez čekání", 0L, slowdown.reserve("site.test"))
+    }
+
+    @Test
+    fun `successful 200 responses through RateLimitInterceptor help the host recover`() {
+        slowdown.noteRateLimited("site.test")
+        assertEquals(SourceSlowdown.INTERVAL_MS, slowdown.currentIntervalMs("site.test"))
+        repeat(SourceSlowdown.RECOVERY_SUCCESS_STREAK) {
+            RateLimitInterceptor(slowdown).intercept(chain(200)).close()
+        }
+        assertEquals(0L, slowdown.currentIntervalMs("site.test"))
     }
 
     @Test

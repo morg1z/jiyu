@@ -19,6 +19,10 @@ class ManhuaBuddySourceTest {
 
     private val listHtml = """
         <html><body>
+        <ul class="list-hot">
+          <li><div class="item"><div class="visual"><a href="/manhwa/sidebar-hot"><img data-original="https://cdn.example.com/hot.jpg"/></a></div>
+          <div class="main_text"><h3 class="title"><a href="/manhwa/sidebar-hot">Sidebar Hot Item</a></h3></div></div></li>
+        </ul>
         <li><div class="item"><div class="visual">
           <div class="manga-cover">
             <a href="https://manhuabuddy.com/manhwa/test-series">
@@ -70,7 +74,7 @@ class ManhuaBuddySourceTest {
                 return when {
                     path.contains("/chapter-") -> MockResponse().setBody(chapterHtml)
                     path == "/manhwa/test-series" -> MockResponse().setBody(detailHtml)
-                    path.startsWith("/popular") || path.startsWith("/search") -> MockResponse().setBody(listHtml)
+                    path.startsWith("/top-manhwa") || path.startsWith("/new-manga") || path.startsWith("/search") -> MockResponse().setBody(listHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
             }

@@ -49,7 +49,10 @@ class Raw1001Source @Inject constructor(private val client: OkHttpClient) : Mang
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         val url = when {
-            filter.genres.isNotEmpty() -> "$base/genres/${filter.genres.first()}?page=$page"
+            filter.genres.isNotEmpty() -> {
+                val slug = filter.genres.first()
+                if (page <= 1) "$base/genres/$slug" else "$base/genres/$slug/$page/"
+            }
             // Bez parametru web razeni vraci podle posledni aktualizace (overeno zivě) -
             // to je presne "Nejnovejsi", ne "Populární". Skutecnou popularitu dava az
             // explicitni sort=views.
