@@ -391,7 +391,19 @@ tasks.register("buildRustCore") {
                     .getProperty("sdk.dir")?.let(::File)
             }
         val ndkRoot = sdkDir?.let { File(it, "ndk") }
-        val ndkHome = ndkRoot?.listFiles()?.filter { it.isDirectory }?.maxByOrNull { it.name }
+        // BUILD-07: číselné porovnání segmentů verze (aby 28.10.0 vyhrálo nad 28.9.0
+        // místo lexikografického řazení řetězců).
+        val ndkHome = ndkRoot?.listFiles()?.filter { it.isDirectory }?.maxWithOrNull { a, b ->
+            val segA = a.name.split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: -1 }
+            val segB = b.name.split('.').map { it.takeWhile(Char::isDigit).toIntOrNull() ?: -1 }
+            val len = maxOf(segA.size, segB.size)
+            var cmp = 0
+            for (i in 0 until len) {
+                cmp = segA.getOrElse(i) { 0 }.compareTo(segB.getOrElse(i) { 0 })
+                if (cmp != 0) break
+            }
+            if (cmp != 0) cmp else a.name.compareTo(b.name)
+        }
         if (ndkHome == null) {
             logger.warn("buildRustCore: NDK nenalezen pod ${ndkRoot} - native core se preskakuje")
             return@doLast

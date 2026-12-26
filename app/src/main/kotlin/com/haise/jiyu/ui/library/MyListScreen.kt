@@ -480,6 +480,7 @@ fun MyListScreen(
                     } else {
                         LibraryEmptyState(
                             hasSearch = searchQuery.isNotEmpty(),
+                            isLibraryEmpty = libraryCount == 0,
                             onOpenBrowse = onOpenBrowse,
                         )
                     }
