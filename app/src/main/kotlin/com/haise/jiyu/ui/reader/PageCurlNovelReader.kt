@@ -179,7 +179,9 @@ fun PageCurlNovelReader(
         }
 
         LaunchedEffect(currentPage, fontSize, lineSpacing, textColor, widthPx, heightPx) {
-            currentBitmap = currentLayer.toImageBitmap()
+            if (widthPx > 0f && heightPx > 0f) {
+                currentBitmap = safeLayerToImageBitmap(currentLayer)
+            }
         }
 
         // Sousední stránka, kterou tah odkrývá pod ohybem - NEXT při kladném dragProgress,
@@ -225,7 +227,11 @@ fun PageCurlNovelReader(
         }
 
         LaunchedEffect(revealedPage, fontSize, lineSpacing, textColor, widthPx, heightPx) {
-            revealedBitmap = if (revealedPage != null) revealedLayer.toImageBitmap() else null
+            revealedBitmap = if (revealedPage != null && widthPx > 0f && heightPx > 0f) {
+                safeLayerToImageBitmap(revealedLayer)
+            } else {
+                null
+            }
         }
 
         fun applyTurnResult(result: PageTurnResult) {

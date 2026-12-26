@@ -33,6 +33,7 @@ open class GLPage {
     private var bitmap: Bitmap? = null
     private var needsTextureUpdate = false
     private val textures = IntArray(1)
+    private var externalTextureId: Int = 0
 
     val vertices = FloatArray((GRID + 1) * (GRID + 1) * 3)
     private val texture = FloatArray((GRID + 1) * (GRID + 1) * 2)
@@ -74,12 +75,29 @@ open class GLPage {
     /** Nastaví bitmapu, co se má na stránku natáhnout jako textura - skutečné nahrání do GL
      * proběhne až v [draw] (musí běžet na GL vlákně, na rozdíl od volání tohohle setteru). */
     fun setBitmap(newBitmap: Bitmap) {
+        externalTextureId = 0
         bitmap = newBitmap
         needsTextureUpdate = true
     }
 
+    /**
+     * Připojí už nahranou sdílenou GL texturu z [GLPageCurlRenderer] (READER-02) bez kopírování
+     * HARDWARE bitmapy ani nového `GLUtils.texImage2D` při přechodu stránky mezi sloty front/left/right.
+     */
+    fun bindExternalTexture(textureId: Int, ratio: Float) {
+        externalTextureId = textureId
+        bitmapRatio = ratio
+        bitmap = null
+        needsTextureUpdate = false
+    }
+
+    fun clearExternalTexture() {
+        externalTextureId = 0
+    }
+
     /** Uvolní GL texturu stránky. Smí se volat JEN z GL vlákna (potřebuje platný kontext). */
     fun releaseTexture(gl: GL10) {
+        externalTextureId = 0
         if (textures[0] != 0) {
             gl.glDeleteTextures(1, textures, 0)
             textures[0] = 0
@@ -91,6 +109,7 @@ open class GLPage {
      * neplatná - mazat je nelze, jen je zapomenout a při dalším draw() nahrát bitmapu znovu.
      */
     fun onContextLost() {
+        externalTextureId = 0
         textures[0] = 0
         if (bitmap != null) needsTextureUpdate = true
     }
@@ -139,7 +158,13 @@ open class GLPage {
     private var drawVertexBuffer: FloatBuffer? = null
 
     fun draw(gl: GL10) {
-        syncTexture(gl)
+        val activeTexture = if (externalTextureId != 0) {
+            externalTextureId
+        } else {
+            syncTexture(gl)
+            textures[0]
+        }
+        if (activeTexture == 0) return
         calculateVerticesCoords()
 
         // Buffer se alokuje jednou a jen se přeplňuje - dřív se každý snímek (60 fps × 3 stránky)
@@ -152,7 +177,7 @@ open class GLPage {
         buf.position(0)
         vertexBuffer = buf
 
-        gl.glBindTexture(GL10.GL_TEXTURE_2D, textures[0])
+        gl.glBindTexture(GL10.GL_TEXTURE_2D, activeTexture)
 
         gl.glEnableClientState(GL10.GL_VERTEX_ARRAY)
         gl.glEnableClientState(GL10.GL_TEXTURE_COORD_ARRAY)

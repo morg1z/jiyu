@@ -3,7 +3,10 @@ package com.haise.jiyu.ui.reader.glcurl
 import android.graphics.Bitmap
 import android.opengl.GLSurfaceView
 import android.opengl.GLU
+import android.opengl.GLUtils
+import com.haise.jiyu.ui.reader.CurlPerfCounters
 import com.haise.jiyu.util.report
+import java.util.IdentityHashMap
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -21,16 +24,22 @@ import javax.microedition.khronos.opengles.GL10
  */
 class GLPageCurlRenderer : GLSurfaceView.Renderer {
 
+    private data class UploadedTexture(val texId: Int, val ratio: Float)
+
     private val frontPage = GLPageFront()
     private val leftPage = GLPageLeft()
     private val rightPage = GLPageRight()
 
+    // Sdílená mapa nahraných GL textur podle identity Bitmapy (max 3 aktivní stránky: prev/current/next).
+    // Při otočení stránky se stávající textura `current -> left` a `next -> front` přímo převezme
+    // bez kopírování HARDWARE bitmapy a bez nového GLUtils.texImage2D (READER-02).
+    // Používá se výhradně na GL vlákně.
+    private val texturePool = IdentityHashMap<Bitmap, UploadedTexture>(4)
+
     @Volatile private var pendingCurrent: Bitmap? = null
     @Volatile private var pendingPrev: Bitmap? = null
     @Volatile private var pendingNext: Bitmap? = null
-    @Volatile private var lastCurrent: Bitmap? = null
-    @Volatile private var lastPrev: Bitmap? = null
-    @Volatile private var lastNext: Bitmap? = null
+    @Volatile private var pendingReleaseAll: Boolean = false
 
     @Volatile private var forward: Boolean = true
     @Volatile private var progress: Float = 0f
@@ -49,6 +58,7 @@ class GLPageCurlRenderer : GLSurfaceView.Renderer {
      * `mirrored` = RTL čtečka - ohyb se zrcadlí horizontálně (viz [GLPage.mirrored]).
      */
     fun updateState(current: Bitmap, prev: Bitmap?, next: Bitmap?, forward: Boolean, progress: Float, mirrored: Boolean) {
+        pendingReleaseAll = false
         pendingCurrent = current
         pendingPrev = prev
         pendingNext = next
@@ -57,17 +67,22 @@ class GLPageCurlRenderer : GLSurfaceView.Renderer {
         this.mirrored = mirrored
     }
 
+    /** Uvolní reference na bitmapy a naplánuje smazání GL textur při odchodu ze čtečky (READER-02). */
+    fun requestReleaseTextures() {
+        pendingReleaseAll = true
+        pendingCurrent = null
+        pendingPrev = null
+        pendingNext = null
+    }
+
     override fun onSurfaceCreated(gl: GL10, config: EGLConfig?) {
         // Novy EGL kontext (prvni vytvoreni i navrat po onPause/onResume): stara id textur jsou
         // neplatna, takze se zapomenou a bitmapy se nahraji znovu - bez tohohle by po ztrate
-        // kontextu zustaly stranky prazdne, protoze last* uz ukazuji na stejne bitmapy a nic by
-        // se znovu nenahralo. (Textury pri zniceni view uvolni samotny zanikajici kontext.)
+        // kontextu zustaly stranky prazdne. (Textury pri zniceni view uvolni zanikajici kontext.)
+        texturePool.clear()
         frontPage.onContextLost()
         leftPage.onContextLost()
         rightPage.onContextLost()
-        lastCurrent = null
-        lastPrev = null
-        lastNext = null
         gl.glEnable(GL10.GL_TEXTURE_2D)
         gl.glShadeModel(GL10.GL_SMOOTH)
         gl.glClearColor(0f, 0f, 0f, 0f)
@@ -97,24 +112,32 @@ class GLPageCurlRenderer : GLSurfaceView.Renderer {
     }
 
     override fun onDrawFrame(gl: GL10) {
-        val current = pendingCurrent
-        if (current != null && current !== lastCurrent) {
-            frontPage.setBitmap(current)
-            lastCurrent = current
+        if (pendingReleaseAll) {
+            releaseAllPooledTextures(gl)
+            frontPage.clearExternalTexture()
+            leftPage.clearExternalTexture()
+            rightPage.clearExternalTexture()
+            gl.glClear(GL10.GL_COLOR_BUFFER_BIT or GL10.GL_DEPTH_BUFFER_BIT)
+            return
         }
+
+        val current = pendingCurrent
         // Chybejici sousedni stranka (hranice kapitoly) dostane texturu aktualni stranky -
         // stejne jako originalni `updatePageRes(0,0,1)` na pozici 0. Bez toho by mimo obrazovku
         // vykukujici prouzek neaktivni leftPage kreslil texture-id 0 = bilou skvrnu.
-        val prev = pendingPrev ?: pendingCurrent
-        if (prev != null && prev !== lastPrev) {
-            leftPage.setBitmap(prev)
-            lastPrev = prev
-        }
-        val next = pendingNext ?: pendingCurrent
-        if (next != null && next !== lastNext) {
-            rightPage.setBitmap(next)
-            lastNext = next
-        }
+        val prev = pendingPrev ?: current
+        val next = pendingNext ?: current
+
+        // Nejdřív uvolnit staré GPU textury, které už nepatří do {prev, current, next}, aby
+        // VRAM peak při otáčení nepřerostl 3 textury (READER-02).
+        evictUnusedTextures(gl, current, prev, next)
+
+        current?.let { acquireTexture(gl, it) }?.let { frontPage.bindExternalTexture(it.texId, it.ratio) }
+            ?: frontPage.clearExternalTexture()
+        prev?.let { acquireTexture(gl, it) }?.let { leftPage.bindExternalTexture(it.texId, it.ratio) }
+            ?: leftPage.clearExternalTexture()
+        next?.let { acquireTexture(gl, it) }?.let { rightPage.bindExternalTexture(it.texId, it.ratio) }
+            ?: rightPage.clearExternalTexture()
 
         // Kterakoliv stranka je "aktivni" (ohyba se), ta druha (front/left) zustava plocha na
         // sve male pevne hloubce - viz dokumentace tridy vyse a `GLPage.isActive`.
@@ -141,13 +164,9 @@ class GLPageCurlRenderer : GLSurfaceView.Renderer {
         gl.glLoadIdentity()
 
         // IDLE stav (progress == 0): surface je mountnuty permanentne a pruhledny - stranky
-        // se NEkresli (transparentni clear -> prosvita ziva Compose stranka pod nimi), jen se
-        // synchronizuji textury. Bez tohohle by prvni curl frame cekal na nahratí ~3 velkych
-        // textur az uprostred gesta a zacatek animace by se vizuálne ztratil.
+        // se NEkresli (transparentni clear -> prosvita ziva Compose stranka pod nimi), textury
+        // jsou uz synchronizovane pres sdileny texturePool vyse.
         if (progress <= 0f) {
-            frontPage.syncTexture(gl)
-            leftPage.syncTexture(gl)
-            rightPage.syncTexture(gl)
             return
         }
 
@@ -176,6 +195,61 @@ class GLPageCurlRenderer : GLSurfaceView.Renderer {
             gl.glPopMatrix()
         } catch (e: Exception) {
             e.report("reader:glcurl:onDrawFrame")
+        }
+    }
+
+    private fun evictUnusedTextures(gl: GL10, current: Bitmap?, prev: Bitmap?, next: Bitmap?) {
+        if (texturePool.isEmpty()) return
+        val it = texturePool.entries.iterator()
+        val idBuf = IntArray(1)
+        while (it.hasNext()) {
+            val (bmp, tex) = it.next()
+            if (bmp !== current && bmp !== prev && bmp !== next) {
+                idBuf[0] = tex.texId
+                gl.glDeleteTextures(1, idBuf, 0)
+                it.remove()
+            }
+        }
+    }
+
+    private fun releaseAllPooledTextures(gl: GL10) {
+        if (texturePool.isEmpty()) return
+        val ids = texturePool.values.map { it.texId }.toIntArray()
+        gl.glDeleteTextures(ids.size, ids, 0)
+        texturePool.clear()
+    }
+
+    private fun acquireTexture(gl: GL10, bmp: Bitmap): UploadedTexture? {
+        texturePool[bmp]?.let { existing ->
+            CurlPerfCounters.glTextureReuses.incrementAndGet()
+            return existing
+        }
+        return try {
+            val safeBmp = if (bmp.config == Bitmap.Config.HARDWARE) {
+                bmp.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                bmp
+            }
+            val ratio = safeBmp.height.toFloat() / safeBmp.width.toFloat()
+            val idBuf = IntArray(1)
+            gl.glGenTextures(1, idBuf, 0)
+            gl.glBindTexture(GL10.GL_TEXTURE_2D, idBuf[0])
+            gl.glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MIN_FILTER, GL10.GL_NEAREST.toFloat())
+            gl.glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_MAG_FILTER, GL10.GL_LINEAR.toFloat())
+            gl.glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_WRAP_S, GL10.GL_REPEAT.toFloat())
+            gl.glTexParameterf(GL10.GL_TEXTURE_2D, GL10.GL_TEXTURE_WRAP_T, GL10.GL_REPEAT.toFloat())
+            GLUtils.texImage2D(GL10.GL_TEXTURE_2D, 0, safeBmp, 0)
+            if (safeBmp !== bmp) safeBmp.recycle()
+            val uploaded = UploadedTexture(idBuf[0], ratio)
+            texturePool[bmp] = uploaded
+            CurlPerfCounters.glTextureUploads.incrementAndGet()
+            uploaded
+        } catch (e: Exception) {
+            e.report("reader:glcurl:acquireTexture")
+            null
+        } catch (e: OutOfMemoryError) {
+            e.report("reader:glcurl:acquireTexture:oom")
+            null
         }
     }
 

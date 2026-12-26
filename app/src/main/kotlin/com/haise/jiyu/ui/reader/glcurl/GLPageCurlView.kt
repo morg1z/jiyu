@@ -100,6 +100,8 @@ fun GLPageCurlView(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+            renderer.requestReleaseTextures()
+            glView?.requestRender()
             glView?.onPause()
         }
     }
