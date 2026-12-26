@@ -301,4 +301,93 @@ class ChapterDaoTest {
         // 5 (sloucena skupinova duplicita) + 6 = 2; manga-2 neni v knihovne.
         assertEquals(2, dao.observeReadCount().first())
     }
+
+    @Test
+    fun `observeChapterCounts flat rewrite matches legacy nested group-by across duplicates, zeros, negatives and mixed read state`() = runTest {
+        db.mangaDao().upsert(manga("m-mixed", inLibrary = true))
+        db.mangaDao().upsert(manga("m-all-read", inLibrary = true))
+        db.mangaDao().upsert(manga("m-browsed", inLibrary = false))
+        dao.upsertAll(
+            listOf(
+                // m-mixed: 2x ch0 (one read, one unread), negative ch, fractional dupes, 3-copy ch5 (1 read), 2-copy ch6 (both read), 2-copy ch7 (both unread)
+                chapter("z1", chapterNumber = 0f, read = true).copy(mangaId = "m-mixed", language = null),
+                chapter("z2", chapterNumber = 0f, read = false).copy(mangaId = "m-mixed", language = "en"),
+                chapter("neg1", chapterNumber = -1f, read = false).copy(mangaId = "m-mixed"),
+                chapter("neg2", chapterNumber = -1f, read = true).copy(mangaId = "m-mixed"),
+                chapter("f1", chapterNumber = 1.5f, read = false).copy(mangaId = "m-mixed", scanlationGroup = "G1"),
+                chapter("f2", chapterNumber = 1.5f, read = true).copy(mangaId = "m-mixed", scanlationGroup = "G2"),
+                chapter("c5a", chapterNumber = 5f, read = false).copy(mangaId = "m-mixed", language = "en"),
+                chapter("c5b", chapterNumber = 5f, read = true).copy(mangaId = "m-mixed", language = "es"),
+                chapter("c5c", chapterNumber = 5f, read = false).copy(mangaId = "m-mixed", language = null),
+                chapter("c6a", chapterNumber = 6f, read = true).copy(mangaId = "m-mixed"),
+                chapter("c6b", chapterNumber = 6f, read = true).copy(mangaId = "m-mixed"),
+                chapter("c7a", chapterNumber = 7f, read = false).copy(mangaId = "m-mixed"),
+                chapter("c7b", chapterNumber = 7f, read = false).copy(mangaId = "m-mixed"),
+                // m-all-read: all distinct keys read -> unread = 0
+                chapter("r1", chapterNumber = 1f, read = true).copy(mangaId = "m-all-read"),
+                chapter("r2", chapterNumber = 2f, read = true).copy(mangaId = "m-all-read"),
+                // m-browsed: out-of-library rows must still be included by observeChapterCounts
+                chapter("b1", chapterNumber = 10f, read = false).copy(mangaId = "m-browsed"),
+            ),
+        )
+
+        val actual = dao.observeChapterCounts().first().sortedBy { it.mangaId }
+
+        val legacySql = """
+            SELECT mangaId,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN anyRead = 0 THEN 1 ELSE 0 END) AS unread
+            FROM (
+                SELECT mangaId,
+                       (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) AS chapterKey,
+                       MAX(CASE WHEN read = 1 THEN 1 ELSE 0 END) AS anyRead
+                FROM chapter
+                GROUP BY mangaId, chapterKey
+            )
+            GROUP BY mangaId
+            ORDER BY mangaId ASC
+        """.trimIndent()
+        val expected = buildList {
+            db.openHelper.readableDatabase.query(legacySql).use { c ->
+                while (c.moveToNext()) {
+                    add(MangaChapterCount(mangaId = c.getString(0), total = c.getInt(1), unread = c.getInt(2)))
+                }
+            }
+        }
+
+        assertEquals(expected, actual)
+        val byManga = actual.associateBy { it.mangaId }
+        assertEquals(MangaChapterCount("m-mixed", total = 8, unread = 3), byManga["m-mixed"])
+        assertEquals(MangaChapterCount("m-all-read", total = 2, unread = 0), byManga["m-all-read"])
+        assertEquals(MangaChapterCount("m-browsed", total = 1, unread = 1), byManga["m-browsed"])
+    }
+
+    @Test
+    fun `observeNonEmptyDownloads IN predicate covers every non-NOT_DOWNLOADED DownloadStatus and preserves ordering`() = runTest {
+        // Guard against future enum additions silently omitted from the IN (...) list in ChapterDao.
+        assertEquals(
+            setOf(
+                DownloadStatus.NOT_DOWNLOADED,
+                DownloadStatus.QUEUED,
+                DownloadStatus.DOWNLOADING,
+                DownloadStatus.DOWNLOADED,
+                DownloadStatus.ERROR,
+            ),
+            DownloadStatus.entries.toSet(),
+        )
+
+        dao.upsertAll(
+            listOf(
+                chapter("b-none", status = DownloadStatus.NOT_DOWNLOADED, chapterNumber = 1f).copy(mangaId = "manga-b"),
+                chapter("b-err", status = DownloadStatus.ERROR, chapterNumber = 2f).copy(mangaId = "manga-b"),
+                chapter("b-dl", status = DownloadStatus.DOWNLOADED, chapterNumber = 5f).copy(mangaId = "manga-b"),
+                chapter("a-q", status = DownloadStatus.QUEUED, chapterNumber = 1f).copy(mangaId = "manga-a"),
+                chapter("a-ing", status = DownloadStatus.DOWNLOADING, chapterNumber = 3f).copy(mangaId = "manga-a"),
+                chapter("a-none", status = DownloadStatus.NOT_DOWNLOADED, chapterNumber = 4f).copy(mangaId = "manga-a"),
+            ),
+        )
+
+        val actual = dao.observeNonEmptyDownloads().first()
+        assertEquals(listOf("a-ing", "a-q", "b-dl", "b-err"), actual.map { it.id })
+    }
 }
