@@ -118,7 +118,9 @@ class NhentaiSource @Inject constructor(
             galleryCache[galleryId]?.takeIf { now - it.first < GALLERY_CACHE_TTL_MS }?.let { return it.second }
         }
         val json = fetch("$apiBase/galleries/$galleryId")
-        synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to json }
+        if (json.has("id") || json.optJSONArray("pages") != null) {
+            synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to json }
+        }
         return json
     }
 

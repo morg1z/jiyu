@@ -225,7 +225,9 @@ class HitomiSource @Inject constructor(
         val js = get("$ltnUrl/galleries/$galleryId.js")
         val jsonStr = js.substringAfter("=").trimEnd(';', '\n', '\r', ' ').trim()
         val parsed = try { JSONObject(jsonStr) } catch (e: Exception) { e.rethrowIfControl(); null } ?: return null
-        synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to parsed }
+        if (parsed.has("id") || parsed.optJSONArray("files") != null) {
+            synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to parsed }
+        }
         return parsed
     }
 
