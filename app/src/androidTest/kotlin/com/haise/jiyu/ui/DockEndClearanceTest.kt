@@ -74,6 +74,7 @@ class DockEndClearanceTest {
     fun tearDown() {
         runBlocking {
             settingsRepository.setDockStyle(DockStyle.AUTO)
+            settingsRepository.setGlassStyle(true)
         }
     }
 
@@ -204,10 +205,33 @@ class DockEndClearanceTest {
         assertSettingsAboutClearsDock(expectMinDockHeightDp = 64f)
     }
 
-    private fun assertSettingsAboutClearsDock(expectMinDockHeightDp: Float?) {
+    @Test
+    fun classicSettingsShowsGroupedSectionsAndClearsClassicDock() {
+        runBlocking {
+            settingsRepository.setGlassStyle(false)
+            settingsRepository.setDockStyle(DockStyle.CLASSIC)
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithText(text(R.string.main_screen_tab_settings)).performClick()
         composeRule.waitForIdle()
+
+        // Klasicke nastaveni ma stejnou skupinovou strukturu s nadpisy sekci (Prostredi, Knihovna a data, Dalsi).
+        assertTrue(
+            "Classic settings must render Environment section header",
+            composeRule.onAllNodesWithText(text(R.string.settings_environment).uppercase()).fetchSemanticsNodes().isNotEmpty(),
+        )
+        assertSettingsAboutClearsDock(expectMinDockHeightDp = 64f, alreadyOnSettings = true)
+    }
+
+    private fun assertSettingsAboutClearsDock(
+        expectMinDockHeightDp: Float?,
+        alreadyOnSettings: Boolean = false,
+    ) {
+        composeRule.waitForIdle()
+        if (!alreadyOnSettings) {
+            composeRule.onNodeWithText(text(R.string.main_screen_tab_settings)).performClick()
+            composeRule.waitForIdle()
+        }
 
         // Scroll az na uplny konec nastaveni (maxValue).
         composeRule.onNodeWithTag("settings_scroll")
