@@ -1,23 +1,29 @@
 package com.haise.jiyu.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
-import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.rule.GrantPermissionRule
 import com.haise.jiyu.MainActivity
 import com.haise.jiyu.R
+import com.haise.jiyu.settings.DockStyle
+import com.haise.jiyu.settings.SettingsRepository
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import javax.inject.Inject
 
 /**
  * Regresni straz pozadavku uzivatele 2026-12-25: "nesmi se stat nikde, ze polozka
@@ -54,6 +60,9 @@ class DockEndClearanceTest {
 
     @get:Rule(order = 3)
     val composeRule = createAndroidComposeRule<MainActivity>()
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
 
     @Before
     fun setUp() {
@@ -156,6 +165,64 @@ class DockEndClearanceTest {
             "content must end above dock at max scroll: lowest content '$lowestLabel' " +
                 "bottom=$lowestContentBottom vs dock top ~$dockTopApprox",
             lowestContentBottom < dockTopApprox,
+        )
+    }
+
+    @Test
+    fun lastSettingsItemClearsPillDockAtMaxScroll() {
+        runBlocking {
+            settingsRepository.setGlassStyle(true)
+            settingsRepository.setDockStyle(DockStyle.PILL)
+        }
+        assertSettingsAboutClearsDock(expectMinDockHeightDp = null)
+    }
+
+    @Test
+    fun lastSettingsItemClearsClassicDockAtMaxScroll() {
+        runBlocking {
+            settingsRepository.setGlassStyle(true)
+            settingsRepository.setDockStyle(DockStyle.CLASSIC)
+        }
+        // Klasicky dock musi byt o neco vyssi nez drivejsich 52dp (>= 64dp vcetne linky/paddingu).
+        assertSettingsAboutClearsDock(expectMinDockHeightDp = 64f)
+    }
+
+    private fun assertSettingsAboutClearsDock(expectMinDockHeightDp: Float?) {
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText(text(R.string.main_screen_tab_settings)).performClick()
+        composeRule.waitForIdle()
+
+        // Scroll az na uplny konec nastaveni (maxValue).
+        composeRule.onNodeWithTag("settings_scroll")
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+        composeRule.waitForIdle()
+
+        val dockBounds = composeRule.onNodeWithTag("main_dock_container")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("dock must be laid out with non-zero height", dockBounds.height > 0f)
+        if (expectMinDockHeightDp != null) {
+            val minPx = expectMinDockHeightDp * composeRule.activity.resources.displayMetrics.density
+            assertTrue(
+                "classic dock height ${dockBounds.height}px should be >= ${minPx}px (${expectMinDockHeightDp}dp)",
+                dockBounds.height >= minPx,
+            )
+        }
+
+        // Klikaci Row slucuje potomky, takze aboutRowBounds pokryva cely radek vcetne paddingu.
+        val aboutRowBounds = composeRule.onNodeWithText(text(R.string.settings_main_about_title))
+            .fetchSemanticsNode().boundsInRoot
+        val aboutSubtitleBounds = composeRule.onNodeWithText(
+            text(R.string.settings_main_about_subtitle),
+            useUnmergedTree = true,
+        ).fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            "About row bottom=${aboutRowBounds.bottom} must sit above dock top=${dockBounds.top}",
+            aboutRowBounds.bottom < dockBounds.top,
+        )
+        assertTrue(
+            "About subtitle bottom=${aboutSubtitleBounds.bottom} must sit above dock top=${dockBounds.top}",
+            aboutSubtitleBounds.bottom < dockBounds.top,
         )
     }
 }

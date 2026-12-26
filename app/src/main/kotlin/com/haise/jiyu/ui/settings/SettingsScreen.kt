@@ -5,12 +5,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -32,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +118,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .testTag("settings_scroll")
                     .verticalScroll(rememberScrollState()),
             ) {
                 // Hlavička je UVNITŘ scrollu, takže odjede s obsahem místo aby zůstala viset
@@ -125,40 +126,41 @@ fun SettingsScreen(
                 // scrollu první, takže se chová stejně jako dřív - jen se dá odscrolovat.
                 if (useGlassStyle) {
                     GlassSettings(categories)
-                    return@Column
-                }
-                SettingsSubScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack, applyStatusBarPadding = false)
+                } else {
+                    SettingsSubScreenHeader(title = stringResource(R.string.settings_title), onBack = onBack, applyStatusBarPadding = false)
 
-                categories.forEach { category ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = category.onClick)
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            category.icon,
-                            contentDescription = null,
-                            tint = GlowViolet,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-                            Text(category.title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
-                            Text(
-                                category.subtitle,
-                                color = TextSecondary,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(top = 2.dp),
+                    categories.forEach { category ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(onClick = category.onClick)
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                category.icon,
+                                contentDescription = null,
+                                tint = GlowViolet,
+                                modifier = Modifier.size(24.dp),
                             )
+                            Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+                                Text(category.title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    category.subtitle,
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
                         }
                     }
                 }
 
-                val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                Column(modifier = Modifier.height(dockContentBottomPadding())) {}
+                // Spodni clearance plati pro OBĚ varianty (Glass i Classic) a oba docky
+                // (plovouci pilulka i klasicka lista) - "O aplikaci" musi vzdy vyjet cele nad dock.
+                Spacer(modifier = Modifier.height(dockContentBottomPadding(16.dp)))
             }
         }
     }
@@ -170,8 +172,8 @@ private fun GlassSettings(categories: List<SettingsCategory>) {
     val term = query.orEmpty().trim()
     val visible = categories.filter { it.title.contains(term, true) || it.subtitle.contains(term, true) }
     // Titulek pres sdilenou ScreenTitleRow - jednotna vyska 12.dp pod stavovou listou
-    // (reference Aktivita); horni padding proto zde z sloupce zmizel, spodni zustava.
-    Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp)) {
+    // (reference Aktivita); spodni clearance resi rodicovsky scroll pomoci dockContentBottomPadding.
+    Column(Modifier.padding(horizontal = 16.dp)) {
         ScreenTitleRow(stringResource(R.string.settings_title)) {
             IconButton(onClick = { query = if (query == null) "" else null }) {
                 if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search))

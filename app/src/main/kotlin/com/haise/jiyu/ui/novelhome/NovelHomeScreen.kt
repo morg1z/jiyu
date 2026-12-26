@@ -162,7 +162,7 @@ fun NovelHomeScreen(
                     contentPadding = PaddingValues(
                         start = 16.dp,
                         end = 16.dp,
-                        bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+                        bottom = dockContentBottomPadding(16.dp),
                     ),
                     modifier = Modifier.fillMaxSize(),
                 ) {

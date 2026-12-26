@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -35,6 +37,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
@@ -67,6 +70,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -209,12 +213,11 @@ internal fun MainDock(
 private const val LONG_PRESS_MS = 450L
 
 /**
- * Původní spodní panel v kompaktní podobě: plno-široková material lišta s NightBlue
- * pozadím, accent indikátor-pilulkou za aktivní ikonou a popisky. Vlastní layout
- * místo material3 NavigationBar - ten má fixní 80dp výšku, která je na moderních
- * gest-nav telefonech zbytečně velká (hlášeno uživatelem); kompaktní varianta drží
- * ~54dp + nav inset. Dlouhý stisk na Procházet otevírá výběr režimu stejně jako
- * v pill variante (sdílená combinedClickable logika).
+ * Klasický spodní panel: plno-široková lišta s NightBlue pozadím, jemnou horní
+ * linkou, accent indikátor-pilulkou za aktivní ikonou a čitelnými popisky. Vlastní
+ * layout místo material3 NavigationBar (fixních 80dp) s vyváženou výškou ~66dp +
+ * nav inset pro pohodlný dotyk bez pocitu stísněnosti. Dlouhý stisk na Procházet
+ * otevírá výběr režimu stejně jako v plovoucí variantě (sdílená combinedClickable).
  */
 @Composable
 internal fun ClassicDock(
@@ -226,13 +229,14 @@ internal fun ClassicDock(
 ) {
     val insets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
     val index = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    Box(
+    Column(
         Modifier.fillMaxWidth()
-            .background(NightBlue.copy(alpha = 0.95f))
+            .background(NightBlue.copy(alpha = 0.96f))
             .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
+        HorizontalDivider(color = CardBorder.copy(alpha = 0.55f))
         Row(
-            Modifier.fillMaxWidth().heightIn(min = 52.dp).selectableGroup(),
+            Modifier.fillMaxWidth().heightIn(min = 66.dp).selectableGroup(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             tabs.forEachIndexed { i, tab ->
@@ -240,24 +244,24 @@ internal fun ClassicDock(
                 val isBrowse = tab.label == R.string.main_screen_tab_browse
                 val tint = if (active) Accent else TextSecondary
                 Column(
-                    Modifier.weight(1f).heightIn(min = 52.dp)
+                    Modifier.weight(1f).heightIn(min = 66.dp)
                         .semantics(mergeDescendants = true) { selected = active }
                         .combinedClickable(
-                            interactionSource = null, indication = ripple(bounded = false, radius = 26.dp),
+                            interactionSource = null, indication = ripple(bounded = false, radius = 28.dp),
                             role = Role.Tab,
                             onClick = { onSelect(tab.route) },
                             onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
                             onLongClick = if (isBrowse) onBrowseLongClick else null,
                         )
-                        .padding(vertical = 4.dp),
+                        .padding(top = 6.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         if (active) {
                             Box(
-                                Modifier.size(width = 44.dp, height = 26.dp)
-                                    .background(Accent.copy(alpha = 0.16f), CircleShape)
+                                Modifier.size(width = 50.dp, height = 30.dp)
+                                    .background(Accent.copy(alpha = 0.18f), CircleShape)
                             )
                         }
                         BadgedBox(
@@ -267,12 +271,13 @@ internal fun ClassicDock(
                                 }
                             },
                         ) {
-                            Icon(tab.icon, contentDescription = null, Modifier.size(20.dp), tint)
+                            Icon(tab.icon, contentDescription = null, Modifier.size(22.dp), tint)
                         }
                     }
+                    Spacer(Modifier.height(3.dp))
                     Text(
                         stringResource(tab.label),
-                        fontSize = 9.5.sp, lineHeight = 11.sp,
+                        fontSize = 10.5.sp, lineHeight = 13.sp,
                         fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
                         color = tint, textAlign = TextAlign.Center,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
