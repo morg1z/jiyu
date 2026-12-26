@@ -19,8 +19,11 @@ import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.interceptor.CloudflareInterceptor
+import com.haise.jiyu.util.executeCancellable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
@@ -71,6 +74,7 @@ class ComicKSource @Inject constructor(
     // @Volatile - cti/zapisuje se z withContext(Dispatchers.IO) bloku, ktere mohou bezet na
     // ruznych vlaknech; bez toho neni zaruceno, ze zapis z jednoho vlakna uvidi cteni z jineho.
     @Volatile private var cachedGenres: List<ComicKGenreOption>? = null
+    private val genreMutex = Mutex()
 
     /**
      * In-memory LRU cache `slug -> hid` (JIYU-109/116): ušetří opakovaný `/comic/{slug}`
@@ -78,6 +82,34 @@ class ComicKSource @Inject constructor(
      * Při 404 na `/comic/{hid}/chapters` se záznam zneplatní a znovu vyřeší z `/comic/{slug}`.
      */
     private val slugHidCache = com.haise.jiyu.util.boundedLruMap<String, String>(MAX_CACHED_HIDS)
+
+    private class TimedJson(val json: JSONObject, val fetchedAtMs: Long)
+    private class TimedSearch(val results: List<SManga>, val fetchedAtMs: Long)
+    private class TopCacheEntry(
+        val rawJson: JSONObject,
+        val fetchedAtMs: Long,
+        @Volatile var parsed: Pair<Boolean, TopFeed>? = null,
+    )
+
+    /**
+     * Krátkodobá LRU cache surové `/comic/{slug}` odpovědi + striped in-flight zámky:
+     * při otevření titulu a následném otevření kapitoly / komentářů / doporučení dříve
+     * běžely až 5–7× identické `GET /comic/{slug}` dotazy (detail, chapter hid, resolver
+     * titleInfo, každá stránka komentářů, doporučení). Sdílená cache s 5min TTL a in-flight
+     * sloučením je stáhne právě jednou. Ukládají se jen validní odpovědi s neprázdným
+     * `comic.hid`, takže testovací stub `"{}"` se nikdy nezacachuje.
+     */
+    private val comicDetailCache = com.haise.jiyu.util.boundedLruMap<String, TimedJson>(MAX_CACHED_DETAILS)
+    private val detailLocks = Array(16) { Mutex() }
+
+    /** Krátkodobá LRU cache pro [searchAdvanced] (2 min, jen neprázdné výsledky) - urychlí návrat z detailu, přepínání filtrů i znovuspouštění dotazů z historie. */
+    private val searchCache = com.haise.jiyu.util.boundedLruMap<String, TimedSearch>(MAX_CACHED_SEARCHES)
+    private val searchLocks = Array(16) { Mutex() }
+
+    private val topMutex = Mutex()
+
+    /** Čas v ms - nahraditelný v unit testech pro deterministické ověření TTL. */
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
 
     /** Strop délky stránkovací smyčky kapitol - `internal var` pro deterministické unit testy timeoutu. */
     @Volatile internal var chapterListTimeoutMs: Long = CHAPTER_LIST_TIMEOUT_MS
@@ -172,15 +204,18 @@ class ComicKSource @Inject constructor(
      */
     suspend fun getGenreList(): List<ComicKGenreOption> = withContext(Dispatchers.IO) {
         cachedGenres?.let { return@withContext it }
-        val arr = getArray("$apiBase/genre")
-        val result = (0 until arr.length()).mapNotNull { i ->
-            val obj = arr.getJSONObject(i)
-            val name = obj.optString("name").ifBlank { return@mapNotNull null }
-            val slug = obj.optString("slug").ifBlank { return@mapNotNull null }
-            ComicKGenreOption(name = name, slug = slug, group = obj.optString("group").ifBlank { "Genre" })
+        genreMutex.withLock {
+            cachedGenres?.let { return@withLock it }
+            val arr = getArray("$apiBase/genre")
+            val result = (0 until arr.length()).mapNotNull { i ->
+                val obj = arr.getJSONObject(i)
+                val name = obj.optString("name").ifBlank { return@mapNotNull null }
+                val slug = obj.optString("slug").ifBlank { return@mapNotNull null }
+                ComicKGenreOption(name = name, slug = slug, group = obj.optString("group").ifBlank { "Genre" })
+            }
+            if (result.isNotEmpty()) cachedGenres = result
+            result
         }
-        cachedGenres = result
-        result
     }
 
     /**
@@ -191,7 +226,11 @@ class ComicKSource @Inject constructor(
      * opakovatelne), status (1-4), content_rating (safe/suggestive/erotica),
      * minimum (min. pocet kapitol), from/to (rok vydani).
      */
-    suspend fun searchAdvanced(page: Int, filters: ComicKSearchFilters): List<SManga> =
+    suspend fun searchAdvanced(
+        page: Int,
+        filters: ComicKSearchFilters,
+        bypassCache: Boolean = false,
+    ): List<SManga> =
         withContext(Dispatchers.IO) {
             val sort = when (filters.sortBy) {
                 "latest"         -> "uploaded"
@@ -200,9 +239,10 @@ class ComicKSource @Inject constructor(
                 "title"          -> "title"
                 else             -> "follow"
             }
+            val trimmedQuery = filters.query.trim()
             val url = buildString {
                 append("$apiBase/v1.0/search?sort=$sort&limit=20&page=$page")
-                if (filters.query.isNotBlank()) append("&q=${URLEncoder.encode(filters.query, "UTF-8")}")
+                if (trimmedQuery.isNotBlank()) append("&q=${URLEncoder.encode(trimmedQuery, "UTF-8")}")
                 filters.genres.forEach { append("&genres=${URLEncoder.encode(it, "UTF-8")}") }
                 filters.tags.forEach { append("&tags=${URLEncoder.encode(it, "UTF-8")}") }
                 filters.demographics.forEach { append("&demographic=$it") }
@@ -218,7 +258,23 @@ class ComicKSource @Inject constructor(
                 filters.yearFrom?.let { append("&from=$it") }
                 filters.yearTo?.let { append("&to=$it") }
             }
-            parseComicList(getArray(url))
+            if (!bypassCache) {
+                synchronized(searchCache) { searchCache[url] }
+                    ?.takeIf { nowMs() - it.fetchedAtMs < SEARCH_CACHE_TTL_MS }
+                    ?.let { return@withContext it.results }
+            }
+            searchLockFor(url).withLock {
+                if (!bypassCache) {
+                    synchronized(searchCache) { searchCache[url] }
+                        ?.takeIf { nowMs() - it.fetchedAtMs < SEARCH_CACHE_TTL_MS }
+                        ?.let { return@withLock it.results }
+                }
+                val parsed = parseComicList(getArray(url))
+                if (parsed.isNotEmpty()) {
+                    synchronized(searchCache) { searchCache[url] = TimedSearch(parsed, nowMs()) }
+                }
+                parsed
+            }
         }
 
     // ─── Detail mangy ────────────────────────────────────────────────────────
@@ -230,16 +286,11 @@ class ComicKSource @Inject constructor(
     override suspend fun getMangaDetails(manga: SManga): SManga =
         withContext(Dispatchers.IO) {
             val slug = manga.url.substringAfterLast("/")
-            val json = getObject(
-                "$apiBase/comic/$slug",
-                notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
+            val json = fetchComicDetailJson(
+                slug = slug,
+                notFoundMessage = NOT_FOUND_DETAIL_MESSAGE,
             )
             val comic = json.getJSONObject("comic")
-            if (!comic.isNull("hid")) {
-                comic.optString("hid").takeIf { it.isNotBlank() }?.let { hid ->
-                    synchronized(slugHidCache) { slugHidCache[slug] = hid }
-                }
-            }
 
             val desc = comic.optString("desc").ifBlank { null }
             val status = when (comic.optInt("status", -1)) {
@@ -358,13 +409,8 @@ class ComicKSource @Inject constructor(
     suspend fun getTitleInfo(mangaUrl: String): ComicKTitleInfo =
         withContext(Dispatchers.IO) {
             val slug = mangaUrl.substringAfterLast("/")
-            val json = getObject("$apiBase/comic/$slug")
+            val json = fetchComicDetailJson(slug = slug)
             val comic = json.getJSONObject("comic")
-            if (!comic.isNull("hid")) {
-                comic.optString("hid").takeIf { it.isNotBlank() }?.let { hid ->
-                    synchronized(slugHidCache) { slugHidCache[slug] = hid }
-                }
-            }
 
             val fallbackTitle = if (comic.isNull("title")) null else comic.optString("title").ifBlank { null }
             val titlesArr = comic.optJSONArray("md_titles")
@@ -431,7 +477,7 @@ class ComicKSource @Inject constructor(
             val slug = mangaUrl.substringAfterLast("/")
             val coverPageUrl = "$homepageUrl/comic/$slug/cover"
             val html = requestBuilder(coverPageUrl).build().let { req ->
-                client.newCall(req).execute().use { it.bodyOrThrow(coverPageUrl) }
+                client.newCall(req).executeCancellable { it.bodyOrThrow(coverPageUrl) }
             }
             val mangaDexId = Regex("""uploads\.mangadex\.org/covers/([a-f0-9-]{36})/""")
                 .find(html)?.groupValues?.get(1) ?: return@withContext emptyList()
@@ -465,12 +511,9 @@ class ComicKSource @Inject constructor(
     suspend fun getComments(mangaUrl: String, page: Int): ComicKCommentsPage =
         withContext(Dispatchers.IO) {
             val slug = mangaUrl.substringAfterLast("/")
-            val detailJson = getObject(
-                "$apiBase/comic/$slug",
-                notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
-            )
-            val hid = detailJson.getJSONObject("comic").getString("hid")
-            val json = getObject("$apiBase/comment/comic/$hid?page=$page")
+            val json = withResolvedHid(slug) { hid ->
+                getObject("$apiBase/comment/comic/$hid?page=$page")
+            }
             val arr = json.optJSONArray("comments") ?: JSONArray()
             ComicKCommentsPage(
                 comments = (0 until arr.length()).mapNotNull { i -> commentFromJson(arr.getJSONObject(i)) },
@@ -509,12 +552,9 @@ class ComicKSource @Inject constructor(
     suspend fun getRecommendations(mangaUrl: String): List<ComicKRecommendation> =
         withContext(Dispatchers.IO) {
             val slug = mangaUrl.substringAfterLast("/")
-            val detailJson = getObject(
-                "$apiBase/comic/$slug",
-                notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
-            )
-            val hid = detailJson.getJSONObject("comic").getString("hid")
-            val arr = getArray("$apiBase/comic/$hid/recommendations")
+            val arr = withResolvedHid(slug) { hid ->
+                getArray("$apiBase/comic/$hid/recommendations")
+            }
             (0 until arr.length()).mapNotNull { i ->
                 val item = arr.getJSONObject(i)
                 val relates = item.optJSONObject("relates") ?: return@mapNotNull null
@@ -523,47 +563,68 @@ class ComicKSource @Inject constructor(
             }.sortedByDescending { it.upCount }
         }
 
-    // Kešujeme raw JSON, ne parsovany TopFeed - parseFeed() aplikuje 18+ filtr
-    // podle AKTUALNIHO nastaveni, takze prepnuti showAdultSources se projevi hned
-    // (u kešovaneho feedu az po restartu appky).
-    @Volatile private var cachedTopJson: JSONObject? = null
+    // Kešujeme raw JSON (s TTL a in-flight sloučením) + memoizovaný TopFeed pro aktuální
+    // `hideAdult` flag: přepnutí showAdultSources se projeví okamžitě bez stahování 3 MB
+    // JSONu, a opakované otevření Home/"Zobrazit vše" neparsuje 3 MB JSON znovu.
+    @Volatile private var cachedTopEntry: TopCacheEntry? = null
 
     /**
      * ComicK domovská data (Sub-projekt: Home Feed) - jeden request vrátí data
-     * pro všech 5 sekcí naráz (~3 MB), proto se cachuje po dobu běhu appky
-     * (stejný vzor jako [ComicKChapterResolver]'s cache) - Home i "zobrazit vše"
-     * obrazovky sdílí jedno stažení, ne request na sekci.
+     * pro všech 5 sekcí naráz (~3 MB), proto se cachuje s TTL [TOP_CACHE_TTL_MS]
+     * a sdílí in-flight stažení - Home i "zobrazit vše" obrazovky sdílí jedno stažení
+     * i parsování, [forceRefresh] umožní uživateli čerstvé dotažení při retry.
      */
-    suspend fun getTop(): TopFeed =
+    suspend fun getTop(forceRefresh: Boolean = false): TopFeed =
         withContext(Dispatchers.IO) {
-            val json = cachedTopJson ?: getObject("$apiBase/top").also { cachedTopJson = it }
             // /top parametr content_rating neprijima - stejny 18+ default jako
             // appendAdultFilter() musime udelat klientsky nad raw JSON polem.
             val hideAdult = !settings.showAdultSources.first()
-            fun parseFeed(arr: JSONArray?): List<SManga> {
-                arr ?: return emptyList()
-                return (0 until arr.length()).mapNotNull { i ->
-                    val item = arr.optJSONObject(i) ?: return@mapNotNull null
-                    if (hideAdult && item.optString("content_rating") in ADULT_COMICK_CONTENT_RATINGS) {
-                        return@mapNotNull null
-                    }
-                    comicFromJson(item)
+            if (!forceRefresh) {
+                cachedTopEntry?.takeIf { nowMs() - it.fetchedAtMs < TOP_CACHE_TTL_MS }?.let { entry ->
+                    entry.parsed?.takeIf { it.first == hideAdult }?.let { return@withContext it.second }
                 }
             }
-            val windows = listOf("7", "30", "90")
-            fun windowMap(key: String): Map<String, List<SManga>> {
-                val obj = json.optJSONObject(key) ?: JSONObject()
-                return windows.associateWith { w -> parseFeed(obj.optJSONArray(w)) }
+            topMutex.withLock {
+                val existing = if (!forceRefresh) {
+                    cachedTopEntry?.takeIf { nowMs() - it.fetchedAtMs < TOP_CACHE_TTL_MS }
+                } else null
+                if (existing != null) {
+                    existing.parsed?.takeIf { it.first == hideAdult }?.let { return@withLock it.second }
+                    val reparsed = parseTopFeed(existing.rawJson, hideAdult)
+                    existing.parsed = hideAdult to reparsed
+                    return@withLock reparsed
+                }
+                val json = getObject("$apiBase/top")
+                val feed = parseTopFeed(json, hideAdult)
+                cachedTopEntry = TopCacheEntry(json, nowMs(), hideAdult to feed)
+                feed
             }
-            val feed = TopFeed(
-                recentlyAdded     = parseFeed(json.optJSONArray("news")),
-                completed         = parseFeed(json.optJSONArray("completions")),
-                popularNew        = windowMap("topFollowNewComics"),
-                mostRecentPopular = windowMap("topFollowComics"),
-                recentReviews     = parseReviewList(json.optJSONArray("recentReviews") ?: JSONArray()),
-            )
-            feed
         }
+
+    private fun parseTopFeed(json: JSONObject, hideAdult: Boolean): TopFeed {
+        fun parseFeed(arr: JSONArray?): List<SManga> {
+            arr ?: return emptyList()
+            return (0 until arr.length()).mapNotNull { i ->
+                val item = arr.optJSONObject(i) ?: return@mapNotNull null
+                if (hideAdult && item.optString("content_rating") in ADULT_COMICK_CONTENT_RATINGS) {
+                    return@mapNotNull null
+                }
+                comicFromJson(item)
+            }
+        }
+        val windows = listOf("7", "30", "90")
+        fun windowMap(key: String): Map<String, List<SManga>> {
+            val obj = json.optJSONObject(key) ?: JSONObject()
+            return windows.associateWith { w -> parseFeed(obj.optJSONArray(w)) }
+        }
+        return TopFeed(
+            recentlyAdded     = parseFeed(json.optJSONArray("news")),
+            completed         = parseFeed(json.optJSONArray("completions")),
+            popularNew        = windowMap("topFollowNewComics"),
+            mostRecentPopular = windowMap("topFollowComics"),
+            recentReviews     = parseReviewList(json.optJSONArray("recentReviews") ?: JSONArray()),
+        )
+    }
 
     /**
      * Feed posledních nahraných kapitol napříč VŠEMI tituly (Updates tab) -
@@ -580,6 +641,14 @@ class ComicKSource @Inject constructor(
      * se filtruje az tady nad uz stazenou strankou dat, ktera md_comics uz obsahuji.
      */
     suspend fun getUpdates(order: String, page: Int): List<ChapterUpdate> =
+        getUpdatesPage(order, page).items
+
+    /**
+     * Stejné jako [getUpdates], ale odlišuje skutečný konec feedu ze serveru (`arr.length() == 0`)
+     * od stránky vyprázdněné klientským filtrem (Preferences) - bez toho přísný filtr na
+     * country/demographic předčasně zabil nekonečné scrollování na první vyfiltrované stránce.
+     */
+    suspend fun getUpdatesPage(order: String, page: Int): ChapterUpdatesPage =
         withContext(Dispatchers.IO) {
             // Updates feed je EN-only (ctecka EN kapitoly filtruje vsude jinde) - driv se
             // lang= odvozoval ze settings.sourceLanguage, coz je OCR/prekladove nastaveni,
@@ -589,7 +658,8 @@ class ComicKSource @Inject constructor(
             val allowedDemographics = settings.comickUpdatesDemographics.first()
             val matureFlags = settings.comickUpdatesMatureFlags.first()
             val arr = getArray("$apiBase/chapter?lang=$langCode&order=$order&page=$page")
-            (0 until arr.length()).mapNotNull { i ->
+            val rawCount = arr.length()
+            val items = (0 until rawCount).mapNotNull { i ->
                 val json = arr.getJSONObject(i)
                 val comicJson = json.optJSONObject("md_comics") ?: return@mapNotNull null
 
@@ -617,6 +687,7 @@ class ComicKSource @Inject constructor(
                     commentCount = json.optInt("comment_count", 0),
                 )
             }
+            ChapterUpdatesPage(items = items, hasMoreRaw = rawCount > 0)
         }
 
     private fun parseReviewList(arr: JSONArray): List<ReviewItem> =
@@ -969,7 +1040,7 @@ class ComicKSource @Inject constructor(
         )
     }
 
-    private fun fetchFirstPageWithHidResolution(
+    private suspend fun fetchFirstPageWithHidResolution(
         slug: String,
         mangaUrl: String,
         knownRemoteId: String?,
@@ -985,23 +1056,78 @@ class ComicKSource @Inject constructor(
                 if (e.code != 404) throw e
                 // Zastaralý / neshodný hint nebo cache HID -> zneplatnit a přeložit přes /comic/{slug}.
                 synchronized(slugHidCache) { slugHidCache.remove(slug) }
+                synchronized(comicDetailCache) { comicDetailCache.remove(slug) }
             }
         }
-        val hid = fetchHidBySlug(slug)
+        val hid = fetchHidBySlug(slug, bypassCache = fastHid != null)
         val page1 = fetchChapterPage(hid, mangaUrl, page = 1)
         return hid to page1
     }
 
-    private fun fetchHidBySlug(slug: String): String {
-        val detailJson = getObject(
-            "$apiBase/comic/$slug",
-            notFoundMessage = "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)",
+    private suspend fun fetchHidBySlug(slug: String, bypassCache: Boolean = false): String {
+        val detailJson = fetchComicDetailJson(
+            slug = slug,
+            notFoundMessage = NOT_FOUND_DETAIL_MESSAGE,
+            bypassCache = bypassCache,
         )
         val hid = detailJson.getJSONObject("comic").getString("hid")
         if (hid.isNotBlank()) {
             synchronized(slugHidCache) { slugHidCache[slug] = hid }
         }
         return hid
+    }
+
+    private suspend fun <T> withResolvedHid(slug: String, block: suspend (String) -> T): T {
+        val cachedHid = synchronized(slugHidCache) { slugHidCache[slug] }
+        if (cachedHid != null) {
+            try {
+                return block(cachedHid)
+            } catch (e: HttpStatusIOException) {
+                if (e.code != 404) throw e
+                synchronized(slugHidCache) { slugHidCache.remove(slug) }
+                synchronized(comicDetailCache) { comicDetailCache.remove(slug) }
+                val freshHid = fetchHidBySlug(slug, bypassCache = true)
+                if (freshHid == cachedHid) throw e
+                return block(freshHid)
+            }
+        }
+        val hid = fetchHidBySlug(slug)
+        return block(hid)
+    }
+
+    private fun detailLockFor(slug: String) =
+        detailLocks[(slug.hashCode() and Int.MAX_VALUE) % detailLocks.size]
+
+    private fun searchLockFor(key: String) =
+        searchLocks[(key.hashCode() and Int.MAX_VALUE) % searchLocks.size]
+
+    private suspend fun fetchComicDetailJson(
+        slug: String,
+        notFoundMessage: String? = null,
+        bypassCache: Boolean = false,
+    ): JSONObject {
+        if (!bypassCache) {
+            synchronized(comicDetailCache) { comicDetailCache[slug] }
+                ?.takeIf { nowMs() - it.fetchedAtMs < DETAIL_CACHE_TTL_MS }
+                ?.let { return it.json }
+        }
+        return detailLockFor(slug).withLock {
+            if (!bypassCache) {
+                synchronized(comicDetailCache) { comicDetailCache[slug] }
+                    ?.takeIf { nowMs() - it.fetchedAtMs < DETAIL_CACHE_TTL_MS }
+                    ?.let { return@withLock it.json }
+            }
+            val json = getObject("$apiBase/comic/$slug", notFoundMessage = notFoundMessage)
+            val comic = json.optJSONObject("comic")
+            val hid = if (comic != null && !comic.isNull("hid")) {
+                comic.optString("hid").takeIf { it.isNotBlank() }
+            } else null
+            if (hid != null) {
+                synchronized(slugHidCache) { slugHidCache[slug] = hid }
+                synchronized(comicDetailCache) { comicDetailCache[slug] = TimedJson(json, nowMs()) }
+            }
+            json
+        }
     }
 
     private data class ComicKChapterPage(
@@ -1012,7 +1138,7 @@ class ComicKSource @Inject constructor(
         val isLast: Boolean,
     )
 
-    private fun fetchChapterPage(hid: String, mangaUrl: String, page: Int): ComicKChapterPage {
+    private suspend fun fetchChapterPage(hid: String, mangaUrl: String, page: Int): ComicKChapterPage {
         val pageSize = ComicKIncrementalPolicy.PAGE_SIZE
         val url = "$apiBase/comic/$hid/chapters?page=$page&limit=$pageSize"
         val json = getObject(url)
@@ -1070,20 +1196,23 @@ class ComicKSource @Inject constructor(
 
     // IOException, ne check()/IllegalStateException - RetryInterceptor (AppModule.kt) chyta
     // jen IOException, takze IllegalStateException tenhle retry uplne obejde (nahlaseno v auditu).
-    private fun getArray(url: String): JSONArray {
+    // executeCancellable: zrusene vyhledavani / timeout okamzite zrusi i OkHttp socket a uvolni permit.
+    private suspend fun getArray(url: String): JSONArray {
         val request = requestBuilder(url).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).executeCancellable { response ->
             val body = response.body?.string().orEmpty()
-            if (!response.isSuccessful) throw java.io.IOException("ComicK API chyba ${response.code}: $url")
-            return JSONArray(body)
+            if (!response.isSuccessful) {
+                throw HttpStatusIOException(response.code, "ComicK API chyba ${response.code}: $url")
+            }
+            JSONArray(body)
         }
     }
 
     private class HttpStatusIOException(val code: Int, message: String) : java.io.IOException(message)
 
-    private fun getObject(url: String, notFoundMessage: String? = null): JSONObject {
+    private suspend fun getObject(url: String, notFoundMessage: String? = null): JSONObject {
         val request = requestBuilder(url).build()
-        client.newCall(request).execute().use { response ->
+        return client.newCall(request).executeCancellable { response ->
             val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 throw HttpStatusIOException(
@@ -1091,7 +1220,7 @@ class ComicKSource @Inject constructor(
                     message = if (response.code == 404 && notFoundMessage != null) notFoundMessage else "ComicK API chyba ${response.code}: $url",
                 )
             }
-            return JSONObject(body)
+            JSONObject(body)
         }
     }
 
@@ -1271,6 +1400,20 @@ class ComicKSource @Inject constructor(
 
         /** Velikost in-memory LRU cache `slug -> hid`. */
         const val MAX_CACHED_HIDS = 1024
+
+        /** Velikost a TTL in-memory LRU cache pro `/comic/{slug}` (5 min). */
+        const val MAX_CACHED_DETAILS = 128
+        const val DETAIL_CACHE_TTL_MS = 5L * 60 * 1000L
+
+        /** Velikost a TTL in-memory LRU cache pro `searchAdvanced` (2 min). */
+        const val MAX_CACHED_SEARCHES = 64
+        const val SEARCH_CACHE_TTL_MS = 2L * 60 * 1000L
+
+        /** TTL pro `/top` feed (15 min) - po expiraci nebo při forceRefresh se stáhne čerstvý. */
+        const val TOP_CACHE_TTL_MS = 15L * 60 * 1000L
+
+        const val NOT_FOUND_DETAIL_MESSAGE =
+            "ComicK tenhle titul přes veřejné API neposkytuje (časté u 18+ obsahu)"
     }
 }
 
@@ -1344,6 +1487,12 @@ data class ChapterUpdate(
     val comic: SManga,
     val upCount: Int,
     val commentCount: Int,
+)
+
+/** Stránka výsledku [ComicKSource.getUpdatesPage] - [hasMoreRaw] říká, zda server vrátil neprázdnou stránku před klientským filtrem. */
+data class ChapterUpdatesPage(
+    val items: List<ChapterUpdate>,
+    val hasMoreRaw: Boolean,
 )
 
 /** Jedna stránka výsledku [ComicKSource.getComments] - `hasMore` řídí "Načíst další". */
