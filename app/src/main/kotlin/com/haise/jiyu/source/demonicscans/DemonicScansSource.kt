@@ -10,6 +10,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
+import coil.Coil
+import coil.annotation.ExperimentalCoilApi
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -17,6 +19,7 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
+import com.haise.jiyu.util.ImageDecodeGuards
 import com.haise.jiyu.util.TallImageSlicer
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +34,7 @@ import org.jsoup.Jsoup
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URLEncoder
+import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,10 +51,25 @@ import javax.inject.Singleton
  * jednodušší odkaz a nemusíme si sami skládat slug.
  */
 @Singleton
-class DemonicScansSource @Inject constructor(
+class DemonicScansSource internal constructor(
     private val client: OkHttpClient,
-    @param:ApplicationContext private val context: Context,
+    private val context: Context,
+    private val diskCacheReader: (String) -> ByteArray?,
+    private val diskCacheWriter: (String, ByteArray) -> Unit,
+    private val sliceRenderer: (bytes: ByteArray, width: Int, ranges: List<IntRange>, outDir: File, prefix: String) -> List<File>?,
 ) : MangaSource {
+
+    @Inject
+    constructor(
+        client: OkHttpClient,
+        @ApplicationContext context: Context,
+    ) : this(
+        client = client,
+        context = context,
+        diskCacheReader = { url -> readCoilDiskCacheBytes(context, url) },
+        diskCacheWriter = { url, bytes -> writeCoilDiskCacheBytes(context, url, bytes) },
+        sliceRenderer = ::renderSlicesWithRegionDecoder,
+    )
 
     override val id = "demonicscans"
     override val name = "DemonicScans"
@@ -255,55 +274,206 @@ class DemonicScansSource @Inject constructor(
      * extrémně vysoký (pozorováno 720x11400 px u "Somebody Stop the Pope" kap. 90) - to
      * přesahuje maximální rozměr GPU textury na spoustě zařízení, takže se Compose Image
      * nevykreslí vůbec, potichu, bez chybové hlášky (černá plocha - viz issue report).
-     * Takovou stránku stáhneme jednou a rozřežeme na menší kusy přes [BitmapRegionDecoder]
-     * (dekóduje jen požadovaný výřez, nemusí držet celý obrázek v paměti najednou), uložíme
-     * do cache složky appky a vrátíme jako VÍCE [Page] záznamů místo jednoho. Normální
-     * (nepřesahující limit) stránky projdou beze změny - žádné stahování navíc.
+     *
+     * Audit SRC-07 + SRC-12:
+     * - Běžné (≤4000 px) stránky se už nestahují dvakrát: nejdřív se zkontroluje Coil disk
+     *   cache, při missu se posílá `Range: bytes=0-65535` hlavičkový probe (stačí na rozměry
+     *   PNG/WebP/JPEG/GIF bez plného downloadu). Pokud server `Range` ignoruje a vrátí `200`,
+     *   stažené bajty se rovnou zapíšou do Coil disk cache, takže je čtečka přečte bez druhého
+     *   síťového požadavku.
+     * - Cache řezů používá SHA-256 klíč kapitoly i URL stránky (žádné 32-bit kolize `hashCode`),
+     *   atomické `.tmp -> rename` zápisy + manifest s přesným počtem řezů (přerušený zápis se
+     *   detekuje a přegeneruje) a LRU strop počtu uložených kapitol.
      */
     private fun sliceIfNeeded(chapter: SChapter, pageIndex: Int, url: String): List<Page> {
         val original = Page(index = pageIndex, url = url, imageUrl = url)
-        val cacheDir = File(context.cacheDir, "demonicscans_slices/${chapter.url.hashCode()}")
+        val rootDir = File(context.cacheDir, SLICE_CACHE_DIR)
+        val chapterKey = sha256Hex(chapter.url)
+        val urlKey = sha256Hex(url).take(16)
+        val cacheDir = File(rootDir, chapterKey)
+        val pagePrefix = "${pageIndex}_$urlKey"
 
-        // Cache hit z dřívějšího otevření stejné kapitoly - žádné nové stahování/řezání.
-        cacheDir.listFiles { f -> f.name.startsWith("${pageIndex}_") }
-            ?.sortedBy { it.name.substringAfter('_').substringBefore('.').toIntOrNull() ?: 0 }
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { files -> return files.map { f -> Page(index = 0, url = f.absolutePath, imageUrl = "file://${f.absolutePath}") } }
+        // 1) Manifestem ověřený cache hit pro už rozřezanou vysokou stránku.
+        readValidatedSlices(cacheDir, pagePrefix)?.let { files ->
+            cacheDir.setLastModified(System.currentTimeMillis())
+            return files.map { f -> Page(index = 0, url = f.absolutePath, imageUrl = "file://${f.absolutePath}") }
+        }
 
-        val bytes = try {
+        // 2) Pokud už obrázek leží v Coil disk cache, zkontrolujeme rozměry bez sítě.
+        val cachedBytes = runCatching { diskCacheReader(url) }.getOrNull()
+        if (cachedBytes != null) {
+            val dims = extractDimensions(cachedBytes) ?: return listOf(original)
+            if (dims.second <= MAX_SLICE_HEIGHT) return listOf(original)
+            return sliceBytesAndCache(cachedBytes, dims.first, dims.second, rootDir, cacheDir, pagePrefix, original)
+        }
+
+        // 3) Hlavičkový Range probe: u normálních stránek šetří ~85-95 % přenosu oproti plnému downloadu.
+        var fullBytes: ByteArray? = null
+        var knownDims: Pair<Int, Int>? = null
+        try {
+            val probeReq = Request.Builder().url(url)
+                .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+                .header("Range", "bytes=0-${HEADER_PROBE_BYTES - 1}")
+                .build()
+            client.newCall(probeReq).execute().use { resp ->
+                if (!resp.isSuccessful) return listOf(original)
+                val body = resp.body ?: return listOf(original)
+                if (resp.code == 206) {
+                    val prefix = ImageDecodeGuards.readBoundedBytes(body, HEADER_PROBE_BYTES.toLong())
+                    val dims = extractDimensions(prefix)
+                    if (dims != null) {
+                        if (dims.second <= MAX_SLICE_HEIGHT) return listOf(original)
+                        knownDims = dims
+                    }
+                    // Vysoký obrázek (nebo hlavička přesahuje 64 KiB) -> potřebujeme plné bajty.
+                } else {
+                    // Server Range ignoroval (200 OK) - tělo už drží celý obrázek, nic nezahodíme.
+                    val downloaded = ImageDecodeGuards.readBoundedBytes(body)
+                    val dims = extractDimensions(downloaded) ?: return listOf(original)
+                    if (dims.second <= MAX_SLICE_HEIGHT) {
+                        runCatching { diskCacheWriter(url, downloaded) }
+                        return listOf(original)
+                    }
+                    fullBytes = downloaded
+                    knownDims = dims
+                }
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            return listOf(original)
+        }
+
+        // 4) Plný download pouze když probe potvrdil >MAX_SLICE_HEIGHT nebo hlavička nebyla v prvních 64 KiB.
+        val bytes = fullBytes ?: try {
             val req = Request.Builder().url(url)
                 .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
                 .build()
-            client.newCall(req).execute().use { it.body?.bytes() }
-        } catch (e: Exception) { e.rethrowIfControl(); null } ?: return listOf(original)
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return listOf(original)
+                val body = resp.body ?: return listOf(original)
+                ImageDecodeGuards.readBoundedBytes(body)
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            return listOf(original)
+        }
 
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outHeight <= 0 || bounds.outWidth <= 0) return listOf(original)
+        val dims = knownDims ?: extractDimensions(bytes) ?: return listOf(original)
+        if (dims.second <= MAX_SLICE_HEIGHT) {
+            runCatching { diskCacheWriter(url, bytes) }
+            return listOf(original)
+        }
+        return sliceBytesAndCache(bytes, dims.first, dims.second, rootDir, cacheDir, pagePrefix, original)
+    }
 
-        val slices = TallImageSlicer.computeSlices(height = bounds.outHeight, maxSliceHeight = MAX_SLICE_HEIGHT)
+    private fun sliceBytesAndCache(
+        bytes: ByteArray,
+        width: Int,
+        height: Int,
+        rootDir: File,
+        cacheDir: File,
+        pagePrefix: String,
+        original: Page,
+    ): List<Page> {
+        val slices = TallImageSlicer.computeSlices(height = height, maxSliceHeight = MAX_SLICE_HEIGHT)
         if (slices.size <= 1) return listOf(original)
 
-        @Suppress("DEPRECATION")
-        val decoder = try {
-            BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
-        } catch (e: Exception) { e.rethrowIfControl(); null } ?: return listOf(original)
+        cacheDir.mkdirs()
+        val files = try {
+            sliceRenderer(bytes, width, slices, cacheDir, pagePrefix)
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            null
+        } ?: return listOf(original)
 
-        return try {
-            cacheDir.mkdirs()
-            slices.mapIndexed { sliceIndex, range ->
-                val rect = Rect(0, range.first, bounds.outWidth, range.last + 1)
-                val bitmap = decoder.decodeRegion(rect, null) ?: return listOf(original)
-                val file = File(cacheDir, "${pageIndex}_$sliceIndex.jpg")
-                FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) }
-                bitmap.recycle()
-                Page(index = 0, url = file.absolutePath, imageUrl = "file://${file.absolutePath}")
-            }
-        } catch (e: Exception) { e.rethrowIfControl();
-            listOf(original)
-        } finally {
-            decoder.recycle()
+        if (files.size != slices.size || files.any { !it.isFile || it.length() <= 0L }) {
+            files.forEach { it.delete() }
+            return listOf(original)
         }
+
+        if (!writeManifestAtomically(cacheDir, pagePrefix, files)) {
+            files.forEach { it.delete() }
+            return listOf(original)
+        }
+        pruneSliceCache(rootDir)
+        return files.map { f -> Page(index = 0, url = f.absolutePath, imageUrl = "file://${f.absolutePath}") }
+    }
+
+    private fun extractDimensions(bytes: ByteArray): Pair<Int, Int>? {
+        ImageDecodeGuards.parseImageDimensions(bytes)?.let { (w, h) ->
+            if (w > 0 && h > 0) return w to h
+        }
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth > 0 && bounds.outHeight > 0) bounds.outWidth to bounds.outHeight else null
+        }.getOrNull()
+    }
+
+    private fun readValidatedSlices(cacheDir: File, pagePrefix: String): List<File>? {
+        val manifest = File(cacheDir, "$pagePrefix.manifest")
+        if (!manifest.isFile) return null
+        val lines = runCatching { manifest.readLines() }.getOrNull() ?: return null
+        if (lines.size < 2 || lines[0] != MANIFEST_VERSION) {
+            cleanupBrokenPageCache(cacheDir, pagePrefix, manifest)
+            return null
+        }
+        val expectedCount = lines[1].toIntOrNull() ?: run {
+            cleanupBrokenPageCache(cacheDir, pagePrefix, manifest)
+            return null
+        }
+        val fileNames = lines.drop(2)
+        if (expectedCount <= 0 || fileNames.size != expectedCount) {
+            cleanupBrokenPageCache(cacheDir, pagePrefix, manifest)
+            return null
+        }
+        val files = fileNames.map { name ->
+            // Ochrana proti path traversal v poškozeném manifestu.
+            if (name.contains('/') || name.contains('\\') || name.isBlank()) {
+                cleanupBrokenPageCache(cacheDir, pagePrefix, manifest)
+                return null
+            }
+            File(cacheDir, name)
+        }
+        if (files.any { !it.isFile || it.length() <= 0L }) {
+            cleanupBrokenPageCache(cacheDir, pagePrefix, manifest)
+            return null
+        }
+        return files
+    }
+
+    private fun cleanupBrokenPageCache(cacheDir: File, pagePrefix: String, manifest: File) {
+        manifest.delete()
+        cacheDir.listFiles { f -> f.name.startsWith("${pagePrefix}_") }?.forEach { it.delete() }
+    }
+
+    private fun writeManifestAtomically(cacheDir: File, pagePrefix: String, files: List<File>): Boolean {
+        val manifest = File(cacheDir, "$pagePrefix.manifest")
+        val tmp = File(cacheDir, "$pagePrefix.manifest.${System.nanoTime()}.tmp")
+        return try {
+            tmp.writeText(buildString {
+                append(MANIFEST_VERSION).append('\n')
+                append(files.size).append('\n')
+                files.forEach { append(it.name).append('\n') }
+            })
+            if (!tmp.renameTo(manifest)) {
+                manifest.delete()
+                tmp.renameTo(manifest)
+            } else {
+                true
+            }
+        } catch (_: Exception) {
+            tmp.delete()
+            false
+        }
+    }
+
+    private fun pruneSliceCache(rootDir: File) {
+        val dirs = rootDir.listFiles()?.filter { it.isDirectory } ?: return
+        if (dirs.size <= MAX_CACHED_CHAPTER_DIRS) return
+        dirs.sortedBy { it.lastModified() }
+            .take(dirs.size - MAX_CACHED_CHAPTER_DIRS)
+            .forEach { it.deleteRecursively() }
     }
 
     private fun Float.toChapterLabel(): String =
@@ -315,9 +485,95 @@ class DemonicScansSource @Inject constructor(
 
     companion object {
         /** Bezpečný strop - běžný minimální GL_MAX_TEXTURE_SIZE napříč zařízeními je 4096. */
-        private const val MAX_SLICE_HEIGHT = 4000
+        internal const val MAX_SLICE_HEIGHT = 4000
+        private const val HEADER_PROBE_BYTES = 64 * 1024
+        private const val SLICE_CACHE_DIR = "demonicscans_slices"
+        private const val MANIFEST_VERSION = "v1"
+        private const val MAX_CACHED_CHAPTER_DIRS = 24
 
         // Hodnoty status= v POST tele /advanced.php (select na webu nabizi all/ongoing/completed).
         private val ADVANCED_STATUSES = setOf("ongoing", "completed")
+
+        internal fun sha256Hex(input: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest(input.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        @OptIn(ExperimentalCoilApi::class)
+        private fun readCoilDiskCacheBytes(context: Context, url: String): ByteArray? = runCatching {
+            val diskCache = Coil.imageLoader(context).diskCache ?: return null
+            diskCache.openSnapshot(url)?.use { snap ->
+                val file = snap.data.toFile()
+                if (file.isFile && file.length() in 1L..ImageDecodeGuards.MAX_COMPRESSED_IMAGE_BYTES) {
+                    file.readBytes()
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+
+        @OptIn(ExperimentalCoilApi::class)
+        private fun writeCoilDiskCacheBytes(context: Context, url: String, bytes: ByteArray) {
+            runCatching {
+                val diskCache = Coil.imageLoader(context).diskCache ?: return
+                val editor = diskCache.openEditor(url) ?: return
+                try {
+                    diskCache.fileSystem.write(editor.data) { write(bytes) }
+                    editor.commit()
+                } catch (_: Exception) {
+                    editor.abort()
+                }
+            }
+        }
+
+        private fun renderSlicesWithRegionDecoder(
+            bytes: ByteArray,
+            width: Int,
+            ranges: List<IntRange>,
+            outDir: File,
+            prefix: String,
+        ): List<File>? {
+            @Suppress("DEPRECATION")
+            val decoder = try {
+                BitmapRegionDecoder.newInstance(bytes, 0, bytes.size, false)
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                null
+            } ?: return null
+
+            val created = mutableListOf<File>()
+            return try {
+                ranges.forEachIndexed { sliceIndex, range ->
+                    val rect = Rect(0, range.first, width, range.last + 1)
+                    val bitmap = decoder.decodeRegion(rect, null) ?: run {
+                        created.forEach { it.delete() }
+                        return null
+                    }
+                    val file = File(outDir, "${prefix}_$sliceIndex.jpg")
+                    val tmp = File(outDir, "${prefix}_$sliceIndex.${System.nanoTime()}.tmp")
+                    try {
+                        FileOutputStream(tmp).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out) }
+                    } finally {
+                        bitmap.recycle()
+                    }
+                    if (!tmp.renameTo(file)) {
+                        file.delete()
+                        if (!tmp.renameTo(file)) {
+                            tmp.delete()
+                            created.forEach { it.delete() }
+                            return null
+                        }
+                    }
+                    created += file
+                }
+                created
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                created.forEach { it.delete() }
+                null
+            } finally {
+                decoder.recycle()
+            }
+        }
     }
 }
