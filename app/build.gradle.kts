@@ -198,7 +198,7 @@ dependencies {
     testImplementation("org.json:json:20240303")
     // JVM varianta onnxruntime pro testy RapidOCR pipeline s realnym modelem (produkce
     // pouziva onnxruntime-android; Java API je sdilene, takze recLinePixels bezi stejne).
-    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.22.0")
+    testImplementation("com.microsoft.onnxruntime:onnxruntime:1.32.0")
 
     // Vlastní ikonová sada (Tabler Icons) - náhrada za generické Material ikony
     implementation("br.com.devsrsouza.compose.icons:tabler-icons:1.1.1")
