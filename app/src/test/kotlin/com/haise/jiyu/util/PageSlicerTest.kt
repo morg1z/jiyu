@@ -1,11 +1,27 @@
 package com.haise.jiyu.util
 
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PageSlicerTest {
+
+    @Test
+    fun `encrypted MANGA Plus page is never downloaded for planning`() = runTest {
+        val pageSource = mockk<PageImageSource>(relaxed = true)
+        every { pageSource.isLazyUrl(any()) } returns false
+        val slicer = PageSlicer(mockk(relaxed = true), mockk(relaxed = true), mockk(relaxed = true), pageSource)
+
+        val plan = slicer.plan("https://jumpg-assets.example/page.webp#mplus_key=0a1b", referer = null, wantCrop = false)
+
+        assertTrue(plan is PageSlicePlan.Single)
+        coVerify(exactly = 0) { pageSource.withDownloadedFile<Any>(any(), any(), any()) }
+    }
 
     // ── sampleSizeFor ─────────────────────────────────────────────────────────
 

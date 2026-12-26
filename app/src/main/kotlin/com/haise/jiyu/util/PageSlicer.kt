@@ -144,6 +144,9 @@ class PageSlicer @Inject constructor(
             pageUrl.isBlank() -> "blank"
             pageSource.isLazyUrl(pageUrl) -> "lazy"
             ScrambledImageUrl.parse(pageUrl) != null -> "scrambled"
+            // MANGA Plus: bajty jsou zašifrované a dešifruje je až MangaPlusImageFetcher - plán by
+            // stránku stáhl, nepřečetl a zobrazení by ji stahovalo podruhé.
+            pageUrl.contains("#mplus_key=") -> "encrypted"
             else -> null
         }
         val result = reason?.let { PageSlicePlan.Single() }
