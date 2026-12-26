@@ -147,7 +147,7 @@ class SourceResolverViewModelTest {
     }
 
     @Test
-    fun `when no group spans both first 3 and last 2 chapters preferredTokens falls back to activeTokens`() {
+    fun `when no group spans both first 3 and last 2 chapters preferredTokens is empty so resolver goes straight to aggregators`() {
         val chapters = listOf(
             chapter(1f, "StarterGroup"),
             chapter(2f, "StarterGroup"),
@@ -159,7 +159,19 @@ class SourceResolverViewModelTest {
         val signals = deriveGroupSignals(chapters, ::normalize, ::isGenericGroupToken)
 
         assertEquals(emptyList<String>(), signals.consistentTokens)
-        assertEquals(listOf("takeovergroup"), signals.preferredTokens)
+        assertEquals(true, signals.hasConfirmedGroupSwitch)
+        assertEquals(emptyList<String>(), signals.preferredTokens)
+    }
+
+    @Test
+    fun `on a long series a takeover source starting at chapter 30 never passes coversChapterRange`() {
+        // I u 1000kapitolové série je tolerance na začátku pevná (max ~2 kapitoly pro prolog 0->1),
+        // nikdy procento délky (3 % z 1000 = 30 by pustilo zdroj, kterému chybí prvních 29 kapitol!).
+        val range = ChapterRange(first = 1f, last = 1000f)
+        assertEquals(false, coversChapterRange(candidateFirst = 30f, candidateLast = 1000f, range = range))
+        assertEquals(false, coversChapterRange(candidateFirst = 10f, candidateLast = 1000f, range = range))
+        assertEquals(true, coversChapterRange(candidateFirst = 1f, candidateLast = 980f, range = range))
+        assertEquals(true, coversChapterRange(candidateFirst = 2f, candidateLast = 1000f, range = range))
     }
 
     @Test

@@ -74,15 +74,19 @@ internal data class ChapterRange(val first: Float, val last: Float)
 
 /**
  * Pokrývá zdroj rozsah kapitol titulu? Zdroj s počtem kapitol "skoro jako ComicK" může mít jen jeho část (třeba jen
- * posledních 40 kapitol) a nemá smysl ho otevírat místo úplného. Tolerance: na konci pár kapitol (zdroje vydávají
- * nejnovější o něco později), na začátku ~1-2 kapitoly (ComicK často začíná od 0, zdroje od 1).
+ * posledních 40 kapitol nebo převzatý překlad až od kapitoly 30) a nemá smysl ho otevírat místo úplného.
+ * Tolerance:
+ *  - na KONCI pár kapitol (zdroje vydávají nejnovější o něco později: `max(3, 3 %)`),
+ *  - na ZAČÁTKU pevně max 2 kapitoly (ComicK často začíná od 0/prologu, zdroje od 1) —
+ *    nesmí škálovat procentem délky, jinak by u 1000kapitolové série prošel zdroj začínající
+ *    až od kapitoly 30 bez prvních 29 kapitol!
  * Neznámý rozsah zdroje nebo titulu = pokrývá (není důvod ho vyřazovat).
  */
 internal fun coversChapterRange(candidateFirst: Float?, candidateLast: Float?, range: ChapterRange?): Boolean {
     if (range == null || candidateFirst == null || candidateLast == null) return true
     val span = (range.last - range.first).coerceAtLeast(0f)
     val endTolerance = maxOf(3f, span * 0.03f)
-    val startTolerance = maxOf(1.5f, span * 0.03f)
+    val startTolerance = 2f
     return candidateLast >= range.last - endTolerance && candidateFirst <= range.first + startTolerance
 }
 
@@ -94,14 +98,24 @@ internal data class GroupSignals(
 ) {
     /**
      * Které skupiny mají ovlivnit výběr zdroje:
-     * 1) přednostně [consistentTokens] — skupina má jak začátek (první 3 kapitoly), tak konec
-     *    (poslední nebo předposlední kapitolu) = nejsilnější signál, že drží celou sérii,
-     * 2) jinak aktivní skupiny posledních 2 kapitol (kompletnost/rozsah ověří brána — když
-     *    skupina sérii převzala až pozdě a chybí jí začátek, vyhraje kompletní agregátor),
-     * 3) bez informace o posledních kapitolách fallback na původní skupiny ze začátku.
+     * 1) pokud mají oba konce (první 3 i poslední 2 kapitoly) známé skupiny a existuje
+     *    průnik ([consistentTokens]) -> vyhrává výhradně skupina, co dělala začátek I konec,
+     * 2) pokud mají oba konce známé skupiny, ale průnik je PRÁZDNÝ (sérii v průběhu přebrala
+     *    jiná skupina, např. až od kapitoly 30) -> prázdný seznam, aby se šlo ROVNOU na
+     *    agregátory (Comix, Weeb Central, ComicK Art…), které drží všechny kapitoly od 1.,
+     * 3) pokud jednomu konci metadata skupiny úplně chybí -> fallback na známý konec
+     *    (rozsah od kap. 1 po konec stejně vždy hlídá [coversChapterRange]).
      */
     val preferredTokens: List<String>
-        get() = consistentTokens.ifEmpty { activeTokens.ifEmpty { originTokens } }
+        get() = when {
+            consistentTokens.isNotEmpty() -> consistentTokens
+            activeTokens.isNotEmpty() && originTokens.isNotEmpty() -> emptyList()
+            else -> activeTokens.ifEmpty { originTokens }
+        }
+
+    /** true = oba konce znají skupiny a žádná se neshoduje (série v průběhu změnila překladatele). */
+    val hasConfirmedGroupSwitch: Boolean
+        get() = activeTokens.isNotEmpty() && originTokens.isNotEmpty() && consistentTokens.isEmpty()
 }
 
 private fun groupTokensOverlap(a: String, b: String): Boolean =
@@ -372,10 +386,13 @@ class SourceResolverViewModel @Inject constructor(
                 val openedChapterTokens = (chapter.scanlationGroup ?: "").split(",")
                     .map(::normalizeGroupToken)
                     .filter { it.length >= 3 && !isGenericGroupToken(it) }
-                preferredGroupTokens = if (signals.consistentTokens.isNotEmpty()) {
-                    signals.consistentTokens
-                } else {
-                    (signals.preferredTokens + openedChapterTokens).distinct()
+                preferredGroupTokens = when {
+                    // Shodná skupina na začátku (1.–3.) i na konci (poslední 2) -> výhradně ona.
+                    signals.consistentTokens.isNotEmpty() -> signals.consistentTokens
+                    // Potvrzená změna skupiny v průběhu série (např. jiná skupina až od kap. 30) ->
+                    // nepreferovat dílčí skupinu a jít rovnou na agregátory se všemi kapitolami od 1.
+                    signals.hasConfirmedGroupSwitch -> emptyList()
+                    else -> (signals.preferredTokens + openedChapterTokens).distinct()
                 }
                 val numbers = allComicKChapters.map { it.chapterNumber }
                 comicKRange = if (numbers.isEmpty()) null else ChapterRange(numbers.min(), numbers.max())

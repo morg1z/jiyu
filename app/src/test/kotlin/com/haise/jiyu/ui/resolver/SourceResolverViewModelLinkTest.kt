@@ -307,4 +307,34 @@ class SourceResolverViewModelLinkTest {
 
         assertEquals(listOf("asura"), capturedPriorityTokens)
     }
+
+    @Test
+    fun `when series switched groups mid-run priorityGroupTokens is empty so resolver goes straight to aggregators`() {
+        val c35 = ChapterEntity(
+            id = "c35", mangaId = "cm", sourceId = "comick", url = "/c/35",
+            name = "Ch 35", chapterNumber = 35f, dateUpload = 0L,
+            language = "en", scanlationGroup = "TakeoverGroup",
+        )
+        val allChapters = listOf(
+            comickChapter(1f).copy(scanlationGroup = "StarterGroup"),
+            comickChapter(2f).copy(scanlationGroup = "StarterGroup"),
+            comickChapter(3f).copy(scanlationGroup = "StarterGroup"),
+            c35,
+            comickChapter(99f).copy(scanlationGroup = "TakeoverGroup"),
+            comickChapter(100f).copy(scanlationGroup = "TakeoverGroup"),
+        )
+        coEvery { repository.getChapter("c35") } returns c35
+        coEvery { repository.getAllChapters("cm") } returns allChapters
+        var capturedPriorityTokens: List<String>? = null
+        every {
+            resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any())
+        } answers {
+            capturedPriorityTokens = arg(5)
+            flowOf()
+        }
+
+        viewModel("c35")
+
+        assertEquals(emptyList<String>(), capturedPriorityTokens)
+    }
 }
