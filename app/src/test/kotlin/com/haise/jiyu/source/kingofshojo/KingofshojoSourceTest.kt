@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.kingofshojo
 
+import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.redirectingClient
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
@@ -47,6 +48,12 @@ class KingofshojoSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val bsxPage2Html = """
+        <html><body>
+        <div class="bsx"><a href="https://kingofshojo.com/manga/page-two-series/"><img src="https://cdn.example.com/p2.jpg"/><div class="tt">Page Two Series</div></a></div>
+        </body></html>
+    """.trimIndent()
+
     @Before
     fun setUp() {
         server = MockWebServer()
@@ -54,7 +61,9 @@ class KingofshojoSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/manga/") && path.contains("order=update") -> MockResponse().setBody(listHtml)
+                    path == "/manga/?order=popular&page=2" -> MockResponse().setBody(bsxPage2Html)
+                    path == "/genres/drama/page/2/" -> MockResponse().setBody(bsxPage2Html)
+                    path.startsWith("/manga/") && (path.contains("order=popular") || path.contains("order=update")) -> MockResponse().setBody(listHtml)
                     path == "/manga/test-series/" -> MockResponse().setBody(detailHtml)
                     path == "/wp-admin/admin-ajax.php" -> MockResponse().setBody(chaptersOptions)
                     path == "/test-series-chapter-2/" -> MockResponse().setBody(pagesHtml)
@@ -96,6 +105,18 @@ class KingofshojoSourceTest {
         val pages = source.getPageList(chapters[0])
         assertEquals(2, pages.size)
         assertEquals("https://cdn.kingofshojo.com/king-bucket/12345/2/1.webp", pages[0].url)
+    }
+
+    @Test
+    fun `getPopular paginates query archive and genre archive using bsx cards`() = runTest {
+        assertTrue(source.supportsSortOrder)
+        val p2 = source.getPopular(2)
+        assertEquals(1, p2.size)
+        assertEquals("Page Two Series", p2[0].title)
+
+        val g2 = source.getPopular(2, MangaFilter(genres = listOf("drama")))
+        assertEquals(1, g2.size)
+        assertEquals("Page Two Series", g2[0].title)
     }
 
     @Test

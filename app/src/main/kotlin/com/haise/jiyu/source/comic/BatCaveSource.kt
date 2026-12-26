@@ -153,7 +153,6 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
     )
 
     override val supportsTagFilter: Boolean get() = true
-    override val supportsSortOrder: Boolean get() = false
 
     override suspend fun getAvailableTags(): List<FilterTag> = genres
 
@@ -162,12 +161,22 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
     private fun genreUrl(slug: String, page: Int) =
         if (page <= 1) "$base/genres/$slug/" else "$base/genres/$slug/page/$page/"
 
-    // "/watched/" bylo z webu odstraneno (vraci HTTP 404, overeno zive 2026-12-26).
-    // Hlavni katalog "/comix/" a "/comix/page/{page}/" funguje se strankovanim spolehlive.
+    // "/watched/" ("Popular now" v navigaci webu) je oddelena stranka od obecneho "/comix/"
+    // vypisu - ma VLASTNI (mensi, kurátorsky vybrany) seznam bez dalsiho strankovani
+    // (/watched/page/2/ i /watched/?page=2 obe overene vraci 404 - viz komentar u parseListing),
+    // proto se `page > 1` rovnou vraci prazdny seznam misto zbytecneho requestu, co stejne
+    // nikdy nic nenajde. "/comix/" naopak strankovani ma a je razeny od nejnovejsiho - proto
+    // ho appka pouziva i pro "Nejnovejsi" (filter.sortBy == "latest").
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         try {
+            // Vybrany zanr ma prednost pred razenim - archiv zanru nema vlastni "nejnovejsi"
+            // vs "popularni" rozliseni, jen jednu (chronologickou) strankovanou sadu.
             if (filter.genres.isNotEmpty()) {
                 return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
+            }
+            if (filter.sortBy != "latest") {
+                if (page > 1) return@withContext emptyList()
+                return@withContext parseListing(Jsoup.parse(get("$base/watched/")))
             }
             val url = if (page > 1) "$base/comix/page/$page/" else "$base/comix/"
             parseListing(Jsoup.parse(get(url)))

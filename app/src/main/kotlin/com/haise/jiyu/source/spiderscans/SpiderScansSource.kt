@@ -93,7 +93,8 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
 
     private fun mangaUrl(filter: MangaFilter, page: Int, query: String? = null): String {
         val sort = if (filter.sortBy == "latest") "latest" else "popular"
-        val sb = StringBuilder("$base/manga/?sort=$sort&page=$page")
+        val basePath = if (page > 1) "$base/manga/page/$page/" else "$base/manga/"
+        val sb = StringBuilder("$basePath?sort=$sort")
         filter.genres.firstOrNull()?.let { sb.append("&genre=").append(URLEncoder.encode(it, "UTF-8")) }
         filter.status?.takeIf { it in SITE_STATUSES }?.let { sb.append("&status=").append(it) }
         query?.let { sb.append("&search=").append(URLEncoder.encode(it, "UTF-8")) }
@@ -101,14 +102,12 @@ class SpiderScansSource @Inject constructor(private val client: OkHttpClient) : 
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        // "?page=N" web ignoruje - stranka 2 vraci stejne tituly jako stranka 1
-        // (audit DUP, overeno zive pro sort=popular i sort=latest).
-        if (page > 1) return@withContext emptyList()
+        // Katalog stránkuje cestou `/manga/page/{N}/?sort=...` (ověřeno živě 2026-12-26:
+        // 24 titulů/stranu pro katalog i žánry; `?page=N` web ignoroval).
         parseList(get(mangaUrl(filter, page)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
         if (query.isBlank()) return@withContext getPopular(page, filter)
         parseList(get(mangaUrl(filter, page, query)))
     }

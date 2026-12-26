@@ -682,7 +682,7 @@ class MadaraSourceTest {
         val genresPageHtml = """
             <html><body>
             <a href="${server.url("/manga-genre/empty-genre/")}">Empty Genre (0)</a>
-            <a href="${server.url("/manga-genre/small-genre/")}">Small Genre (3)</a>
+            <a href="${server.url("/manga-genre/small-genre/")}"><span>Small Genre</span><em>3</em></a>
             <a href="${server.url("/manga-genre/popular-genre/")}">Popular Genre (1,250)</a>
             </body></html>
         """.trimIndent()
@@ -706,5 +706,6 @@ class MadaraSourceTest {
 
         val tags = countedSource.getAvailableTags()
         assertEquals(listOf("popular-genre", "small-genre"), tags.map { it.id })
+        assertEquals("Small Genre (3)", tags[1].label)
     }
 }

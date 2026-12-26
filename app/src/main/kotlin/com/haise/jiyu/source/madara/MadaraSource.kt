@@ -227,7 +227,16 @@ class MadaraSource(
                         .substringBefore('/')
                         .let { java.net.URLDecoder.decode(it, "UTF-8") }
                         .takeIf(::isSafeGenreSlug) ?: return@mapNotNull null
-                    FilterTag(id = slug, label = a.text().trim().ifBlank { slug })
+                    val badgeCount = a.selectFirst("em, span.count, span.badge")?.text()?.trim()
+                        ?.takeIf { it.isNotBlank() && it.all { ch -> ch.isDigit() || ch == ',' } }
+                    val rawLabel = if (badgeCount != null) {
+                        val nameOnly = a.selectFirst("span:not(.count):not(.badge)")?.text()?.trim()?.ifBlank { null }
+                            ?: a.ownText().trim().ifBlank { slug }
+                        "$nameOnly ($badgeCount)"
+                    } else {
+                        a.text().trim().ifBlank { slug }
+                    }
+                    FilterTag(id = slug, label = rawLabel)
                 }.distinctBy { it.id }.toList()
             }
             // Zdroje s počty v popisku (např. "Action (0)", "Comedia (37)"): prázdné (0)

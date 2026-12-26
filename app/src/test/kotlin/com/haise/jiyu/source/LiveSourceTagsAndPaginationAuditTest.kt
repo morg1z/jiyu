@@ -187,12 +187,13 @@ class LiveSourceTagsAndPaginationAuditTest {
                         if (tags.isEmpty()) {
                             issues += "getAvailableTags empty"
                         } else {
+                            val pop2Urls = pop2?.map { it.url }.orEmpty()
                             val t1 = tags.first()
-                            obj.put("tag1Summary", probeTag(src, t1, pop1Urls, "tag1", issues))
+                            obj.put("tag1Summary", probeTag(src, t1, pop1Urls, pop2Urls, "tag1", issues))
                             val t2 = pickSecondTag(tags)
                             if (t2 != null) {
                                 delay(120)
-                                obj.put("tag2Summary", probeTag(src, t2, pop1Urls, "tag2", issues))
+                                obj.put("tag2Summary", probeTag(src, t2, pop1Urls, pop2Urls, "tag2", issues))
                             }
                         }
                     }
@@ -220,6 +221,7 @@ class LiveSourceTagsAndPaginationAuditTest {
         src: MangaSource,
         tag: FilterTag,
         pop1Urls: List<String>,
+        pop2Urls: List<String>,
         slot: String,
         issues: MutableList<String>,
     ): String {
@@ -231,11 +233,11 @@ class LiveSourceTagsAndPaginationAuditTest {
             issues += "$slot '${tag.label}' = 0"
             return "${tag.label}:0"
         }
-        val sameAsPop = p1.map { it.url } == pop1Urls
-        if (sameAsPop) issues += "$slot '${tag.label}' identický s popular"
+        val sameAsPop1 = p1.map { it.url } == pop1Urls
         if (p1.size <= 3 && pop1Urls.size >= 10) issues += "$slot '${tag.label}' jen ${p1.size} děl"
 
         var p2Label = "-"
+        var p2Urls: List<String>? = null
         if (p1.size >= 8) {
             delay(120)
             val p1Set = p1.map { it.url }.toSet()
@@ -248,12 +250,18 @@ class LiveSourceTagsAndPaginationAuditTest {
                 }
             }
             if (p2 != null) {
+                p2Urls = p2.map { it.url }
                 val newP2 = p2.count { it.url !in p1Set }
                 p2Label = "$newP2/${p2.size}"
                 if (p2.isNotEmpty() && newP2 == 0) issues += "$slot '${tag.label}' p2 == p1"
             } else {
                 p2Label = "ERR"
             }
+        }
+        // Na Action-dominantních webech může top-30 Action shodou okolností odpovídat top-30 popular,
+        // ale strana 2 se liší; jako nefunkční filtr hlásíme jen shodu i na straně 2 (nebo bez strany 2).
+        if (sameAsPop1 && (p2Urls == null || pop2Urls.isEmpty() || p2Urls == pop2Urls)) {
+            issues += "$slot '${tag.label}' identický s popular"
         }
         return "${tag.label.take(18)}:${p1.size}/$p2Label"
     }

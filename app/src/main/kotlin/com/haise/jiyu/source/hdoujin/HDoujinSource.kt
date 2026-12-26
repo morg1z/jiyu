@@ -1,6 +1,8 @@
 package com.haise.jiyu.source.hdoujin
 
 import com.haise.jiyu.util.lazySrc
+import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.executeCancellable
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
@@ -39,15 +41,30 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
 
     private val base = "https://hdoujin.com"
 
-    private fun fetchHtml(url: String): String {
+    private suspend fun fetchHtml(url: String): String {
         val request = Request.Builder()
             .url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP_124)
             .build()
-        return client.newCall(request).execute().use { it.bodyOrThrow(url) }
+        return client.newCall(request).executeCancellable { it.bodyOrThrow(url) }
     }
 
-    private fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
+    private suspend fun fetchDocument(url: String): Document = Jsoup.parse(fetchHtml(url), url)
+
+    private val cursorLock = Any()
+    private val nextPageCursors = boundedLruMap<String, String>(64)
+
+    private fun parseGalleryListWithCursor(doc: Document, cursorKey: String, page: Int): List<SManga> {
+        val nextHref = (
+            doc.selectFirst("a.btn-page[data-i18n=page_next][href]")
+                ?: doc.selectFirst("a[href*=?next=]")
+            )?.absUrl("href")?.takeIf { it.isNotBlank() }
+        synchronized(cursorLock) {
+            val nextKey = "$cursorKey|${page + 1}"
+            if (nextHref != null) nextPageCursors[nextKey] = nextHref else nextPageCursors.remove(nextKey)
+        }
+        return parseGalleryList(doc)
+    }
 
     private val galleryPathRegex = Regex("""^/(?:m|n|en|th|jp|cn)/\d+/""")
 
@@ -65,29 +82,39 @@ class HDoujinSource @Inject constructor(private val client: OkHttpClient) : Mang
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
-            // "?page=N" web ignoruje - stranka 2 vraci identicky obsah jako
-            // stranka 1 (audit DUP, overeno zive).
-            if (page > 1) return@withContext emptyList()
-            // Tag stranky /tag/{id}/{slug} vraci stejne story-card listing (overeno live).
+            // Web stránkuje kurzorem `?next=<base64>&p=N` (ne obyčejným `?page=N`,
+            // které opakuje stranu 1) — ověřeno živě pro homepage i `/tag/{id}/{slug}`.
             val tag = filter.genres.firstOrNull()
-            val url = if (tag != null) "$base/tag/$tag" else "$base/?page=$page"
-            parseGalleryList(fetchDocument(url))
+            val cursorKey = if (tag != null) "tag|$tag" else "home"
+            val url = if (page <= 1) {
+                if (tag != null) "$base/tag/$tag" else "$base/"
+            } else {
+                synchronized(cursorLock) { nextPageCursors["$cursorKey|$page"] }
+                    ?: return@withContext emptyList()
+            }
+            parseGalleryListWithCursor(fetchDocument(url), cursorKey, page)
         }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> =
         withContext(Dispatchers.IO) {
-            if (page > 1) return@withContext emptyList() // "?page=" ignorovan - viz getPopular
             val tag = filter.genres.firstOrNull()
             if (tag != null) {
                 // Tag stranka query parametr nepodporuje - textovy dotaz
-                // dofilitrujeme na klientu pres titulky.
-                val base = getPopular(page, filter)
-                return@withContext if (query.isBlank()) base
-                else base.filter { it.title.contains(query.trim(), ignoreCase = true) }
+                // dofiltrujeme na klientu pres titulky.
+                val baseList = getPopular(page, filter)
+                return@withContext if (query.isBlank()) baseList
+                else baseList.filter { it.title.contains(query.trim(), ignoreCase = true) }
             }
             if (query.isBlank()) return@withContext getPopular(page, filter)
             val q = URLEncoder.encode(query.trim(), "UTF-8")
-            parseGalleryList(fetchDocument("$base/?q=$q&page=$page"))
+            val cursorKey = "search|$q"
+            val url = if (page <= 1) {
+                "$base/?q=$q"
+            } else {
+                synchronized(cursorLock) { nextPageCursors["$cursorKey|$page"] }
+                    ?: return@withContext emptyList()
+            }
+            parseGalleryListWithCursor(fetchDocument(url), cursorKey, page)
         }
 
     /**

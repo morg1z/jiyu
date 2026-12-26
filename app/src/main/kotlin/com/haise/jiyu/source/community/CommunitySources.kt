@@ -5,6 +5,7 @@ import com.haise.jiyu.source.arabtoons.ArabToonsSource
 import com.haise.jiyu.source.komaverse.KomaVerseSource
 import com.haise.jiyu.source.manhuatop.ManhuaTopSource
 import com.haise.jiyu.source.madara.MadaraSource
+import com.haise.jiyu.source.mangathemesia.MangaThemesiaSelectors
 import com.haise.jiyu.source.mangathemesia.MangaThemesiaSource
 import com.haise.jiyu.source.zeistmanga.ZeistMangaSource
 import okhttp3.OkHttpClient
@@ -38,8 +39,10 @@ object CommunitySources {
             type: String = "MANGA", adult: Boolean = false, list: String = "manga", date: String? = null,
             netShield: Boolean = false, tags: Boolean = true, pagination: Boolean = true, broken: String? = null,
             legacyHosts: Set<String> = emptySet(),
+            selectors: MangaThemesiaSelectors = MangaThemesiaSelectors(),
         ) = MangaThemesiaSource(
-            id = id, name = name, baseUrl = url, client = client, contentTypeOverride = type, isAdultOverride = adult,
+            id = id, name = name, baseUrl = url, client = client, selectors = selectors,
+            contentTypeOverride = type, isAdultOverride = adult,
             languageOverride = lang, listPath = list, datePattern = date, inGlobalSearch = false,
             netShield = netShield, jsRunner = jsRunner, supportsTags = tags, hasPagination = pagination,
             isBroken = broken != null, brokenReason = broken, legacyHosts = legacyHosts,
@@ -167,7 +170,13 @@ object CommunitySources {
         ),
         m("ext:tortugaceviri", "TortugaCeviri", "https://tortugaceviri.com", "tr", tag = "manga-genre", tags = false),
         m("ext:trmangaoku", "TrMangaOku", "https://trmangaoku.com", "tr", tag = "tur", tags = false),
-        t("ext:arenascans", "Arenascans", "https://arenascan.com", "en"),
+        // Arenascans přešel na child-theme karty `li.mrc-title` (`strong.mrc-title__name`, ověřeno živě 2026-12-26).
+        t("ext:arenascans", "Arenascans", "https://arenascan.com", "en",
+            selectors = MangaThemesiaSelectors(
+                listItem = "li.mrc-title, .bsx",
+                listTitle = ".mrc-title__name, .tt",
+                listContainer = ".mrc-grid, .listupd, .bixbox, .postbody",
+            )),
         t("ext:asialotuss", "AsiaLotuss", "https://asialotuss.com", "es"),
         t("ext:bymichiby", "Bymichiby", "https://bymichiby.com", "es", adult = true),
         t("ext:dojing", "Dojing", "https://dojing.net", "id", adult = true, date = "MMM d, yyyy"),

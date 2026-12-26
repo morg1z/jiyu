@@ -33,7 +33,7 @@ import javax.inject.Singleton
 class KingofshojoSource @Inject constructor(private val client: OkHttpClient) : MangaSource {
     override val id = "kingofshojo"
     override val name = "Kingofshojo"
-    override val supportsSortOrder: Boolean get() = false
+    override val supportsSortOrder: Boolean get() = true
     override val contentType = "MANHWA"
     override val homepageUrl get() = base
     private val base = "https://kingofshojo.com"
@@ -60,6 +60,10 @@ class KingofshojoSource @Inject constructor(private val client: OkHttpClient) : 
     private fun postIdOf(mangaUrl: String) = mangaUrl.substringAfter("::", "")
 
     private fun parseList(html: String): List<SManga> {
+        // Hlavni strankovany katalog na /manga/?order=...&page=N ma 40 karet div.bsx;
+        // fallback na legacy div.leftseries zachovava kompatibilitu s widget/search layoutem.
+        val bsx = parseGenreArchive(html)
+        if (bsx.isNotEmpty()) return bsx
         val doc = Jsoup.parse(html)
         return doc.select("li").mapNotNull { li ->
             val link = li.selectFirst("div.leftseries h2 a.series") ?: return@mapNotNull null
@@ -142,34 +146,25 @@ class KingofshojoSource @Inject constructor(private val client: OkHttpClient) : 
     )
 
     private fun mangaFilterUrl(filter: MangaFilter, page: Int): String = buildString {
-        append("$base/manga/")
-        if (page > 1) append("page/").append(page).append('/')
-        append("?order=update")
+        val order = if (filter.sortBy == "latest") "update" else "popular"
+        append("$base/manga/?order=").append(order)
+        if (page > 1) append("&page=").append(page)
         statusSlugs[filter.status]?.let { append("&status=").append(it) }
         filter.comicTypes.firstOrNull()?.let { append("&type=").append(it) }
     }
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
             return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
         }
-        if (filter.status != null || filter.comicTypes.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
-            return@withContext parseList(get(mangaFilterUrl(filter, page)))
-        }
-        if (page > 1) return@withContext emptyList()
-        val url = if (page <= 1) "$base/manga/?order=update" else "$base/manga/page/$page/?order=update"
-        parseList(get(url))
+        parseList(get(mangaFilterUrl(filter, page)))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
             return@withContext parseGenreArchive(get(genreArchiveUrl(filter.genres.first(), page)))
         }
         if (filter.status != null || filter.comicTypes.isNotEmpty()) {
-            if (page > 1) return@withContext emptyList()
             return@withContext parseList(get(mangaFilterUrl(filter, page)))
         }
         val q = URLEncoder.encode(query, "UTF-8")

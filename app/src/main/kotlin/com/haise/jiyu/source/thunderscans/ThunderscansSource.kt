@@ -77,6 +77,8 @@ class ThunderscansSource @Inject constructor(private val client: OkHttpClient) :
                 val value = input.attr("value").ifBlank { null } ?: return@mapNotNull null
                 val label = doc.selectFirst("label[for=${input.attr("id")}]")?.text()?.trim()?.ifBlank { null }
                     ?: return@mapNotNull null
+                // Na webu je prázdný sirotčí překlep "ac" (id 1257, 0 děl) hned na začátku seznamu.
+                if (label.equals("ac", ignoreCase = true)) return@mapNotNull null
                 FilterTag(id = value, label = label)
             }
             tagListCache.put(tags)
