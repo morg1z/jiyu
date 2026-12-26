@@ -17,6 +17,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -103,6 +104,8 @@ class ComicKBrowseViewModelTest {
     @Test
     fun `setQuery followed by immediate search submit does not double-fetch after debounce`() = runTest(testDispatcher) {
         val vm = createVm()
+        runCurrent() // init collector subscribes and consumes initial "" via drop(1)
+
         vm.setQuery("solo")
         vm.search()
         advanceTimeBy(500)
@@ -116,6 +119,8 @@ class ComicKBrowseViewModelTest {
     @Test
     fun `clearInlineSearch wipes results without firing a catalog search`() = runTest(testDispatcher) {
         val vm = createVm()
+        runCurrent() // init collector subscribes and consumes initial "" via drop(1)
+
         vm.setQuery("solo")
         advanceTimeBy(300)
         advanceUntilIdle()
