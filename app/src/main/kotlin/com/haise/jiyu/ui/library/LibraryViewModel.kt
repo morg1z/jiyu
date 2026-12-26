@@ -464,7 +464,14 @@ class LibraryViewModel @Inject constructor(
             _localImportState.value = LocalImportState.Importing
             localMangaImporter.import(uri).fold(
                 onSuccess  = { chapterId -> _localImportState.value = LocalImportState.Done(chapterId) },
-                onFailure  = { _localImportState.value = LocalImportState.Error(it.message ?: "Chyba importu") },
+                onFailure  = {
+                    _localImportState.value = LocalImportState.Error(
+                        it.message ?: com.haise.jiyu.util.FriendlyErrorResolver.getString(
+                            context,
+                            R.string.settings_backup_generic_import_error,
+                        ),
+                    )
+                },
             )
         }
     }

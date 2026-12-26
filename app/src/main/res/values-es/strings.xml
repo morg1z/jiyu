@@ -1507,4 +1507,24 @@
     <string name="widget_no_reading_yet">Nada en curso — toca para abrir la biblioteca</string>
     <string name="widget_load_error">El widget no se pudo cargar — toca para abrir la app</string>
     <string name="widget_chapter_progress">Cap. %1$s%2$s</string>
+
+    <!-- UI-09: mensajes de error de fuentes y red localizados -->
+    <string name="error_rate_limited_seconds">Demasiadas solicitudes: inténtalo de nuevo en %1$ds</string>
+    <string name="error_rate_limited_generic">Demasiadas solicitudes: inténtalo de nuevo en un momento</string>
+    <string name="error_no_network">Sin conexión a internet</string>
+    <string name="error_unknown_host">Servidor no disponible o dirección de fuente no válida</string>
+    <string name="error_timeout">Se agotó el tiempo de conexión</string>
+    <string name="error_cloudflare_blocked">El sitio bloqueó el acceso desde este dispositivo (protección contra bots)</string>
+    <string name="error_cloudflare_protected">El sitio está protegido por Cloudflare: la verificación falló, prueba «Resolver la verificación»</string>
+    <string name="error_chapter_preview_only">La fuente solo ofrece una vista previa del capítulo fuera de su sitio web</string>
+    <string name="error_auth_required">La fuente requiere iniciar sesión</string>
+    <string name="error_interactive_action_required">La fuente requiere una acción en el sitio web</string>
+    <string name="error_source_moved">El sitio se trasladó a %1$s</string>
+    <string name="error_invalid_response">El sitio devolvió una respuesta no válida (es posible que haya cambiado su estructura)</string>
+    <string name="error_http_forbidden">El sitio denegó el acceso (HTTP 403)</string>
+    <string name="error_http_not_found">La página no existe en el sitio (HTTP %1$d)</string>
+    <string name="error_http_server">Error del servidor de la fuente (HTTP %1$d)</string>
+    <string name="error_http_generic">El sitio devolvió un error (HTTP %1$d)</string>
+    <string name="error_network_generic">Error de red: comprueba tu conexión a internet</string>
+    <string name="error_unexpected">Error inesperado (%1$s)</string>
 </resources>

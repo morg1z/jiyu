@@ -14,8 +14,8 @@ import java.io.IOException
  */
 internal fun Throwable.toAuthMessage(context: Context): String = when (this) {
     is RestException -> context.getString(authErrorText(message.orEmpty()))
-    is HttpRequestException -> IOException(this).toFriendlyMessage()
-    else -> toFriendlyMessage()
+    is HttpRequestException -> IOException(this).toFriendlyMessage(context)
+    else -> toFriendlyMessage(context)
 }
 
 /** Rozlišuje podle kódu i podle věty - starší odpovědi serveru kód neobsahují. */

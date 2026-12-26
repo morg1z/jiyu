@@ -5,6 +5,7 @@ import com.haise.jiyu.ui.components.plainCombinedClickable
 import java.util.Locale
 
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.util.relativeTimeLabel
 
 
 import compose.icons.TablerIcons
@@ -2312,7 +2313,7 @@ private fun CommentRow(comment: ComicKComment, replyingTo: String? = null, modif
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(comment.username, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(
-                    text = commentRelativeTime(comment.createdAt),
+                    text = relativeTimeLabel(comment.createdAt),
                     color = TextSecondary.copy(alpha = 0.6f),
                     fontSize = 11.sp,
                     modifier = Modifier.padding(start = 8.dp),
@@ -2332,20 +2333,6 @@ private fun CommentRow(comment: ComicKComment, replyingTo: String? = null, modif
                 }
             }
         }
-    }
-}
-
-/** "před 2 h", "před 3 dny" apod. - stejny vzor jako ComicKHomeScreen.relativeTimeLabel
- * (karty/pomocne funkce se v kodu nesdileji mezi soubory, zavedena konvence appky). */
-private fun commentRelativeTime(createdAtMs: Long): String {
-    if (createdAtMs <= 0L) return ""
-    val diffMin = (System.currentTimeMillis() - createdAtMs) / 60_000L
-    return when {
-        diffMin < 1     -> "teď"
-        diffMin < 60    -> "před ${diffMin} min"
-        diffMin < 1440  -> "před ${diffMin / 60} h"
-        diffMin < 43200 -> "před ${diffMin / 1440} dny"
-        else            -> java.text.SimpleDateFormat("d. M. yyyy", Locale.getDefault()).format(java.util.Date(createdAtMs))
     }
 }
 

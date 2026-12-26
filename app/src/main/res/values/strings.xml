@@ -1503,4 +1503,24 @@
     <string name="widget_no_reading_yet">Zatím nic nečteš — klepnutím otevřeš knihovnu</string>
     <string name="widget_load_error">Widget se nepodařilo načíst — klepnutím otevřeš appku</string>
     <string name="widget_chapter_progress">Kap. %1$s%2$s</string>
+
+    <!-- UI-09: lokalizované chybové hlášky ze zdrojů a sítě -->
+    <string name="error_rate_limited_seconds">Příliš mnoho požadavků - zkus to znovu za %1$ds</string>
+    <string name="error_rate_limited_generic">Příliš mnoho požadavků - zkus to znovu za chvíli</string>
+    <string name="error_no_network">Bez připojení k internetu</string>
+    <string name="error_unknown_host">Server nedostupný nebo špatná adresa zdroje</string>
+    <string name="error_timeout">Vypršel časový limit připojení</string>
+    <string name="error_cloudflare_blocked">Web zablokoval přístup z tohoto zařízení (ochrana proti robotům)</string>
+    <string name="error_cloudflare_protected">Web je chráněný Cloudflare - ověření se nepodařilo, zkus „Vyřešit ověření“</string>
+    <string name="error_chapter_preview_only">Zdroj poskytuje mimo svůj web jen ukázku kapitoly</string>
+    <string name="error_auth_required">Zdroj vyžaduje přihlášení</string>
+    <string name="error_interactive_action_required">Zdroj vyžaduje akci na webu</string>
+    <string name="error_source_moved">Web se přestěhoval na %1$s</string>
+    <string name="error_invalid_response">Web vrátil neplatnou odpověď (možná změnil strukturu)</string>
+    <string name="error_http_forbidden">Web zamítl přístup (HTTP 403)</string>
+    <string name="error_http_not_found">Stránka na webu neexistuje (HTTP %1$d)</string>
+    <string name="error_http_server">Server zdroje má výpadek (HTTP %1$d)</string>
+    <string name="error_http_generic">Web vrátil chybu (HTTP %1$d)</string>
+    <string name="error_network_generic">Chyba sítě - zkontroluj připojení k internetu</string>
+    <string name="error_unexpected">Neočekávaná chyba (%1$s)</string>
 </resources>

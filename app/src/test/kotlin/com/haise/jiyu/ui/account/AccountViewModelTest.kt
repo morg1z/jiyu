@@ -1,6 +1,7 @@
 package com.haise.jiyu.ui.account
 
 import android.content.Context
+import com.haise.jiyu.R
 import com.haise.jiyu.anilist.AniListRepository
 import com.haise.jiyu.auth.AuthRepository
 import com.haise.jiyu.sync.SyncRepository
@@ -57,6 +58,7 @@ class AccountViewModelTest {
         // porovnávat. Vrací se tu proto doslovný text, který v chybové větvi býval;
         // schválně ne přes R.string, ten resource už v projektu není.
         every { context.getString(any()) } returns "Email pro reset odeslán (pokud účet existuje)"
+        every { context.getString(R.string.error_network_generic) } returns "Chyba sítě - zkontroluj připojení k internetu"
     }
 
     @After

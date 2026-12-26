@@ -27,6 +27,7 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.source.comments.ChapterComment
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.util.relativeTimeLabel
 
 // ── Komentare ke KONKRETNI kapitole (ne k titulu - to resi ComicK v MangaDetailScreen) ──
 // Vola se az na vyzadani (viz ReaderViewModel.loadChapterComments), otevira se tlacitkem
@@ -87,7 +88,7 @@ private fun ChapterCommentRow(comment: ChapterComment) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(comment.author, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Text(
-                    text = chapterCommentRelativeTime(comment.createdAt),
+                    text = relativeTimeLabel(comment.createdAt),
                     color = Color(0xFFB0BEC5).copy(alpha = 0.6f),
                     fontSize = 11.sp,
                     modifier = Modifier.padding(start = 8.dp),
@@ -95,19 +96,5 @@ private fun ChapterCommentRow(comment: ChapterComment) {
             }
             Text(comment.content, color = Color(0xFFB0BEC5), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp))
         }
-    }
-}
-
-/** "před 2 h", "před 3 dny" apod. - stejny vzor jako MangaDetailScreen.commentRelativeTime
- * (karty/pomocne funkce se v kodu nesdileji mezi soubory, zavedena konvence appky). */
-private fun chapterCommentRelativeTime(createdAtMs: Long): String {
-    if (createdAtMs <= 0L) return ""
-    val diffMin = (System.currentTimeMillis() - createdAtMs) / 60_000L
-    return when {
-        diffMin < 1     -> "teď"
-        diffMin < 60    -> "před ${diffMin} min"
-        diffMin < 1440  -> "před ${diffMin / 60} h"
-        diffMin < 43200 -> "před ${diffMin / 1440} dny"
-        else            -> java.text.SimpleDateFormat("d. M. yyyy", java.util.Locale.getDefault()).format(java.util.Date(createdAtMs))
     }
 }
