@@ -5,3 +5,12 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+  # BUILD-04: hlídat i Gradle a Rust (native/jiyu-core) závislosti.
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+  - package-ecosystem: "cargo"
+    directory: "/native/jiyu-core"
+    schedule:
+      interval: "weekly"
