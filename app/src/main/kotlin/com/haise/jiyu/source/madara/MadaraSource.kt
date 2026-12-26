@@ -238,10 +238,10 @@ class MadaraSource(
                 tag to count
             }
             val tags = if (counted.any { it.second != null }) {
-                val nonEmpty = counted.filter { it.second == null || it.second > 0 }
+                val nonEmpty = counted.filter { (_, count) -> count == null || count > 0 }
                 (nonEmpty.ifEmpty { counted })
-                    .sortedWith(compareByDescending<Pair<FilterTag, Int?>> { it.second ?: -1 })
-                    .map { it.first }
+                    .sortedWith(compareByDescending<Pair<FilterTag, Int?>> { (_, count) -> count ?: -1 })
+                    .map { (tag, _) -> tag }
             } else {
                 rawTags
             }
