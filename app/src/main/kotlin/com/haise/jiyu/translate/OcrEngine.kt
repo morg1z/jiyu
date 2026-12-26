@@ -575,15 +575,16 @@ class OcrEngine @Inject constructor(
         val h = bitmap.height.toFloat()
         if (w == 0f || h == 0f) return@withContext emptyList()
 
-        val image = InputImage.fromBitmap(bitmap, 0)
-
         // Pod "Auto" se rozpoznávač vybírá podle toho, který na téhle stránce opravdu něco
         // našel (viz resolveAutoLanguage) - dřív pro "Auto" neexistovala větev a spadlo to
         // na latinku, takže japonská stránka nevrátila nic použitelného.
+        // OCR-13: dlouhé webtoon pruhy se řežou na překrývající se díly (<= 8000 px) jak pro
+        // normální, tak pro invertovaný průchod, aby ML Kit ani inverze nealokovaly stovky MB
+        // nativní paměti na jednu stránku.
         val (resolvedLanguage, lines) = if (language == AUTO_LANGUAGE) {
-            resolveAutoLanguage { candidate -> recognizeLines(candidate, image, w, h) }
+            resolveAutoLanguage { candidate -> recognizeLinesOnBitmap(candidate, bitmap, invert = false) }
         } else {
-            language to recognizeLines(language, image, w, h)
+            language to recognizeLinesOnBitmap(language, bitmap, invert = false)
         }
 
         // Bílé písmo na tmavé kresbě (audit Vagabondu: "SOMEONE'S THERE." v nočním
@@ -596,10 +597,11 @@ class OcrEngine @Inject constructor(
         // ch.6 - stránka s bílými captiony "FOR THE FIRST TIME IN MY LIFE" na
         // kresbě mečů dávala opakovaně 0 bloků).
         val allLines = if (shouldRunInvertedOcrPass(bitmap) || lines.isEmpty()) {
-            val inverted = recognizeLines(
+            val inverted = recognizeLinesOnBitmap(
                 resolvedLanguage,
-                InputImage.fromBitmap(invertColors(bitmap), 0),
-                w, h,
+                bitmap,
+                invert = true,
+                skipBrightSlices = lines.isNotEmpty(),
             )
             // F3: invertované řádky nesou provenance příznak (white-on-dark - režim, kde ML
             // Kit halucinuje i velké glyfy) a degenerované normální čtení (`(t.`) už čistého
@@ -982,10 +984,15 @@ class OcrEngine @Inject constructor(
             val tileH = (b0 - t0).toFloat()
             val tile = Bitmap.createBitmap(bitmap, l0, t0, r0 - l0, b0 - t0)
             val tileLines = try {
-                recognizeLines(language, InputImage.fromBitmap(tile, 0), tileW, tileH)
+                recognizeLines(language, InputImage.fromBitmap(tile, 0), tileW, tileH).also {
+                    // Recyklovat až po normálním dokončení ML Kit úlohy (ne při CancellationException -
+                    // viz audit Important #5, nativní vlákno ML Kitu by mohlo ještě číst buffer).
+                    if (tile !== bitmap) tile.recycle()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                if (tile !== bitmap) tile.recycle()
                 e.report("ocr:quadrant")
                 emptyList()
             }
@@ -1011,8 +1018,61 @@ class OcrEngine @Inject constructor(
     private fun shouldRunInvertedOcrPass(bitmap: Bitmap): Boolean {
         val sample = Bitmap.createScaledBitmap(bitmap, INVERSE_SAMPLE_W, INVERSE_SAMPLE_H, true)
         val pixels = IntArray(INVERSE_SAMPLE_W * INVERSE_SAMPLE_H)
-        sample.getPixels(pixels, 0, INVERSE_SAMPLE_W, 0, 0, INVERSE_SAMPLE_W, INVERSE_SAMPLE_H)
+        try {
+            sample.getPixels(pixels, 0, INVERSE_SAMPLE_W, 0, 0, INVERSE_SAMPLE_W, INVERSE_SAMPLE_H)
+        } finally {
+            if (sample !== bitmap) sample.recycle()
+        }
         return darkPixelFraction(pixels) >= DARK_FRACTION_FOR_INVERSE_PASS
+    }
+
+    /**
+     * Spustí ML Kit rozpoznávání řádků nad [bitmap] (normálně nebo s inverzí barev).
+     * U dlouhých webtoon pruhů ([shouldSliceForOcr]) rozřeže bitmapu na překrývající se
+     * horizontální díly, takže ani inverze ani interní buffery ML Kitu nepřesáhnou velikost
+     * jedné dlaždice (OCR-13). Dočasné bitmapy se recyklují až po normálním návratu ML Kitu,
+     * nikdy ne při zrušení korutiny (audit Important #5).
+     */
+    private suspend fun recognizeLinesOnBitmap(
+        language: String,
+        bitmap: Bitmap,
+        invert: Boolean,
+        skipBrightSlices: Boolean = false,
+    ): List<RawTextBlock> {
+        val w = bitmap.width.toFloat()
+        val h = bitmap.height.toFloat()
+        if (!shouldSliceForOcr(bitmap.width, bitmap.height)) {
+            if (!invert) {
+                return recognizeLines(language, InputImage.fromBitmap(bitmap, 0), w, h)
+            }
+            val invertedBmp = invertColors(bitmap)
+            return recognizeLines(language, InputImage.fromBitmap(invertedBmp, 0), w, h).also {
+                invertedBmp.recycle()
+            }
+        }
+
+        val regions = computeOcrSliceRegions(bitmap.width, bitmap.height)
+        val collected = mutableListOf<RawTextBlock>()
+        for (region in regions) {
+            val sliceH = region.bottomPxExcl - region.topPxIncl
+            val tile = Bitmap.createBitmap(bitmap, 0, region.topPxIncl, bitmap.width, sliceH)
+            val sliceLines = if (!invert) {
+                recognizeLines(language, InputImage.fromBitmap(tile, 0), w, sliceH.toFloat()).also {
+                    tile.recycle()
+                }
+            } else if (skipBrightSlices && !shouldRunInvertedOcrPass(tile)) {
+                tile.recycle()
+                continue
+            } else {
+                val invTile = invertColors(tile)
+                tile.recycle()
+                recognizeLines(language, InputImage.fromBitmap(invTile, 0), w, sliceH.toFloat()).also {
+                    invTile.recycle()
+                }
+            }
+            collected += remapSliceRawBlocks(sliceLines, region, bitmap.height)
+        }
+        return deduplicateSliceRawBlocks(collected)
     }
 
     /** Podíl pixelů s luminancí pod 70/255 - tmavé panely, kde může být bílý lettering. */

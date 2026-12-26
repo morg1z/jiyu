@@ -25,6 +25,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -1414,6 +1415,9 @@ class TranslateRepository @Inject constructor(
         // Číslo se odvozuje od aktuálního stavu zařízení (dostupná RAM, počet jader,
         // low-memory příznak), ne pevná konstanta pro všechna zařízení stejně.
         val ocrPermits = DeviceResourcePolicy.recommendedOcrConcurrency(context)
+        // OCR-13: dlouhé webtoon pruhy (>= 12 MP) se na OCR serializují přes jediný permit,
+        // aby 4-6 paralelních workerů nikdy nenaalokovalo stovky MB až >1 GB nativní paměti najednou.
+        val tallStripOcrGate = kotlinx.coroutines.sync.Semaphore(1)
         // EXPERIMENT (plán položka 18) - JEDEN sdílený rozpočet na CELOU kapitolu, ne na
         // stránku (viz newVisionOcrBudgetIfConfigured) - stránky níž běží paralelně, takže
         // AtomicInteger je nutný, obyčejný Int by se souběhem prošel bez ochrany.
@@ -1457,8 +1461,15 @@ class TranslateRepository @Inject constructor(
                         // bitmapa by tak zabila OCR celé dávky (třeba 53 z 54 stránek),
                         // ne jen sebe. Stejnou ochranu má outer catch pod loadem.
                         try {
-                            ocrEngine.recognize(bitmap, sourceLanguage, visionOcrFallbackFor(visionOcrBudget)) {
-                                partial.set(it)
+                            val runRecognize: suspend () -> List<RawTextBlock> = {
+                                ocrEngine.recognize(bitmap, sourceLanguage, visionOcrFallbackFor(visionOcrBudget)) {
+                                    partial.set(it)
+                                }
+                            }
+                            if (DeviceResourcePolicy.isTallStripBitmap(bitmap.width, bitmap.height)) {
+                                tallStripOcrGate.withPermit { runRecognize() }
+                            } else {
+                                runRecognize()
                             }
                         } catch (e: CancellationException) {
                             throw e

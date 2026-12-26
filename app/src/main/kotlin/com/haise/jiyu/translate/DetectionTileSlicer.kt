@@ -142,3 +142,85 @@ internal const val SLICE_ASPECT_RATIO = 3.0f
 
 /** Přesah mezi sousedními díly jako podíl výšky dílu - viz [computeSliceRegions]. */
 internal const val SLICE_OVERLAP_FRACTION = 0.2f
+
+/**
+ * Strop plochy stránky pro jedno-průchodové ML Kit OCR a inverzi barev (OCR-13).
+ * Běžné manga stránky (např. 1600×2400 = 3,8 MP) zůstávají nedotčené; dlouhé webtoon
+ * pruhy (např. 1600×20000 = 32 MP) se před ML Kit i invertovaným průchodem řežou na
+ * dlaždice o výšce nejvýše [TALL_OCR_SLICE_MAX_HEIGHT_PX] (~3 díly na 20 000 px),
+ * takže invertovaná kopie má <= ~51 MB místo 128 MB a přitom celá stránka stihne doběhnout
+ * s rezervou pod 40s timeoutem stránky.
+ */
+internal const val TALL_OCR_MAX_PIXELS = 8_000_000L
+
+/** Maximální výška jednoho dílu pro slicované ML Kit OCR (OCR-13). */
+internal const val TALL_OCR_SLICE_MAX_HEIGHT_PX = 8_000
+
+/** Cílový poměr stran jednoho OCR dílu (1600 px šířka -> 8000 px výška, tj. 3 díly pro 20 000 px). */
+internal const val OCR_SLICE_ASPECT_RATIO = 5.0f
+
+/** Přesah mezi sousedními OCR díly (10 % = 500–800 px, násobně víc než výška řádku textu). */
+internal const val OCR_SLICE_OVERLAP_FRACTION = 0.10f
+
+internal fun shouldSliceForOcr(widthPx: Int, heightPx: Int): Boolean {
+    if (widthPx <= 0 || heightPx <= 0) return false
+    if (shouldSliceForDetection(widthPx, heightPx)) return true
+    return heightPx > TALL_OCR_SLICE_MAX_HEIGHT_PX &&
+        widthPx.toLong() * heightPx.toLong() > TALL_OCR_MAX_PIXELS
+}
+
+internal fun computeOcrSliceRegions(widthPx: Int, heightPx: Int): List<SliceRegion> {
+    val sliceHeightPx = minOf(
+        (widthPx * OCR_SLICE_ASPECT_RATIO).toInt().coerceAtLeast(1),
+        TALL_OCR_SLICE_MAX_HEIGHT_PX,
+    )
+    return computeSliceRegions(heightPx, sliceHeightPx, OCR_SLICE_OVERLAP_FRACTION)
+}
+
+/** Přepočte řádkové OCR bloky ze souřadnic jednoho dílu zpět do souřadnic celé stránky (OCR-13). */
+internal fun remapSliceRawBlocks(
+    blocks: List<RawTextBlock>,
+    region: SliceRegion,
+    fullImageHeightPx: Int,
+): List<RawTextBlock> {
+    val sliceHeightPx = (region.bottomPxExcl - region.topPxIncl).toFloat()
+    val heightScale = sliceHeightPx / fullImageHeightPx.toFloat()
+    return blocks.map { b ->
+        val topPxInFull = region.topPxIncl + b.topF * sliceHeightPx
+        val bottomPxInFull = region.topPxIncl + b.bottomF * sliceHeightPx
+        b.copy(
+            topF = (topPxInFull / fullImageHeightPx).coerceIn(0f, 1f),
+            bottomF = (bottomPxInFull / fullImageHeightPx).coerceIn(0f, 1f),
+            nativeLineHeightF = b.nativeLineHeightF * heightScale,
+        )
+    }
+}
+
+/**
+ * Sloučí duplicitní OCR řádky z překryvů sousedních dílů (OCR-13). Preferuje delší
+ * rozpoznaný text (oříznutý řádek na hranici dílu tak prohraje proti úplnému řádku
+ * ze sousedního překrývajícího se dílu).
+ */
+internal fun deduplicateSliceRawBlocks(
+    blocks: List<RawTextBlock>,
+    overlapThreshold: Float = 0.5f,
+): List<RawTextBlock> {
+    if (blocks.size <= 1) return blocks
+    val sorted = blocks.sortedByDescending { it.text.trim().length }
+    val kept = mutableListOf<RawTextBlock>()
+    for (candidate in sorted) {
+        val dup = kept.any { existing -> rawBlockContainmentOverlap(existing, candidate) >= overlapThreshold }
+        if (!dup) kept += candidate
+    }
+    return kept
+}
+
+private fun rawBlockContainmentOverlap(a: RawTextBlock, b: RawTextBlock): Float {
+    val interW = minOf(a.rightF, b.rightF) - maxOf(a.leftF, b.leftF)
+    val interH = minOf(a.bottomF, b.bottomF) - maxOf(a.topF, b.topF)
+    if (interW <= 0f || interH <= 0f) return 0f
+    val inter = interW * interH
+    val areaA = (a.rightF - a.leftF) * (a.bottomF - a.topF)
+    val areaB = (b.rightF - b.leftF) * (b.bottomF - b.topF)
+    return inter / minOf(areaA, areaB).coerceAtLeast(0.000001f)
+}
