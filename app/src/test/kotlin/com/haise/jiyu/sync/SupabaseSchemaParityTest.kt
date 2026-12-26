@@ -44,8 +44,12 @@ class SupabaseSchemaParityTest {
     }
 
     @Test
-    fun `SEC-08 - supabase config keeps secure_password_change and translate-proxy verify_jwt enabled`() {
+    fun `SEC-08 - supabase config keeps email signup disabled, secure_password_change and translate-proxy verify_jwt enabled`() {
         val configToml = File(repoRoot(), "supabase/config.toml").readText()
+        assertTrue(
+            "enable_signup under [auth.email] must stay false in supabase/config.toml (email auth retired)",
+            Regex("""(?m)^\s*enable_signup\s*=\s*false\s*$""").containsMatchIn(configToml),
+        )
         assertTrue(
             "secure_password_change must be true in supabase/config.toml",
             Regex("""(?m)^\s*secure_password_change\s*=\s*true\s*$""").containsMatchIn(configToml),
