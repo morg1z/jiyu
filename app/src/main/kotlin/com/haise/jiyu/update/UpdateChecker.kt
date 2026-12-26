@@ -1,10 +1,12 @@
 package com.haise.jiyu.update
 
+import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -16,6 +18,16 @@ data class UpdateInfo(
     /** SHA-256 otisk APK assetu, pokud ho release poznámky obsahují - viz [extractSha256FromReleaseNotes]. */
     val sha256: String?,
 )
+
+/**
+ * Výsledek kontroly aktualizací (UPD-L1) — odlišuje skutečné „máš nejnovější verzi“
+ * od výpadku sítě, rate-limitu GitHub API či neplatné odpovědi.
+ */
+sealed interface UpdateCheckResult {
+    data class Available(val info: UpdateInfo) : UpdateCheckResult
+    data object UpToDate : UpdateCheckResult
+    data class Error(val cause: Throwable) : UpdateCheckResult
+}
 
 /** Vytaženo mimo třídu, aby šlo testovat bez OkHttpClient mocku - stejný vzor jako `SourceResolverViewModel`'s top-level `internal fun`. */
 internal fun isNewerVersion(remote: String, current: String): Boolean {
@@ -57,25 +69,42 @@ internal fun isAllowedApkUrl(url: String): Boolean {
  * Play Store auto-update mechanismu (appka není publikovaná na Play Store).
  */
 @Singleton
-class UpdateChecker @Inject constructor(
+class UpdateChecker internal constructor(
     private val client: OkHttpClient,
+    private val releasesUrl: String,
 ) {
+    @Inject constructor(client: OkHttpClient) : this(client, RELEASES_URL)
+
     companion object {
         private const val RELEASES_URL = "https://api.github.com/repos/morg1z/jiyu/releases/latest"
     }
 
-    suspend fun checkForUpdate(currentVersion: String): UpdateInfo? = withContext(Dispatchers.IO) {
+    /**
+     * Kontroluje nejnovější GitHub Release a rozlišuje stav [UpdateCheckResult.UpToDate]
+     * od síťové/HTTP/parsovací chyby [UpdateCheckResult.Error] (UPD-L1).
+     */
+    suspend fun checkForUpdateResult(currentVersion: String): UpdateCheckResult = withContext(Dispatchers.IO) {
         try {
             val req = Request.Builder()
-                .url(RELEASES_URL)
+                .url(releasesUrl)
                 .header("Accept", "application/vnd.github+json")
                 .build()
             val body = client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@withContext null
+                if (!resp.isSuccessful) {
+                    return@withContext UpdateCheckResult.Error(
+                        IOException("HTTP ${resp.code} from $releasesUrl")
+                    )
+                }
                 resp.body?.string()
-            } ?: return@withContext null
+            }
+            if (body.isNullOrBlank()) {
+                return@withContext UpdateCheckResult.Error(IOException("Empty release metadata response"))
+            }
             val json = JSONObject(body)
-            val tag = json.optString("tag_name").removePrefix("v").ifBlank { return@withContext null }
+            val tag = json.optString("tag_name").removePrefix("v").trim()
+            if (tag.isEmpty()) {
+                return@withContext UpdateCheckResult.Error(IOException("Missing tag_name in release metadata"))
+            }
             val fullNotes = json.optString("body")
             val notes = fullNotes.take(500)
             val sha256 = extractSha256FromReleaseNotes(fullNotes)
@@ -94,7 +123,17 @@ class UpdateChecker @Inject constructor(
                     }
                 }
             }
-            if (isNewerVersion(tag, currentVersion)) UpdateInfo(tag, url, notes, apkUrl, sha256) else null
-        } catch (_: Exception) { null }
+            if (isNewerVersion(tag, currentVersion)) {
+                UpdateCheckResult.Available(UpdateInfo(tag, url, notes, apkUrl, sha256))
+            } else {
+                UpdateCheckResult.UpToDate
+            }
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            UpdateCheckResult.Error(e)
+        }
     }
+
+    suspend fun checkForUpdate(currentVersion: String): UpdateInfo? =
+        (checkForUpdateResult(currentVersion) as? UpdateCheckResult.Available)?.info
 }

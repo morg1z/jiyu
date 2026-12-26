@@ -132,6 +132,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -1117,11 +1119,16 @@ class SourceManager @Inject constructor(
                             pageImage = custom.pageImageSelector?.ifBlank { null } ?: defaults.pageImage,
                         ),
                         contentTypeOverride = custom.contentType,
+                        isAdultOverride = custom.nsfw,
+                        languageOverride = custom.language.ifBlank { "en" },
                     )
                 }
             }
         }
     }
+
+    /** Všechny registrované zdroje bez ohledu na adult filtr, broken flag či appMode — pro detekci duplicit v katalogu (SRC-08). */
+    fun observeAllRegistered(): StateFlow<List<MangaSource>> = _cache.asStateFlow()
 
     /** Čeká na první NEprázdnou emisi cache (start appky, než se static+custom zdroje slijí do jedné množiny) - beze změny obsahu, jen "chvíli počkej". */
     private suspend fun rawSources(): List<MangaSource> = _cache.filter { it.isNotEmpty() }.first()

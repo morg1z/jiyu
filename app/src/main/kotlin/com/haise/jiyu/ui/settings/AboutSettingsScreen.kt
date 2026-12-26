@@ -57,6 +57,7 @@ fun AboutSettingsScreen(
     val updateCheckLoading by viewModel.updateCheckLoading.collectAsStateWithLifecycle()
     val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
     val updateCheckedNone by viewModel.updateCheckedAndNoneFound.collectAsStateWithLifecycle()
+    val updateCheckError by viewModel.updateCheckError.collectAsStateWithLifecycle()
     val downloadState by viewModel.updateDownloadState.collectAsStateWithLifecycle()
     val updateCtx = LocalContext.current
     var showReportDialog by remember { mutableStateOf(false) }
@@ -173,6 +174,13 @@ fun AboutSettingsScreen(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = GlowViolet),
                         ) { Text(stringResource(R.string.settings_about_open_release_page)) }
+                    } else if (updateCheckError != null) {
+                        Text(
+                            updateCheckError!!,
+                            color = MaterialTheme.colorScheme.error,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
                     } else if (updateCheckedNone) {
                         Text(
                             stringResource(R.string.settings_about_up_to_date),
