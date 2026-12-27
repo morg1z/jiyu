@@ -6,7 +6,9 @@ import com.haise.jiyu.data.repository.MangaRepository
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceManager
+import com.haise.jiyu.source.comic.ComicResolver
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
+import com.haise.jiyu.util.boundedLruMap
 import com.haise.jiyu.util.normalizeMangaTitle
 import com.haise.jiyu.util.titleMatchesQuery
 import com.haise.jiyu.util.report
@@ -16,10 +18,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -139,18 +143,25 @@ class ComicHomeViewModel @Inject constructor(
     private var updatesJob: Job? = null
     private var enrichJob: Job? = null
 
+    /** Cachovaný popular feed - zavření hledání (clearSearch) ho vrátí okamžitě v 0 ms bez stahování celého Domů znovu. */
+    @Volatile private var cachedPopularItems: List<ComicCatalogEntry> = emptyList()
+
+    private class TimedSearch(val items: List<ComicCatalogEntry>, val fetchedAtMs: Long)
+    private val searchCache = boundedLruMap<String, TimedSearch>(MAX_CACHED_SEARCHES)
+    internal var nowMs: () -> Long = { System.currentTimeMillis() }
+
     init { loadFeed() }
 
-    /** Agregovaný Komiks režim je JEN pro anglické comic zdroje (es/tr kopie
-     * uživatele číst nebudou) - stejný scope jako ComicResolver. */
+    /** Agregovaný Komiks režim je JEN pro aktivní anglické comic zdroje (rozbité `!isBroken`
+     * se přeskakují) seřazené s hlavními rychlými huby vpředu. */
     private suspend fun comicSources() = sourceManager.getAll()
-        .filter { contentTypeIncludes(it.contentType, "COMIC") && it.language == "en" && !it.isAdult }
+        .filter { !it.isBroken && contentTypeIncludes(it.contentType, "COMIC") && it.language.lowercase().startsWith("en") && !it.isAdult }
+        .sortedBy { PRIMARY_HUB_RANK[it.id] ?: Int.MAX_VALUE }
 
-    private fun emitMerged(listings: List<List<Pair<SManga, Int>>>) {
-        _items.value = mergeComicEntries(listings).map { entry ->
+    private fun mergeWithReferer(listings: List<List<Pair<SManga, Int>>>): List<ComicCatalogEntry> =
+        mergeComicEntries(listings).map { entry ->
             entry.copy(coverReferer = sourceManager.getByIdSync(entry.representative.sourceId)?.homepageUrl)
         }
-    }
 
     fun setShowLatest(latest: Boolean) { _showLatest.value = latest }
 
@@ -160,6 +171,10 @@ class ComicHomeViewModel @Inject constructor(
         latestJob?.cancel()
         updatesJob?.cancel()
         enrichJob?.cancel()
+        if (force) {
+            cachedPopularItems = emptyList()
+            synchronized(searchCache) { searchCache.clear() }
+        }
         feedJob = viewModelScope.launch {
             _loading.value = true
             _query.value = ""
@@ -190,13 +205,15 @@ class ComicHomeViewModel @Inject constructor(
                             }
                             if (list.isNotEmpty()) {
                                 listings.add(list)
-                                emitMerged(listings.toList())
+                                val merged = mergeWithReferer(listings.toList())
+                                cachedPopularItems = merged
+                                _items.value = merged
                             }
                         }
                     }.awaitAll()
                 }
             } finally {
-                _loading.value = false
+                if (feedJob === coroutineContext.job) _loading.value = false
             }
         }
         latestJob = viewModelScope.launch { loadLatestFeed(force) }
@@ -239,7 +256,7 @@ class ComicHomeViewModel @Inject constructor(
                 }.awaitAll()
             }
         } finally {
-            _latestLoading.value = false
+            if (latestJob === currentCoroutineContext().job) _latestLoading.value = false
         }
         loadUpdatesFeed()
         enrichTopEntries()
@@ -295,7 +312,8 @@ class ComicHomeViewModel @Inject constructor(
                 ),
             )
         }
-        _items.update(::patch)
+        cachedPopularItems = patch(cachedPopularItems)
+        if (_query.value.isBlank()) _items.update(::patch)
         _latestItems.update(::patch)
     }
 
@@ -313,9 +331,10 @@ class ComicHomeViewModel @Inject constructor(
                         async {
                             val update = semaphore.withPermit {
                                 try {
-                                    withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                                    withTimeoutOrNull(UPDATES_TIMEOUT_MS) {
                                         InteractiveChallengePolicy.noSolve {
-                                            val source = sourceManager.getByIdSync(entry.representative.sourceId) ?: return@noSolve null
+                                            val source = sourceManager.getByIdSync(entry.representative.sourceId)
+                                                ?.takeIf { !it.isBroken } ?: return@noSolve null
                                             val newest = source.getChapterList(entry.representative).maxByOrNull { it.dateUpload } ?: return@noSolve null
                                             ComicChapterUpdate(
                                                 key = entry.key,
@@ -344,18 +363,27 @@ class ComicHomeViewModel @Inject constructor(
                     }.awaitAll()
                 }
             } finally {
-                _updatesLoading.value = false
+                if (updatesJob === coroutineContext.job) _updatesLoading.value = false
             }
         }
     }
 
     fun search(q: String) {
-        if (q.isBlank()) return
-        _query.value = q
+        val trimmed = q.trim()
+        if (trimmed.isBlank()) return
+        _query.value = trimmed
         searchJob?.cancel()
         // Feed zapisuje do stejného seznamu - pomalý zdroj by výsledky hledání přepsal populárními tituly.
         feedJob?.cancel()
         enrichJob?.cancel()
+        val cacheKey = trimmed.lowercase()
+        val cached = synchronized(searchCache) { searchCache[cacheKey] }
+            ?.takeIf { nowMs() - it.fetchedAtMs < SEARCH_CACHE_TTL_MS }
+        if (cached != null) {
+            _searching.value = false
+            _items.value = cached.items
+            return
+        }
         // Vynulovat items - jinak se behem hledani ukazuje jako "vysledky" stary
         // popular feed, a kdyz nic nematchuje, zustane viset misto empty stavu.
         _items.value = emptyList()
@@ -372,9 +400,9 @@ class ComicHomeViewModel @Inject constructor(
                                 try {
                                     withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
                                         InteractiveChallengePolicy.noSolve {
-                                            repository.search(source.id, q, 1, MangaFilter())
+                                            repository.search(source.id, trimmed, 1, MangaFilter())
                                         }
-                                    }?.filter { titleMatchesQuery(it.title, q) }
+                                    }?.filter { titleMatchesQuery(it.title, trimmed) }
                                         ?.take(PER_SOURCE_SEARCH_LIMIT)
                                         ?.mapIndexed { index, m -> m to index }
                                         .orEmpty()
@@ -387,27 +415,48 @@ class ComicHomeViewModel @Inject constructor(
                             }
                             if (list.isNotEmpty()) {
                                 listings.add(list)
-                                emitMerged(listings.toList())
+                                _items.value = mergeWithReferer(listings.toList())
                             }
                         }
                     }.awaitAll()
                 }
+                val finalItems = _items.value
+                if (finalItems.isNotEmpty()) {
+                    synchronized(searchCache) { searchCache[cacheKey] = TimedSearch(finalItems, nowMs()) }
+                }
             } finally {
-                _searching.value = false
+                if (searchJob === coroutineContext.job) _searching.value = false
             }
         }
     }
 
-    fun clearSearch() { loadFeed() }
+    /** Zavření hledání: obnoví už načtený popular feed v 0 ms bez stahování celého Domů znovu. */
+    fun clearSearch() {
+        searchJob?.cancel()
+        _searching.value = false
+        _query.value = ""
+        val cached = cachedPopularItems
+        if (cached.isNotEmpty()) {
+            _items.value = cached
+            _loading.value = false
+        } else {
+            loadFeed()
+        }
+    }
 
     private companion object {
-        const val MAX_CONCURRENT_SOURCES = 6
-        const val PER_SOURCE_TIMEOUT_MS = 15_000L
+        val PRIMARY_HUB_RANK: Map<String, Int> =
+            ComicResolver.PRIMARY_COMIC_HUB_IDS.withIndex().associate { (i, id) -> id to i }
+        const val MAX_CONCURRENT_SOURCES = 8
+        const val PER_SOURCE_TIMEOUT_MS = 10_000L
+        const val UPDATES_TIMEOUT_MS = 8_000L
         const val PER_SOURCE_FEED_LIMIT = 15
         const val PER_SOURCE_SEARCH_LIMIT = 10
-        const val UPDATES_FEED_LIMIT = 24
-        const val ENRICH_LIMIT = 24
+        const val UPDATES_FEED_LIMIT = 12
+        const val ENRICH_LIMIT = 16
         const val ENRICH_CONCURRENT = 4
-        const val ENRICH_TIMEOUT_MS = 12_000L
+        const val ENRICH_TIMEOUT_MS = 10_000L
+        const val MAX_CACHED_SEARCHES = 32
+        const val SEARCH_CACHE_TTL_MS = 2L * 60 * 1000L
     }
 }

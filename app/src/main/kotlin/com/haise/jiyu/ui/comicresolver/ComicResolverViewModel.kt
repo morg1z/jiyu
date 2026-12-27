@@ -9,11 +9,14 @@ import com.haise.jiyu.source.comick.ResolvedCandidate
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.onCompletion
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -79,9 +82,12 @@ class ComicResolverViewModel @Inject constructor(
                         if (!hasAutoResolved && candidate.isFavorite && candidate.matchedChapterCount > 0) {
                             hasAutoResolved = true
                             selectCandidate(candidate)
-                            searchJob?.cancel()
+                            coroutineContext.job.cancel()
+                            ensureActive()
                         }
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.report("comicresolver:findCandidates")
             } finally {
@@ -96,7 +102,12 @@ class ComicResolverViewModel @Inject constructor(
         _resolving.value = true
         viewModelScope.launch {
             try {
-                _openedMangaId.value = repository.registerPreview(candidate.manga)
+                val prefetched = candidate.prefetchedChapters
+                _openedMangaId.value = if (!prefetched.isNullOrEmpty()) {
+                    repository.seedPreview(candidate.manga, prefetched)
+                } else {
+                    repository.registerPreview(candidate.manga)
+                }
             } catch (e: Exception) {
                 e.report("comicresolver:selectCandidate")
                 _error.value = e.toFriendlyMessage()
