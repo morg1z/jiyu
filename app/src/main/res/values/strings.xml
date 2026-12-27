@@ -599,6 +599,13 @@
     <string name="comic_home_tab_catalog">Katalog</string>
     <string name="comic_home_updates_loading">Zjišťuji poslední čísla…</string>
     <string name="comic_resolver_title">Komiks</string>
+    <string name="adult_home_title">18+</string>
+    <string name="adult_home_search_hint">Hledat 18+ napříč zdroji…</string>
+    <string name="adult_home_loading">Sjednocuji 18+ katalogy…</string>
+    <string name="adult_home_empty">Nic tu není.</string>
+    <string name="adult_home_tab_catalog">Katalog</string>
+    <string name="adult_home_updates_loading">Zjišťuji poslední kapitoly…</string>
+    <string name="adult_resolver_title">18+</string>
     <string name="novel_resolver_title">Novela</string>
     <string name="settings_sources_mode_sources_title">Zdroje jednotlivě</string>
     <string name="settings_sources_mode_sources_desc">Vybíráš a procházíš zdroje samostatně - manga, novely i komiksy.</string>
@@ -608,6 +615,8 @@
     <string name="settings_sources_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
     <string name="settings_sources_mode_comic_title">Komiks</string>
     <string name="settings_sources_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
+    <string name="settings_sources_mode_adult_title">18+</string>
+    <string name="settings_sources_mode_adult_desc">Sjednocený katalog výhradně pro 18+ zdroje - oddělený od běžného katalogu, otevře nejlepší dostupnou kopii.</string>
     <string name="onb_mode_novel_title">Agregovaný styl (Novela)</string>
     <string name="onb_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
     <string name="onb_mode_comic_title">Agregovaný styl (Komiks)</string>
@@ -1273,6 +1282,16 @@
         <item quantity="other">na %1$d zdrojích</item>
     </plurals>
     <plurals name="comic_failed_sources">
+        <item quantity="one">%1$d zdroj se nepodařilo načíst</item>
+        <item quantity="few">%1$d zdroje se nepodařilo načíst</item>
+        <item quantity="other">%1$d zdrojů se nepodařilo načíst</item>
+    </plurals>
+    <plurals name="adult_on_n_sources">
+        <item quantity="one">na %1$d zdroji</item>
+        <item quantity="few">na %1$d zdrojích</item>
+        <item quantity="other">na %1$d zdrojích</item>
+    </plurals>
+    <plurals name="adult_failed_sources">
         <item quantity="one">%1$d zdroj se nepodařilo načíst</item>
         <item quantity="few">%1$d zdroje se nepodařilo načíst</item>
         <item quantity="other">%1$d zdrojů se nepodařilo načíst</item>

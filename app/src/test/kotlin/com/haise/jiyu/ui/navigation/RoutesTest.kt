@@ -15,4 +15,11 @@ class RoutesTest {
     fun `browseRoute returns the ComicK home feed in ComicK mode`() {
         assertEquals(Routes.COMICK_HOME, Routes.browseRoute(AppMode.COMICK))
     }
+
+    @Test
+    fun `browseRoute returns dedicated homes for Novel, Comic, and 18+ modes`() {
+        assertEquals(Routes.NOVEL_HOME, Routes.browseRoute(AppMode.NOVEL))
+        assertEquals(Routes.COMIC_HOME, Routes.browseRoute(AppMode.COMIC))
+        assertEquals(Routes.ADULT_HOME, Routes.browseRoute(AppMode.ADULT))
+    }
 }

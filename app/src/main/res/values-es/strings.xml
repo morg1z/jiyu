@@ -554,6 +554,13 @@
     <string name="comic_home_tab_catalog">Catálogo</string>
     <string name="comic_home_updates_loading">Buscando últimos números…</string>
     <string name="comic_resolver_title">Komiks</string>
+    <string name="adult_home_title">18+</string>
+    <string name="adult_home_search_hint">Buscar 18+ en todas las fuentes…</string>
+    <string name="adult_home_loading">Uniendo catálogos 18+…</string>
+    <string name="adult_home_empty">No hay nada aquí.</string>
+    <string name="adult_home_tab_catalog">Catálogo</string>
+    <string name="adult_home_updates_loading">Buscando últimos capítulos…</string>
+    <string name="adult_resolver_title">18+</string>
     <string name="novel_resolver_title">Novela</string>
     <string name="settings_sources_mode_sources_title">Fuentes individuales</string>
     <string name="settings_sources_mode_sources_desc">Explora y elige las fuentes una por una - manga, novelas y cómics.</string>
@@ -563,6 +570,8 @@
     <string name="settings_sources_mode_novel_desc">Catálogo unificado de todas las fuentes de novelas - el título se abre en la fuente con la mejor copia disponible.</string>
     <string name="settings_sources_mode_comic_title">Cómics</string>
     <string name="settings_sources_mode_comic_desc">Catálogo unificado de todas las fuentes de cómics - el título se abre en la fuente con la mejor copia disponible.</string>
+    <string name="settings_sources_mode_adult_title">18+</string>
+    <string name="settings_sources_mode_adult_desc">Catálogo unificado exclusivo para fuentes 18+ - separado de la navegación normal y abre la mejor copia disponible.</string>
     <string name="onb_mode_novel_title">Estilo agregado (Novela)</string>
     <string name="onb_mode_novel_desc">Catálogo unificado de todas las fuentes de novelas - el título se abre en la fuente con la mejor copia disponible.</string>
     <string name="onb_mode_comic_title">Estilo agregado (Komiks)</string>
@@ -1265,6 +1274,16 @@
         <item quantity="many">en %1$d fuentes</item>
     </plurals>
     <plurals name="comic_failed_sources">
+        <item quantity="one">%1$d fuente no se pudo cargar</item>
+        <item quantity="other">%1$d fuentes no se pudieron cargar</item>
+        <item quantity="many">%1$d fuentes no se pudieron cargar</item>
+    </plurals>
+    <plurals name="adult_on_n_sources">
+        <item quantity="one">en %1$d fuente</item>
+        <item quantity="other">en %1$d fuentes</item>
+        <item quantity="many">en %1$d fuentes</item>
+    </plurals>
+    <plurals name="adult_failed_sources">
         <item quantity="one">%1$d fuente no se pudo cargar</item>
         <item quantity="other">%1$d fuentes no se pudieron cargar</item>
         <item quantity="many">%1$d fuentes no se pudieron cargar</item>

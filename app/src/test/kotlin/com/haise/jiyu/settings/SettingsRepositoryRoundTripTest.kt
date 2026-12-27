@@ -473,10 +473,10 @@ class SettingsRepositoryRoundTripTest {
     }
 
     @Test
-    fun `app mode accepts all four modes`() = runTest {
+    fun `app mode accepts all five modes`() = runTest {
         val s = repository()
         assertEquals(AppMode.SOURCES, s.appMode.first())
-        for (mode in listOf(AppMode.COMICK, AppMode.NOVEL, AppMode.COMIC, AppMode.SOURCES)) {
+        for (mode in listOf(AppMode.COMICK, AppMode.NOVEL, AppMode.COMIC, AppMode.ADULT, AppMode.SOURCES)) {
             s.setAppMode(mode)
             assertEquals(mode, s.appMode.first())
         }
@@ -530,6 +530,20 @@ class SettingsRepositoryRoundTripTest {
         s.setAggregatedModeEnabled(AppMode.SOURCES, true)
         s.setAggregatedModeEnabled("bogus-mode", true)
         assertTrue(s.aggregatedModes.first().isEmpty())
+    }
+
+    @Test
+    fun `aggregated modes - revoking 18+ confirmation disables adult mode and resets active mode`() = runTest {
+        val s = repository()
+        s.setAggregatedModeEnabled(AppMode.COMICK, true)
+        s.setAggregatedModeEnabled(AppMode.ADULT, true)
+        assertEquals(setOf(AppMode.COMICK, AppMode.ADULT), s.aggregatedModes.first())
+        assertEquals(AppMode.ADULT, s.appMode.first())
+
+        s.setAdultConfirmed(false)
+
+        assertEquals(setOf(AppMode.COMICK), s.aggregatedModes.first())
+        assertEquals(AppMode.SOURCES, s.appMode.first())
     }
 
     // ── Hledání ──────────────────────────────────────────────────────────────

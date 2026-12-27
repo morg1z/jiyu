@@ -57,6 +57,7 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Bookmark
 import compose.icons.tablericons.Check
+import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.Stack
 import compose.icons.tablericons.World
@@ -114,6 +115,7 @@ fun MainScreen(
         BrowseModeRow(AppMode.COMICK,  R.string.settings_sources_mode_comick_title,  TablerIcons.Book),
         BrowseModeRow(AppMode.NOVEL,   R.string.settings_sources_mode_novel_title,   TablerIcons.Bookmark),
         BrowseModeRow(AppMode.COMIC,   R.string.settings_sources_mode_comic_title,   TablerIcons.Stack),
+        BrowseModeRow(AppMode.ADULT,   R.string.settings_sources_mode_adult_title,   TablerIcons.Flame),
     ).filter { it.mode in aggregatedModes }
 
     val showNavBar = currentRoute != null &&

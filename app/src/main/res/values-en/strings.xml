@@ -557,6 +557,13 @@
     <string name="comic_home_tab_catalog">Catalog</string>
     <string name="comic_home_updates_loading">Checking latest issues…</string>
     <string name="comic_resolver_title">Komiks</string>
+    <string name="adult_home_title">18+</string>
+    <string name="adult_home_search_hint">Search 18+ across sources…</string>
+    <string name="adult_home_loading">Merging 18+ catalogs…</string>
+    <string name="adult_home_empty">Nothing here.</string>
+    <string name="adult_home_tab_catalog">Catalog</string>
+    <string name="adult_home_updates_loading">Checking latest chapters…</string>
+    <string name="adult_resolver_title">18+</string>
     <string name="novel_resolver_title">Novela</string>
     <string name="settings_sources_mode_sources_title">Individual sources</string>
     <string name="settings_sources_mode_sources_desc">Browse and pick sources one by one - manga, novels and comics.</string>
@@ -566,6 +573,8 @@
     <string name="settings_sources_mode_novel_desc">Unified catalog across all novel sources - a title opens on the source with the best available copy.</string>
     <string name="settings_sources_mode_comic_title">Comics</string>
     <string name="settings_sources_mode_comic_desc">Unified catalog across all comic sources - a title opens on the source with the best available copy.</string>
+    <string name="settings_sources_mode_adult_title">18+</string>
+    <string name="settings_sources_mode_adult_desc">Unified catalog exclusively for 18+ sources - kept separate from regular browsing and opens the best available copy.</string>
     <string name="onb_mode_novel_title">Aggregated style (Novela)</string>
     <string name="onb_mode_novel_desc">Unified catalog across all novel sources - a title opens on the source with the best available copy.</string>
     <string name="onb_mode_comic_title">Aggregated style (Komiks)</string>
@@ -1258,6 +1267,14 @@
         <item quantity="other">on %1$d sources</item>
     </plurals>
     <plurals name="comic_failed_sources">
+        <item quantity="one">%1$d source failed to load</item>
+        <item quantity="other">%1$d sources failed to load</item>
+    </plurals>
+    <plurals name="adult_on_n_sources">
+        <item quantity="one">on %1$d source</item>
+        <item quantity="other">on %1$d sources</item>
+    </plurals>
+    <plurals name="adult_failed_sources">
         <item quantity="one">%1$d source failed to load</item>
         <item quantity="other">%1$d sources failed to load</item>
     </plurals>

@@ -285,10 +285,13 @@ object AppMode {
     /** "Komiks" - agregovaný režim pro komiksové zdroje (sjednocený katalog napříč
      * všemi COMIC zdroji, výběr nejlepší kopie titulu - viz ComicResolver). */
     const val COMIC   = "comic"
+    /** "18+" - agregovaný režim výhradně pro 18+ zdroje (sjednocený katalog napříč
+     * aktivními isAdult zdroji bez míchání se SFW katalogem - viz AdultResolver). */
+    const val ADULT   = "adult"
 }
 
 /** Platné hodnoty pro [SettingsKeys.AGGREGATED_MODES] - všechny režimy kromě SOURCES. */
-internal val AGGREGATED_MODE_VALUES = setOf(AppMode.COMICK, AppMode.NOVEL, AppMode.COMIC)
+internal val AGGREGATED_MODE_VALUES = setOf(AppMode.COMICK, AppMode.NOVEL, AppMode.COMIC, AppMode.ADULT)
 
 /** Uložená proxy bez hesla - viz [SettingsRepository.proxy]. [type] je název `ProxyType`. */
 data class StoredProxy(val type: String, val host: String, val port: Int, val user: String?)
@@ -1153,6 +1156,14 @@ class SettingsRepository @Inject constructor(
             // Mode klic zapisovat taky - jinak by odvolani veku pri explicitnim rezimu ONLY
             // nechal adult zdroje viditelne (mode ma v odvozeni prednost pred booleanem).
             it[SettingsKeys.ADULT_SOURCE_MODE] = if (adult) AdultSourceMode.MIX else AdultSourceMode.HIDE
+            if (!adult) {
+                it[SettingsKeys.AGGREGATED_MODES]?.let { enabled ->
+                    if (AppMode.ADULT in enabled) it[SettingsKeys.AGGREGATED_MODES] = enabled - AppMode.ADULT
+                }
+                if (it[SettingsKeys.APP_MODE] == AppMode.ADULT) {
+                    it[SettingsKeys.APP_MODE] = AppMode.SOURCES
+                }
+            }
         }
     }
 

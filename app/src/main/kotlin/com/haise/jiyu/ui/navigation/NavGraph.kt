@@ -28,6 +28,8 @@ import com.haise.jiyu.ui.library.LibraryScreen
 import com.haise.jiyu.ui.library.LibrarySection
 import com.haise.jiyu.ui.library.LibrarySectionScreen
 import com.haise.jiyu.ui.library.MyListScreen
+import com.haise.jiyu.ui.adulthome.AdultHomeScreen
+import com.haise.jiyu.ui.adultresolver.AdultResolverScreen
 import com.haise.jiyu.ui.novelhome.NovelHomeScreen
 import com.haise.jiyu.ui.comichome.ComicHomeScreen
 import com.haise.jiyu.ui.comicresolver.ComicResolverScreen
@@ -103,6 +105,8 @@ internal object Routes {
     const val NOVEL_RESOLVER = "novel_resolver/{title}"
     const val COMIC_HOME = "comic_home"
     const val COMIC_RESOLVER = "comic_resolver/{title}"
+    const val ADULT_HOME = "adult_home"
+    const val ADULT_RESOLVER = "adult_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}"
 
     // ── Podstránky Nastavení (kategorie) ─────────────────────────────────
     const val SETTINGS_APPEARANCE   = "settings_appearance"
@@ -141,6 +145,7 @@ internal object Routes {
         com.haise.jiyu.settings.AppMode.COMICK -> COMICK_HOME
         com.haise.jiyu.settings.AppMode.NOVEL  -> NOVEL_HOME
         com.haise.jiyu.settings.AppMode.COMIC  -> COMIC_HOME
+        com.haise.jiyu.settings.AppMode.ADULT  -> ADULT_HOME
         else -> BROWSE
     }
     fun reader(chapterId: String, incognito: Boolean = false) =
@@ -155,6 +160,20 @@ internal object Routes {
         "novel_resolver/${android.net.Uri.encode(title)}"
     fun comicResolver(title: String) =
         "comic_resolver/${android.net.Uri.encode(title)}"
+    fun adultResolver(
+        title: String,
+        sourceId: String? = null,
+        url: String? = null,
+        coverUrl: String? = null,
+    ): String {
+        val base = "adult_resolver/${android.net.Uri.encode(title)}"
+        val params = buildList {
+            if (!sourceId.isNullOrBlank()) add("sourceId=${android.net.Uri.encode(sourceId)}")
+            if (!url.isNullOrBlank()) add("url=${android.net.Uri.encode(url)}")
+            if (!coverUrl.isNullOrBlank()) add("coverUrl=${android.net.Uri.encode(coverUrl)}")
+        }
+        return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
+    }
     fun globalSearch(query: String? = null) =
         if (query.isNullOrBlank()) "global_search?q=" else "global_search?q=${android.net.Uri.encode(query)}"
     fun qr(mangaId: String, mangaTitle: String) =
@@ -416,6 +435,42 @@ fun JiyuNavGraph(
                 onOpenManga = { mangaId ->
                     navController.navigate(Routes.detail(mangaId)) {
                         popUpTo(Routes.NOVEL_RESOLVER) { inclusive = true }
+                    }
+                },
+                onSearchManually = { query -> navController.navigate(Routes.globalSearch(query)) },
+            )
+        }
+
+        // ── 18+: agregovaný režim výhradně pro 18+ zdroje ───────────────────
+        tab(Routes.ADULT_HOME) {
+            AdultHomeScreen(
+                onOpenEntry = { manga ->
+                    navController.navigate(
+                        Routes.adultResolver(
+                            title = manga.title,
+                            sourceId = manga.sourceId,
+                            url = manga.url,
+                            coverUrl = manga.coverUrl,
+                        ),
+                    )
+                },
+            )
+        }
+
+        composable(
+            route = Routes.ADULT_RESOLVER,
+            arguments = listOf(
+                navArgument("title") { type = NavType.StringType },
+                navArgument("sourceId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                navArgument("coverUrl") { type = NavType.StringType; defaultValue = "" },
+            ),
+        ) {
+            AdultResolverScreen(
+                onBack = { navController.popBackStack() },
+                onOpenManga = { mangaId ->
+                    navController.navigate(Routes.detail(mangaId)) {
+                        popUpTo(Routes.ADULT_RESOLVER) { inclusive = true }
                     }
                 },
                 onSearchManually = { query -> navController.navigate(Routes.globalSearch(query)) },
