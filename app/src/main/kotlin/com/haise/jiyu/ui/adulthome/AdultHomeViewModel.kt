@@ -10,6 +10,7 @@ import com.haise.jiyu.source.adult.AdultResolver
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.boundedLruMap
 import com.haise.jiyu.util.normalizeMangaTitle
+import com.haise.jiyu.util.prioritizePrefixMatches
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.titleMatchesQuery
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -403,7 +404,9 @@ class AdultHomeViewModel @Inject constructor(
                             }
                             if (list.isNotEmpty()) {
                                 listings.add(list)
-                                _items.value = mergeWithReferer(listings.toList())
+                                _items.value = prioritizePrefixMatches(mergeWithReferer(listings.toList()), trimmed) {
+                                    it.representative.title
+                                }
                             }
                         }
                     }.awaitAll()

@@ -129,4 +129,18 @@ class AdultHomeSearchRaceTest {
         coVerify(exactly = 0) { repository.search("broken-adult", any(), any(), any()) }
         coVerify(exactly = 0) { repository.search("id-adult", any(), any(), any()) }
     }
+
+    @Test
+    fun `search ranks titles starting with query ahead of mid-title matches`() {
+        coEvery { repository.getPopular(any(), any(), any(), any()) } returns emptyList()
+        coEvery { repository.search(any(), any(), any(), any()) } returns listOf(
+            manga("My Secret Class"),
+            manga("Secret Class"),
+        )
+        val viewModel = AdultHomeViewModel(sourceManager, repository)
+
+        viewModel.search("secret")
+
+        assertEquals(listOf("Secret Class", "My Secret Class"), viewModel.items.value.map { it.representative.title })
+    }
 }

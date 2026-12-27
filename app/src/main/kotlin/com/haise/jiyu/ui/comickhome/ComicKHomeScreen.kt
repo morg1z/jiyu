@@ -4,7 +4,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.haise.jiyu.ui.components.plainClickable
 import com.haise.jiyu.ui.components.plainCombinedClickable
+import com.haise.jiyu.util.prioritizePrefixMatches
 import com.haise.jiyu.util.relativeTimeLabel
+import com.haise.jiyu.util.searchPrefixRank
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -149,6 +151,29 @@ fun ComicKHomeScreen(
     val searchResultsGeneration by searchViewModel.resultsGeneration.collectAsStateWithLifecycle()
     val searchError by searchViewModel.error.collectAsStateWithLifecycle()
     val searchOpeningManga by searchViewModel.openingManga.collectAsStateWithLifecycle()
+    val homeUpdates by viewModel.updates.collectAsStateWithLifecycle()
+
+    // Okamžité 0ms lokální návrhy z už načteného Domů (/top + Aktualizace), než doběhne
+    // 180ms debounce + ComicK search API - tituly začínající psaným textem vyskočí hned.
+    val localSuggestions = remember(searchActive, searchQuery, topFeed, homeUpdates) {
+        val trimmed = searchQuery.trim()
+        if (!searchActive || trimmed.isEmpty()) {
+            emptyList()
+        } else {
+            val pool = buildList {
+                topFeed?.let { f ->
+                    addAll(f.recentlyAdded)
+                    addAll(f.completed)
+                    f.popularNew.values.forEach { addAll(it) }
+                    f.mostRecentPopular.values.forEach { addAll(it) }
+                    f.recentReviews.forEach { add(it.comic) }
+                }
+                homeUpdates.forEach { add(it.comic) }
+            }.distinctBy { it.sourceId + it.url }
+            val matched = pool.filter { searchPrefixRank(it.title, trimmed) <= 2 }
+            prioritizePrefixMatches(matched, trimmed) { it.title }.take(12)
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -230,7 +255,8 @@ fun ComicKHomeScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     item { headerContent() }
-                    if (searchRefreshing) {
+                    val showingLocalPreview = searchResults.isEmpty() && localSuggestions.isNotEmpty() && searchError == null
+                    if (searchRefreshing || (showingLocalPreview && searchLoading)) {
                         item(key = "search_refreshing_bar") {
                             LinearProgressIndicator(
                                 color = Violet,
@@ -243,6 +269,15 @@ fun ComicKHomeScreen(
                         searchQuery.isBlank() -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                                 Text(stringResource(R.string.comick_home_search_hint), color = TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                        showingLocalPreview -> {
+                            items(localSuggestions, key = { "local_" + it.sourceId + it.url }) { manga ->
+                                ComicKSearchResultRow(
+                                    manga = manga,
+                                    highlightQuery = searchQuery,
+                                    onClick = { searchViewModel.openManga(manga, onOpenManga) },
+                                )
                             }
                         }
                         searchLoading && searchResults.isEmpty() -> item {
@@ -264,7 +299,11 @@ fun ComicKHomeScreen(
                         }
                         else -> {
                             items(searchResults, key = { it.sourceId + it.url }) { manga ->
-                                ComicKSearchResultRow(manga = manga, onClick = { searchViewModel.openManga(manga, onOpenManga) })
+                                ComicKSearchResultRow(
+                                    manga = manga,
+                                    highlightQuery = searchQuery,
+                                    onClick = { searchViewModel.openManga(manga, onOpenManga) },
+                                )
                             }
                             if (searchLoadMoreError != null) {
                                 item(key = "search_footer_error") {

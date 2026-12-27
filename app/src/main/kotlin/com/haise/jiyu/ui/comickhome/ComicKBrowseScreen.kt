@@ -84,6 +84,7 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.comick.ComicKGenreOption
 import com.haise.jiyu.source.comick.ComicKSearchFilters
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.buildHighlightedTitle
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
@@ -301,7 +302,11 @@ fun ComicKBrowseScreen(
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         items(results, key = { it.sourceId + it.url }) { manga ->
-                            ComicKSearchResultRow(manga = manga, onClick = { viewModel.openManga(manga, onOpenManga) })
+                            ComicKSearchResultRow(
+                                manga = manga,
+                                highlightQuery = query,
+                                onClick = { viewModel.openManga(manga, onOpenManga) },
+                            )
                         }
                         if (loadMoreError != null) {
                             item(key = "footer_error") {
@@ -359,7 +364,14 @@ fun ComicKBrowseScreen(
 /** Jeden řádek výsledku hledání - foto/název/počet kapitol, jak to má ComicK Search,
  * jen bez pořadového čísla a bez úryvku popisu (uživatelský požadavek). */
 @Composable
-internal fun ComicKSearchResultRow(manga: SManga, onClick: () -> Unit) {
+internal fun ComicKSearchResultRow(
+    manga: SManga,
+    highlightQuery: String = "",
+    onClick: () -> Unit,
+) {
+    val highlightedTitle = remember(manga.title, highlightQuery) {
+        buildHighlightedTitle(manga.title, highlightQuery)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -375,7 +387,7 @@ internal fun ComicKSearchResultRow(manga: SManga, onClick: () -> Unit) {
         )
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
             Text(
-                text = manga.title,
+                text = highlightedTitle,
                 color = TextPrimary,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,
