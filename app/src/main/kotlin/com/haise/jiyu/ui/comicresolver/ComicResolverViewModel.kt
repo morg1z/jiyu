@@ -9,7 +9,9 @@ import com.haise.jiyu.source.comick.ResolvedCandidate
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -81,8 +83,11 @@ class ComicResolverViewModel @Inject constructor(
                             hasAutoResolved = true
                             selectCandidate(candidate)
                             coroutineContext.job.cancel()
+                            ensureActive()
                         }
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.report("comicresolver:findCandidates")
             } finally {
