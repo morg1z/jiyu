@@ -121,14 +121,24 @@ fun findSearchHighlightRanges(text: String, query: String): List<IntRange> {
 
     val rawRanges = mutableListOf<IntRange>()
 
+    fun isWordStartAt(idx: Int): Boolean {
+        if (idx == 0) return true
+        val prev = target.folded[idx - 1]
+        if (prev.isLetterOrDigit()) return false
+        // Apostrof uprostřed slova (např. "Assassin's", "Hero’s") nezačíná nové slovo.
+        if ((prev == '\'' || prev == '\u2019') && idx >= 2 && target.folded[idx - 2].isLetterOrDigit()) {
+            return false
+        }
+        return true
+    }
+
     fun addMatches(needle: String, wordStartOnly: Boolean) {
         if (needle.isEmpty()) return
         var start = 0
         while (start <= target.folded.length - needle.length) {
             val idx = target.folded.indexOf(needle, start)
             if (idx < 0) break
-            val isWordStart = idx == 0 || !target.folded[idx - 1].isLetterOrDigit()
-            if (!wordStartOnly || isWordStart) {
+            if (!wordStartOnly || isWordStartAt(idx)) {
                 val origStart = target.origStart[idx]
                 val origEndExclusive = target.origEnd[idx + needle.length - 1]
                 if (origEndExclusive > origStart) {
