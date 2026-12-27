@@ -153,6 +153,12 @@ fun SourcesSettingsScreen(
                         checked = AppMode.COMIC in aggregatedModes,
                         onCheckedChange = { viewModel.setAggregatedModeEnabled(AppMode.COMIC, it) },
                     )
+                    AggregatedModeToggle(
+                        title = stringResource(R.string.settings_sources_mode_adult_title),
+                        description = stringResource(R.string.settings_sources_mode_adult_desc),
+                        checked = AppMode.ADULT in aggregatedModes,
+                        onCheckedChange = { viewModel.setAggregatedModeEnabled(AppMode.ADULT, it) },
+                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
