@@ -49,6 +49,10 @@ data class ResolvedCandidate(
      * stejné skupinové verze jako ComicK, proto pro early-exit stačí kvalitní brány
      * (požadovaná kapitola + kompletnost + rozsah) bez podmínky oblíbený/skupina. */
     val isDirectMirror: Boolean = false,
+    /** true = obecný multi-group agregátor (Comix, Weeb Central, MangaFire, MangaDex, ...).
+     * Pokud pro titul nemáme zdroj překladatelské skupiny ani oblíbený zdroj, kompletní
+     * agregátor vyhraje okamžitý early-exit před prohledáváním desítek nesouvisejících scanlací. */
+    val isAggregator: Boolean = false,
     /** Už stažený seznam kapitol ze sweepu/probu - `SourceResolverViewModel` je přes
      * `MangaRepository.seedPreview` zapíše rovnou do DB bez druhého síťového `getChapterList`. */
     val prefetchedChapters: List<SChapter>? = null,
@@ -239,6 +243,7 @@ class ComicKChapterResolver @Inject constructor(
             minChapterNumber = enChapters.minOfOrNull { it.chapterNumber },
             maxChapterNumber = enChapters.maxOfOrNull { it.chapterNumber },
             isDirectMirror = c.isDirectMirror,
+            isAggregator = isAggregatorSource(c.source),
             prefetchedChapters = c.chapters,
         )
     }
@@ -347,15 +352,23 @@ class ComicKChapterResolver @Inject constructor(
             // Hledá se jen v anglických zdrojích: ComicK je anglický katalog, překlad do jiného jazyka (ru, pt, es...)
             // by při otevření kapitoly dal titul, který uživatel nemůže číst, a zbytečně by zatěžoval hledání.
             .filter { isSearchLanguage(it.language) }
-        // Dvě fáze: nejdřív zdroje skupin, které titul překládají TEĎ (skupiny posledních kapitol) -
-        // comickart necháváme v `rest` (probe fáze 0 ho už paralelně kontroluje podle slugu).
+        // Vícevrstvé fáze prohledávání (nejvyšší pravděpodobnost a kvalita nejdřív):
+        //  - Fáze 0 + 1 (souběžně): přímý slug-probe `comick.art` + vlastní zdroje
+        //    překladatelské skupiny titulu (skupiny shodné v 1.–3. a posledních 2 kapitolách).
+        //  - Fáze 2a: oblíbené zdroje uživatele (pokud nějaké má).
+        //  - Fáze 2b: obecné agregátory (Comix, Weeb Central, MangaFire, MangaDex, Mangapill,
+        //    Comizy, MangaKatana...) — když pro skupinu nemáme vlastní zdroj, agregátory
+        //    titul najdou nejrychleji a spustí okamžitý early-exit bez prohledávání desítek
+        //    cizích single-group scanlací.
+        //  - Fáze 3: ostatní zdroje jako záchranná síť pro obskurní tituly.
         val (priority, restRaw) = eligible.partition {
             it.id != com.haise.jiyu.source.comickart.ComicKArtSource.SOURCE_ID &&
                 matchesGroupSource(it.name, priorityGroupTokens)
         }
-        // Oblíbené zdroje vpředu v `rest`: získají první sloty semaforu a spustí early-exit
-        // v podsekundě místo čekání za desítkami neoblíbených webů.
-        val rest = if (favorites.isEmpty()) restRaw else restRaw.sortedByDescending { it.id in favorites }
+        val (favoriteRestRaw, nonFavoriteRest) = restRaw.partition { it.id in favorites }
+        val favoriteRest = favoriteRestRaw.sortedBy { aggregatorRank(it) }
+        val (aggregatorsRaw, otherSources) = nonFavoriteRest.partition { isAggregatorSource(it) }
+        val aggregators = aggregatorsRaw.sortedBy { aggregatorRank(it) }
 
         suspend fun searchSource(source: MangaSource) {
             semaphore.withPermit {
@@ -380,13 +393,25 @@ class ComicKChapterResolver @Inject constructor(
             }
         }
 
-        // Fáze 1 (preferované skupinové zdroje) běží paralelně s probeJob, ne až za ním.
+        // Fáze 0 (comick.art mirror probe) + Fáze 1 (preferované skupinové zdroje) běží paralelně.
         val priorityJobs = priority.map { source -> launch { searchSource(source) } }
         probeJob.join()
         priorityJobs.forEach { it.join() }
 
-        // Fáze 2: všechny ostatní anglické zdroje (oblíbené na začátku fronty).
-        rest.map { source -> launch { searchSource(source) } }.forEach { it.join() }
+        // Fáze 2a: oblíbené zdroje uživatele (pokud existují).
+        if (favoriteRest.isNotEmpty()) {
+            favoriteRest.map { source -> launch { searchSource(source) } }.forEach { it.join() }
+        }
+
+        // Fáze 2b: obecné agregátory v pořadí podle spolehlivosti/pokrytí (Comix, Weeb Central, ...).
+        if (aggregators.isNotEmpty()) {
+            aggregators.map { source -> launch { searchSource(source) } }.forEach { it.join() }
+        }
+
+        // Fáze 3: ostatní zdroje jako záchranná síť.
+        if (otherSources.isNotEmpty()) {
+            otherSources.map { source -> launch { searchSource(source) } }.forEach { it.join() }
+        }
     }
 
     /**
@@ -434,13 +459,74 @@ class ComicKChapterResolver @Inject constructor(
     /** "erotica"/"pornographic" = 18+ na ComicK škále (stejná škála jako MangaDex/MangaFire content_rating filtr), "safe"/"suggestive"/null = ne. */
     private fun isAdultRating(contentRating: String?): Boolean = contentRating in ADULT_CONTENT_RATINGS
 
-    private companion object {
+    private fun isAggregatorSource(source: MangaSource): Boolean =
+        source.isAggregator || source.id in AGGREGATOR_RANK_BY_ID
+
+    private fun aggregatorRank(source: MangaSource): Int =
+        AGGREGATOR_RANK_BY_ID[source.id] ?: if (source.isAggregator) PRIMARY_AGGREGATOR_IDS.size else Int.MAX_VALUE
+
+    internal companion object {
         /** Zdroj skupiny = normalizovaný název zdroje obsahuje normalizovaný token skupiny (nebo naopak). */
         fun matchesGroupSource(sourceName: String, tokens: List<String>): Boolean {
             if (tokens.isEmpty()) return false
             val name = sourceName.lowercase().filter { it.isLetterOrDigit() }
             return name.isNotEmpty() && tokens.any { name.contains(it) || it.contains(name) }
         }
+
+        /**
+         * Hlavní obecné agregátory seřazené podle rychlosti, spolehlivosti a šířky katalogu.
+         * Pokud pro překladatelskou skupinu titulu nemáme vlastní zdroj (nebo jí chybí kapitoly),
+         * hledá se přednostně zde (fáze 2b) před desítkami jedno-skupinových scanlation webů.
+         */
+        val PRIMARY_AGGREGATOR_IDS: List<String> = listOf(
+            "comickart",
+            "comix",
+            "weebcentral",
+            "mangafire",
+            "mangadex",
+            "mangapill",
+            "comizy",
+            "mangakatana",
+            "mangak",
+            "likemanga",
+            "mangacloud",
+            "fanfox",
+            "mangatown",
+            "mangahome",
+            "mangafreak",
+            "mangaread",
+            "manhuahot",
+            "manhuabuddy",
+            "manhuanext",
+            "mangasushi",
+            "linkmanga",
+            "mangadotnet",
+            "mangack",
+            "mangacherri",
+            "mangamikan",
+            "projectsuki",
+            // 18+ agregátory (uplatní se jen pro potvrzené adult tituly):
+            "toonily",
+            "manhwatop",
+            "manhuaplus",
+            "manga18fx",
+            "manga18club",
+            "manhwabuddy",
+            "manhwasusu",
+            "manhwa210",
+            "hentai20",
+            "toongod",
+            "webtooni",
+            "mangadistrict",
+            "manhwa18today",
+            "manhwaden",
+            "pornhwaz",
+            "mangagg",
+            "cocomic",
+        )
+
+        private val AGGREGATOR_RANK_BY_ID: Map<String, Int> =
+            PRIMARY_AGGREGATOR_IDS.withIndex().associate { (index, id) -> id to index }
 
         val ADULT_CONTENT_RATINGS = ADULT_COMICK_CONTENT_RATINGS
         const val MAX_CACHED_TITLES = 128

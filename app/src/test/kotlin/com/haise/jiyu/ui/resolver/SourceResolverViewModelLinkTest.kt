@@ -234,4 +234,107 @@ class SourceResolverViewModelLinkTest {
         coVerify(exactly = 0) { repository.refreshChapters(any(), any()) }
         io.mockk.verify(exactly = 0) { resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any()) }
     }
+
+    @Test
+    fun `complete aggregator triggers instant early-exit without waiting for slow remaining sources`() {
+        val c62 = comickChapter(62f)
+        coEvery { repository.getChapter("c62") } returns c62
+        val prefetched = listOf(
+            SChapter("comix", "/m", "/r/60", "Ch 60", 60f, 0L, language = "en"),
+            SChapter("comix", "/m", "/r/61", "Ch 61", 61f, 0L, language = "en"),
+            SChapter("comix", "/m", "/r/62", "Ch 62", 62f, 0L, language = "en"),
+        )
+        val comixCandidate = com.haise.jiyu.source.comick.ResolvedCandidate(
+            source = FakeSource("comix", "Comix"),
+            manga = SManga(sourceId = "comix", url = "/m", title = "Test", coverUrl = null),
+            matchedChapterCount = 3,
+            hasRequestedChapter = true,
+            isFavorite = false,
+            minChapterNumber = 60f,
+            maxChapterNumber = 62f,
+            isAggregator = true,
+            prefetchedChapters = prefetched,
+        )
+        var sweepCancelled = false
+        every {
+            resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any())
+        } returns kotlinx.coroutines.flow.flow {
+            emit(comixCandidate)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } finally {
+                sweepCancelled = true
+            }
+        }
+        coEvery { repository.seedPreview(comixCandidate.manga, prefetched) } returns "m-comix"
+        coEvery { repository.getAllChapters("m-comix") } returns listOf(
+            resolvedChapter(60f, "comix"), resolvedChapter(61f, "comix"), resolvedChapter(62f, "comix"),
+        )
+        coEvery { repository.getChapterPages(any(), any(), any()) } returns List(12) { Page(it, "https://img/$it.jpg") }
+
+        val vm = viewModel("c62")
+
+        assertEquals("r62-comix", vm.openedChapterId.value)
+        org.junit.Assert.assertTrue("complete aggregator must cancel the rest of the sweep immediately", sweepCancelled)
+    }
+
+    @Test
+    fun `consistent group from first 3 and last 2 chapters is passed exclusively to resolver without one-off chapter noise`() {
+        val c15 = ChapterEntity(
+            id = "c15", mangaId = "cm", sourceId = "comick", url = "/c/15",
+            name = "Ch 15", chapterNumber = 15f, dateUpload = 0L,
+            language = "en", scanlationGroup = "OneOffTeam",
+        )
+        val allChapters = listOf(
+            comickChapter(1f).copy(scanlationGroup = "Asura"),
+            comickChapter(2f).copy(scanlationGroup = "Asura"),
+            comickChapter(3f).copy(scanlationGroup = "Asura"),
+            c15,
+            comickChapter(99f).copy(scanlationGroup = "Asura"),
+            comickChapter(100f).copy(scanlationGroup = "LateTeam"),
+        )
+        coEvery { repository.getChapter("c15") } returns c15
+        coEvery { repository.getAllChapters("cm") } returns allChapters
+        var capturedPriorityTokens: List<String>? = null
+        every {
+            resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any())
+        } answers {
+            capturedPriorityTokens = arg(5)
+            flowOf()
+        }
+
+        viewModel("c15")
+
+        assertEquals(listOf("asura"), capturedPriorityTokens)
+    }
+
+    @Test
+    fun `when series switched groups mid-run priorityGroupTokens is empty so resolver goes straight to aggregators`() {
+        val c35 = ChapterEntity(
+            id = "c35", mangaId = "cm", sourceId = "comick", url = "/c/35",
+            name = "Ch 35", chapterNumber = 35f, dateUpload = 0L,
+            language = "en", scanlationGroup = "TakeoverGroup",
+        )
+        val allChapters = listOf(
+            comickChapter(1f).copy(scanlationGroup = "StarterGroup"),
+            comickChapter(2f).copy(scanlationGroup = "StarterGroup"),
+            comickChapter(3f).copy(scanlationGroup = "StarterGroup"),
+            c35,
+            comickChapter(99f).copy(scanlationGroup = "TakeoverGroup"),
+            comickChapter(100f).copy(scanlationGroup = "TakeoverGroup"),
+        )
+        coEvery { repository.getChapter("c35") } returns c35
+        coEvery { repository.getAllChapters("cm") } returns allChapters
+        var capturedPriorityTokens: List<String>? = null
+        every {
+            resolver.findCandidatesFlow(any(), any(), any(), any(), any(), any())
+        } answers {
+            capturedPriorityTokens = arg(5)
+            flowOf()
+        }
+
+        viewModel("c35")
+
+        assertEquals(emptyList<String>(), capturedPriorityTokens)
+    }
 }

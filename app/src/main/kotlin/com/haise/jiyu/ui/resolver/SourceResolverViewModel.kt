@@ -26,6 +26,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,31 +74,75 @@ internal data class ChapterRange(val first: Float, val last: Float)
 
 /**
  * Pokrývá zdroj rozsah kapitol titulu? Zdroj s počtem kapitol "skoro jako ComicK" může mít jen jeho část (třeba jen
- * posledních 40 kapitol) a nemá smysl ho otevírat místo úplného. Tolerance: na konci pár kapitol (zdroje vydávají
- * nejnovější o něco později), na začátku ~1-2 kapitoly (ComicK často začíná od 0, zdroje od 1).
+ * posledních 40 kapitol nebo převzatý překlad až od kapitoly 30) a nemá smysl ho otevírat místo úplného.
+ * Tolerance:
+ *  - na KONCI pár kapitol (zdroje vydávají nejnovější o něco později: `max(3, 3 %)`),
+ *  - na ZAČÁTKU pevně max 2 kapitoly (ComicK často začíná od 0/prologu, zdroje od 1) —
+ *    nesmí škálovat procentem délky, jinak by u 1000kapitolové série prošel zdroj začínající
+ *    až od kapitoly 30 bez prvních 29 kapitol!
  * Neznámý rozsah zdroje nebo titulu = pokrývá (není důvod ho vyřazovat).
  */
 internal fun coversChapterRange(candidateFirst: Float?, candidateLast: Float?, range: ChapterRange?): Boolean {
     if (range == null || candidateFirst == null || candidateLast == null) return true
     val span = (range.last - range.first).coerceAtLeast(0f)
     val endTolerance = maxOf(3f, span * 0.03f)
-    val startTolerance = maxOf(1.5f, span * 0.03f)
+    val startTolerance = 2f
     return candidateLast >= range.last - endTolerance && candidateFirst <= range.first + startTolerance
 }
 
-/** Skupiny, které titul překládají TEĎ (posledních 2 kapitoly), a ty, které ho začaly (první 2 kapitoly). */
-internal data class GroupSignals(val activeTokens: List<String>, val originTokens: List<String>) {
+/** Skupiny, které titul překládají TEĎ (poslední 2 kapitoly), a ty, které ho začaly (první 3 kapitoly). */
+internal data class GroupSignals(
+    val activeTokens: List<String>,
+    val originTokens: List<String>,
+    val consistentTokens: List<String> = computeConsistentTokens(activeTokens, originTokens),
+) {
     /**
-     * Které skupiny mají ovlivnit výběr zdroje: jen ty, co překládají teď. Skupina, která titul jen začala a v
-     * posledních kapitolách už není (skončila, zdroj mohl být zrušen), se NEpreferuje - jinak by appka otevřela
-     * zdroj s nedokončeným překladem. Bez informace o posledních skupinách se použijí aspoň ty původní.
+     * Které skupiny mají ovlivnit výběr zdroje:
+     * 1) pokud mají oba konce (první 3 i poslední 2 kapitoly) známé skupiny a existuje
+     *    průnik ([consistentTokens]) -> vyhrává výhradně skupina, co dělala začátek I konec,
+     * 2) pokud mají oba konce známé skupiny, ale průnik je PRÁZDNÝ (sérii v průběhu přebrala
+     *    jiná skupina, např. až od kapitoly 30) -> prázdný seznam, aby se šlo ROVNOU na
+     *    agregátory (Comix, Weeb Central, ComicK Art…), které drží všechny kapitoly od 1.,
+     * 3) pokud jednomu konci metadata skupiny úplně chybí -> fallback na známý konec
+     *    (rozsah od kap. 1 po konec stejně vždy hlídá [coversChapterRange]).
      */
-    val preferredTokens: List<String> get() = activeTokens.ifEmpty { originTokens }
+    val preferredTokens: List<String>
+        get() = when {
+            consistentTokens.isNotEmpty() -> consistentTokens
+            activeTokens.isNotEmpty() && originTokens.isNotEmpty() -> emptyList()
+            else -> activeTokens.ifEmpty { originTokens }
+        }
+
+    /** true = oba konce znají skupiny a žádná se neshoduje (série v průběhu změnila překladatele). */
+    val hasConfirmedGroupSwitch: Boolean
+        get() = activeTokens.isNotEmpty() && originTokens.isNotEmpty() && consistentTokens.isEmpty()
+}
+
+private fun groupTokensOverlap(a: String, b: String): Boolean =
+    a == b || a.contains(b) || b.contains(a)
+
+/**
+ * Průnik skupin z prvních 3 kapitol ([originTokens]) a posledních 2 kapitol ([activeTokens])
+ * s podporou podmnožinových variant jména (např. `"asurascans"` na kap. 1–3 vs `"asura"` na
+ * posledních kapitolách).
+ */
+internal fun computeConsistentTokens(activeTokens: List<String>, originTokens: List<String>): List<String> {
+    if (activeTokens.isEmpty() || originTokens.isEmpty()) return emptyList()
+    val matched = LinkedHashSet<String>()
+    for (active in activeTokens) {
+        val matchingOrigins = originTokens.filter { origin -> groupTokensOverlap(active, origin) }
+        if (matchingOrigins.isNotEmpty()) {
+            matched.add(active)
+            matched.addAll(matchingOrigins)
+        }
+    }
+    return matched.toList()
 }
 
 /**
- * Z kapitol ComicK titulu (jedna kapitola bývá vícekrát, po jednom záznamu za skupinu) vytáhne skupiny první dvou a
- * posledních dvou kapitol. Čísla se sjednocují přes floor(), stejně jako počítání kompletnosti.
+ * Z kapitol ComicK titulu (jedna kapitola bývá vícekrát, po jednom záznamu za skupinu) vytáhne
+ * skupiny prvních 3 a posledních 2 kapitol. Čísla se sjednocují přes floor(), stejně jako
+ * počítání kompletnosti.
  */
 internal fun deriveGroupSignals(chapters: List<ChapterEntity>, normalize: (String) -> String, isGeneric: (String) -> Boolean): GroupSignals {
     val numbersDesc = chapters.map { floor(it.chapterNumber).toInt() }.distinct().sortedDescending()
@@ -107,9 +152,12 @@ internal fun deriveGroupSignals(chapters: List<ChapterEntity>, normalize: (Strin
         .map(normalize)
         .filter { it.length >= 3 && !isGeneric(it) }
         .distinct()
+    val active = tokensOf(numbersDesc.take(2).toSet())
+    val origin = tokensOf(numbersDesc.takeLast(3).toSet())
     return GroupSignals(
-        activeTokens = tokensOf(numbersDesc.take(2).toSet()),
-        originTokens = tokensOf(numbersDesc.takeLast(2).toSet()),
+        activeTokens = active,
+        originTokens = origin,
+        consistentTokens = computeConsistentTokens(active, origin),
     )
 }
 
@@ -217,10 +265,11 @@ internal fun rankCandidates(
     return candidates.sortedWith(
         // Zdroj preferovane prekladatelske skupiny PRVNI (viz doc vyse) - musi byt
         // kompletni A mit pozadovanou kapitolu, jinak je to jen "nejaky zdroj se
-        // sedici jmenem" a mirror/fallback ho poradi nize.
+        // sedici jmenem" a mirror/agregator ho poradi nize.
         compareByDescending<ResolvedCandidate> { isPreferredGroup(it) && isCompleteEnough(it) && it.hasRequestedChapter }
             .thenByDescending { it.isDirectMirror && isCompleteEnough(it) }
             .thenByDescending { it.isFavorite && isCompleteEnough(it) }
+            .thenByDescending { it.isAggregator && isCompleteEnough(it) && it.hasRequestedChapter }
             .thenByDescending { it.hasRequestedChapter }
             .thenByDescending { it.matchedChapterCount }
             .thenBy { it.nearestChapterDistance ?: Float.MAX_VALUE }
@@ -326,21 +375,25 @@ class SourceResolverViewModel @Inject constructor(
                 _totalComicKChapters.value = allComicKChapters
                     .map { floor(it.chapterNumber).toInt() }.distinct().size
 
-                // Preferovane skupiny: nejen ta, co prelozila prave otevrenou kapitolu, ale i
-                // 1., posledni a predposledni kapitola titulu - uzivatelsky pozadavek. Prvni
-                // kapitola ukazuje, kdo preklad zacal, posledni dve kdo ho aktivne dodava ted -
-                // dohromady spolehlivejsi signal "hlavniho" prekladatele nez jen jedna nahodna
-                // otevrena kapitola (ta muze byt od vedlejsi/jednorazove skupiny).
-                //
-                // Upřesnění: rozhodují skupiny posledních DVOU kapitol (kdo titul překládá teď). Skupina, která
-                // přeložila jen začátek, se nepreferuje - její zdroj bývá zrušený/nedokončený. Když nemáme žádný
-                // zdroj aktivních skupin, hledá se dál mezi všemi anglickými zdroji včetně agregátorů.
+                // Preferované skupiny: porovnáme první 3 kapitoly a poslední 2 kapitoly —
+                // kdo přeložil začátek (1.–3.) A zároveň poslední nebo předposlední kapitolu
+                // (`consistentTokens`), drží s největší pravděpodobností celou sérii a dostane
+                // výhradní přednost (bez ředění jednorázovou skupinou ze střední kapitoly).
+                // Pokud žádná skupina nemá obojí, zkusí se aktivní/původní + skupina kapitoly
+                // a při neúspěchu (nebo když skupinu nemáme) nastupují agregátory (Comix,
+                // Weeb Central, MangaFire, ...).
                 val signals = deriveGroupSignals(allComicKChapters, ::normalizeGroupToken, ::isGenericGroupToken)
-                preferredGroupTokens = (signals.preferredTokens +
-                    (chapter.scanlationGroup ?: "").split(",")
-                        .map(::normalizeGroupToken)
-                        .filter { it.length >= 3 && !isGenericGroupToken(it) })
-                    .distinct()
+                val openedChapterTokens = (chapter.scanlationGroup ?: "").split(",")
+                    .map(::normalizeGroupToken)
+                    .filter { it.length >= 3 && !isGenericGroupToken(it) }
+                preferredGroupTokens = when {
+                    // Shodná skupina na začátku (1.–3.) i na konci (poslední 2) -> výhradně ona.
+                    signals.consistentTokens.isNotEmpty() -> signals.consistentTokens
+                    // Potvrzená změna skupiny v průběhu série (např. jiná skupina až od kap. 30) ->
+                    // nepreferovat dílčí skupinu a jít rovnou na agregátory se všemi kapitolami od 1.
+                    signals.hasConfirmedGroupSwitch -> emptyList()
+                    else -> (signals.preferredTokens + openedChapterTokens).distinct()
+                }
                 val numbers = allComicKChapters.map { it.chapterNumber }
                 comicKRange = if (numbers.isEmpty()) null else ChapterRange(numbers.min(), numbers.max())
 
@@ -483,13 +536,34 @@ class SourceResolverViewModel @Inject constructor(
                                 isCompleteEnoughForEarlyExit(candidate.matchedChapterCount, _totalComicKChapters.value) &&
                                 coversChapterRange(candidate.minChapterNumber, candidate.maxChapterNumber, comicKRange)
                         val mirrorMayEarlyExit = candidate.isDirectMirror && !hasInstalledGroupSource()
-                        if (!hasAutoResolved && isCompleteCandidate &&
-                            (candidate.isFavorite || matchesPreferredGroup(candidate) || mirrorMayEarlyExit)
+                        // Fáze 2b (agregátory — Comix, Weeb Central, MangaFire...) startuje až po
+                        // dokončení fáze 0 (mirror), fáze 1 (skupina) i fáze 2a (oblíbené zdroje).
+                        // Jakmile tedy dorazí kompletní agregátor, žádný zbývající zdroj ho už nemůže
+                        // v rankCandidates porazit -> okamžitý early-exit bez čekání na desítky
+                        // nesouvisejících scanlation webů (1–2 s místo 20–30 s).
+                        val aggregatorMayEarlyExit = candidate.isAggregator && !candidate.isDirectMirror
+                        if (!hasAutoResolved && mirrorGraceJob?.isActive == true &&
+                            !candidate.isDirectMirror && !matchesPreferredGroup(candidate)
+                        ) {
+                            // Kandidát mimo mirror i preferovanou skupinu dorazil až z fáze 2 —
+                            // fáze 1 (skupinové zdroje) už tedy skončila bez vyhovující shody.
+                            // Kompletní mirror (tier 2) už porazí i oblíbené/agregátory, takže
+                            // otevřeme nejlepšího seřazeného kandidáta okamžitě bez čekání na grace.
+                            val best = rankedCandidates().firstOrNull { it.hasRequestedChapter }
+                            if (best != null) {
+                                hasAutoResolved = true
+                                mirrorGraceJob?.cancel()
+                                selectCandidate(best)
+                                coroutineContext.job.cancel()
+                            }
+                        } else if (!hasAutoResolved && isCompleteCandidate &&
+                            (candidate.isFavorite || matchesPreferredGroup(candidate) || mirrorMayEarlyExit || aggregatorMayEarlyExit)
                         ) {
                             hasAutoResolved = true
                             mirrorGraceJob?.cancel()
-                            selectCandidate(candidate)
-                            searchJob?.cancel()
+                            val best = rankedCandidates().firstOrNull { it.hasRequestedChapter } ?: candidate
+                            selectCandidate(best)
+                            coroutineContext.job.cancel()
                         } else if (!hasAutoResolved && candidate.isDirectMirror &&
                             isCompleteCandidate &&
                             hasInstalledGroupSource() && mirrorGraceJob == null
@@ -505,20 +579,6 @@ class SourceResolverViewModel @Inject constructor(
                                 val best = rankedCandidates().firstOrNull { it.hasRequestedChapter }
                                     ?: return@launch
                                 hasAutoResolved = true
-                                selectCandidate(best)
-                                searchJob?.cancel()
-                            }
-                        } else if (!hasAutoResolved && mirrorGraceJob?.isActive == true &&
-                            !candidate.isDirectMirror && !matchesPreferredGroup(candidate)
-                        ) {
-                            // Kandidat mimo mirror i preferovanou skupinu dorazil az z faze 2 (rest) -
-                            // faze 1 (skupinove zdroje) uz tedy skoncila bez uspesne shody.
-                            // Kompletni mirror (tier 2) uz nemuze zadny dalsi zdroj z rest porazit,
-                            // takze ho otevreme okamzite bez dobehani zbytku grace lhuty.
-                            val best = rankedCandidates().firstOrNull { it.hasRequestedChapter }
-                            if (best != null) {
-                                hasAutoResolved = true
-                                mirrorGraceJob?.cancel()
                                 selectCandidate(best)
                                 searchJob?.cancel()
                             }
@@ -561,7 +621,13 @@ class SourceResolverViewModel @Inject constructor(
     private suspend fun hasInstalledGroupSource(): Boolean =
         groupSourceInstalled ?: (
             preferredGroupTokens.isNotEmpty() &&
-                sourceManager.getAllForCrossSourceSearch().any { sourceNameMatchesPreferredGroup(it.name) }
+                sourceManager.getAllForCrossSourceSearch().any { src ->
+                    src.id != "comick" &&
+                        src.id != ComicKArtSource.SOURCE_ID &&
+                        src.includeInGlobalSearch &&
+                        !src.isBroken &&
+                        sourceNameMatchesPreferredGroup(src.name)
+                }
             ).also { groupSourceInstalled = it }
 
     /**
@@ -651,6 +717,7 @@ class SourceResolverViewModel @Inject constructor(
         minChapterNumber = chapterNumbers.minOrNull(),
         maxChapterNumber = chapterNumbers.maxOrNull(),
         isDirectMirror = source.id == ComicKArtSource.SOURCE_ID,
+        isAggregator = source.isAggregator || source.id in ComicKChapterResolver.PRIMARY_AGGREGATOR_IDS,
         chaptersAlreadyInDb = true,
     )
 

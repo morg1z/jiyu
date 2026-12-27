@@ -50,6 +50,7 @@ class MangaFireSource @Inject constructor(
     override val id = "mangafire"
     override val name = "MangaFire"
     override val homepageUrl get() = BASE
+    override val isAggregator: Boolean get() = true
 
     private val apiBaseUrl: HttpUrl = "$BASE/api/v2".toHttpUrl()
 

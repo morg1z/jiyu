@@ -46,6 +46,7 @@ class MangaDexSource @Inject constructor(
     override val id = "mangadex"
     override val name = "MangaDex"
     override val homepageUrl get() = "https://mangadex.org"
+    override val isAggregator: Boolean get() = true
 
     private val apiBase = "https://api.mangadex.org"
 
