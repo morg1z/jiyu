@@ -1,5 +1,6 @@
 package com.haise.jiyu.sync
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -58,14 +59,30 @@ class SupabaseSchemaParityTest {
             "translate-proxy must require verify_jwt = true in supabase/config.toml",
             Regex("""\[functions\.translate-proxy\][\s\S]*?verify_jwt\s*=\s*true""").containsMatchIn(configToml),
         )
+        assertFalse(
+            "additional_redirect_urls must not use wildcard jiyu://**",
+            configToml.contains("\"jiyu://**\""),
+        )
+        assertTrue(
+            "additional_redirect_urls must explicitly allowlist jiyu://auth and jiyu://email-confirmed",
+            configToml.contains("\"jiyu://auth\"") && configToml.contains("\"jiyu://email-confirmed\""),
+        )
     }
 
     @Test
-    fun `OCR-06 and OCR-08 - translate-proxy enforces streamed byte limits and untrusted metadata delimiters`() {
+    fun `OCR-06 and OCR-08 - translate-proxy enforces streamed byte limits, auth getUser verification and no wildcard CORS`() {
         val proxyTs = File(repoRoot(), "supabase/functions/translate-proxy/index.ts").readText()
         assertTrue("Missing streamed byte limit helper", proxyTs.contains("function readBodyWithByteLimit"))
         assertTrue("MAX_BODY_BYTES must be actively enforced", proxyTs.contains("bodyRead.byteLength > MAX_BODY_BYTES"))
         assertTrue("Missing untrusted context metadata delimiter", proxyTs.contains("<untrusted_context_metadata>"))
         assertTrue("Missing untrusted glossary data delimiter", proxyTs.contains("<untrusted_glossary_data>"))
+        assertTrue(
+            "translate-proxy must cryptographically verify JWT via supabaseAdmin.auth.getUser",
+            proxyTs.contains("supabaseAdmin.auth.getUser("),
+        )
+        assertFalse(
+            "translate-proxy must not expose wildcard Access-Control-Allow-Origin: *",
+            proxyTs.contains("\"Access-Control-Allow-Origin\": \"*\""),
+        )
     }
 }

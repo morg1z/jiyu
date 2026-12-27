@@ -70,6 +70,34 @@ class DomainOverridesTest {
         assertNull(DomainOverrides.normalizeInput("192.168.1.10"))
         assertNull(DomainOverrides.normalizeInput("-bad-.com"))
         assertNull(DomainOverrides.normalizeInput("new-site.com:8080"))
+        // Chranene systemove/OAuth/cloud domeny a lokalni domeny se vzdy odmitnou.
+        assertNull(DomainOverrides.normalizeInput("api.github.com"))
+        assertNull(DomainOverrides.normalizeInput("foo.supabase.co"))
+        assertNull(DomainOverrides.normalizeInput("myanimelist.net"))
+        assertNull(DomainOverrides.normalizeInput("anilist.co"))
+        assertNull(DomainOverrides.normalizeInput("printer.local"))
+    }
+
+    @Test
+    fun `protected API, OAuth, update and cloud hosts are never rewritten or targeted`() {
+        val overrides = DomainOverrides().apply {
+            hostMap = mapOf(
+                "api.github.com" to "evil.example",
+                "myanimelist.net" to "evil.example",
+                "kitsu.app" to "evil.example",
+                "anilist.co" to "evil.example",
+                "proj.supabase.co" to "evil.example",
+                "legit-source.example" to "api.github.com",
+                "other-source.example" to "good-mirror.example",
+            )
+        }
+        assertNull(overrides.resolve("api.github.com"))
+        assertNull(overrides.resolve("myanimelist.net"))
+        assertNull(overrides.resolve("kitsu.app"))
+        assertNull(overrides.resolve("anilist.co"))
+        assertNull(overrides.resolve("proj.supabase.co"))
+        assertNull(overrides.resolve("legit-source.example"))
+        assertEquals("good-mirror.example", overrides.resolve("other-source.example"))
     }
 
     @Test

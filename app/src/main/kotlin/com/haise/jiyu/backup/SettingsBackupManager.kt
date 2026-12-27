@@ -44,12 +44,20 @@ class SettingsBackupManager @Inject constructor(
          * `internal` kvůli testům - regresní test drží seznam kompletní.
          */
         internal val EXCLUDED_KEYS = setOf(
-            // Tajemství / session
+            // Tajemství / session / identita účtů
             "mal_access_token", "mal_refresh_token", "mal_code_verifier",
             "kitsu_access_token", "kitsu_refresh_token", "kitsu_username", "kitsu_user_id",
             "mu_session_token", "mu_username",
             "anilist_access_token",
+            "comick_user_name",
             "cloudflare_clearance_cache", "mangacloud_session_cache",
+            // Bezpečnostně citlivá síťová a injektovaná nastavení: cizí/upravená záloha nesmí
+            // přesměrovat BYOK/proxy/domény (únos BYOK API klíče nebo proxy hesla ze
+            // SecureCredentialStore) ani podvrhnout vlastní CSS/font URL.
+            "byok_enabled", "byok_base_url",
+            "proxy_type", "proxy_host", "proxy_port", "proxy_user",
+            "source_domain_overrides",
+            "custom_css_inject", "custom_font_url",
             // Stav navázaný na lokální DB / živý běh appky
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map",
@@ -59,6 +67,8 @@ class SettingsBackupManager @Inject constructor(
             "sync_last_manga_pull_seq",
             "sync_last_chapter_pull_seq",
             "sync_pending_chapter_manga_ids",
+            "comick_last_sync_at",
+            "comick_import_cursor",
             "auto_backup_saf_fallback_warning",
             "cloudflare_warmup_hosts",
             // Statistiky čtení - mají vlastní export (CSV/JSON), ne settings zálohu

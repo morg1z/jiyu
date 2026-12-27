@@ -13,6 +13,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -38,7 +39,7 @@ import javax.inject.Singleton
 @Singleton
 class ComickAuthManager @Inject constructor(
     private val secureStore: SecureCredentialStore,
-    private val client: OkHttpClient,
+    @param:ApiHttpClient private val client: OkHttpClient,
     private val settings: SettingsRepository,
 ) {
     companion object {

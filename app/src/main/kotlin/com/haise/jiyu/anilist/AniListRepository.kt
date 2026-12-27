@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -24,7 +25,7 @@ import javax.inject.Singleton
 
 @Singleton
 class AniListRepository @Inject constructor(
-    private val client: OkHttpClient,
+    @param:ApiHttpClient private val client: OkHttpClient,
     private val settings: SettingsRepository,
     private val secureStore: SecureCredentialStore,
 ) {

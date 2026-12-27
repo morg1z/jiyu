@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -84,7 +85,7 @@ internal fun combineMuStatus(listId: Int?, rating: Float?): MuUserStatus? =
 
 @Singleton
 class MangaUpdatesRepository @Inject constructor(
-    private val httpClient: OkHttpClient,
+    @param:ApiHttpClient private val httpClient: OkHttpClient,
     private val secureStore: SecureCredentialStore,
     private val settings: SettingsRepository,
 ) {

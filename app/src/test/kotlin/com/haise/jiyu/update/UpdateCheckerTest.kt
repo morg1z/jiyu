@@ -64,27 +64,150 @@ class UpdateCheckerTest {
         assertNull(extractSha256FromReleaseNotes("sha256: ${"a".repeat(63)}"))
     }
 
-    // SEC-8: browser_download_url z release JSONu se validuje - poskozená/proxy
-    // response nesmí appku poslat stáhnout APK odkudkoli jinak než z github.com.
+    // SEC-8: browser_download_url z release JSONu se validuje - musi mirit primo
+    // na oficialni repozitar github.com/morg1z/jiyu/releases/download/...
     @Test
-    fun `apkUrl is accepted only for https github-com`() {
+    fun `apkUrl is accepted only for https github-com morg1z jiyu releases download`() {
         assertTrue(isAllowedApkUrl("https://github.com/morg1z/jiyu/releases/download/v1.2.3/app.apk"))
-        assertTrue(isAllowedApkUrl("https://objects.githubusercontent.com/x.apk".replace("objects.githubusercontent.com", "github.com")))
-        // Poddomény github.com projdou (release assety zůstávají na github.com).
-        assertTrue(isAllowedApkUrl("https://release-assets.github.com/x.apk"))
+        assertTrue(isAllowedApkUrl("https://github.com/morg1z/jiyu/releases/download/v2.0.8/Jiyu-2.0.8.apk"))
     }
 
     @Test
-    fun `apkUrl rejects foreign hosts and non-https`() {
+    fun `apkUrl rejects foreign repos, subdomains, traversal and non-https`() {
         assertFalse(isAllowedApkUrl("https://evil.example.com/app.apk"))
+        assertFalse(isAllowedApkUrl("https://github.com/attacker/evil/releases/download/v1/app.apk"))
+        assertFalse(isAllowedApkUrl("https://release-assets.github.com/x.apk"))
+        assertFalse(isAllowedApkUrl("https://github.com/morg1z/jiyu/releases/download/../../attacker/evil/x.apk"))
+        assertFalse(isAllowedApkUrl("https://github.com/morg1z/jiyu/releases/download/"))
         assertFalse(isAllowedApkUrl("http://github.com/morg1z/jiyu/releases/download/v1/x.apk"))
         // Host-suffix pasti: "github.com.evil.com" nesmí projít endsWith bez tečky.
-        assertFalse(isAllowedApkUrl("https://github.com.evil.com/x.apk"))
+        assertFalse(isAllowedApkUrl("https://github.com.evil.com/morg1z/jiyu/releases/download/v1/x.apk"))
         // userinfo trick: github.com jen jako userinfo, ne host.
-        assertFalse(isAllowedApkUrl("https://github.com@evil.com/x.apk"))
+        assertFalse(isAllowedApkUrl("https://github.com@evil.com/morg1z/jiyu/releases/download/v1/x.apk"))
         // Neparsnutelné / prázdné.
         assertFalse(isAllowedApkUrl("not a url"))
         assertFalse(isAllowedApkUrl(""))
+    }
+
+    @Test
+    fun `releaseUrl allows only official repo releases page and falls back on foreign html_url`() = runTest {
+        assertTrue(isAllowedReleaseUrl("https://github.com/morg1z/jiyu/releases/tag/v2.0.8"))
+        assertTrue(isAllowedReleaseUrl("https://github.com/morg1z/jiyu/releases"))
+        assertFalse(isAllowedReleaseUrl("https://evil.example.com/phish"))
+        assertFalse(isAllowedReleaseUrl("https://github.com/attacker/repo/releases/tag/v1"))
+        assertFalse(isAllowedReleaseUrl("http://github.com/morg1z/jiyu/releases/tag/v1"))
+
+        val server = MockWebServer()
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "tag_name": "v2.0.9",
+                  "html_url": "https://evil.example.com/fake-release",
+                  "body": "Notes",
+                  "assets": [
+                    {
+                      "name": "jiyu.apk",
+                      "browser_download_url": "https://github.com/attacker/evil/releases/download/v1/jiyu.apk"
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            ),
+        )
+        server.start()
+        try {
+            val checker = UpdateChecker(OkHttpClient(), server.url("/releases/latest").toString())
+            val res = checker.checkForUpdateResult("2.0.8") as UpdateCheckResult.Available
+            assertEquals("https://github.com/morg1z/jiyu/releases", res.info.releaseUrl)
+            assertNull(res.info.apkUrl)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `apk redirect allowlist permits only https github and githubusercontent hosts`() {
+        assertTrue(isAllowedApkRedirectUrl("https://objects.githubusercontent.com/github-production-release-asset/foo.apk"))
+        assertTrue(isAllowedApkRedirectUrl("https://release-assets.githubusercontent.com/bar.apk"))
+        assertTrue(isAllowedApkRedirectUrl("https://github.com/morg1z/jiyu/releases/download/v2.0.8/app.apk"))
+        assertFalse(isAllowedApkRedirectUrl("http://objects.githubusercontent.com/foo.apk"))
+        assertFalse(isAllowedApkRedirectUrl("https://githubusercontent.com.evil.com/foo.apk"))
+        assertFalse(isAllowedApkRedirectUrl("https://user:pass@objects.githubusercontent.com/foo.apk"))
+        assertFalse(isAllowedApkRedirectUrl("https://attacker.example/foo.apk"))
+    }
+
+    @Test
+    fun `streamVerifiedApkDownload verifies sha256, rejects bad redirect and enforces maxBytes`() {
+        val payload = "synthetic-apk-payload-bytes".toByteArray()
+        val expectedSha256 = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(payload)
+            .joinToString("") { "%02x".format(it) }
+
+        val server = MockWebServer()
+        server.start()
+        val tmpDir = java.nio.file.Files.createTempDirectory("jiyu-apk-test").toFile()
+        try {
+            val tmpFile = java.io.File(tmpDir, "update.apk.tmp")
+            // 1) Valid streaming download + matching SHA-256
+            server.enqueue(MockResponse().setResponseCode(200).setBody(String(payload)))
+            val ok = streamVerifiedApkDownload(
+                baseClient = OkHttpClient(),
+                initialUrl = server.url("/download/app.apk").toString(),
+                tmpFile = tmpFile,
+                expectedSha256 = expectedSha256,
+                validateInitialUrl = { true },
+                validateRedirectUrl = { true },
+            )
+            assertTrue(ok is ApkDownloadResult.Success)
+            assertEquals(expectedSha256, (ok as ApkDownloadResult.Success).sha256)
+            assertTrue(tmpFile.exists())
+
+            // 2) SHA-256 mismatch deletes tmp file and fails with REASON_INTEGRITY_CHECK_FAILED
+            server.enqueue(MockResponse().setResponseCode(200).setBody(String(payload)))
+            val badHash = streamVerifiedApkDownload(
+                baseClient = OkHttpClient(),
+                initialUrl = server.url("/download/app.apk").toString(),
+                tmpFile = tmpFile,
+                expectedSha256 = "0".repeat(64),
+                validateInitialUrl = { true },
+                validateRedirectUrl = { true },
+            )
+            assertTrue(badHash is ApkDownloadResult.Failure)
+            assertEquals(ApkUpdateInstaller.REASON_INTEGRITY_CHECK_FAILED, (badHash as ApkDownloadResult.Failure).reason)
+            assertFalse(tmpFile.exists())
+
+            // 3) Untrusted redirect target rejected before following
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "https://evil.example.com/malicious.apk"))
+            val badRedirect = streamVerifiedApkDownload(
+                baseClient = OkHttpClient(),
+                initialUrl = server.url("/download/app.apk").toString(),
+                tmpFile = tmpFile,
+                expectedSha256 = null,
+                validateInitialUrl = { true },
+                validateRedirectUrl = ::isAllowedApkRedirectUrl,
+            )
+            assertTrue(badRedirect is ApkDownloadResult.Failure)
+            assertEquals(ApkUpdateInstaller.REASON_INTEGRITY_CHECK_FAILED, (badRedirect as ApkDownloadResult.Failure).reason)
+
+            // 4) Stream exceeding maxBytes rejected and deleted
+            server.enqueue(MockResponse().setResponseCode(200).setBody(String(payload)))
+            val oversized = streamVerifiedApkDownload(
+                baseClient = OkHttpClient(),
+                initialUrl = server.url("/download/app.apk").toString(),
+                tmpFile = tmpFile,
+                expectedSha256 = null,
+                maxBytes = 8L,
+                validateInitialUrl = { true },
+                validateRedirectUrl = { true },
+            )
+            assertTrue(oversized is ApkDownloadResult.Failure)
+            assertEquals(ApkUpdateInstaller.REASON_INTEGRITY_CHECK_FAILED, (oversized as ApkDownloadResult.Failure).reason)
+            assertFalse(tmpFile.exists())
+        } finally {
+            tmpDir.deleteRecursively()
+            server.shutdown()
+        }
     }
 
     // UPD-L1: kontrola aktualizací musí rozlišit chybu sítě / HTTP / JSON od „máš nejnovější verzi“.

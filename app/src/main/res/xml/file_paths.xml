@@ -12,4 +12,5 @@
 -->
 <paths>
     <cache-path name="shared_cache" path="shared/" />
+    <files-path name="apk_updates" path="updates/" />
 </paths>
