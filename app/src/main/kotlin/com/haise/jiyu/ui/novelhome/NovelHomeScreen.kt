@@ -75,6 +75,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.buildHighlightedTitle
 import com.haise.jiyu.ui.components.plainClickable
 import com.haise.jiyu.ui.components.plainCombinedClickable
 import com.haise.jiyu.ui.theme.GlowCyan
@@ -96,7 +97,9 @@ import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.util.AggregateSection
 import com.haise.jiyu.util.deriveAggregateSections
 import com.haise.jiyu.util.isCompletedStatus
+import com.haise.jiyu.util.prioritizePrefixMatches
 import com.haise.jiyu.util.relativeTimeLabel
+import com.haise.jiyu.util.searchPrefixRank
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
@@ -131,6 +134,7 @@ fun NovelHomeScreen(
     val showLatest by viewModel.showLatest.collectAsStateWithLifecycle()
     val loading by viewModel.loading.collectAsStateWithLifecycle()
     val searching by viewModel.searching.collectAsStateWithLifecycle()
+    val activeQuery by viewModel.query.collectAsStateWithLifecycle()
     val failedSources by viewModel.failedSources.collectAsStateWithLifecycle()
 
     var searchActive by rememberSaveable { mutableStateOf(false) }
@@ -139,8 +143,23 @@ fun NovelHomeScreen(
     var catalogFilter by remember { mutableStateOf<NovelCatalogFilter?>(null) }
     val searchFocusRequester = remember { FocusRequester() }
 
+    val catalogSnapshot = remember(searchActive) {
+        if (searchActive) (items + latestItems).distinctBy { it.key } else emptyList()
+    }
+
     LaunchedEffect(searchActive) {
         if (searchActive) searchFocusRequester.requestFocus()
+    }
+
+    LaunchedEffect(searchActive, searchText) {
+        if (!searchActive) return@LaunchedEffect
+        val trimmed = searchText.trim()
+        if (trimmed.isEmpty()) {
+            if (activeQuery.isNotEmpty()) viewModel.clearSearch()
+        } else if (trimmed.length >= 2 && !trimmed.equals(activeQuery, ignoreCase = true)) {
+            kotlinx.coroutines.delay(300)
+            viewModel.search(trimmed)
+        }
     }
 
     Scaffold(
@@ -181,13 +200,48 @@ fun NovelHomeScreen(
                             },
                         )
                     }
+                    val trimmedSearch = searchText.trim()
+                    val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
+                    val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
+                        if (trimmedSearch.isEmpty()) emptyList()
+                        else prioritizePrefixMatches(
+                            catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
+                            trimmedSearch,
+                        ) { it.representative.title }.take(12)
+                    }
+                    val showingLocalPreview = trimmedSearch.isNotEmpty() &&
+                        (!queryMatchesActive || (searching && items.isEmpty())) &&
+                        localSuggestions.isNotEmpty()
                     when {
-                        searching && items.isEmpty() -> item {
+                        trimmedSearch.isEmpty() -> item {
+                            Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
+                                Text(stringResource(R.string.novel_home_search_hint), color = TextSecondary, fontSize = 14.sp)
+                            }
+                        }
+                        showingLocalPreview -> {
+                            if (searching) {
+                                item {
+                                    LinearProgressIndicator(
+                                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                        color = GlowCyan,
+                                        trackColor = NightBlue,
+                                    )
+                                }
+                            }
+                            items(localSuggestions, key = { "local_" + it.key }) { entry ->
+                                NovelSearchResultRow(
+                                    entry = entry,
+                                    highlightQuery = searchText,
+                                    onClick = { onOpenTitle(entry.representative.title) },
+                                )
+                            }
+                        }
+                        (searching && items.isEmpty()) || (trimmedSearch.length >= 2 && !queryMatchesActive) -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                                 JiyuLoadingIndicator()
                             }
                         }
-                        searchText.isBlank() -> item {
+                        !queryMatchesActive -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
                                 Text(stringResource(R.string.novel_home_search_hint), color = TextSecondary, fontSize = 14.sp)
                             }
@@ -208,7 +262,11 @@ fun NovelHomeScreen(
                                 }
                             }
                             items(items, key = { it.key }) { entry ->
-                                NovelSearchResultRow(entry = entry, onClick = { onOpenTitle(entry.representative.title) })
+                                NovelSearchResultRow(
+                                    entry = entry,
+                                    highlightQuery = searchText,
+                                    onClick = { onOpenTitle(entry.representative.title) },
+                                )
                             }
                         }
                     }
@@ -832,9 +890,12 @@ private fun NovelUpdateCard(update: NovelChapterUpdate, onClick: () -> Unit, mod
 /** Jeden řádek výsledku hledání - foto/název/počet zdrojů, obdoba
  * ComicKSearchResultRow (thumb musí nést Referer reprezentanta - viz NovelCatalogCard). */
 @Composable
-private fun NovelSearchResultRow(entry: NovelCatalogEntry, onClick: () -> Unit) {
+private fun NovelSearchResultRow(entry: NovelCatalogEntry, highlightQuery: String = "", onClick: () -> Unit) {
     val context = LocalContext.current
     var coverFailed by remember(entry.representative.coverUrl) { mutableStateOf(false) }
+    val highlightedTitle = remember(entry.representative.title, highlightQuery) {
+        buildHighlightedTitle(entry.representative.title, highlightQuery)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -867,7 +928,7 @@ private fun NovelSearchResultRow(entry: NovelCatalogEntry, onClick: () -> Unit) 
         }
         Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
             Text(
-                text = entry.representative.title,
+                text = highlightedTitle,
                 color = TextPrimary,
                 fontWeight = FontWeight.SemiBold,
                 fontSize = 15.sp,

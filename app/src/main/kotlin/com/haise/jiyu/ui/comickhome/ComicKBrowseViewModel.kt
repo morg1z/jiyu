@@ -8,6 +8,7 @@ import com.haise.jiyu.source.comick.ComicKGenreOption
 import com.haise.jiyu.source.comick.ComicKSearchFilters
 import com.haise.jiyu.source.comick.ComicKSource
 import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.util.prioritizePrefixMatches
 import com.haise.jiyu.util.report
 import com.haise.jiyu.util.toFriendlyMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -248,17 +249,32 @@ class ComicKBrowseViewModel @Inject constructor(
                 val next = comicKSource.searchAdvanced(requestPage, f, bypassCache = bypassCache)
                 if (isFirstPage) {
                     val deduped = next.distinctBy { it.sourceId + it.url }
-                    _results.value = deduped
+                    val ranked = if (f.query.isNotEmpty()) {
+                        prioritizePrefixMatches(deduped, f.query) { it.title }
+                    } else {
+                        deduped
+                    }
+                    _results.value = ranked
                     _resultsGeneration.value++
-                    _hasMore.value = deduped.isNotEmpty()
-                    page = if (deduped.isNotEmpty()) 2 else 1
+                    _hasMore.value = ranked.isNotEmpty()
+                    page = if (ranked.isNotEmpty()) 2 else 1
                 } else if (next.isEmpty()) {
                     _hasMore.value = false
                 } else {
-                    val merged = (_results.value + next).distinctBy { it.sourceId + it.url }
-                    _hasMore.value = merged.size > _results.value.size
-                    _results.value = merged
-                    if (_hasMore.value) page++
+                    val existingKeys = _results.value.mapTo(HashSet()) { it.sourceId + it.url }
+                    val fresh = next
+                        .distinctBy { it.sourceId + it.url }
+                        .filterNot { (it.sourceId + it.url) in existingKeys }
+                    val rankedFresh = if (f.query.isNotEmpty()) {
+                        prioritizePrefixMatches(fresh, f.query) { it.title }
+                    } else {
+                        fresh
+                    }
+                    _hasMore.value = rankedFresh.isNotEmpty()
+                    if (_hasMore.value) {
+                        _results.value = _results.value + rankedFresh
+                        page++
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // Zruseny request (nove hledani / novy filtr) neni chyba - nesmi se reportovat
@@ -285,7 +301,7 @@ class ComicKBrowseViewModel @Inject constructor(
     }
 
     private companion object {
-        const val SEARCH_DEBOUNCE_MS = 250L
+        const val SEARCH_DEBOUNCE_MS = 180L
     }
 
     fun openManga(manga: SManga, onOpened: (String) -> Unit) {

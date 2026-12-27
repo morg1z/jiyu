@@ -118,4 +118,18 @@ class ComicHomeSearchRaceTest {
         coVerify(exactly = 0) { repository.getPopular("broken-comic", any(), any(), any()) }
         coVerify(exactly = 0) { repository.search("broken-comic", any(), any(), any()) }
     }
+
+    @Test
+    fun `search ranks titles starting with query ahead of mid-title matches`() {
+        coEvery { repository.getPopular(any(), any(), any(), any()) } returns emptyList()
+        coEvery { repository.search(any(), any(), any(), any()) } returns listOf(
+            manga("Absolute Batman Returns"),
+            manga("Batman: Year One"),
+        )
+        val viewModel = ComicHomeViewModel(sourceManager, repository)
+
+        viewModel.search("batman")
+
+        assertEquals(listOf("Batman: Year One", "Absolute Batman Returns"), viewModel.items.value.map { it.representative.title })
+    }
 }

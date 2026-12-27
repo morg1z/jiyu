@@ -137,4 +137,49 @@ class ComicKBrowseViewModelTest {
             comicKSource.searchAdvanced(1, match { it.query.isBlank() }, any())
         }
     }
+
+    @Test
+    fun `prioritizes titles starting with typed query while preserving API order within prefix tier`() = runTest(testDispatcher) {
+        coEvery { comicKSource.searchAdvanced(1, match { it.query == "solo" }, any()) } returns listOf(
+            SManga("comick", "https://api.comick.dev/comic/a", "The World After Solo", null),
+            SManga("comick", "https://api.comick.dev/comic/b", "Solo Leveling", null),
+            SManga("comick", "https://api.comick.dev/comic/c", "Solo Max-Level Newbie", null),
+        )
+        val vm = createVm()
+        runCurrent()
+
+        vm.setQuery("solo")
+        advanceTimeBy(300)
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("Solo Leveling", "Solo Max-Level Newbie", "The World After Solo"),
+            vm.results.value.map { it.title },
+        )
+    }
+
+    @Test
+    fun `loadMore appends page 2 without reshuffling already displayed page 1 items`() = runTest(testDispatcher) {
+        coEvery { comicKSource.searchAdvanced(1, match { it.query == "solo" }, any()) } returns listOf(
+            SManga("comick", "https://api.comick.dev/comic/a", "The World After Solo", null),
+            SManga("comick", "https://api.comick.dev/comic/b", "Solo Leveling", null),
+        )
+        coEvery { comicKSource.searchAdvanced(2, match { it.query == "solo" }, any()) } returns listOf(
+            SManga("comick", "https://api.comick.dev/comic/c", "Another Solo", null),
+            SManga("comick", "https://api.comick.dev/comic/d", "Solo Bug Player", null),
+        )
+        val vm = createVm()
+        runCurrent()
+
+        vm.setQuery("solo")
+        advanceTimeBy(300)
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("Solo Leveling", "The World After Solo", "Solo Bug Player", "Another Solo"),
+            vm.results.value.map { it.title },
+        )
+    }
 }
