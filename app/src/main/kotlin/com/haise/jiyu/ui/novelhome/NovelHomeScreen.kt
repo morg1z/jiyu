@@ -173,6 +173,18 @@ fun NovelHomeScreen(
                 .padding(innerPadding),
         ) {
             if (searchActive) {
+                val trimmedSearch = searchText.trim()
+                val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
+                val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
+                    if (trimmedSearch.isEmpty()) emptyList()
+                    else prioritizePrefixMatches(
+                        catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
+                        trimmedSearch,
+                    ) { it.representative.title }.take(12)
+                }
+                val showingLocalPreview = trimmedSearch.isNotEmpty() &&
+                    (!queryMatchesActive || (searching && items.isEmpty())) &&
+                    localSuggestions.isNotEmpty()
                 // Inline hledání - stejný vzor jako ComicK Home: šipka zpět +
                 // pill pole, výsledky jako kompaktní řádky (ne velké karty).
                 LazyColumn(
@@ -200,18 +212,6 @@ fun NovelHomeScreen(
                             },
                         )
                     }
-                    val trimmedSearch = searchText.trim()
-                    val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
-                    val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
-                        if (trimmedSearch.isEmpty()) emptyList()
-                        else prioritizePrefixMatches(
-                            catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
-                            trimmedSearch,
-                        ) { it.representative.title }.take(12)
-                    }
-                    val showingLocalPreview = trimmedSearch.isNotEmpty() &&
-                        (!queryMatchesActive || (searching && items.isEmpty())) &&
-                        localSuggestions.isNotEmpty()
                     when {
                         trimmedSearch.isEmpty() -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {

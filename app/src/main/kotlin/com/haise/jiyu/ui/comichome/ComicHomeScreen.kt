@@ -172,6 +172,18 @@ fun ComicHomeScreen(
                 .padding(innerPadding),
         ) {
             if (searchActive) {
+                val trimmedSearch = searchText.trim()
+                val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
+                val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
+                    if (trimmedSearch.isEmpty()) emptyList()
+                    else prioritizePrefixMatches(
+                        catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
+                        trimmedSearch,
+                    ) { it.representative.title }.take(12)
+                }
+                val showingLocalPreview = trimmedSearch.isNotEmpty() &&
+                    (!queryMatchesActive || (searching && items.isEmpty())) &&
+                    localSuggestions.isNotEmpty()
                 LazyColumn(
                     contentPadding = PaddingValues(
                         start = 16.dp,
@@ -197,18 +209,6 @@ fun ComicHomeScreen(
                             },
                         )
                     }
-                    val trimmedSearch = searchText.trim()
-                    val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
-                    val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
-                        if (trimmedSearch.isEmpty()) emptyList()
-                        else prioritizePrefixMatches(
-                            catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
-                            trimmedSearch,
-                        ) { it.representative.title }.take(12)
-                    }
-                    val showingLocalPreview = trimmedSearch.isNotEmpty() &&
-                        (!queryMatchesActive || (searching && items.isEmpty())) &&
-                        localSuggestions.isNotEmpty()
                     when {
                         trimmedSearch.isEmpty() -> item {
                             Box(Modifier.fillMaxWidth().padding(vertical = 48.dp), contentAlignment = Alignment.Center) {
