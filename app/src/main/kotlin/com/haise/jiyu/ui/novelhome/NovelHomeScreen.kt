@@ -77,9 +77,7 @@ import com.haise.jiyu.ui.components.plainClickable
 import com.haise.jiyu.ui.components.plainCombinedClickable
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
-import com.haise.jiyu.ui.theme.LatestTitleStyle
 import com.haise.jiyu.ui.theme.NightBlue
-import com.haise.jiyu.ui.theme.PopularTitleStyle
 import com.haise.jiyu.ui.theme.SectionTitleStyle
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -89,7 +87,6 @@ import com.haise.jiyu.ui.theme.aggregateSectionTitleStyle
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
-import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.util.AggregateSection
 import com.haise.jiyu.util.deriveAggregateSections
@@ -100,8 +97,6 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
 import compose.icons.tablericons.Book
-import compose.icons.tablericons.Clock
-import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Refresh
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.X
@@ -553,50 +548,7 @@ private fun NovelToggleSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (useGlassStyle) CatalogSegments(rightSelected, onToggle) else Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                // ComicK-styl: aktivni label nese gradient + ikonku, neaktivni ztlumi.
-                Icon(
-                    TablerIcons.Flame, contentDescription = null,
-                    tint = if (!rightSelected) PopularTitleStyle.iconTint else TextSecondary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(16.dp),
-                )
-                if (!rightSelected) {
-                    Text(
-                        leftLabel,
-                        style = sectionTitleTextStyle(PopularTitleStyle.brush),
-                        modifier = Modifier.plainClickable { onToggle(false) },
-                    )
-                } else {
-                    Text(
-                        leftLabel, color = TextSecondary.copy(alpha = 0.5f),
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.plainClickable { onToggle(false) },
-                    )
-                }
-                Text("/", color = TextSecondary, fontSize = 16.sp)
-                if (rightSelected) {
-                    Text(
-                        rightLabel,
-                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
-                        modifier = Modifier.plainClickable { onToggle(true) },
-                    )
-                } else {
-                    Text(
-                        rightLabel, color = TextSecondary.copy(alpha = 0.5f),
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.plainClickable { onToggle(true) },
-                    )
-                }
-                Icon(
-                    TablerIcons.Clock, contentDescription = null,
-                    tint = if (rightSelected) LatestTitleStyle.iconTint else TextSecondary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            CatalogSegments(rightSelected, onToggle)
         }
         if (entries.isEmpty() && loading) {
             Box(modifier = Modifier.fillMaxWidth().height(150.dp), contentAlignment = Alignment.Center) {
@@ -724,30 +676,7 @@ private fun NovelCatalog(
                 headerContent()
             }
             item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
-                if (useGlassStyle) CatalogSegments(showLatest, onShowLatest) else Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        stringResource(R.string.source_browse_popular),
-                        color = if (!showLatest) Violet else TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (!showLatest) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (!showLatest) Violet.copy(alpha = 0.15f) else Color.Transparent)
-                            .plainClickable { onShowLatest(false) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                    Text(
-                        stringResource(R.string.source_browse_latest),
-                        color = if (showLatest) Violet else TextSecondary,
-                        fontSize = 12.sp,
-                        fontWeight = if (showLatest) FontWeight.Bold else FontWeight.Normal,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (showLatest) Violet.copy(alpha = 0.15f) else Color.Transparent)
-                            .plainClickable { onShowLatest(true) }
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                CatalogSegments(showLatest, onShowLatest)
             }
             if (filter != null) {
                 item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {

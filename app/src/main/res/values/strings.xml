@@ -167,7 +167,7 @@
     <string name="browse_layout_auto">Auto</string>
     <string name="browse_layout_list">Seznam</string>
     <string name="browse_layout_grid">Mřížka</string>
-    <string name="browse_layout_hint">Auto = skleněný styl zobrazuje seznam, původní mřížku. Volba Seznam/Mřížka platí v obou stylech.</string>
+    <string name="browse_layout_hint">Auto = výchozí seznam (stejné rozložení v obou stylech). Volba Seznam/Mřížka platí v obou stylech.</string>
     <string name="browse_layout_toggle">Přepnout rozložení zdrojů</string>
     <string name="settings_environment">Prostředí</string>
     <string name="settings_library_data">Knihovna a data</string>

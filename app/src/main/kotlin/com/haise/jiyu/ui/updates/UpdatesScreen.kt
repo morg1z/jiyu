@@ -133,35 +133,19 @@ fun UpdatesScreen(
                     .fillMaxWidth()
                     .padding(
                         horizontal = 16.dp,
-                        // Embedded rezim zije pod segmenty Aktivity - velky padding i typografie
-                        // cele obrazovky by zde zdvojovaly vizualni hierarchii (audit item 8).
-                        vertical = if (embedded) 8.dp else if (useGlassStyle) 4.dp else 16.dp,
+                        vertical = if (embedded) 8.dp else 4.dp,
                     ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (!useGlassStyle || !embedded) {
-                    if (embedded) {
-                        // Zmenseny titulek v embedded rezimu (audit item 8): segmenty nad nim
-                        // uz rikaji, kde uzivatel je - velky 24sp titulek obrazovky byl zdvojeny
-                        // a rozhasoval zarovnani cele radky. Ne-embedded standalone varianta si
-                        // plny titulkovy styl nechava.
-                        Text(
-                            text = stringResource(R.string.updates_title),
-                            color = TextPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    } else Text(
+                if (!embedded) {
+                    Text(
                         text = stringResource(R.string.updates_title),
                         style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                     )
                 }
                 val unreadCount = loadedUpdates.count { !it.read }
                 if (unreadCount > 0) {
-                    // Badge konzistentne 8dp za titulkem v obou stylech - drive classic mel
-                    // 12dp a glass zadny explicitni gap (audit: positioning of the badge).
-                    val titleVisible = !useGlassStyle || !embedded
-                    if (titleVisible) Spacer(Modifier.width(8.dp))
+                    if (!embedded) Spacer(Modifier.width(8.dp))
                     Box(
                         modifier = Modifier
                             .background(Violet.copy(alpha = 0.25f), RoundedCornerShape(12.dp))
@@ -231,21 +215,12 @@ fun UpdatesScreen(
                 item { header() }
                 grouped.forEach { (date, items) ->
                     item(key = "header_$date") {
-                        if (useGlassStyle) GlassHeading(
-                            date, Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        ) else Text(
-                            text = date,
-                            color = Violet,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
+                        GlassHeading(date, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                     items(items, key = { it.chapterId }) { item ->
                         UpdateRow(
                             item = item,
-                            sourceName = if (useGlassStyle) viewModel.sourceName(item.sourceId) else "",
+                            sourceName = viewModel.sourceName(item.sourceId),
                             onDownload = { viewModel.download(item) },
                             onOpenChapter = { onOpenChapter(item.chapterId) },
                             onOpenManga = { onOpenManga(item.mangaId) },
@@ -276,7 +251,7 @@ internal fun UpdateRow(
             .fillMaxWidth()
             .glassCard()
             .clickable(onClick = onOpenChapter)
-            .padding(horizontal = if (useGlassStyle) 12.dp else 16.dp, vertical = if (useGlassStyle) 10.dp else 6.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
@@ -284,7 +259,7 @@ internal fun UpdateRow(
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(48.dp, if (useGlassStyle) 66.dp else 48.dp)
+                .size(48.dp, 66.dp)
                 .clip(RoundedCornerShape(6.dp))
                 .clickable(onClick = onOpenManga),
         )
@@ -300,12 +275,14 @@ internal fun UpdateRow(
             )
             Text(
                 text = item.chapterName,
-                color = if (useGlassStyle && !item.read) LibraryGlass.tint else TextSecondary,
+                color = if (!item.read) (if (useGlassStyle) LibraryGlass.tint else Violet) else TextSecondary,
                 fontSize = 12.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (useGlassStyle) Text(sourceName, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (sourceName.isNotBlank()) {
+                Text(sourceName, color = TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         if (!item.read) {
             Box(

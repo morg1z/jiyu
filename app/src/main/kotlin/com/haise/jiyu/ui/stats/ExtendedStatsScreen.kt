@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,7 +29,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -58,7 +56,7 @@ import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.LibraryGlass
-import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.themedAccentSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -179,21 +177,21 @@ fun ExtendedStatsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp),
             contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
         ) {
-            if (useGlassStyle) {
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                            .glassPanel(RoundedCornerShape(16.dp), LibraryGlass.accentFill(.46f)).padding(18.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        listOf(
-                            R.string.stats_reading_time_label to formatTime(stats.readingTimeMs),
-                            R.string.stats_streak_label to formatCount(stats.readingStreak.toLong()),
-                        ).forEach { (label, value) ->
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(label), color = Color.White.copy(.84f), fontSize = 13.sp)
-                                Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 22.sp)
-                            }
+            item {
+                val heroLabelColor = if (useGlassStyle) Color.White.copy(.84f) else TextSecondary
+                val heroValueColor = if (useGlassStyle) Color.White else TextPrimary
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        .themedAccentSurface(RoundedCornerShape(16.dp), intensity = .46f).padding(18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    listOf(
+                        R.string.stats_reading_time_label to formatTime(stats.readingTimeMs),
+                        R.string.stats_streak_label to formatCount(stats.readingStreak.toLong()),
+                    ).forEach { (label, value) ->
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(label), color = heroLabelColor, fontSize = 13.sp)
+                            Text(value, color = heroValueColor, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                         }
                     }
                 }
@@ -231,10 +229,6 @@ fun ExtendedStatsScreen(
                     TotalRow(R.string.stats_total_chapters, formatCount(stats.totalChaptersInLibrary.toLong()))
                     TotalRow(R.string.stats_total_read_chapters, formatCount(stats.chaptersRead.toLong()))
                     TotalRow(R.string.stats_total_rated, formatCount(stats.ratedCount.toLong()))
-                    if (!useGlassStyle) {
-                        TotalRow(R.string.stats_reading_time_label, formatTime(stats.readingTimeMs))
-                        TotalRow(R.string.stats_streak_label, formatCount(stats.readingStreak.toLong()))
-                    }
                     if (stats.lastReadAt > 0L) {
                         TotalRow(R.string.stats_last_read, relativeTimeLabel(stats.lastReadAt))
                     }
@@ -263,10 +257,8 @@ fun ExtendedStatsScreen(
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 20.dp),
                         )
-                    } else if (useGlassStyle) {
-                        ReadingChart(stats.dailyCounts)
                     } else {
-                        CalendarHeatmap(data = stats.dailyCounts, modifier = Modifier.fillMaxWidth())
+                        ReadingChart(stats.dailyCounts)
                     }
                 }
             }
@@ -380,22 +372,17 @@ private fun TotalRow(labelRes: Int, value: String) {
 
 @Composable
 private fun SectionHeader(title: String, modifier: Modifier = Modifier) {
-    if (useGlassStyle) {
-        GlassHeading(title.lowercase().replaceFirstChar { it.titlecase() }, modifier.padding(bottom = 8.dp))
-        return
-    }
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
-        color = Violet,
-        modifier = modifier.padding(bottom = 8.dp),
-    )
+    GlassHeading(title.lowercase().replaceFirstChar { it.titlecase() }, modifier.padding(bottom = 8.dp))
 }
 
 @Composable
 private fun ReadingChart(days: List<Pair<String, Int>>) {
     val peak = days.maxOf { it.second }.coerceAtLeast(1)
-    val fill = Brush.verticalGradient(listOf(LibraryGlass.tint, LibraryGlass.highlight))
+    val fill = if (useGlassStyle) {
+        Brush.verticalGradient(listOf(LibraryGlass.tint, LibraryGlass.highlight))
+    } else {
+        Brush.verticalGradient(listOf(Violet, Violet.copy(alpha = 0.55f)))
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(formatCount(days.sumOf { it.second.toLong() }), fontSize = 24.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
         Row(
@@ -411,41 +398,6 @@ private fun ReadingChart(days: List<Pair<String, Int>>) {
             days.filterIndexed { index, _ -> index == 0 || index == days.lastIndex }.forEach {
                 Text(it.first, color = TextSecondary, fontSize = 12.sp)
             }
-        }
-    }
-}
-
-/**
- * Kalendářní mřížka (styl GitHub kontribučního grafu) - 10 sloupců × 3 řádky pro
- * 30 dní, sytost barvy podle počtu přečtených kapitol ten den. Nahrazuje původní
- * sloupcový graf, který bez os/popisků působil prázdně a nepřehledně.
- */
-@Composable
-private fun CalendarHeatmap(data: List<Pair<String, Int>>, modifier: Modifier = Modifier) {
-    val maxVal = data.maxOfOrNull { it.second }?.coerceAtLeast(1) ?: 1
-    val columns = 10
-    Column(modifier = modifier) {
-        data.chunked(columns).forEach { rowData ->
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                rowData.forEach { (_, count) ->
-                    val alpha = if (count == 0) 0.06f else 0.25f + 0.65f * (count.toFloat() / maxVal)
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(Violet.copy(alpha = alpha)),
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(data.firstOrNull()?.first.orEmpty(), color = TextSecondary, fontSize = 9.sp)
-            Text(data.lastOrNull()?.first.orEmpty(), color = TextSecondary, fontSize = 9.sp)
         }
     }
 }

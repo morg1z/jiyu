@@ -112,8 +112,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
-import com.haise.jiyu.ui.theme.glassPanel
-import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.settings.StylePages
@@ -245,20 +244,8 @@ fun SourceBrowseScreen(
             modifier = Modifier.fillMaxSize(),
             state = listState,
         ) {
-            // Header musí vizuálně vyrušit mřížkový contentPadding (12dp z každé strany) -
-            // Modifier.padding() zápornou hodnotu odmítá (Compose to
-            // shodí s "Padding must be non-negative"), proto vlastní layout: změří obsah o
-            // 24dp širší, než mřížka nabízí, a posune ho o 12dp doleva.
             item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
-                Box(
-                    modifier = if (useGlassStyle) Modifier.fillMaxWidth() else Modifier.layout { measurable, constraints ->
-                        val extra = 24.dp.roundToPx()
-                        val placeable = measurable.measure(constraints.copy(maxWidth = constraints.maxWidth + extra))
-                        layout(placeable.width, placeable.height) {
-                            placeable.placeRelative(-12.dp.roundToPx(), 0)
-                        }
-                    },
-                ) {
+                Box(modifier = Modifier.fillMaxWidth()) {
                     Column {
                         headerContent()
                         // Tag/žánrová lišta je dostupná v OBOU stylech (audit uživatele:
@@ -570,7 +557,7 @@ private fun SourceBrowseHeader(
     onSetShowLatest: (Boolean) -> Unit,
     showSortToggle: Boolean = true,
 ) {
-    Column(modifier = Modifier.statusBarsPadding().then(if (useGlassStyle) Modifier else Modifier.screenCanvas())) {
+    Column(modifier = Modifier.statusBarsPadding()) {
         // ── Top bar ─────────────────────────────────────────────────────────
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -622,14 +609,13 @@ private fun SourceBrowseHeader(
             colors = TextFieldDefaults.colors(
                 focusedContainerColor = Color.Transparent,
                 unfocusedContainerColor = Color.Transparent,
-                focusedIndicatorColor = if (useGlassStyle) Color.Transparent else Violet,
-                unfocusedIndicatorColor = if (useGlassStyle) Color.Transparent else TextSecondary.copy(alpha = 0.3f),
+                focusedIndicatorColor = Color.Transparent,
+                unfocusedIndicatorColor = Color.Transparent,
                 focusedTextColor = TextPrimary,
                 unfocusedTextColor = TextPrimary,
                 cursorColor = Violet,
             ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = if (useGlassStyle) 0.dp else 12.dp)
-                .then(if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp)) else Modifier),
+            modifier = Modifier.fillMaxWidth().themedSurface(RoundedCornerShape(16.dp)),
         )
 
         // ── Popular / Latest toggle ───────────────────────────────────────────

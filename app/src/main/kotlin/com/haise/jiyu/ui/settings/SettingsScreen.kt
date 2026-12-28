@@ -7,8 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import com.haise.jiyu.ui.theme.JiyuMotion
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +22,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -37,7 +35,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -48,22 +45,21 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.theme.CardBorder
-import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
-import com.haise.jiyu.ui.theme.ScreenTitleRow
-import com.haise.jiyu.ui.theme.LibraryGlass
-import com.haise.jiyu.ui.theme.glassPanel
-import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.GlowViolet
+import com.haise.jiyu.ui.theme.JiyuMotion
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.screenCanvas
+import com.haise.jiyu.ui.theme.themedAccentSurface
+import com.haise.jiyu.ui.theme.themedSurface
+import com.haise.jiyu.ui.theme.useGlassStyle
 import compose.icons.TablerIcons
-import compose.icons.tablericons.ArrowBack
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.ChevronRight
-import compose.icons.tablericons.Search
-import compose.icons.tablericons.X
 import compose.icons.tablericons.Copy
 import compose.icons.tablericons.Database
 import compose.icons.tablericons.Download
@@ -72,8 +68,10 @@ import compose.icons.tablericons.InfoCircle
 import compose.icons.tablericons.Palette
 import compose.icons.tablericons.Puzzle
 import compose.icons.tablericons.Refresh
+import compose.icons.tablericons.Search
 import compose.icons.tablericons.Stack
 import compose.icons.tablericons.User
+import compose.icons.tablericons.X
 
 private data class SettingsCategory(
     val title: String,
@@ -84,7 +82,7 @@ private data class SettingsCategory(
 
 @Composable
 fun SettingsScreen(
-    onBack: () -> Unit,
+    @Suppress("UNUSED_PARAMETER") onBack: () -> Unit,
     onOpenAccount: () -> Unit,
     onOpenAppearance: () -> Unit,
     onOpenSources: () -> Unit,
@@ -98,10 +96,6 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
 ) {
     val categories = listOf(
-        // Ucet je zamerne UPLNE PRVNI - drive slo jen sahnout skrz "Sluzby" (mysleno
-        // jako trackery MAL/Kitsu/MangaUpdates), takze prihlaseni/cloud sync bylo
-        // schovane dve urovne hluboko pod nazvem, ktery s uctem vubec neevokoval
-        // souvislost (uzivatelsky pozadavek "aby se tam slo vyznat").
         SettingsCategory(stringResource(R.string.settings_main_account_title), stringResource(R.string.settings_main_account_subtitle), TablerIcons.User, onOpenAccount),
         SettingsCategory(stringResource(R.string.settings_main_appearance_title), stringResource(R.string.settings_main_appearance_subtitle), TablerIcons.Palette, onOpenAppearance),
         SettingsCategory(stringResource(R.string.settings_main_sources_title), stringResource(R.string.settings_main_sources_subtitle), TablerIcons.Stack, onOpenSources),
@@ -121,8 +115,6 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .screenCanvas()
                 .padding(innerPadding)
-                // Hlavicka je uvnitr scrollu, takze odsazeni stavove listy musi drzet obal -
-                // jinak s ni odscroluje pryc a obsah vjede pod listu.
                 .statusBarsPadding(),
         ) {
             Column(
@@ -131,16 +123,12 @@ fun SettingsScreen(
                     .testTag("settings_scroll")
                     .verticalScroll(rememberScrollState()),
             ) {
-                // Hlavička je UVNITŘ scrollu, takže odjede s obsahem místo aby zůstala viset
-                // nahoře. Odsazení stavové lišty drží vnější obal.
-                if (useGlassStyle) {
-                    GlassSettings(categories)
-                } else {
-                    ClassicSettings(categories, onBack = onBack)
-                }
+                // Identické rozložení Nastavení pro Glass i Classic styl - liší se pouze
+                // vizuální chrome (skleněné panely vs klasické karty a barvy).
+                UnifiedSettings(categories)
 
-                // Spodni clearance plati pro OBĚ varianty (Glass i Classic) a oba docky
-                // (plovouci pilulka i klasicka lista) - "O aplikaci" musi vzdy vyjet cele nad dock.
+                // Spodní clearance platí pro oba styly i oba docky - "O aplikaci" musí
+                // vždy vyjet celé nad dock.
                 Spacer(modifier = Modifier.height(dockContentBottomPadding(16.dp)))
             }
         }
@@ -176,33 +164,20 @@ private fun partitionSettingsCategories(
 }
 
 @Composable
-private fun ClassicSettings(categories: List<SettingsCategory>, onBack: () -> Unit) {
+private fun UnifiedSettings(categories: List<SettingsCategory>) {
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     val term = query.orEmpty().trim()
     val visible = categories.filter { it.title.contains(term, true) || it.subtitle.contains(term, true) }
     val partition = partitionSettingsCategories(categories, visible)
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 8.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-    ) {
-        IconButton(onClick = onBack) {
-            Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
-        }
-        Text(
-            text = stringResource(R.string.settings_title),
-            style = com.haise.jiyu.ui.theme.screenTitleStyle(fontSize = 22.sp, letterSpacing = 1.sp),
-            modifier = Modifier.weight(1f).padding(start = 4.dp),
-        )
-        IconButton(onClick = { query = if (query == null) "" else null }) {
-            if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search), tint = TextSecondary)
-            else Icon(TablerIcons.X, stringResource(R.string.common_clear), tint = TextSecondary)
-        }
-    }
+    val iconTint = if (useGlassStyle) LibraryGlass.ink else TextSecondary
 
     Column(Modifier.padding(horizontal = 16.dp).animateContentSize(animationSpec = JiyuMotion.sizeSpec())) {
+        ScreenTitleRow(stringResource(R.string.settings_title)) {
+            IconButton(onClick = { query = if (query == null) "" else null }) {
+                if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search), tint = iconTint)
+                else Icon(TablerIcons.X, stringResource(R.string.common_clear), tint = iconTint)
+            }
+        }
         AnimatedVisibility(
             visible = query != null,
             enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
@@ -211,7 +186,7 @@ private fun ClassicSettings(categories: List<SettingsCategory>, onBack: () -> Un
             OutlinedTextField(
                 value = query.orEmpty(),
                 onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.common_search)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
@@ -221,94 +196,7 @@ private fun ClassicSettings(categories: List<SettingsCategory>, onBack: () -> Un
             Text(stringResource(R.string.library_nothing_found), color = TextSecondary, modifier = Modifier.padding(16.dp))
         }
         partition.account?.let { account ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(GlowViolet.copy(alpha = 0.16f))
-                    .border(1.dp, GlowViolet.copy(alpha = 0.35f), RoundedCornerShape(16.dp)),
-            ) {
-                ClassicSettingsEntry(account, highlighted = true)
-            }
-        }
-        partition.groups.forEach { (heading, rows) ->
-            Spacer(Modifier.height(18.dp))
-            SettingsSection(title = stringResource(heading)) {
-                rows.forEachIndexed { index, row ->
-                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = CardBorder)
-                    ClassicSettingsEntry(row)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ClassicSettingsEntry(row: SettingsCategory, highlighted: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = row.onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(if (highlighted) 46.dp else 38.dp)
-                .background(
-                    if (highlighted) GlowViolet.copy(alpha = 0.24f) else GlowViolet.copy(alpha = 0.12f),
-                    RoundedCornerShape(12.dp),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(row.icon, contentDescription = null, tint = if (highlighted) Color.White else GlowViolet, modifier = Modifier.size(21.dp))
-        }
-        Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Text(row.title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-            Text(
-                row.subtitle,
-                color = TextSecondary,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 2.dp),
-            )
-        }
-        Icon(TablerIcons.ChevronRight, contentDescription = null, modifier = Modifier.size(18.dp), tint = TextSecondary)
-    }
-}
-
-@Composable
-private fun GlassSettings(categories: List<SettingsCategory>) {
-    var query by rememberSaveable { mutableStateOf<String?>(null) }
-    val term = query.orEmpty().trim()
-    val visible = categories.filter { it.title.contains(term, true) || it.subtitle.contains(term, true) }
-    val partition = partitionSettingsCategories(categories, visible)
-    // Titulek pres sdilenou ScreenTitleRow - jednotna vyska 12.dp pod stavovou listou
-    // (reference Aktivita); spodni clearance resi rodicovsky scroll pomoci dockContentBottomPadding.
-    Column(Modifier.padding(horizontal = 16.dp).animateContentSize(animationSpec = JiyuMotion.sizeSpec())) {
-        ScreenTitleRow(stringResource(R.string.settings_title)) {
-            IconButton(onClick = { query = if (query == null) "" else null }) {
-                if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search))
-                else Icon(TablerIcons.X, stringResource(R.string.common_clear))
-            }
-        }
-        AnimatedVisibility(
-            visible = query != null,
-            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
-            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
-        ) {
-            OutlinedTextField(
-                value = query.orEmpty(), onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.common_search)) }, singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-            )
-        }
-        if (visible.isEmpty()) Text(stringResource(R.string.library_nothing_found), Modifier.padding(16.dp))
-        partition.account?.let { account ->
-            Column(Modifier.padding(top = 12.dp).glassPanel(RoundedCornerShape(16.dp), LibraryGlass.accentFill(.48f))) {
+            Column(Modifier.padding(top = 12.dp).themedAccentSurface(RoundedCornerShape(16.dp), intensity = .48f)) {
                 SettingsEntry(account, highlighted = true)
             }
         }
@@ -322,7 +210,7 @@ private fun GlassSettings(categories: List<SettingsCategory>) {
 private fun SettingsGroup(heading: Int, rows: List<SettingsCategory>) {
     if (rows.isEmpty()) return
     GlassHeading(stringResource(heading), Modifier.padding(top = 20.dp, bottom = 10.dp))
-    Column(Modifier.glassPanel(RoundedCornerShape(16.dp))) {
+    Column(Modifier.themedSurface(RoundedCornerShape(16.dp))) {
         rows.forEachIndexed { index, row ->
             if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = CardBorder)
             SettingsEntry(row)
@@ -332,18 +220,33 @@ private fun SettingsGroup(heading: Int, rows: List<SettingsCategory>) {
 
 @Composable
 private fun SettingsEntry(row: SettingsCategory, highlighted: Boolean = false) {
-    val ink = if (highlighted) Color.White else LibraryGlass.ink
-    val secondary = if (highlighted) Color.White.copy(alpha = .85f) else TextSecondary
+    val glass = useGlassStyle
+    val ink = when {
+        highlighted -> if (glass) Color.White else TextPrimary
+        glass -> LibraryGlass.ink
+        else -> TextPrimary
+    }
+    val secondary = if (highlighted && glass) Color.White.copy(alpha = .85f) else TextSecondary
+    val badgeBg = when {
+        glass -> ink.copy(alpha = .08f)
+        highlighted -> GlowViolet.copy(alpha = 0.24f)
+        else -> GlowViolet.copy(alpha = 0.12f)
+    }
+    val iconColor = when {
+        highlighted -> if (glass) ink else Color.White
+        glass -> LibraryGlass.tint
+        else -> GlowViolet
+    }
     Row(
         Modifier.fillMaxWidth().clickable(onClick = row.onClick).padding(13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier.size(if (highlighted) 52.dp else 38.dp)
-                .background(ink.copy(alpha = .08f), RoundedCornerShape(12.dp)),
+                .background(badgeBg, RoundedCornerShape(12.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(row.icon, null, tint = if (highlighted) ink else LibraryGlass.tint)
+            Icon(row.icon, null, tint = iconColor)
         }
         Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
             Text(row.title, color = ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)

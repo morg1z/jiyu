@@ -215,10 +215,10 @@ class DockEndClearanceTest {
         composeRule.onNodeWithText(text(R.string.main_screen_tab_settings)).performClick()
         composeRule.waitForIdle()
 
-        // Klasicke nastaveni ma stejnou skupinovou strukturu s nadpisy sekci (Prostredi, Knihovna a data, Dalsi).
+        // Klasické nastavení má identické skupinové rozložení jako Glass (GlassHeading sekce Prostředí, Knihovna a data, Další).
         assertTrue(
             "Classic settings must render Environment section header",
-            composeRule.onAllNodesWithText(text(R.string.settings_environment).uppercase()).fetchSemanticsNodes().isNotEmpty(),
+            composeRule.onAllNodesWithText(text(R.string.settings_environment), ignoreCase = true).fetchSemanticsNodes().isNotEmpty(),
         )
         assertSettingsAboutClearsDock(expectMinDockHeightDp = 64f, alreadyOnSettings = true)
     }

@@ -67,11 +67,15 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
+import com.haise.jiyu.ui.theme.themedSurface
+import com.haise.jiyu.ui.theme.useGlassStyle
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.FileText
@@ -119,6 +123,11 @@ internal fun LibraryFilters(selected: String, onSelect: (String) -> Unit) {
                 val source = remember { MutableInteractionSource() }
                 val active = selected == filter.type
                 val fill = animateFloatAsState(if (active) 1f else 0f, JiyuMotion.feedback, label = "shelf filter")
+                val activeOverlay = if (useGlassStyle) {
+                    Modifier.glassPanel(choiceShape, LibraryGlass.accentFill(0.9f), LibraryGlass.accentRim)
+                } else {
+                    Modifier.clip(choiceShape).background(GlowViolet)
+                }
                 Box(
                     Modifier.bringIntoViewRequester(requester).pressFeedback(source)
                         .selectable(
@@ -128,11 +137,11 @@ internal fun LibraryFilters(selected: String, onSelect: (String) -> Unit) {
                                 scope.launch { requester.bringIntoView() }
                             },
                         )
-                        .padding(vertical = 9.dp).glassPanel(choiceShape),
+                        .padding(vertical = 9.dp).themedSurface(choiceShape),
                 ) {
-                    Box(Modifier.matchParentSize().graphicsLayer { alpha = fill.value }
-                        .glassPanel(choiceShape, LibraryGlass.accentFill(0.9f), LibraryGlass.accentRim))
-                    val color = if (LibraryGlass.light) lerp(LibraryGlass.ink, Color.White, fill.value) else LibraryGlass.ink
+                    Box(Modifier.matchParentSize().graphicsLayer { alpha = fill.value }.then(activeOverlay))
+                    val baseInk = if (useGlassStyle) LibraryGlass.ink else TextPrimary
+                    val color = if (LibraryGlass.light || !useGlassStyle) lerp(baseInk, Color.White, fill.value) else baseInk
                     Row(
                         Modifier.widthIn(min = width).heightIn(min = 30.dp).padding(horizontal = 8.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,

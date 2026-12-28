@@ -56,9 +56,8 @@ import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.LibraryGlass
-import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -92,20 +91,13 @@ fun HistoryScreen(
         // hlavicce by odscrolovalo pryc s ni a obsah by vjel pod stavovou listu.
         val header: @Composable () -> Unit = {
         Column {
-        if (!useGlassStyle || !embedded) Row(
+        if (!embedded) Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = if (embedded) 8.dp else 16.dp),
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Zmenseny titulek v embedded rezimu - stejne jako Updates (audit item 8).
-            if (embedded) Text(
-                text = stringResource(R.string.history_title),
-                color = TextPrimary,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.weight(1f),
-            ) else Text(
+            Text(
                 text = stringResource(R.string.history_title),
                 style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
                 modifier = Modifier.weight(1f),
@@ -117,15 +109,13 @@ fun HistoryScreen(
             }
         }
 
-        // Search bar
+        // Search bar - jednotné rozložení pro Glass i Classic styl
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = if (useGlassStyle) 12.dp else 4.dp)
-                .then(
-                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp)).heightIn(min = 46.dp)
-                    else Modifier.clip(RoundedCornerShape(12.dp)).background(NightBlue.copy(alpha = 0.6f))
-                )
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .themedSurface(RoundedCornerShape(14.dp))
+                .heightIn(min = 46.dp)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -148,7 +138,7 @@ fun HistoryScreen(
                     Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
-            if (useGlassStyle && embedded && (groups.isNotEmpty() || searchQuery.isNotBlank())) {
+            if (embedded && (groups.isNotEmpty() || searchQuery.isNotBlank())) {
                 IconButton(onClick = { viewModel.clearAll() }) {
                     Icon(TablerIcons.Trash, stringResource(R.string.history_clear_all), tint = TextSecondary)
                 }
@@ -198,16 +188,7 @@ fun HistoryScreen(
                 item { header() }
                 groups.forEach { group ->
                     item {
-                        if (useGlassStyle) GlassHeading(
-                            group.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        ) else Text(
-                            text = group.label,
-                            color = TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 1.sp,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                        )
+                        GlassHeading(group.label, Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                     }
                     items(
                         items = group.items,
@@ -217,14 +198,12 @@ fun HistoryScreen(
                         // "Key was already used" (repro: precist si dvakrat totuz kapitolu).
                         key = { it.id },
                     ) { entry ->
-                        val accent = LibraryGlass.highlight
+                        val accent = if (useGlassStyle) LibraryGlass.highlight else GlowViolet
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            if (useGlassStyle) {
-                                Text(formatTime(entry.readAt), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
-                            }
+                            Text(formatTime(entry.readAt), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
                             HistoryEntryRow(
                                 entry = entry,
-                                modifier = if (!useGlassStyle) Modifier else Modifier.drawBehind {
+                                modifier = Modifier.drawBehind {
                                     val point = Offset(0f, size.height / 2)
                                     drawLine(accent.copy(.32f), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
                                     drawCircle(accent, 3.5.dp.toPx(), point)
@@ -289,10 +268,7 @@ private fun HistoryEntryRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                .then(
-                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(14.dp))
-                    else Modifier.clip(RoundedCornerShape(12.dp)).background(NightBlue.copy(alpha = 0.6f))
-                )
+                .themedSurface(RoundedCornerShape(14.dp))
                 .clickable { onResume() }
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -324,14 +300,8 @@ private fun HistoryEntryRow(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(top = 2.dp),
                     )
-                    if (!useGlassStyle) Text(
-                        text = formatTime(entry.readAt),
-                        color = TextSecondary.copy(alpha = 0.6f),
-                        fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
                 }
-                if (useGlassStyle) Icon(TablerIcons.PlayerPlay, null, Modifier.size(19.dp), LibraryGlass.tint)
+                Icon(TablerIcons.PlayerPlay, null, Modifier.size(19.dp), if (useGlassStyle) LibraryGlass.tint else Violet)
             }
     }
 }

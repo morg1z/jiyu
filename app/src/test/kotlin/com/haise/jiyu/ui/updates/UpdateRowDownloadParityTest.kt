@@ -14,7 +14,6 @@ import com.haise.jiyu.data.db.UpdateItem
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.ui.theme.applyPaletteMode
-import com.haise.jiyu.ui.theme.useGlassStyle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -88,7 +87,7 @@ class UpdateRowDownloadParityTest {
         composeRule.setContent {
             UpdateRow(
                 item = sampleItem(status = currentStatus),
-                sourceName = if (useGlassStyle) "MangaDex" else "",
+                sourceName = "MangaDex",
                 onDownload = {},
                 onOpenChapter = {},
                 onOpenManga = {},
@@ -111,7 +110,7 @@ class UpdateRowDownloadParityTest {
         composeRule.setContent {
             UpdateRow(
                 item = sampleItem(sourceId = "comick", status = DownloadStatus.NOT_DOWNLOADED),
-                sourceName = if (useGlassStyle) "ComicK" else "",
+                sourceName = "ComicK",
                 onDownload = {},
                 onOpenChapter = {},
                 onOpenManga = {},

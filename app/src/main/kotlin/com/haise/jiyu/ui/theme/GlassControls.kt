@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -54,6 +55,27 @@ import compose.icons.tablericons.Flame
 
 internal val choiceShape get() = if (useGlassStyle) RoundedCornerShape(10.dp) else CircleShape
 
+/**
+ * Sdílený povrch karty/kontejneru se STEJNOU geometrií v obou stylech - liší se jen
+ * vizuální design: skleněný (`glassPanel`) vs klasický (`NightBlue` + `CardBorder`).
+ */
+internal fun Modifier.themedSurface(shape: Shape = RoundedCornerShape(15.dp)): Modifier =
+    if (useGlassStyle) glassPanel(shape)
+    else clip(shape).background(NightBlue).border(1.dp, CardBorder, shape)
+
+/**
+ * Sdílený zvýrazněný povrch (např. karta účtu v Nastavení, hero přehled ve Statistikách):
+ * stejná geometrie v obou stylech, liší se jen výplň/okraj.
+ */
+internal fun Modifier.themedAccentSurface(
+    shape: Shape = RoundedCornerShape(16.dp),
+    intensity: Float = 0.48f,
+): Modifier = if (useGlassStyle) {
+    glassPanel(shape, LibraryGlass.accentFill(intensity))
+} else {
+    clip(shape).background(GlowViolet.copy(alpha = 0.16f)).border(1.dp, GlowViolet.copy(alpha = 0.35f), shape)
+}
+
 @Composable
 internal fun GlassSegments(
     first: String,
@@ -66,27 +88,21 @@ internal fun GlassSegments(
 ) {
     val density = LocalDensity.current
     val move = JiyuMotion.allowMovement()
-    // Jednotna kompaktni geometrie pro OBA styly (prani uzivatele 2026-12): reference je
-    // maly Title/Source prepinac v Prochazet.
-    //   glass   = glassPanel track + liquid akcentova kapka (vizualni identita)
-    //   classic = NightBlue track + jemny border, indikator violet fill jako referencni chipy
+    // Jednotna kompaktni geometrie pro OBA styly:
+    //   glass   = glassPanel track + liquid akcentova kapka
+    //   classic = NightBlue track + jemny border, klouzavy violet indikator
     val glass = useGlassStyle
     val trackShape = RoundedCornerShape(12.dp)
     val segmentShape = RoundedCornerShape(9.dp)
-    val classicTrack = Modifier
-        .clip(trackShape)
-        .background(NightBlue)
-        .border(1.dp, CardBorder, trackShape)
     BoxWithConstraints(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         val iconsFit = maxWidth >= 240.dp * density.fontScale
         Box(
-            (if (glass) Modifier.glassPanel(trackShape) else classicTrack)
+            Modifier
+                .themedSurface(trackShape)
                 .fillMaxWidth()
                 .selectableGroup()
         ) {
             Box(Modifier.padding(3.dp)) {
-                // Pozice segmentu vuci tomuto boxu - Row je jedine dite na (0,0), takze
-                // positionInParent segmentu sedi na souradnice indikatoru.
                 var firstBounds by remember { mutableStateOf<Rect?>(null) }
                 var secondBounds by remember { mutableStateOf<Rect?>(null) }
                 val fraction = remember { Animatable(if (secondSelected) 1f else 0f) }
@@ -95,8 +111,6 @@ internal fun GlassSegments(
                     if (!move) {
                         fraction.snapTo(target)
                     } else {
-                        // Pruzina kvuli prerusitelnosti - rychle preklepnuti zpet nese
-                        // rychlost zpet do kapky misto restartu z nuly.
                         fraction.animateTo(
                             target,
                             if (glass) JiyuMotion.liquidSpring() else JiyuMotion.smoothSpring(),
@@ -191,11 +205,9 @@ internal fun GlassSegments(
 }
 
 /**
- * Ikonkova dvojpolohova varianta liquid prepinace (napr. Seznam/Mrizka v MyList).
- * Fixni geometrie - dva ctvercove sloty 38.dp s mezerou 6.dp - takze draha kapky
- * je znama predem a cela animace je jeden graphicsLayer transform (GPU).
- * Stopa zabira stejnych 82.dp jako puvodni dvojice samostatnych policek, takze
- * zapadne presne do 48dp filtr-listy.
+ * Ikonková dvojpolohová varianta přepínače (např. Mřížka/Seznam v MyList) se shodnou
+ * geometrií v obou stylech - dva sloty 38.dp s mezerou 6.dp a klouzavým indikátorem
+ * v GPU draw-fázi (liquid deformace ve skleněném stylu, čistá pružina v klasickém).
  */
 @Composable
 internal fun GlassIconSegments(
@@ -209,28 +221,41 @@ internal fun GlassIconSegments(
 ) {
     val density = LocalDensity.current
     val move = JiyuMotion.allowMovement()
+    val glass = useGlassStyle
     val slot = 38.dp
     val gap = 6.dp
+    val trackShape = RoundedCornerShape(12.dp)
     val slotShape = RoundedCornerShape(10.dp)
-    Box(modifier.glassPanel(RoundedCornerShape(12.dp)).selectableGroup()) {
+    Box(modifier.themedSurface(trackShape).selectableGroup()) {
         Box(Modifier.padding(3.dp)) {
             val fraction = remember { Animatable(if (secondSelected) 1f else 0f) }
-            LaunchedEffect(secondSelected, move) {
+            LaunchedEffect(secondSelected, move, glass) {
                 val target = if (secondSelected) 1f else 0f
                 if (!move) fraction.snapTo(target)
-                else fraction.animateTo(target, JiyuMotion.liquidSpring())
+                else fraction.animateTo(
+                    target,
+                    if (glass) JiyuMotion.liquidSpring() else JiyuMotion.smoothSpring(),
+                )
             }
             val travelPx = with(density) { (slot + gap).toPx() }
+            val indicatorModifier = if (glass) {
+                Modifier.glassPanel(slotShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim)
+            } else {
+                Modifier
+                    .clip(slotShape)
+                    .background(Violet.copy(alpha = 0.25f))
+                    .border(1.dp, Violet, slotShape)
+            }
             Box(
                 Modifier
                     .size(slot)
                     .graphicsLayer {
                         translationX = travelPx * fraction.value
-                        val deform = if (move) JiyuMotion.liquidDeform(fraction.velocity) else LiquidDeform(1f, 1f)
+                        val deform = if (glass && move) JiyuMotion.liquidDeform(fraction.velocity) else LiquidDeform(1f, 1f)
                         scaleX = deform.scaleX
                         scaleY = deform.scaleY
                     }
-                    .glassPanel(slotShape, LibraryGlass.accentFill(0.85f), LibraryGlass.accentRim),
+                    .then(indicatorModifier),
             )
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 repeat(2) { index ->
@@ -238,8 +263,12 @@ internal fun GlassIconSegments(
                     val selected = right == secondSelected
                     val icon = if (right) secondIcon else firstIcon
                     val description = if (right) secondDescription else firstDescription
+                    val targetTint = when {
+                        glass -> if (selected) Color.White else LibraryGlass.secondary
+                        else -> if (selected) Violet else TextSecondary
+                    }
                     val tint by animateColorAsState(
-                        targetValue = if (selected) Color.White else LibraryGlass.secondary,
+                        targetValue = targetTint,
                         animationSpec = JiyuMotion.colorSpec,
                         label = "icon_segment_tint",
                     )
@@ -282,19 +311,18 @@ internal fun CatalogSegments(latest: Boolean, onSelect: (Boolean) -> Unit, modif
 
 @Composable
 internal fun GlassHeading(text: String, modifier: Modifier = Modifier, page: Boolean = false) {
-    val accent = LibraryGlass.highlight
+    val accent = if (useGlassStyle) LibraryGlass.highlight else GlowViolet
+    val textColor = if (useGlassStyle) LibraryGlass.ink else TextPrimary
     Row(
         modifier.semantics(mergeDescendants = true) { heading() },
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        // U page nadpisu zadny ornament - sikma carka odstranena na prani uzivatele;
-        // malym podnadpisum zustava tenka svisla carecka.
         if (!page) {
             Spacer(Modifier.size(4.dp, 18.dp).background(accent, CircleShape))
         }
         Text(
-            text, color = LibraryGlass.ink,
+            text, color = textColor,
             style = if (page) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleMedium,
             fontSize = if (page) 24.sp else 17.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -303,8 +331,8 @@ internal fun GlassHeading(text: String, modifier: Modifier = Modifier, page: Boo
 }
 
 /**
- * Jednotny radek titulku obrazovky - referencni metrika je obrazovka Aktivita
- * (prani uzivatele 2026-12: vsechny nadpisy stranek ve STEJNE vysce jako Aktivita).
+ * Jednotný řádek titulku obrazovky - stejná pozice, typografie i výška v obou stylech,
+ * liší se jen výplň písma (glass solid ink vs klasika gradient).
  */
 @Composable
 fun ScreenTitleRow(
@@ -329,6 +357,5 @@ fun ScreenTitleRow(
     }
 }
 
-internal fun Modifier.glassCard() = if (useGlassStyle) {
-    padding(horizontal = 14.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp))
-} else this
+internal fun Modifier.glassCard(): Modifier =
+    padding(horizontal = 14.dp, vertical = 4.dp).themedSurface(RoundedCornerShape(15.dp))

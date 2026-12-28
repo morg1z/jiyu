@@ -157,7 +157,7 @@
     <string name="browse_layout_auto">Auto</string>
     <string name="browse_layout_list">Lista</string>
     <string name="browse_layout_grid">Cuadrícula</string>
-    <string name="browse_layout_hint">Auto = el estilo cristal muestra lista, el original cuadrícula. Elegir Lista/Cuadrícula se aplica en ambos estilos.</string>
+    <string name="browse_layout_hint">Auto = lista predeterminada (mismo diseño en ambos estilos). Elegir Lista/Cuadrícula se aplica en ambos estilos.</string>
     <string name="browse_layout_toggle">Cambiar diseño de fuentes</string>
     <string name="settings_environment">Interfaz</string>
     <string name="settings_library_data">Biblioteca y datos</string>

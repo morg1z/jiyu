@@ -65,7 +65,7 @@ import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.LibraryGlass
-import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.TextMuted
 import com.haise.jiyu.ui.theme.TextPrimary
@@ -199,9 +199,10 @@ fun AppearanceSettingsScreen(
                     ).forEach { (mode, labelRes) ->
                         val selected = dockStyle == mode
                         val shape = RoundedCornerShape(12.dp)
+                        val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                         Box(
-                            Modifier.weight(1f).glassPanel(shape)
-                                .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                            Modifier.weight(1f).themedSurface(shape)
+                                .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setDockStyle(mode) })
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center,
@@ -235,9 +236,10 @@ fun AppearanceSettingsScreen(
                     ).forEach { (mode, labelRes) ->
                         val selected = browseSourcesLayout == mode
                         val shape = RoundedCornerShape(12.dp)
+                        val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                         Box(
-                            Modifier.weight(1f).glassPanel(shape)
-                                .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                            Modifier.weight(1f).themedSurface(shape)
+                                .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setBrowseSourcesLayout(mode) })
                                 .padding(vertical = 10.dp),
                             contentAlignment = Alignment.Center,
@@ -537,9 +539,10 @@ fun AppearanceSettingsScreen(
                         ).forEach { (mode, label) ->
                             val selected = libraryLayoutMode == mode
                             val shape = RoundedCornerShape(14.dp)
+                            val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                             Column(
-                                Modifier.weight(1f).glassPanel(shape)
-                                    .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                                Modifier.weight(1f).themedSurface(shape)
+                                    .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                                     .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setLibraryLayoutMode(mode) })
                                     .padding(8.dp),
                             ) {
@@ -838,10 +841,11 @@ private fun PageStyleRow(
             ).forEach { (chipLabel, index) ->
                 val selected = selectedIndex == index
                 val shape = RoundedCornerShape(8.dp)
+                val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                 Box(
                     modifier = Modifier
-                        .glassPanel(shape)
-                        .then(if (selected) Modifier.border(1.5.dp, LibraryGlass.tint, shape) else Modifier)
+                        .themedSurface(shape)
+                        .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                         .selectable(
                             selected = selected,
                             role = Role.RadioButton,
