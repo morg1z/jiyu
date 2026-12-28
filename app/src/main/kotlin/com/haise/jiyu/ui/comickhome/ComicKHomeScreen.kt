@@ -80,10 +80,8 @@ import com.haise.jiyu.source.comick.ChapterUpdate
 import com.haise.jiyu.source.comick.ReviewItem
 import com.haise.jiyu.ui.components.FeatureTipSheet
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
-import com.haise.jiyu.ui.theme.CompletedTitleStyle
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
-import com.haise.jiyu.ui.theme.LatestTitleStyle
 import com.haise.jiyu.ui.theme.PopularTitleStyle
 import com.haise.jiyu.ui.theme.ReviewsTitleStyle
 import com.haise.jiyu.ui.theme.SectionTitleStyle
@@ -95,17 +93,12 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
-import com.haise.jiyu.ui.theme.useGlassStyle
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
 import compose.icons.tablericons.Book
-import compose.icons.tablericons.CircleCheck
-import compose.icons.tablericons.Clock
-import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Search
 import compose.icons.tablericons.Settings
-import compose.icons.tablericons.Sun
 import compose.icons.tablericons.X
 import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
@@ -678,53 +671,9 @@ private fun ToggleSection(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (useGlassStyle) GlassSegments(
+            GlassSegments(
                 leftLabel, rightLabel, rightSelected, onToggle, Modifier.weight(1f).padding(end = 8.dp),
-            ) else Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                // Web-styl: "Nove pridane" zelene (Clock), "Dokoncene" modre
-                // (CircleCheck) - aktivni strana nese gradient, neaktivni ztlumi.
-                Icon(
-                    TablerIcons.Clock, contentDescription = null,
-                    tint = if (!rightSelected) LatestTitleStyle.iconTint else TextSecondary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(16.dp),
-                )
-                if (!rightSelected) {
-                    Text(
-                        leftLabel,
-                        style = sectionTitleTextStyle(LatestTitleStyle.brush),
-                        modifier = Modifier.plainClickable { onToggle(false) },
-                    )
-                } else {
-                    Text(
-                        leftLabel, color = TextSecondary.copy(alpha = 0.5f),
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.plainClickable { onToggle(false) },
-                    )
-                }
-                Text("/", color = TextSecondary, fontSize = 16.sp)
-                if (rightSelected) {
-                    Text(
-                        rightLabel,
-                        style = sectionTitleTextStyle(CompletedTitleStyle.brush),
-                        modifier = Modifier.plainClickable { onToggle(true) },
-                    )
-                } else {
-                    Text(
-                        rightLabel, color = TextSecondary.copy(alpha = 0.5f),
-                        fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                        modifier = Modifier.plainClickable { onToggle(true) },
-                    )
-                }
-                Icon(
-                    TablerIcons.CircleCheck, contentDescription = null,
-                    tint = if (rightSelected) CompletedTitleStyle.iconTint else TextSecondary.copy(alpha = 0.4f),
-                    modifier = Modifier.size(15.dp),
-                )
-            }
+            )
             Text(
                 stringResource(R.string.comick_home_view_all), color = Violet, fontSize = 12.sp,
                 modifier = Modifier.plainClickable { onViewAll() },
@@ -821,55 +770,13 @@ private fun UpdatesFeedHeader(order: String, onOrderChange: (String) -> Unit, on
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (useGlassStyle) CatalogSegments(
+            CatalogSegments(
                 order == "new", { onOrderChange(if (it) "new" else "hot") }, Modifier.weight(1f),
-            ) else UpdatesOrderChip(
-                label = stringResource(R.string.source_browse_popular),
-                icon = TablerIcons.Flame,
-                selectedColor = Color(0xFFF97316),
-                selected = order == "hot",
-                onClick = { onOrderChange("hot") },
             )
-            if (!useGlassStyle) UpdatesOrderChip(
-                label = stringResource(R.string.source_browse_latest),
-                icon = TablerIcons.Sun,
-                selectedColor = Violet,
-                selected = order == "new",
-                onClick = { onOrderChange("new") },
-            )
-            if (!useGlassStyle) Spacer(modifier = Modifier.weight(1f))
             IconButton(onClick = onOpenPreferences) {
                 Icon(TablerIcons.Settings, contentDescription = stringResource(R.string.comick_prefs_button), tint = TextSecondary, modifier = Modifier.size(18.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun UpdatesOrderChip(
-    label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    selectedColor: Color,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(50.dp))
-            .background(if (selected) selectedColor.copy(alpha = 0.18f) else Color.Transparent)
-            .border(1.dp, if (selected) selectedColor.copy(alpha = 0.5f) else TextSecondary.copy(alpha = 0.15f), RoundedCornerShape(50.dp))
-            .plainClickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Icon(icon, contentDescription = null, tint = if (selected) selectedColor else TextSecondary, modifier = Modifier.size(14.dp))
-        Text(
-            label,
-            color = if (selected) selectedColor else TextSecondary,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-        )
     }
 }
 

@@ -1,7 +1,5 @@
 package com.haise.jiyu.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +10,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
@@ -23,7 +20,6 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -37,10 +33,8 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.GlowViolet
-import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.GlassHeading
-import com.haise.jiyu.ui.theme.glassPanel
-import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.themedSurface
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
 import com.haise.jiyu.ui.theme.screenTitleStyle
@@ -94,24 +88,8 @@ internal fun SelectorField(label: String, value: String, onValueChange: (String)
 
 @Composable
 internal fun SettingsSection(title: String, content: @Composable () -> Unit) {
-    if (useGlassStyle) {
-        GlassHeading(title, Modifier.padding(bottom = 8.dp))
-        Column(Modifier.fillMaxWidth().glassPanel(RoundedCornerShape(16.dp))) { content() }
-        return
-    }
-    Text(
-        text = title.uppercase(),
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 2.sp),
-        color = Violet,
-        modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-    )
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(glassGradient)
-            .border(1.dp, GlowViolet.copy(alpha = 0.2f), RoundedCornerShape(16.dp)),
-    ) {
+    GlassHeading(title, Modifier.padding(bottom = 8.dp))
+    Column(Modifier.fillMaxWidth().themedSurface(RoundedCornerShape(16.dp))) {
         content()
     }
 }

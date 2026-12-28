@@ -4,8 +4,6 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
 import android.content.Intent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -85,13 +83,12 @@ import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.StyleTogglePencil
-import androidx.compose.foundation.shape.CircleShape
-import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.Danger
@@ -102,7 +99,6 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
-import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.settings.StylePages
 
@@ -120,13 +116,13 @@ fun BrowseScreen(
     val favoriteSourceIds by viewModel.favoriteSourceIds.collectAsStateWithLifecycle()
     val layoutPref        by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
 
-    // Rozlozeni mrizky zdroju: AUTO zachovava puvodni svazek se stylem (skleneny =
-    // siroke radky, puvodni = boxy), LIST/GRID vynuti rozlozeni v obou stylech -
-    // prani uzivatele 2026-12, prepina se ikonou v hlavicce nebo ve Vzhledu.
+    // Rozložení zdrojů (Seznam / Mřížka na výběr v hlavičce i ve Vzhledu):
+    // AUTO = výchozí seznam v obou stylech (identické rozložení Liquid i Classic),
+    // LIST / GRID přepíná uživatelskou volbu nezávisle na stylu.
     val effectiveListLayout = when (layoutPref) {
         com.haise.jiyu.settings.BrowseSourcesLayout.LIST -> true
         com.haise.jiyu.settings.BrowseSourcesLayout.GRID -> false
-        else -> useGlassStyle
+        else -> true
     }
 
     // false = hledat TITUL napříč všemi zdroji (otevře GlobalSearch, beze změny chování),
@@ -206,29 +202,13 @@ fun BrowseScreen(
                         StyleTogglePencil(StylePages.BROWSE, tint = TextSecondary)
                     }
 
-                    // Přepínač režimu hledání - viz komentář u [searchBySourceName].
-                    if (!useGlassStyle) Row(
-                        modifier = Modifier.padding(top = 10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FilterChip(label = stringResource(R.string.browse_search_mode_title), selected = !searchBySourceName) {
-                            searchBySourceName = false
-                            viewModel.setSourceNameFilter("")
-                        }
-                        FilterChip(label = stringResource(R.string.browse_search_mode_source), selected = searchBySourceName) {
-                            searchBySourceName = true
-                        }
-                    }
-
-                    // Titul: klik naviguje na GlobalSearch (beze změny). Zdroj: skutečné textové
-                    // pole, které jen lokálně filtruje mřížku zdrojů podle jejich názvu.
+                    // Titul: klik naviguje na GlobalSearch. Zdroj: skutečné textové pole,
+                    // které lokálně filtruje seznam/mřížku zdrojů podle názvu.
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(NightBlue.copy(alpha = 0.7f))
-                            .glassBorder(14.dp)
+                            .themedSurface(RoundedCornerShape(14.dp))
                             .then(
                                 if (searchBySourceName) Modifier else Modifier.clickable(
                                     interactionSource = remember { MutableInteractionSource() },
@@ -261,20 +241,18 @@ fun BrowseScreen(
                             }
                         }
                     }
-                    if (useGlassStyle) {
-                        GlassSegments(
-                            stringResource(R.string.browse_search_mode_title),
-                            stringResource(R.string.browse_search_mode_source),
-                            searchBySourceName,
-                            onSelect = { bySource ->
-                                searchBySourceName = bySource
-                                if (!bySource) viewModel.setSourceNameFilter("")
-                            },
-                            modifier = Modifier.padding(top = 6.dp),
-                            firstIcon = TablerIcons.Book,
-                            secondIcon = TablerIcons.Stack,
-                        )
-                    }
+                    GlassSegments(
+                        stringResource(R.string.browse_search_mode_title),
+                        stringResource(R.string.browse_search_mode_source),
+                        searchBySourceName,
+                        onSelect = { bySource ->
+                            searchBySourceName = bySource
+                            if (!bySource) viewModel.setSourceNameFilter("")
+                        },
+                        modifier = Modifier.padding(top = 6.dp),
+                        firstIcon = TablerIcons.Book,
+                        secondIcon = TablerIcons.Stack,
+                    )
                 }
             }
 
@@ -296,21 +274,9 @@ fun BrowseScreen(
             if (favoriteSources.isNotEmpty()) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
-                        if (useGlassStyle) GlassHeading(
+                        GlassHeading(
                             stringResource(R.string.browse_favorites_section), Modifier.padding(bottom = 10.dp),
-                        ) else Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(TablerIcons.Heart, contentDescription = null, tint = Pink, modifier = Modifier.size(16.dp))
-                            Text(
-                                text = stringResource(R.string.browse_favorites_section),
-                                color = TextPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(start = 6.dp),
-                            )
-                        }
+                        )
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -361,48 +327,6 @@ fun BrowseScreen(
                 }
             }
         }
-    }
-}
-
-
-@Composable
-private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) Violet.copy(alpha = 0.25f) else Color.Transparent,
-        animationSpec = tween(200),
-        label = "chip_bg",
-    )
-    val textColor by animateColorAsState(
-        targetValue = if (selected) Violet else TextSecondary,
-        animationSpec = tween(200),
-        label = "chip_text",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) Violet else CardBorder,
-        animationSpec = tween(200),
-        label = "chip_border",
-    )
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50.dp))
-            .background(bgColor)
-            .border(1.dp, borderColor, RoundedCornerShape(50.dp))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-            .padding(horizontal = 13.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = textColor,
-            fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
@@ -655,7 +579,7 @@ private fun AdultBadgeCube(size: Dp = 18.dp, fontSize: androidx.compose.ui.unit.
 private fun FeaturedSourceCard(source: MangaSource, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .width(if (useGlassStyle) 158.dp else 120.dp)
+            .width(158.dp)
             .then(
                 if (useGlassStyle) Modifier.glassPanel(
                     RoundedCornerShape(16.dp),
@@ -878,21 +802,5 @@ private fun SourceCard(
  */
 @Composable
 private fun BrowseSectionHeading(text: String, modifier: Modifier = Modifier) {
-    if (useGlassStyle) {
-        GlassHeading(text, modifier)
-    } else {
-        Row(
-            modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(Modifier.size(4.dp, 18.dp).background(GlowViolet, CircleShape))
-            Text(
-                text = text,
-                color = TextPrimary,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                modifier = Modifier.padding(start = 9.dp),
-            )
-        }
-    }
+    GlassHeading(text, modifier)
 }

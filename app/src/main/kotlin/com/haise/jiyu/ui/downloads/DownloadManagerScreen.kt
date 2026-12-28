@@ -64,7 +64,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.LibraryGlass
-import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.util.ChapterStorage
@@ -102,29 +102,25 @@ fun DownloadManagerScreen(
             )
         }
 
-        // ── Statistiky úložiště ───────────────────────────────────────────────
+        // ── Statistiky úložiště (stejná karta v obou stylech) ─────────────────
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp)
-                .then(
-                    if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp)).padding(12.dp)
-                    else Modifier
-                ),
+                .themedSurface(RoundedCornerShape(16.dp))
+                .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.downloads_manager_storage_used, formatBytes(totalStorageBytes)),
-                    color = if (useGlassStyle) LibraryGlass.ink else TextSecondary,
-                    style = if (useGlassStyle) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodySmall,
+                    color = if (useGlassStyle) LibraryGlass.ink else TextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
                 )
-                if (useGlassStyle) {
-                    val count = remember(groups) {
-                        groups.sumOf { group -> group.chapters.count { it.downloadStatus == DownloadStatus.DOWNLOADED } }
-                    }
-                    Text(stringResource(R.string.downloads_manager_count_downloaded, count), color = TextSecondary, fontSize = 12.sp)
+                val count = remember(groups) {
+                    groups.sumOf { group -> group.chapters.count { it.downloadStatus == DownloadStatus.DOWNLOADED } }
                 }
+                Text(stringResource(R.string.downloads_manager_count_downloaded, count), color = TextSecondary, fontSize = 12.sp)
             }
             val hasQueued = groups.any { g ->
                 g.chapters.any {
@@ -249,7 +245,7 @@ private fun DownloadGroupCard(
                 model = group.manga.coverUrl,
                 contentDescription = stringResource(R.string.downloads_manager_cover_desc, group.manga.title),
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.size(48.dp, if (useGlassStyle) 66.dp else 48.dp).clip(RoundedCornerShape(8.dp)),
+                modifier = Modifier.size(48.dp, 66.dp).clip(RoundedCornerShape(8.dp)),
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -273,11 +269,11 @@ private fun DownloadGroupCard(
                     color = TextSecondary,
                     fontSize = 12.sp,
                 )
-                if (useGlassStyle && downloading > 0 && !expanded) {
+                if (downloading > 0 && !expanded) {
                     val active = group.chapters.firstOrNull { it.downloadStatus == DownloadStatus.DOWNLOADING }
                     downloadProgress[active?.id]?.let { progress ->
                         LinearProgressIndicator(
-                            progress = { progress }, color = LibraryGlass.highlight,
+                            progress = { progress }, color = if (useGlassStyle) LibraryGlass.highlight else GlowViolet,
                             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                     }

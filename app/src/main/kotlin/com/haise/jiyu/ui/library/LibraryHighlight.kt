@@ -69,10 +69,17 @@ import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.ContinueReadingItem
 import com.haise.jiyu.ui.theme.Accent
+import com.haise.jiyu.ui.theme.CardBorder
+import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.NightBlue
+import com.haise.jiyu.ui.theme.TextPrimary
+import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.settings.StylePages
 import compose.icons.TablerIcons
@@ -128,11 +135,16 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
             modifier = Modifier.fillMaxWidth().padding(top = 1.dp).semantics { contentDescription = hint },
             decorationBox = { inner ->
                 Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+                    val searchShape = RoundedCornerShape(16.dp)
                     Row(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp)
-                            .glassPanel(
-                                shape = RoundedCornerShape(16.dp),
-                                rim = if (active) LibraryGlass.accentRim else SolidColor(LibraryGlass.muted.copy(alpha = 0.43f)),
+                            .then(
+                                if (useGlassStyle) Modifier.glassPanel(
+                                    shape = searchShape,
+                                    rim = if (active) LibraryGlass.accentRim else SolidColor(LibraryGlass.muted.copy(alpha = 0.43f)),
+                                ) else Modifier.clip(searchShape)
+                                    .background(NightBlue)
+                                    .border(1.dp, if (active) Violet else CardBorder, searchShape)
                             )
                             .padding(start = 16.dp, end = if (query.isEmpty()) 4.dp else 48.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -156,13 +168,16 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
 
 @Composable
 internal fun LibraryHeading(title: String, onClick: () -> Unit, showAll: Boolean = true) {
+    val barColor = if (useGlassStyle) LibraryGlass.highlight else GlowViolet
+    val titleColor = if (useGlassStyle) LibraryGlass.ink else TextPrimary
+    val secondaryColor = if (useGlassStyle) LibraryGlass.secondary else TextSecondary
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (showAll) 48.dp else 52.dp)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(start = 18.dp, end = 14.dp, top = 4.dp, bottom = if (showAll) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Spacer(Modifier.size(4.dp, 18.dp).background(LibraryGlass.highlight, CircleShape))
+        Spacer(Modifier.size(4.dp, 18.dp).background(barColor, CircleShape))
         Text(
             title,
             style = MaterialTheme.typography.titleMedium,
@@ -170,13 +185,13 @@ internal fun LibraryHeading(title: String, onClick: () -> Unit, showAll: Boolean
             fontSize = 17.sp,
             lineHeight = 20.sp,
             letterSpacing = 0.2.sp,
-            color = LibraryGlass.ink,
+            color = titleColor,
             modifier = Modifier.weight(1f).padding(start = 10.dp, end = 6.dp).semantics { heading() },
         )
         if (showAll) {
-            Text(stringResource(R.string.library_show_all), color = LibraryGlass.secondary, fontSize = 12.sp, letterSpacing = 0.sp)
+            Text(stringResource(R.string.library_show_all), color = secondaryColor, fontSize = 12.sp, letterSpacing = 0.sp)
         }
-        Icon(TablerIcons.ChevronRight, null, Modifier.size(19.dp), LibraryGlass.secondary)
+        Icon(TablerIcons.ChevronRight, null, Modifier.size(19.dp), secondaryColor)
     }
 }
 
@@ -191,12 +206,21 @@ internal fun HeroContinueReadingCard(
     val shape = RoundedCornerShape(18.dp)
     val textScale = LocalDensity.current.fontScale
     val press = remember { MutableInteractionSource() }
-    BoxWithConstraints(
-        modifier = Modifier.padding(horizontal = 10.dp).fillMaxWidth()
-            .pressFeedback(press)
+    val heroChrome = if (useGlassStyle) {
+        Modifier
             .shadow(10.dp, shape)
             .heroLighting()
             .border(0.9.dp, Brush.linearGradient(listOf(LibraryGlass.tint, LibraryGlass.muted.copy(0.24f), Accent.copy(0.1f))), shape)
+    } else {
+        Modifier
+            .clip(shape)
+            .background(NightBlue)
+            .border(1.dp, GlowViolet.copy(alpha = 0.35f), shape)
+    }
+    BoxWithConstraints(
+        modifier = Modifier.padding(horizontal = 10.dp).fillMaxWidth()
+            .pressFeedback(press)
+            .then(heroChrome)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onOpenDetail),
     ) {
         val coverWidth = (maxWidth * 0.33f).coerceAtMost(144.dp)
@@ -311,6 +335,22 @@ private fun ContinueActions(favorite: Boolean, onFavoriteToggle: () -> Unit, onC
     val play = remember { MutableInteractionSource() }
     val bookmark = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(10.dp)
+    val playChrome = if (useGlassStyle) {
+        Modifier.glassPanel(shape, LibraryGlass.accentFill(1f), LibraryGlass.accentRim)
+    } else {
+        Modifier.clip(shape).background(GlowViolet)
+    }
+    val bookmarkChrome = if (useGlassStyle) {
+        Modifier.glassPanel(
+            shape,
+            if (favorite) LibraryGlass.accentFill(0.94f) else LibraryGlass.panel,
+            if (favorite) LibraryGlass.accentRim else SolidColor(LibraryGlass.tint.copy(alpha = 0.45f)),
+        )
+    } else {
+        Modifier.clip(shape)
+            .background(if (favorite) GlowViolet else NightBlue)
+            .border(1.dp, if (favorite) GlowViolet else CardBorder, shape)
+    }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.weight(1f).heightIn(min = 44.dp).pressFeedback(play)
@@ -318,7 +358,7 @@ private fun ContinueActions(favorite: Boolean, onFavoriteToggle: () -> Unit, onC
             contentAlignment = Alignment.Center,
         ) {
             Row(
-                Modifier.fillMaxWidth().glassPanel(shape, LibraryGlass.accentFill(1f), LibraryGlass.accentRim)
+                Modifier.fillMaxWidth().then(playChrome)
                     .padding(horizontal = 6.dp, vertical = 7.dp),
                 horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -338,18 +378,14 @@ private fun ContinueActions(favorite: Boolean, onFavoriteToggle: () -> Unit, onC
             contentAlignment = Alignment.Center,
         ) {
             Box(
-                Modifier.size(34.dp, 32.dp).glassPanel(
-                    shape,
-                    if (favorite) LibraryGlass.accentFill(0.94f) else LibraryGlass.panel,
-                    if (favorite) LibraryGlass.accentRim else SolidColor(LibraryGlass.tint.copy(alpha = 0.45f)),
-                ),
+                Modifier.size(34.dp, 32.dp).then(bookmarkChrome),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     TablerIcons.Bookmark,
                     stringResource(if (favorite) R.string.detail_remove_favorite else R.string.detail_add_favorite),
                     Modifier.size(18.dp),
-                    if (favorite) Color.White else LibraryGlass.tint,
+                    if (favorite) Color.White else if (useGlassStyle) LibraryGlass.tint else GlowViolet,
                 )
             }
         }
@@ -378,7 +414,7 @@ private val StatValueSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontS
 @Composable
 private fun StatTile(modifier: Modifier, icon: ImageVector, value: String, label: String, compact: Boolean, unit: String? = null) {
     Row(
-        modifier.fillMaxHeight().heightIn(min = 58.dp).glassPanel(RoundedCornerShape(12.dp))
+        modifier.fillMaxHeight().heightIn(min = 58.dp).themedSurface(RoundedCornerShape(12.dp))
             .padding(horizontal = 6.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {

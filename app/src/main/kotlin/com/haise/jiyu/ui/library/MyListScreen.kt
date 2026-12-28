@@ -14,17 +14,13 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import com.haise.jiyu.ui.theme.JiyuMotion
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -83,7 +79,6 @@ import kotlinx.coroutines.launch
 
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -101,13 +96,11 @@ import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.Danger
 import com.haise.jiyu.ui.theme.GlowViolet
-import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.screenCanvas
-import com.haise.jiyu.ui.theme.glassPanel
-import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.settings.StylePages
 
 /** Celá filtrovaná knihovna (dřív hlavní Knihovna) - vlastní tab, dashboard Knihovna teď žije v LibraryScreen.kt. */
@@ -176,7 +169,6 @@ fun MyListScreen(
     var pendingRemoval            by remember { mutableStateOf<MangaEntity?>(null) }
     var showBulkRemoveDialog      by remember { mutableStateOf(false) }
     var showFilterSheet           by remember { mutableStateOf(false) }
-    var searchExpanded            by remember { mutableStateOf(false) }
 
     // Od Material3 1.3 drží nested scroll i indikátor PullToRefreshBox sám a stav se předává
     // rovnou z ViewModelu - dvojice LaunchedEffect, která si stav posílala tam a zpět
@@ -253,10 +245,8 @@ fun MyListScreen(
                 // zobrazuje ve filter baru v obou stylech, ne jako podtitulek jen v klasiku.
                 ScreenTitleRow(stringResource(R.string.mylist_title)) {
                     StyleTogglePencil(StylePages.MY_LIST, tint = TextSecondary)
-                    if (useGlassStyle) IconButton(onClick = onOpenStats) {
+                    IconButton(onClick = onOpenStats) {
                         Icon(TablerIcons.ChartBar, stringResource(R.string.stats_title), tint = TextSecondary)
-                    } else IconButton(onClick = { searchExpanded = !searchExpanded }) {
-                        Icon(TablerIcons.Search, contentDescription = stringResource(R.string.mylist_search), tint = if (searchExpanded) GlowViolet else TextSecondary)
                     }
                     Box {
                         IconButton(onClick = { headerMenuExpanded = true }) {
@@ -299,49 +289,38 @@ fun MyListScreen(
                     }
                 }
 
-                // Search bar - jen když je rozbalený (ikonka lupy v title row)
-                AnimatedVisibility(
-                    visible = useGlassStyle || searchExpanded,
-                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
-                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
+                // Jednotný vyhledávací řádek (stejné rozložení pro Glass i Classic styl)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                        .height(42.dp)
+                        .themedSurface(RoundedCornerShape(16.dp))
+                        .padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp, start = 4.dp, end = 4.dp)
-                            .height(42.dp)
-                            .then(
-                                if (useGlassStyle) Modifier.glassPanel(RoundedCornerShape(16.dp))
-                                else Modifier.clip(RoundedCornerShape(50.dp))
-                                    .background(Color.White.copy(alpha = 0.06f))
-                                    .border(1.dp, if (searchQuery.isNotEmpty()) GlowViolet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
-                            )
-                            .padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(TablerIcons.Search, contentDescription = null, tint = if (searchQuery.isNotEmpty()) GlowViolet else TextSecondary.copy(alpha = 0.6f), modifier = Modifier.size(17.dp))
-                        BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { viewModel.setSearchQuery(it) },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {}),
-                            decorationBox = { inner ->
-                                Box(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
-                                    if (searchQuery.isEmpty()) Text(
-                                        stringResource(if (useGlassStyle) R.string.mylist_search else R.string.library_search_placeholder),
-                                        color = if (useGlassStyle) TextSecondary else TextSecondary.copy(alpha = 0.5f), fontSize = 14.sp,
-                                    )
-                                    inner()
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { viewModel.setSearchQuery("") }) {
-                                Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(15.dp))
+                    Icon(TablerIcons.Search, contentDescription = null, tint = if (searchQuery.isNotEmpty()) GlowViolet else TextSecondary.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
+                    BasicTextField(
+                        value = searchQuery,
+                        onValueChange = { viewModel.setSearchQuery(it) },
+                        singleLine = true,
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 14.sp),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {}),
+                        decorationBox = { inner ->
+                            Box(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                if (searchQuery.isEmpty()) Text(
+                                    stringResource(R.string.mylist_search),
+                                    color = TextSecondary, fontSize = 14.sp,
+                                )
+                                inner()
                             }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                            Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
@@ -385,9 +364,7 @@ fun MyListScreen(
                     // target minimum), jinak ji tenhle obal oriznul zpet na 44.dp a kapsle
                     // do nej "nepadla" (nahlaseno uzivatelem).
                     .height(48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(NightBlue)
-                    .border(1.dp, CardBorder, RoundedCornerShape(12.dp))
+                    .themedSurface(RoundedCornerShape(12.dp))
                     .clickable { showFilterSheet = true }
                     .padding(start = 14.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -400,45 +377,15 @@ fun MyListScreen(
                     color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(end = 8.dp),
                 )
                 Spacer(Modifier.width(10.dp))
-                // Kompaktní sekundární přepínač Seznam/Mřížka: dvě samostatná zaoblená políčka 38 dp s mezerou 6 dp
-                // (celkem 82 dp), uvnitř 48dp pruhu filtru s odstupem od okrajů. Pořadí Mřížka, Seznam jako v referenčním návrhu. Aktivní je fialové, neaktivní jemně tmavé.
-                if (useGlassStyle) {
-                    // Glass varianta: klouzava liquid kapka ve spolecnem tracku (stejny
-                    // feel jako dock a ostatni prepinace), zabira stejnych 82.dp.
-                    GlassIconSegments(
-                        firstIcon = TablerIcons.LayoutGrid,
-                        firstDescription = stringResource(R.string.mylist_switch_to_grid),
-                        secondIcon = TablerIcons.List,
-                        secondDescription = stringResource(R.string.mylist_switch_to_list),
-                        secondSelected = !gridMode,
-                        onSelect = { list -> if (list == gridMode) viewModel.toggleGridMode() },
-                    )
-                } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    val gridBg by animateColorAsState(if (gridMode) GlowViolet else Color.White.copy(alpha = 0.05f), JiyuMotion.colorSpec, label = "grid_btn_bg")
-                    val gridTint by animateColorAsState(if (gridMode) Color.White else TextSecondary, JiyuMotion.colorSpec, label = "grid_btn_tint")
-                    val listBg by animateColorAsState(if (!gridMode) GlowViolet else Color.White.copy(alpha = 0.05f), JiyuMotion.colorSpec, label = "list_btn_bg")
-                    val listTint by animateColorAsState(if (!gridMode) Color.White else TextSecondary, JiyuMotion.colorSpec, label = "list_btn_tint")
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(gridBg)
-                            .clickable { if (!gridMode) viewModel.toggleGridMode() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(TablerIcons.LayoutGrid, contentDescription = stringResource(R.string.mylist_switch_to_grid), tint = gridTint, modifier = Modifier.size(20.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(listBg)
-                            .clickable { if (gridMode) viewModel.toggleGridMode() },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(TablerIcons.List, contentDescription = stringResource(R.string.mylist_switch_to_list), tint = listTint, modifier = Modifier.size(20.dp))
-                    }
-                }
+                // Jednotný přepínač Mřížka / Seznam (obě rozložení na výběr v obou stylech).
+                GlassIconSegments(
+                    firstIcon = TablerIcons.LayoutGrid,
+                    firstDescription = stringResource(R.string.mylist_switch_to_grid),
+                    secondIcon = TablerIcons.List,
+                    secondDescription = stringResource(R.string.mylist_switch_to_list),
+                    secondSelected = !gridMode,
+                    onSelect = { list -> if (list == gridMode) viewModel.toggleGridMode() },
+                )
             }
         }
         }

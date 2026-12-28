@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -73,6 +72,7 @@ import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
+import com.haise.jiyu.ui.theme.themedSurface
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.violetGlow
 
@@ -262,14 +262,16 @@ internal fun LibraryListRow(
     val readCount = (totalCount - unreadCount).coerceAtLeast(0)
     val progress = if (totalCount > 0) readCount.toFloat() / totalCount.toFloat() else 0f
 
+    val accentText = if (useGlassStyle) LibraryGlass.tint else GlowViolet
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (useGlassStyle) Modifier.padding(horizontal = 6.dp, vertical = 4.dp).glassPanel(RoundedCornerShape(15.dp)) else Modifier)
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .themedSurface(RoundedCornerShape(15.dp))
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
                 .plainCombinedClickable(onLongClick = { onLongPress() }) { onClick() }
-                .padding(horizontal = if (useGlassStyle) 10.dp else 6.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -280,15 +282,6 @@ internal fun LibraryListRow(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                if (!useGlassStyle) Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(4.dp)
-                        .background(contentTypeBadgeColor(manga.contentType), RoundedCornerShape(4.dp))
-                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                ) {
-                    Text(manga.contentType, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, lineHeight = 9.sp)
-                }
                 if (isSelected) {
                     Box(modifier = Modifier.fillMaxSize().background(GlowViolet.copy(alpha = 0.35f)))
                     Icon(
@@ -310,37 +303,22 @@ internal fun LibraryListRow(
                         Icon(TablerIcons.CloudDownload, contentDescription = stringResource(R.string.mylist_downloaded_offline), tint = GlowCyan, modifier = Modifier.size(12.dp))
                     }
                 }
-                if (useGlassStyle) {
-                    Text(
-                        "${contentTypeLabel(manga.contentType)} · $readCount / $totalCount",
-                        color = LibraryGlass.tint, fontSize = 12.sp,
-                    )
-                }
+                Text(
+                    "${contentTypeLabel(manga.contentType)} · $readCount / $totalCount",
+                    color = accentText, fontSize = 12.sp,
+                )
                 Spacer(Modifier.height(8.dp))
                 Box(modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(CardBorder)) {
                     Box(modifier = Modifier.fillMaxWidth(progress).fillMaxHeight().background(GlowViolet, RoundedCornerShape(50)))
                 }
             }
-            if (useGlassStyle && totalCount > 0) {
+            if (totalCount > 0) {
                 Text("${(100 * progress).toInt()} %", color = TextSecondary, fontSize = 12.sp)
-            } else if (totalCount > 0) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .border(1.dp, GlowViolet.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    Row {
-                        Text("$readCount", color = GlowViolet, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                        Text(" / $totalCount", color = TextSecondary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
             }
             IconButton(onClick = onMoreClick) {
                 Icon(TablerIcons.DotsVertical, contentDescription = stringResource(R.string.detail_more_options), tint = TextSecondary, modifier = Modifier.size(18.dp))
             }
         }
-        if (!useGlassStyle) HorizontalDivider(color = CardBorder, thickness = 1.dp, modifier = Modifier.padding(start = 16.dp))
     }
 }
 
