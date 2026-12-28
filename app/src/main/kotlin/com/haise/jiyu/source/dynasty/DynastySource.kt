@@ -95,7 +95,7 @@ class DynastySource @Inject constructor(
      * 2026-09-04. Kombinace vice tagu web nepodporuje - pri vice vybranych se
      * pouzije prvni (stejny vzor jako u MadaraSource).
      */
-    private fun parseTagArchive(slug: String, page: Int): List<SManga> {
+    private suspend fun parseTagArchive(slug: String, page: Int): List<SManga> {
         val doc = Jsoup.parse(get("$base/tags/$slug?page=$page&view=groupings"))
         return doc.select("ul.thumbnails.cover-list li a.thumbnail").mapNotNull { a ->
             val href = a.attr("href").ifBlank { return@mapNotNull null }
@@ -145,7 +145,7 @@ class DynastySource @Inject constructor(
     }
 
     /** Obalka serie z detailni stranky ("/series/{slug}" -> img.thumbnail). */
-    private fun fetchSeriesCover(seriesPath: String): String? =
+    private suspend fun fetchSeriesCover(seriesPath: String): String? =
         try {
             val doc = Jsoup.parse(get("$base$seriesPath"), base)
             doc.selectFirst("img.thumbnail")?.attr("src")

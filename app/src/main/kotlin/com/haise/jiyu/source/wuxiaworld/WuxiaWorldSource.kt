@@ -163,7 +163,7 @@ class WuxiaWorldSource(
         return results to extractNextCursor(doc)
     }
 
-    private fun fetchListPage(page: Int, filter: MangaFilter, query: String?): List<SManga> {
+    private suspend fun fetchListPage(page: Int, filter: MangaFilter, query: String?): List<SManga> {
         val paramsKey = buildListBaseUrl(filter, query)
         val targetUrl = if (page <= 1) {
             paramsKey
