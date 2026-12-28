@@ -220,9 +220,6 @@ interface ChapterDao {
     )
     suspend fun resetProgressForManga(mangaId: String, nowAt: Long = System.currentTimeMillis())
 
-    @Query("UPDATE chapter SET downloadStatus = 'NOT_DOWNLOADED', localPath = NULL, pageCount = 0 WHERE mangaId = :mangaId AND downloadStatus = 'DOWNLOADED'")
-    suspend fun resetDownloadsForManga(mangaId: String)
-
     @Query("SELECT COUNT(*) FROM chapter WHERE mangaId = :mangaId")
     suspend fun countForManga(mangaId: String): Int
 

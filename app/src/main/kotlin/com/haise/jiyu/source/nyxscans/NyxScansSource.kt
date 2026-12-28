@@ -1,7 +1,6 @@
 package com.haise.jiyu.source.nyxscans
 
 import com.haise.jiyu.util.SourceParseException
-import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow

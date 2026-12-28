@@ -1,8 +1,13 @@
 package com.haise.jiyu.ui.reader
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import com.haise.jiyu.ui.theme.JiyuMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,7 +47,6 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import com.haise.jiyu.translate.TranslatedBlock
-import kotlinx.coroutines.launch
 
 /**
  * Sestaví jednu "obrazovku" čtečky (kapitolu) - horní/spodní panel ([ReaderControls]),
@@ -100,8 +104,6 @@ fun ReaderContent(
     spreadPageIndices: Set<Int> = emptySet(),
     onSharePage: (String) -> Unit = {},
     onSleepTimerClick: () -> Unit = {},
-    panelMode: Boolean = false,
-    onTogglePanelMode: () -> Unit = {},
     oledMode: Boolean = false,
     incognitoMode: Boolean = false,
     onToggleIncognito: () -> Unit = {},
@@ -481,76 +483,86 @@ fun ReaderContent(
             }
         }
 
-        // ── Overlay ovládání ─────────────────────────────────────────────────
+        // ── Overlay ovládání (synchronní sjetí horní a vyjetí spodní lišty) ──
+        val moveControls = JiyuMotion.allowMovement()
         AnimatedVisibility(
             visible = controlsVisible,
-            enter = fadeIn(),
-            exit = fadeOut(),
-            modifier = Modifier.fillMaxSize(),
+            enter = if (moveControls) {
+                slideInVertically(JiyuMotion.screenEnterOffset) { -it } + fadeIn(JiyuMotion.screenEnterFloat)
+            } else EnterTransition.None,
+            exit = if (moveControls) {
+                slideOutVertically(JiyuMotion.screenExitOffset) { -it } + fadeOut(JiyuMotion.screenExitFloat)
+            } else ExitTransition.None,
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth(),
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                ReaderTopBar(
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    mangaTitle = mangaTitle,
-                    chapterTitle = chapterTitle,
-                    // Webtoon hlasi pozici v PLOCHEM indexu proudu (stejny prostor jako
-                    // webtoonItemCount/scrubber) - driv sem sel LOKALNI index kapitoly,
-                    // takze "5 / 237" mlelo nesmysl a slider skacel jen v kapitole.
-                    currentPage = if (isWebtoon) webtoonFlatIndex else pagedCurrentPage,
-                    pageCount = if (isWebtoon) webtoonItemCount else pagedPageCount,
-                    isOfflineChapter = isOfflineChapter,
-                    sessionElapsed = sessionElapsed,
-                    chapterProgress = chapterProgress,
-                    allChapters = allChapters,
-                    currentChapterId = currentChapterId,
-                    onOpenManga = onOpenManga,
-                    onJumpToChapter = onJumpToChapter,
-                    onResetChapter = onResetChapter,
-                    onOpenSettings = onOpenSettings,
-                    sourceSwitch = sourceSwitch,
-                )
+            ReaderTopBar(
+                mangaTitle = mangaTitle,
+                chapterTitle = chapterTitle,
+                // Webtoon hlasi pozici v PLOCHEM indexu proudu (stejny prostor jako
+                // webtoonItemCount/scrubber) - driv sem sel LOKALNI index kapitoly,
+                // takze "5 / 237" mlelo nesmysl a slider skacel jen v kapitole.
+                currentPage = if (isWebtoon) webtoonFlatIndex else pagedCurrentPage,
+                pageCount = if (isWebtoon) webtoonItemCount else pagedPageCount,
+                isOfflineChapter = isOfflineChapter,
+                sessionElapsed = sessionElapsed,
+                chapterProgress = chapterProgress,
+                allChapters = allChapters,
+                currentChapterId = currentChapterId,
+                onOpenManga = onOpenManga,
+                onJumpToChapter = onJumpToChapter,
+                onResetChapter = onResetChapter,
+                onOpenSettings = onOpenSettings,
+                sourceSwitch = sourceSwitch,
+            )
+        }
 
-                ReaderBottomPanel(
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                    sourceLanguage = sourceLanguage,
-                    targetLanguage = targetLanguage,
-                    onSourceLanguageChange = onSourceLanguageChange,
-                    onTargetLanguageChange = onTargetLanguageChange,
-                    onShowGlossary = { showGlossarySheet = true },
-                    onShowComments = { showCommentsSheet = true; onShowComments() },
-                    commentsSupported = commentsSupported,
-                    pageCount = if (isWebtoon) webtoonItemCount else pagedPageCount,
-                    currentPage = if (isWebtoon) webtoonFlatIndex else pagedCurrentPage,
-                    onJumpToPage = onJumpToPage,
-                    brightness = brightness,
-                    onBrightnessChange = { brightness = it },
-                    readerOrientation = readerOrientation,
-                    onSetReaderOrientation = onSetReaderOrientation,
-                    translateMode = translateMode,
-                    isTranslating = translationProgress != null,
-                    onToggleTranslate = onToggleTranslate,
-                    batchTranslating = batchTranslating,
-                    batchProgress = batchProgress,
-                    showOriginal = showOriginal,
-                    onToggleShowOriginal = onToggleShowOriginal,
-                    onTranslateAll = onTranslateAll,
-                    onCancelBatch = onCancelBatch,
-                    translationProgress = translationProgress,
-                    nextChapterPreloading = nextChapterPreloading,
-                    hasPrevChapter = hasPrevChapter,
-                    onNavigatePrev = onNavigatePrev,
-                    hasNextChapter = hasNextChapter,
-                    onNavigateNext = onNavigateNext,
-                    onNavigateHome = onNavigateHome,
-                    panelMode = panelMode,
-                    onTogglePanelMode = onTogglePanelMode,
-                    onSleepTimerClick = onSleepTimerClick,
-                    incognitoMode = incognitoMode,
-                    onToggleIncognito = onToggleIncognito,
-                    onAdvancedSheetVisibilityChanged = onAdvancedSheetVisibilityChanged,
-                    onSignInForTranslation = onSignInForTranslation,
-                )
-            }
+        AnimatedVisibility(
+            visible = controlsVisible,
+            enter = if (moveControls) {
+                slideInVertically(JiyuMotion.screenEnterOffset) { it } + fadeIn(JiyuMotion.screenEnterFloat)
+            } else EnterTransition.None,
+            exit = if (moveControls) {
+                slideOutVertically(JiyuMotion.screenExitOffset) { it } + fadeOut(JiyuMotion.screenExitFloat)
+            } else ExitTransition.None,
+            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+        ) {
+            ReaderBottomPanel(
+                sourceLanguage = sourceLanguage,
+                targetLanguage = targetLanguage,
+                onSourceLanguageChange = onSourceLanguageChange,
+                onTargetLanguageChange = onTargetLanguageChange,
+                onShowGlossary = { showGlossarySheet = true },
+                onShowComments = { showCommentsSheet = true; onShowComments() },
+                commentsSupported = commentsSupported,
+                pageCount = if (isWebtoon) webtoonItemCount else pagedPageCount,
+                currentPage = if (isWebtoon) webtoonFlatIndex else pagedCurrentPage,
+                onJumpToPage = onJumpToPage,
+                brightness = brightness,
+                onBrightnessChange = { brightness = it },
+                readerOrientation = readerOrientation,
+                onSetReaderOrientation = onSetReaderOrientation,
+                translateMode = translateMode,
+                isTranslating = translationProgress != null,
+                onToggleTranslate = onToggleTranslate,
+                batchTranslating = batchTranslating,
+                batchProgress = batchProgress,
+                showOriginal = showOriginal,
+                onToggleShowOriginal = onToggleShowOriginal,
+                onTranslateAll = onTranslateAll,
+                onCancelBatch = onCancelBatch,
+                translationProgress = translationProgress,
+                nextChapterPreloading = nextChapterPreloading,
+                hasPrevChapter = hasPrevChapter,
+                onNavigatePrev = onNavigatePrev,
+                hasNextChapter = hasNextChapter,
+                onNavigateNext = onNavigateNext,
+                onNavigateHome = onNavigateHome,
+                onSleepTimerClick = onSleepTimerClick,
+                incognitoMode = incognitoMode,
+                onToggleIncognito = onToggleIncognito,
+                onAdvancedSheetVisibilityChanged = onAdvancedSheetVisibilityChanged,
+                onSignInForTranslation = onSignInForTranslation,
+            )
         }
 
         // Nekonecne cteni (paged) - indikace stahovani dalsi kapitoly. Pager/curl

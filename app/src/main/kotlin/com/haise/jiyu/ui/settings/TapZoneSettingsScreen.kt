@@ -41,7 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -55,11 +54,9 @@ import com.haise.jiyu.ui.reader.TapZoneGrid
 import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.NightBlue
-import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.Violet
 
 private val ACTION_ORANGE = Color(0xFFFFB74D)
 private val ACTION_CYAN   = Color(0xFF4FC3F7)
@@ -284,8 +281,7 @@ fun TapZoneSettingsScreen(
     }
 
     // ── Bottom sheet pro výběr akce ──────────────────────────────────────────
-    if (editingCell != null) {
-        val cellIdx   = editingCell!!
+    editingCell?.let { cellIdx ->
         val cellRow   = cellIdx / 3
         val cellCol   = cellIdx % 3
         val rowName   = listOf(

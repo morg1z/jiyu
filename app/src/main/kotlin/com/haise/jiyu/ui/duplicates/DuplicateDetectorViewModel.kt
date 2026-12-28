@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.data.db.entity.MangaEntity
-import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import com.haise.jiyu.data.repository.CanonicalDetection
 import com.haise.jiyu.data.repository.MangaRepository

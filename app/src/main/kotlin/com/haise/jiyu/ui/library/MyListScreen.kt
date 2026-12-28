@@ -10,14 +10,19 @@ import compose.icons.tablericons.*
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import com.haise.jiyu.ui.theme.JiyuMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,15 +31,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,18 +58,12 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -89,49 +84,30 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import coil.compose.AsyncImage
 import com.haise.jiyu.R
-import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
-import com.haise.jiyu.ui.settings.ReadingStats
 import com.haise.jiyu.ui.settings.SettingsViewModel
-import com.haise.jiyu.ui.theme.CyanLight
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlassIconSegments
 import com.haise.jiyu.ui.theme.StyleTogglePencil
 import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.Danger
-import com.haise.jiyu.ui.theme.DeepSpace
-import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.VioletLight
-import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenCanvas
-import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.titleGradient
-import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.settings.StylePages
 
 /** Celá filtrovaná knihovna (dřív hlavní Knihovna) - vlastní tab, dashboard Knihovna teď žije v LibraryScreen.kt. */
@@ -324,7 +300,11 @@ fun MyListScreen(
                 }
 
                 // Search bar - jen když je rozbalený (ikonka lupy v title row)
-                if (useGlassStyle || searchExpanded) {
+                AnimatedVisibility(
+                    visible = useGlassStyle || searchExpanded,
+                    enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
+                    exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -434,25 +414,29 @@ fun MyListScreen(
                         onSelect = { list -> if (list == gridMode) viewModel.toggleGridMode() },
                     )
                 } else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val gridBg by animateColorAsState(if (gridMode) GlowViolet else Color.White.copy(alpha = 0.05f), JiyuMotion.colorSpec, label = "grid_btn_bg")
+                    val gridTint by animateColorAsState(if (gridMode) Color.White else TextSecondary, JiyuMotion.colorSpec, label = "grid_btn_tint")
+                    val listBg by animateColorAsState(if (!gridMode) GlowViolet else Color.White.copy(alpha = 0.05f), JiyuMotion.colorSpec, label = "list_btn_bg")
+                    val listTint by animateColorAsState(if (!gridMode) Color.White else TextSecondary, JiyuMotion.colorSpec, label = "list_btn_tint")
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (gridMode) GlowViolet else Color.White.copy(alpha = 0.05f))
+                            .background(gridBg)
                             .clickable { if (!gridMode) viewModel.toggleGridMode() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(TablerIcons.LayoutGrid, contentDescription = stringResource(R.string.mylist_switch_to_grid), tint = if (gridMode) Color.White else TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(TablerIcons.LayoutGrid, contentDescription = stringResource(R.string.mylist_switch_to_grid), tint = gridTint, modifier = Modifier.size(20.dp))
                     }
                     Box(
                         modifier = Modifier
                             .size(38.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (!gridMode) GlowViolet else Color.White.copy(alpha = 0.05f))
+                            .background(listBg)
                             .clickable { if (gridMode) viewModel.toggleGridMode() },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(TablerIcons.List, contentDescription = stringResource(R.string.mylist_switch_to_list), tint = if (!gridMode) Color.White else TextSecondary, modifier = Modifier.size(20.dp))
+                        Icon(TablerIcons.List, contentDescription = stringResource(R.string.mylist_switch_to_list), tint = listTint, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -463,6 +447,7 @@ fun MyListScreen(
 
         }
 
+        val moveList = JiyuMotion.allowMovement()
         PullToRefreshBox(
             isRefreshing = isRefreshing,
             onRefresh = { viewModel.refreshLibrary() },
@@ -485,7 +470,15 @@ fun MyListScreen(
                         )
                     }
                 }
-            } else if (gridMode) {
+            } else AnimatedContent(
+                targetState = gridMode,
+                transitionSpec = {
+                    if (!moveList) EnterTransition.None togetherWith ExitTransition.None
+                    else fadeIn(JiyuMotion.tabFadeSpec) togetherWith fadeOut(JiyuMotion.tabFadeSpec)
+                },
+                label = "mylist_layout_mode",
+            ) { isGrid ->
+            if (isGrid) {
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(gridColumns),
                     contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
@@ -496,7 +489,7 @@ fun MyListScreen(
                     items(library, key = { it.id }) { manga ->
                         val isSelected = manga.id in selectedIds
                         var dropdownExpanded by remember { mutableStateOf(false) }
-                        Box(Modifier.padding(horizontal = 6.dp)) {
+                        Box(Modifier.animateItem().padding(horizontal = 6.dp)) {
                             AnimeMangaCard(
                                 manga = manga,
                                 isSelected = isSelected,
@@ -547,7 +540,7 @@ fun MyListScreen(
                     item { header() }
                     items(library, key = { it.id }) { manga ->
                         var dropdownExpanded by remember { mutableStateOf(false) }
-                        Box {
+                        Box(Modifier.animateItem()) {
                             LibraryListRow(
                                 manga = manga,
                                 isSelected = manga.id in selectedIds,
@@ -592,7 +585,7 @@ fun MyListScreen(
                     }
                 }
             }
-
+            }
         }
 
         if (localImportState is LocalImportState.Importing) {

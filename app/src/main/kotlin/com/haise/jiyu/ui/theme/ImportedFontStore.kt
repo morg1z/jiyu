@@ -116,10 +116,6 @@ class ImportedFontStore @Inject constructor(
         File(fontsDir, "imported_$id.ttf").delete()
     }
 
-    /** Soubor fontu pro runtime načtení - null když neexistuje. */
-    fun fileFor(id: String): File? =
-        File(fontsDir, "imported_$id.ttf").takeIf { it.exists() }
-
     // ── Interní implementace ────────────────────────────────────────────────
 
     /** Streamuje SAF obsah do souboru s vynuceným stropem - null když cap překročen

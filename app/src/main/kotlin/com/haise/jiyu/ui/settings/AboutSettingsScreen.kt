@@ -1,6 +1,5 @@
 package com.haise.jiyu.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -87,17 +86,19 @@ fun AboutSettingsScreen(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
 
-                    if (updateInfo != null) {
+                    val info = updateInfo
+                    val err = updateCheckError
+                    if (info != null) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             Text(
-                                stringResource(R.string.settings_about_new_version_available, updateInfo!!.version),
+                                stringResource(R.string.settings_about_new_version_available, info.version),
                                 color = GlowViolet,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                 fontSize = 13.sp,
                             )
-                            if (updateInfo!!.notes.isNotBlank()) {
+                            if (info.notes.isNotBlank()) {
                                 Text(
-                                    updateInfo!!.notes,
+                                    info.notes,
                                     color = TextSecondary,
                                     fontSize = 11.sp,
                                     maxLines = 4,
@@ -106,7 +107,7 @@ fun AboutSettingsScreen(
                                 )
                             }
                         }
-                        if (updateInfo!!.apkUrl != null) {
+                        if (info.apkUrl != null) {
                             when (val state = downloadState) {
                                 is UpdateDownloadState.Downloading -> {
                                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -168,15 +169,15 @@ fun AboutSettingsScreen(
                         OutlinedButton(
                             onClick = {
                                 updateCtx.startActivity(
-                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(updateInfo!!.releaseUrl))
+                                    android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(info.releaseUrl))
                                 )
                             },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = GlowViolet),
                         ) { Text(stringResource(R.string.settings_about_open_release_page)) }
-                    } else if (updateCheckError != null) {
+                    } else if (err != null) {
                         Text(
-                            updateCheckError!!,
+                            err,
                             color = MaterialTheme.colorScheme.error,
                             fontSize = 12.sp,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

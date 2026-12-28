@@ -1,6 +1,5 @@
 package com.haise.jiyu.ui.library
 
-import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 
 
 import com.haise.jiyu.ui.components.plainCombinedClickable
@@ -8,108 +7,59 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
 
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.data.db.entity.MangaEntity
-import com.haise.jiyu.ui.settings.ReadingStats
-import com.haise.jiyu.ui.settings.SettingsViewModel
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.Blue
-import com.haise.jiyu.ui.theme.CyanLight
 import com.haise.jiyu.ui.theme.Danger
-import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.Gold
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.GlowCyan
@@ -118,14 +68,12 @@ import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.VioletLight
-import com.haise.jiyu.ui.theme.glassBorder
+import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
-import com.haise.jiyu.ui.theme.glassCard
 import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.pressFeedback
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.screenGradient
 import com.haise.jiyu.ui.theme.violetGlow
 
 /**
@@ -488,34 +436,67 @@ internal fun FilterSortBottomSheet(
 
 @Composable
 internal fun ReadingStatusChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) GlowViolet else NightBlue,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "status_chip_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) GlowViolet else CardBorder,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "status_chip_border",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) Color.White else TextSecondary,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "status_chip_text",
+    )
     Box(
         modifier = Modifier
             .height(34.dp)
+            .pressFeedback(interactionSource)
             .then(
                 if (useGlassStyle) {
                     if (selected) Modifier.glassPanel(choiceShape, LibraryGlass.accentFill(.85f), LibraryGlass.accentRim)
                     else Modifier.glassPanel(choiceShape)
-                } else Modifier.clip(CircleShape).background(if (selected) GlowViolet else NightBlue)
-                    .border(1.dp, if (selected) GlowViolet else CardBorder, CircleShape)
+                } else Modifier.clip(CircleShape).background(bgColor)
+                    .border(1.dp, borderColor, CircleShape)
             )
-            .selectable(selected = selected, onClick = onClick)
+            .selectable(selected = selected, interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = if (selected) Color.White else TextSecondary, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Text(text = label, color = textColor, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 
 @Composable
 private fun ContentTypeChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val color = if (selected) GlowCyan else TextSecondary
+    val interactionSource = remember { MutableInteractionSource() }
+    val color by animateColorAsState(
+        targetValue = if (selected) GlowCyan else TextSecondary,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "type_chip_text",
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) GlowCyan.copy(alpha = 0.18f) else Color.Transparent,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "type_chip_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) GlowCyan.copy(alpha = 0.7f) else TextSecondary.copy(alpha = 0.3f),
+        animationSpec = JiyuMotion.colorSpec,
+        label = "type_chip_border",
+    )
     Box(
         modifier = Modifier
             .height(30.dp)
+            .pressFeedback(interactionSource)
             .clip(choiceShape)
-            .background(if (selected) GlowCyan.copy(alpha = 0.18f) else Color.Transparent)
-            .border(1.dp, if (selected) GlowCyan.copy(alpha = 0.7f) else TextSecondary.copy(alpha = 0.3f), choiceShape)
-            .selectable(selected = selected, onClick = onClick)
+            .background(bgColor)
+            .border(1.dp, borderColor, choiceShape)
+            .selectable(selected = selected, interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -526,23 +507,38 @@ private fun ContentTypeChip(label: String, selected: Boolean, onClick: () -> Uni
 @Composable
 private fun CategoryChip(label: String, colorHex: String?, selected: Boolean, onClick: () -> Unit) {
     // Null hex = cip vlastnene appky (napr. "Vše") - sleduje akcent uzivatele.
-    // Stejne tak fallback pri necitelnem hexu - fialova hardcoded byla odporujici
-    // si s akcenty, ktere si uzivatel muze zvolit ve Vzhledu.
     val accent = Accent
     val color = remember(colorHex, accent) {
         if (colorHex == null) accent
         else try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { accent }
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) color.copy(alpha = 0.25f) else Color.Transparent,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "cat_chip_bg",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) color else color.copy(alpha = 0.35f),
+        animationSpec = JiyuMotion.colorSpec,
+        label = "cat_chip_border",
+    )
+    val textColor by animateColorAsState(
+        targetValue = if (selected) color else TextSecondary,
+        animationSpec = JiyuMotion.colorSpec,
+        label = "cat_chip_text",
+    )
     Box(
         modifier = Modifier
             .height(32.dp)
+            .pressFeedback(interactionSource)
             .clip(choiceShape)
-            .background(if (selected) color.copy(alpha = 0.25f) else Color.Transparent)
-            .border(1.dp, if (selected) color else color.copy(alpha = 0.35f), choiceShape)
-            .selectable(selected = selected, onClick = onClick)
+            .background(bgColor)
+            .border(1.dp, borderColor, choiceShape)
+            .selectable(selected = selected, interactionSource = interactionSource, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = label, color = if (selected) color else TextSecondary, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+        Text(text = label, color = textColor, fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
     }
 }

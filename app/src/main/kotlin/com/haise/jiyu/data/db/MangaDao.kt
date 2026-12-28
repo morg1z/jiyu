@@ -2,7 +2,6 @@ package com.haise.jiyu.data.db
 
 import androidx.room.Dao
 import androidx.room.Embedded
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert

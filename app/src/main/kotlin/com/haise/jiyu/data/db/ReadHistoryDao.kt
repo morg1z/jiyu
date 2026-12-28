@@ -2,7 +2,6 @@ package com.haise.jiyu.data.db
 
 import androidx.room.Dao
 import androidx.room.Query
-import androidx.room.Upsert
 import com.haise.jiyu.data.db.entity.ReadHistoryEntity
 import kotlinx.coroutines.flow.Flow
 

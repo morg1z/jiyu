@@ -17,7 +17,6 @@ import com.haise.jiyu.local.LocalMangaImporter
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
-import com.haise.jiyu.util.ChapterStorage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -453,7 +452,6 @@ class LibraryViewModel @Inject constructor(
 
     val gridColumns: StateFlow<Int> = settings.libraryGridColumns
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 3)
-    fun setGridColumns(n: Int) { viewModelScope.launch { settings.setLibraryGridColumns(n) } }
 
     // ── Lokální CBZ/ZIP import ────────────────────────────────────────────────
     private val _localImportState = MutableStateFlow<LocalImportState>(LocalImportState.Idle)

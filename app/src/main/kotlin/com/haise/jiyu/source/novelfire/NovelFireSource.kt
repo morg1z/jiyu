@@ -1,5 +1,7 @@
 package com.haise.jiyu.source.novelfire
 
+import kotlinx.coroutines.delay
+
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
@@ -42,7 +44,7 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
     override val homepageUrl get() = base
     private val base = "https://novelphoenix.com"
 
-    private fun get(url: String, ua: String = SourceHttp.USER_AGENT_DESKTOP): String {
+    private suspend fun get(url: String, ua: String = SourceHttp.USER_AGENT_DESKTOP): String {
         // Web aktivne rate-limituje (429) - napr. pruchod 23 stranek kapitol
         // za sebou. Jednou pockat a zkusit znovu je levnejsi nez hazet.
         var lastCode = 0
@@ -56,7 +58,7 @@ class NovelFireSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val retryable = resp.code == 429 || resp.code in 500..599
                 if (!retryable || attempt == 1) resp.bodyOrThrow(url)
             }
-            Thread.sleep(1200)
+            delay(1_200L)
         }
         throw java.io.IOException("HTTP $lastCode při načítání $url")
     }

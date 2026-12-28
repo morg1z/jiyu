@@ -1,17 +1,14 @@
 package com.haise.jiyu
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.hilt.work.HiltWorkerFactory
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.Configuration
 import kotlinx.coroutines.flow.first
 import com.haise.jiyu.work.ChapterUpdateScheduler
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import coil.Coil
 import coil.ImageLoader
@@ -28,7 +25,6 @@ import com.haise.jiyu.download.CHANNEL_DOWNLOADS
 import com.haise.jiyu.source.mangaplus.MangaPlusImageFetcher
 import com.haise.jiyu.work.CHANNEL_ID
 import com.haise.jiyu.util.report
-import com.haise.jiyu.work.ChapterUpdateWorker
 import dagger.hilt.android.HiltAndroidApp
 import io.github.jan.supabase.SupabaseClient
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -329,7 +324,7 @@ class JiyuApp : Application(), Configuration.Provider {
             // nemazalo, takže rostla z každého otevřeného detailu. Viz [deleteBrowsedManga] -
             // maže jen to, co uživatel prokazatelně nechtěl (není v knihovně, nečetl ji,
             // nezařadil, nestáhl).
-            runCatching { database.get().deleteBrowsedManga(keepIds = settings.pendingRemovedMangaIds.first()) }
+            runCatchingCancellable { database.get().deleteBrowsedManga(keepIds = settings.pendingRemovedMangaIds.first()) }
                 .onFailure { it.report("db:evictBrowsedManga") }
         }
     }
@@ -348,7 +343,7 @@ class JiyuApp : Application(), Configuration.Provider {
      */
     private suspend fun resetStuckDownloads() {
         val repo = mangaRepository.get()
-        runCatching { repo.reconcilePendingDownloadCleanups() }
+        runCatchingCancellable { repo.reconcilePendingDownloadCleanups() }
             .onFailure { it.report("storage:reconcilePendingCleanups") }
         // Pozastavená fronta práci mít nemá - čeká na "Pokračovat" ve Správci stahování.
         val queue = downloadQueue.get()
@@ -375,7 +370,7 @@ class JiyuApp : Application(), Configuration.Provider {
         // KEEP: už naplánovaná práce (s intervalem z nastavení) se nemění; uložený interval se použije
         // jen tam, kde plán chybí (čerstvá instalace, smazaná WorkManager DB) - dřív tam byla natvrdo 12 h.
         appScope.launch {
-            val hours = runCatching { settings.updateIntervalHours.first() }.getOrDefault(ChapterUpdateScheduler.DEFAULT_INTERVAL_HOURS)
+            val hours = runCatchingCancellable { settings.updateIntervalHours.first() }.getOrDefault(ChapterUpdateScheduler.DEFAULT_INTERVAL_HOURS)
             ChapterUpdateScheduler.schedule(this@JiyuApp, hours.coerceAtLeast(1L))
             // JIYU-108: casty beh pro aktivne ctene tituly - KEEP, periodika je fixni
             // (uzivatelsky interval se uplatni az v adaptivni skip logice workera).

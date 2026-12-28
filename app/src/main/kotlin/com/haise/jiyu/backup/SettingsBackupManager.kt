@@ -1,5 +1,7 @@
 package com.haise.jiyu.backup
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import com.haise.jiyu.R
 import android.content.Context
 import android.net.Uri
@@ -108,7 +110,7 @@ class SettingsBackupManager @Inject constructor(
         )
     }
 
-    suspend fun exportToUri(uri: Uri): Result<Unit> = runCatching {
+    suspend fun exportToUri(uri: Uri): Result<Unit> = runCatchingCancellable {
         val prefs = dataStore.data.first()
         val entries = JSONArray()
         filterAndTagForExport(prefs.asMap().mapKeys { it.key.name }, EXCLUDED_KEYS).forEach { entry ->
@@ -127,7 +129,7 @@ class SettingsBackupManager @Inject constructor(
             ?: error(context.getString(R.string.backup_error_open_output))
     }
 
-    suspend fun importFromUri(uri: Uri): Result<Int> = runCatching {
+    suspend fun importFromUri(uri: Uri): Result<Int> = runCatchingCancellable {
         val sizeBytes = context.contentResolver.query(
             uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null,
         )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } ?: -1L

@@ -25,11 +25,6 @@ object DeviceResourcePolicy {
     fun recommendedOcrConcurrency(context: Context): Int =
         ocrConcurrencyFor(availableMemBytes(context), isLowMemory(context), Runtime.getRuntime().availableProcessors())
 
-    /** Kolik stránek smí [com.haise.jiyu.translate.PageBitmapLoader] stahovat souběžně -
-     *  čistě síťové I/O čekání, snese vyšší souběžnost než samotné OCR. */
-    fun recommendedBitmapConcurrency(context: Context): Int =
-        bitmapConcurrencyFor(availableMemBytes(context), isLowMemory(context))
-
     /** Jestli se má vůbec zkoušet načíst ~150-200MB ONNX model (manga-ocr/YOLO detektor) na
      *  tomhle zařízení, nebo rovnou skočit na ML-Kit-only cestu bez rizika OOM. */
     fun shouldAttemptOnDeviceModels(context: Context): Boolean =

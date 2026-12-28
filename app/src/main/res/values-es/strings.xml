@@ -61,7 +61,6 @@
     <string name="common_previous">Anterior</string>
     <string name="common_next">Siguiente</string>
     <string name="common_chapter_number">Capítulo %1$s</string>
-    <string name="cloudflare_challenge_message">El sitio %1$s necesita una comprobación rápida de que no eres un robot. Resuelve el desafío de abajo.</string>
     <string name="detail_copy_title">Copiar título</string>
     <string name="detail_title_copied">Título copiado</string>
     <string name="common_clear">Borrar</string>
@@ -540,7 +539,6 @@
 
     <!-- Novela - modo agregado para fuentes de novelas -->
     <string name="novel_home_title">Novela</string>
-    <string name="novel_home_subtitle">Catálogo unificado de todas las fuentes de novelas</string>
     <string name="novel_home_search_hint">Buscar novelas en todas las fuentes…</string>
     <string name="novel_home_loading">Uniendo catálogos de novelas…</string>
     <string name="novel_home_empty">No hay nada aquí.</string>
@@ -563,7 +561,6 @@
     <string name="adult_resolver_title">18+</string>
     <string name="novel_resolver_title">Novela</string>
     <string name="settings_sources_mode_sources_title">Fuentes individuales</string>
-    <string name="settings_sources_mode_sources_desc">Explora y elige las fuentes una por una - manga, novelas y cómics.</string>
     <string name="settings_sources_mode_comick_title">ComicK</string>
     <string name="settings_sources_mode_comick_desc">Un solo catálogo de manga, manhwa y manhua con grupos de scan como en ComicK.</string>
     <string name="settings_sources_mode_novel_title">Novela</string>
@@ -841,7 +838,6 @@
     <string name="reader_prev_novel">← Anterior</string>
     <string name="reader_next_novel">Siguiente →</string>
     <string name="reader_offline_desc">Sin conexión</string>
-    <string name="reader_panel_mode_desc">Viñeta por viñeta</string>
     <string name="reader_pick_chapter_desc">Elegir capítulo</string>
     <string name="reader_settings_desc">Ajustes de lectura</string>
     <string name="reader_switch_source_desc">Cambiar de fuente</string>
@@ -892,7 +888,6 @@
     <string name="reader_page_content_desc">Página %1$d</string>
     <string name="reader_page_curl_progress">Página %1$d de %2$d · %3$d%%</string>
     <string name="reader_page_load_failed">Error al cargar la página</string>
-    <string name="reader_error_missing_supabase_url">Falta SUPABASE_URL en local.properties - la traducción no tiene a dónde llamar</string>
     <string name="reader_error_translation_failed">Fallo al traducir el capítulo, inténtalo de nuevo</string>
     <string name="reader_fallback_source_notice">Este capítulo se obtuvo de otra fuente porque la versión original estaba incompleta.</string>
     <string name="reader_error_rate_limited">Límite diario de traducción con IA alcanzado, inténtalo más tarde</string>
@@ -910,7 +905,6 @@
     <string name="browse_filter_manga">Manga</string>
     <string name="browse_filter_novels">Novelas</string>
     <string name="browse_filter_comics">Cómics</string>
-    <string name="browse_lang_all">Todos</string>
     <string name="browse_no_sources_match">Ninguna fuente coincide con el filtro</string>
     <string name="browse_source_type_manga">Manga</string>
     <string name="browse_source_type_manhwa">Manhwa</string>
@@ -943,7 +937,6 @@
     <string name="source_browse_apply">Aplicar</string>
     <string name="source_browse_status_cancelled">Cancelado</string>
     <string name="source_browse_tags_label">Etiquetas</string>
-    <string name="source_browse_tags_none">Ninguna</string>
     <string name="source_browse_tags_pick">Elegir etiquetas…</string>
     <string name="source_browse_tags_picker_open">Géneros/Etiquetas</string>
     <string name="source_browse_tags_selected_count">Seleccionadas: %1$d</string>
@@ -983,16 +976,11 @@
     <string name="account_anilist_login_failed">No se pudo iniciar sesión en AniList. Inténtalo de nuevo.</string>
     <string name="account_cloud_title">Jiyu Cloud</string>
     <string name="account_sync_subtitle">Sincroniza tu biblioteca entre dispositivos.</string>
-    <string name="account_email">Correo electrónico</string>
     <string name="account_password">Contraseña</string>
     <string name="account_show_password">Mostrar contraseña</string>
     <string name="account_hide_password">Ocultar contraseña</string>
     <string name="account_signin_google">Iniciar sesión con Google</string>
-    <string name="account_signup_button">Registrarse</string>
     <string name="account_signin_button">Iniciar sesión</string>
-    <string name="account_have_account">Ya tengo una cuenta</string>
-    <string name="account_new_account">Cuenta nueva</string>
-    <string name="account_forgot_password">Contraseña olvidada</string>
     <string name="account_reset_title">Nueva contraseña</string>
     <string name="account_reset_subtitle">Introduce una nueva contraseña para tu cuenta.</string>
     <string name="account_new_password">Nueva contraseña</string>
@@ -1152,8 +1140,6 @@
     <string name="main_screen_tab_settings">Ajustes</string>
 
     <!-- Widget -->
-    <string name="widget_library_label">Biblioteca</string>
-    <string name="widget_empty_library">Sin manga en la biblioteca</string>
 
     <!-- Doplněno 2026-07-31: řetězce, které vznikly česky a chyběly v překladech -->
     <string name="common_send">Enviar</string>
@@ -1166,8 +1152,6 @@
     <string name="settings_sources_adult_mode_only">Solo fuentes 18+</string>
     <string name="settings_sources_adult_mode_only_desc">Explorar y búsqueda muestran solo fuentes con contenido 18+</string>
     <string name="settings_sources_mode_section_title">Modo de la aplicación</string>
-    <string name="settings_sources_mode_toggle_title">Modo agregado ComicK</string>
-    <string name="settings_sources_mode_toggle_desc">En lugar de elegir entre todas las fuentes, la app muestra solo ComicK como catálogo - verás los grupos de scan por título y por capítulo igual que en ComicK. La lectura de capítulos en este modo todavía no funciona - se irá añadiendo progresivamente.</string>
 
     <string name="settings_reader_page_curl_section_title">Cambio de página</string>
     <string name="settings_reader_page_curl_title">Efecto 3D al pasar página</string>

@@ -4,7 +4,6 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
 import android.content.Intent
-import android.net.Uri
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -14,7 +13,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -40,18 +37,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -73,7 +64,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,7 +95,6 @@ import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.Danger
-import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.Pink
 import com.haise.jiyu.ui.theme.Success
@@ -115,8 +104,6 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.Warning
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenCanvas
-import com.haise.jiyu.ui.theme.titleGradient
-import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.settings.StylePages
 
 /** Hlavní obrazovka Procházet - mřížka zdrojů. Obsah konkrétního zdroje viz [SourceBrowseScreen]. */
@@ -329,7 +316,9 @@ fun BrowseScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(favoriteSources, key = { "fav_${it.id}" }) { source ->
-                                FeaturedSourceCard(source = source, onClick = { onOpenSource(source.id) })
+                                Box(Modifier.animateItem()) {
+                                    FeaturedSourceCard(source = source, onClick = { onOpenSource(source.id) })
+                                }
                             }
                         }
                     }
@@ -360,13 +349,15 @@ fun BrowseScreen(
                 }
             } else {
                 items(sources, key = { it.id }) { source ->
-                    SourceCard(
-                        source = source,
-                        onClick = { onOpenSource(source.id) },
-                        isFavorite = source.id in favoriteSourceIds,
-                        onToggleFavorite = { viewModel.toggleFavoriteSource(source.id) },
-                        wideLayout = effectiveListLayout,
-                    )
+                    Box(Modifier.animateItem()) {
+                        SourceCard(
+                            source = source,
+                            onClick = { onOpenSource(source.id) },
+                            isFavorite = source.id in favoriteSourceIds,
+                            onToggleFavorite = { viewModel.toggleFavoriteSource(source.id) },
+                            wideLayout = effectiveListLayout,
+                        )
+                    }
                 }
             }
         }
@@ -386,11 +377,16 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
         animationSpec = tween(200),
         label = "chip_text",
     )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) Violet else CardBorder,
+        animationSpec = tween(200),
+        label = "chip_border",
+    )
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(50.dp))
             .background(bgColor)
-            .border(1.dp, if (selected) Violet else CardBorder, RoundedCornerShape(50.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(50.dp))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

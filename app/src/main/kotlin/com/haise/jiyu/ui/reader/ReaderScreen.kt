@@ -121,7 +121,6 @@ fun ReaderScreen(
     val chapterProgress     by viewModel.chapterProgress.collectAsStateWithLifecycle()
     val spreadPageIndices   by viewModel.spreadPageIndices.collectAsStateWithLifecycle()
     val sleepTimerRemaining  by viewModel.sleepTimerRemaining.collectAsStateWithLifecycle()
-    val panelMode            by viewModel.panelMode.collectAsStateWithLifecycle()
     val oledMode             by viewModel.oledMode.collectAsStateWithLifecycle()
     val pageCurlEnabled      by viewModel.pageCurlEnabled.collectAsStateWithLifecycle()
     val novelFontKey         by viewModel.novelFont.collectAsStateWithLifecycle()
@@ -440,8 +439,6 @@ fun ReaderScreen(
                     context.startActivity(Intent.createChooser(intent, shareChooserTitle))
                 },
                 onSleepTimerClick = { showSleepTimerDialog = true },
-                panelMode = panelMode,
-                onTogglePanelMode = { viewModel.togglePanelMode() },
                 oledMode = oledMode,
                 incognitoMode = incognitoMode,
                 onToggleIncognito = { viewModel.toggleIncognito() },
@@ -614,7 +611,7 @@ fun ReaderScreen(
         }
 
         // Sleep timer badge
-        if (sleepTimerRemaining != null) {
+        sleepTimerRemaining?.let { rem ->
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -625,7 +622,6 @@ fun ReaderScreen(
                     .clickable { showSleepTimerDialog = true }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
             ) {
-                val rem = sleepTimerRemaining!!
                 Text(
                     "💤 ${rem / 60}:${(rem % 60).toString().padStart(2, '0')}",
                     color = Color.White,

@@ -84,7 +84,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,7 +114,6 @@ import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.settings.StylePages
@@ -156,7 +154,8 @@ fun SourceBrowseScreen(
     // proto stateflow + sync do pole, kdyz je pole zatim prazdne.
     val prefilledQuery by viewModel.prefilledQuery.collectAsStateWithLifecycle()
     LaunchedEffect(prefilledQuery) {
-        if (!prefilledQuery.isNullOrBlank() && query.isBlank()) query = prefilledQuery!!
+        val prefilled = prefilledQuery
+        if (!prefilled.isNullOrBlank() && query.isBlank()) query = prefilled
     }
     val listState = rememberLazyGridState()
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -441,10 +440,11 @@ fun SourceBrowseScreen(
     }
 
     // Picker z horizontalni listy - okamzita aplikace (zadny pending kontext).
-    if (showTagPickerDirect && source != null) {
+    val directSource = source
+    if (showTagPickerDirect && directSource != null) {
         val directSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
         TagPickerSheet(
-            source = source!!,
+            source = directSource,
             cachedTags = knownTags,
             onTagsLoaded = { knownTags = it },
             selectedIds = activeFilter.genres + activeFilter.tags,

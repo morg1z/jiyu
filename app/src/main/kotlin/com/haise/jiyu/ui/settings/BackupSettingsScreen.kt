@@ -3,7 +3,6 @@ package com.haise.jiyu.ui.settings
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -168,9 +167,10 @@ fun BackupSettingsScreen(
                             }
                         }
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                            val folderUri = backupFolderUri
                             Text(
-                                text = if (backupFolderUri != null)
-                                    stringResource(R.string.settings_backup_folder_target, Uri.parse(backupFolderUri).lastPathSegment ?: backupFolderUri!!)
+                                text = if (folderUri != null)
+                                    stringResource(R.string.settings_backup_folder_target, Uri.parse(folderUri).lastPathSegment ?: folderUri)
                                 else
                                     stringResource(R.string.settings_backup_folder_target_default),
                                 color = TextSecondary,

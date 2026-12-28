@@ -2,7 +2,6 @@ package com.haise.jiyu.source.luacomic
 
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.parseChapterNumber
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource

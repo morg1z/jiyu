@@ -1,5 +1,10 @@
 package com.haise.jiyu.ui.reader
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +79,6 @@ import compose.icons.tablericons.Eye
 import compose.icons.tablericons.EyeOff
 import compose.icons.tablericons.Home
 import compose.icons.tablericons.Language
-import compose.icons.tablericons.LayoutRows
 import compose.icons.tablericons.Menu2
 import compose.icons.tablericons.Moon
 import compose.icons.tablericons.Refresh
@@ -368,8 +372,6 @@ fun ReaderBottomPanel(
     onNavigateHome: () -> Unit = {},
     // Presunuto sem z horni listy (uzivatelsky pozadavek) - zit ted v sheetu za
     // prekladovou ikonou spolu se zbytkem pokrocilych nastaveni.
-    panelMode: Boolean,
-    onTogglePanelMode: () -> Unit,
     onSleepTimerClick: () -> Unit,
     incognitoMode: Boolean,
     onToggleIncognito: () -> Unit,
@@ -402,32 +404,38 @@ fun ReaderBottomPanel(
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 20.dp, vertical = 10.dp),
     ) {
-        if (showBrightness) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(panel)
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(TablerIcons.Moon, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
-                Slider(
-                    value = if (brightness < 0f) 0.5f else brightness,
-                    onValueChange = onBrightnessChange,
-                    valueRange = 0.05f..1f,
+        AnimatedVisibility(
+            visible = showBrightness,
+            enter = expandVertically(expandFrom = Alignment.Bottom) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Bottom) + fadeOut(),
+        ) {
+            Column {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 8.dp)
-                        .semantics { contentDescription = "Jas obrazovky" },
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = if (useGlassStyle) LibraryGlass.highlight else Color(0xFF4FC3F7),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
-                    ),
-                )
-                Icon(TablerIcons.Sun, contentDescription = null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
+                        .fillMaxWidth()
+                        .then(panel)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(TablerIcons.Moon, contentDescription = null, tint = Color.White.copy(alpha = 0.5f), modifier = Modifier.size(16.dp))
+                    Slider(
+                        value = if (brightness < 0f) 0.5f else brightness,
+                        onValueChange = onBrightnessChange,
+                        valueRange = 0.05f..1f,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                            .semantics { contentDescription = "Jas obrazovky" },
+                        colors = SliderDefaults.colors(
+                            thumbColor = Color.White,
+                            activeTrackColor = if (useGlassStyle) LibraryGlass.highlight else Color(0xFF4FC3F7),
+                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                        ),
+                    )
+                    Icon(TablerIcons.Sun, contentDescription = null, tint = Color.White.copy(alpha = 0.9f), modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.height(8.dp))
             }
-            Spacer(Modifier.height(8.dp))
         }
 
         Row(
@@ -526,8 +534,6 @@ fun ReaderBottomPanel(
                 onCancelBatch = onCancelBatch,
                 translationProgress = translationProgress,
                 nextChapterPreloading = nextChapterPreloading,
-                panelMode = panelMode,
-                onTogglePanelMode = onTogglePanelMode,
                 onSleepTimerClick = onSleepTimerClick,
                 incognitoMode = incognitoMode,
                 onToggleIncognito = onToggleIncognito,
@@ -599,8 +605,6 @@ private fun ReaderAdvancedSheetContent(
     onCancelBatch: () -> Unit,
     translationProgress: TranslationProgress?,
     nextChapterPreloading: Boolean = false,
-    panelMode: Boolean,
-    onTogglePanelMode: () -> Unit,
     onSleepTimerClick: () -> Unit,
     incognitoMode: Boolean,
     onToggleIncognito: () -> Unit,
@@ -610,20 +614,13 @@ private fun ReaderAdvancedSheetContent(
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        // Rychle prepinace presunute z horni listy (rezim panelu, casovac spanku,
-        // inkognito) - drivejsi verze je mela jako samostatne ikony nahore.
+        // Rychle prepinace presunute z horni listy (casovac spanku, inkognito) -
+        // drivejsi verze je mela jako samostatne ikony nahore.
         Row(
             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onTogglePanelMode) {
-                Icon(
-                    TablerIcons.LayoutRows,
-                    contentDescription = stringResource(R.string.reader_panel_mode_desc),
-                    tint = if (panelMode) Color(0xFFCE93D8) else Color.White.copy(alpha = 0.7f),
-                )
-            }
             IconButton(onClick = onSleepTimerClick) {
                 Icon(
                     TablerIcons.Moon,

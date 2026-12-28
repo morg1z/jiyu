@@ -298,16 +298,6 @@ class ComickRepository @Inject constructor(
             )
         }
 
-    /** PUT - prida/updatuje entry (status povinny pri pridani), idempotentni. */
-    suspend fun putEntry(
-        hid: String,
-        status: Int? = null,
-        progressNumber: String? = null,
-        progressChapterHid: String? = null,
-        progressVolume: String? = null,
-        rating: Int? = null,
-    ): ComickLibraryEntry? = writeEntry("PUT", hid, writeBody(status, progressNumber, progressChapterHid, progressVolume, rating, false, false))
-
     /** PATCH - castecny update entry (404 na unfollowed title). */
     suspend fun patchEntry(
         hid: String,

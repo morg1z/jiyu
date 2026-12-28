@@ -21,7 +21,6 @@ import com.haise.jiyu.settings.SettingsRepository
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Pencil
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 

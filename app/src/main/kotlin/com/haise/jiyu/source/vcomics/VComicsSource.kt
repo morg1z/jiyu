@@ -17,8 +17,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.parser.Parser
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Generický zdroj pro weby na sdílené komerční Astro šabloně "vcomics" (build cesta

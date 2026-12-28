@@ -19,9 +19,10 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -173,9 +174,8 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
 
     // ─── Kapitoly ────────────────────────────────────────────────────────────
 
-    private val publishDate = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
-        timeZone = TimeZone.getTimeZone("UTC")
-    }
+    // Immutable, thread-safe formatter (getChapterList muze bezet soubezne na IO vlaknech).
+    private val publishDate = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US)
 
     override suspend fun getChapterList(manga: SManga): List<SChapter> = withContext(Dispatchers.IO) {
         val slug = manga.url.substringAfter("/c/").trimEnd('/')
@@ -195,8 +195,9 @@ class GlobalComixSource @Inject constructor(private val client: OkHttpClient) : 
                 url = "/r/$key",
                 name = title.ifBlank { "Chapter ${r.optString("chapter")}" },
                 chapterNumber = num,
-                dateUpload = r.optString("published_time").let {
-                    try { publishDate.parse(it)?.time ?: 0L } catch (_: Exception) { 0L }
+                dateUpload = r.optString("published_time").trim().let { raw ->
+                    if (raw.isEmpty()) 0L
+                    else try { LocalDateTime.parse(raw, publishDate).toInstant(ZoneOffset.UTC).toEpochMilli() } catch (_: Exception) { 0L }
                 },
             )
         }.sortedByDescending { it.chapterNumber }

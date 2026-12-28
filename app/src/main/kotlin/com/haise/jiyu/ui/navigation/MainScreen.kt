@@ -1,5 +1,12 @@
 package com.haise.jiyu.ui.navigation
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,9 +39,7 @@ import androidx.compose.ui.Modifier
 import com.haise.jiyu.ui.theme.LocalDockClearance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -46,11 +51,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.FeatureTipSheet
-import com.haise.jiyu.ui.theme.useGlassStyle
+import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.DeepSpace
-import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import compose.icons.TablerIcons
@@ -158,12 +162,26 @@ fun MainScreen(
             }
             // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
             // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
-            if (showNavBar) {
+            val moveDock = JiyuMotion.allowMovement()
+            AnimatedVisibility(
+                visible = showNavBar,
+                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                enter = if (moveDock) {
+                    slideInVertically(JiyuMotion.screenEnterOffset) { it } + fadeIn(JiyuMotion.screenEnterFloat)
+                } else {
+                    EnterTransition.None
+                },
+                exit = if (moveDock) {
+                    slideOutVertically(JiyuMotion.screenExitOffset) { it } + fadeOut(JiyuMotion.screenExitFloat)
+                } else {
+                    ExitTransition.None
+                },
+            ) {
                 Box(
-                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    Modifier
+                        .fillMaxWidth()
                         .testTag("main_dock_container")
-                        .onSizeChanged { dockHeightPx = it.height }
-                        .onGloballyPositioned { dockHeightPx = it.size.height },
+                        .onSizeChanged { dockHeightPx = it.height },
                 ) {
                     // Varianta docku: auto = podle GLOBALNIHO stylu aplikace (konstantni
                     // napric zalozkami), explicitni volba z Vzhledu vzdy vyhraje. Tim je

@@ -1987,9 +1987,6 @@ private const val DOT_MAX_AREA = 60
 /** Málo tečkových komponent v čistém poli = pole není rastr -> fallback resample. */
 private const val RESAMPLE_MIN_DOTS = 8
 
-/** Pojistka proti nekonečné smyčce; při ~2px za kolo pokryje i velmi tlusté tahy. */
-private const val MAX_FILL_ROUNDS = 64
-
 // -- Uniformní interiér bublinového polygonu (port koharu uniform_region_color) ----
 
 /** Vzorky pro měření uniformity musí být aspoň takto daleko od hrany polygonu. */

@@ -1,7 +1,6 @@
 package com.haise.jiyu.source.doujiva
 
 import com.haise.jiyu.source.SourceHttp
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource

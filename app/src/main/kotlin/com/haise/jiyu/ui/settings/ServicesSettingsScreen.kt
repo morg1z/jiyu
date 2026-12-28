@@ -1,6 +1,5 @@
 package com.haise.jiyu.ui.settings
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -174,8 +173,8 @@ fun ServicesSettingsScreen(
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             )
-                            if (kitsuLoginError != null) {
-                                Text(kitsuLoginError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            kitsuLoginError?.let { err ->
+                                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(
                                 onClick = { viewModel.kitsuLogin(kitsuEmail, kitsuPass) },
@@ -233,8 +232,8 @@ fun ServicesSettingsScreen(
                                 visualTransformation = PasswordVisualTransformation(),
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
                             )
-                            if (muLoginError != null) {
-                                Text(muLoginError!!, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                            muLoginError?.let { err ->
+                                Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             }
                             OutlinedButton(
                                 onClick = { viewModel.muLogin(muUser, muPass) },

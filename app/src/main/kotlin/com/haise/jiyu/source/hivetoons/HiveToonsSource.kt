@@ -18,9 +18,10 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
-import java.text.SimpleDateFormat
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import java.util.TimeZone
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -173,12 +174,14 @@ class HiveToonsSource @Inject constructor(private val client: OkHttpClient) : Ma
         return out
     }
 
-    private val isoDate = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-        .apply { timeZone = TimeZone.getTimeZone("UTC") }
+    // Immutable, thread-safe formatter (getPopular/search mohou bezet soubezne).
+    private val isoDate = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
 
     /** "2026-09-24T01:25:45.893Z" -> millis; neparsovatelnne = 0. */
     private fun parseDate(raw: String?): Long = runCatching {
-        isoDate.parse(raw.orEmpty().substringBefore('.').substringBefore('Z'))?.time ?: 0L
+        val cleaned = raw.orEmpty().substringBefore('.').substringBefore('Z').trim()
+        if (cleaned.isEmpty()) 0L
+        else LocalDateTime.parse(cleaned, isoDate).toInstant(ZoneOffset.UTC).toEpochMilli()
     }.getOrDefault(0L)
 
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
