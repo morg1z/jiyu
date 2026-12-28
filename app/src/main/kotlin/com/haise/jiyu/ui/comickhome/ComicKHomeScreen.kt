@@ -4,9 +4,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.haise.jiyu.ui.components.plainClickable
 import com.haise.jiyu.ui.components.plainCombinedClickable
-import com.haise.jiyu.util.prioritizePrefixMatches
+import com.haise.jiyu.util.filterAndPrioritizePrefixMatches
 import com.haise.jiyu.util.relativeTimeLabel
-import com.haise.jiyu.util.searchPrefixRank
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -155,23 +154,25 @@ fun ComicKHomeScreen(
 
     // Okamžité 0ms lokální návrhy z už načteného Domů (/top + Aktualizace), než doběhne
     // 180ms debounce + ComicK search API - tituly začínající psaným textem vyskočí hned.
-    val localSuggestions = remember(searchActive, searchQuery, topFeed, homeUpdates) {
+    // Pool se deduplikuje jen při změně feedu, ne při každém napsaném znaku.
+    val localSuggestionPool = remember(topFeed, homeUpdates) {
+        buildList {
+            topFeed?.let { f ->
+                addAll(f.recentlyAdded)
+                addAll(f.completed)
+                f.popularNew.values.forEach { addAll(it) }
+                f.mostRecentPopular.values.forEach { addAll(it) }
+                f.recentReviews.forEach { add(it.comic) }
+            }
+            homeUpdates.forEach { add(it.comic) }
+        }.distinctBy { it.sourceId + it.url }
+    }
+    val localSuggestions = remember(searchActive, searchQuery, localSuggestionPool) {
         val trimmed = searchQuery.trim()
         if (!searchActive || trimmed.isEmpty()) {
             emptyList()
         } else {
-            val pool = buildList {
-                topFeed?.let { f ->
-                    addAll(f.recentlyAdded)
-                    addAll(f.completed)
-                    f.popularNew.values.forEach { addAll(it) }
-                    f.mostRecentPopular.values.forEach { addAll(it) }
-                    f.recentReviews.forEach { add(it.comic) }
-                }
-                homeUpdates.forEach { add(it.comic) }
-            }.distinctBy { it.sourceId + it.url }
-            val matched = pool.filter { searchPrefixRank(it.title, trimmed) <= 2 }
-            prioritizePrefixMatches(matched, trimmed) { it.title }.take(12)
+            filterAndPrioritizePrefixMatches(localSuggestionPool, trimmed, maxRank = 2, limit = 12) { it.title }
         }
     }
 

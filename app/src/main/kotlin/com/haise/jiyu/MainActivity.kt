@@ -18,7 +18,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -27,7 +27,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.haise.jiyu.settings.StylePages
 import com.haise.jiyu.settings.SettingsRepository
@@ -40,6 +39,9 @@ import com.haise.jiyu.update.ApkUpdateInstaller
 import com.haise.jiyu.update.UpdateProgressOverlay
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -119,14 +121,19 @@ class MainActivity : AppCompatActivity() {
 
         com.haise.jiyu.util.StartupTrace.mark("act:pre-compose")
         setContent {
-            val theme by settings.theme.collectAsStateWithLifecycle(initialValue = ThemeOption.SYSTEM)
-            val glassStyle by settings.glassStyle.collectAsStateWithLifecycle(initialValue = true)
-            // effectiveThemeAccent: během tahu hue sliderem ve Vzhledu nese živý náhled
-            // (in-memory), jinak persistovanou hodnotu - celá app se přebarvuje za tahu.
-            val accent by settings.effectiveThemeAccent.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.settings.AccentOption.VIOLET)
-            val uiFont by settings.uiFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.DEFAULT.key)
-            val uiFontScale by settings.uiFontScale.collectAsStateWithLifecycle(initialValue = 1.0f)
-            val headingFont by settings.headingFont.collectAsStateWithLifecycle(initialValue = com.haise.jiyu.ui.theme.UiFont.SYSTEM.key)
+            // Sloučení kořenových preferencí vzhledu do jednoho distinctUntilChanged toku:
+            // při startu DataStore emituje jeden stav místo šesti kaskádových rekompozic.
+            val themeState by remember(settings) {
+                combine(
+                    settings.theme,
+                    settings.effectiveThemeAccent,
+                    settings.uiFont,
+                    settings.uiFontScale,
+                    settings.headingFont,
+                ) { theme, accent, uiFont, uiFontScale, headingFont ->
+                    RootThemeState(theme, accent, uiFont, uiFontScale, headingFont)
+                }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = RootThemeState())
             // null = ještě načítáme; false = onboarding nutný; true = přeskočit
             val onboardingCompleted by settings.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
             // Time-to-first-useful-content (JIYU-106): systemova metrika fully-drawn
@@ -136,29 +143,42 @@ class MainActivity : AppCompatActivity() {
                 com.haise.jiyu.util.StartupTrace.mark("act:content-decided")
                 LaunchedEffect(Unit) { reportFullyDrawn() }
             }
-            val isDark = when (theme) {
+            val isDark = when (themeState.theme) {
                 ThemeOption.DARK, ThemeOption.TRUE_BLACK -> true
                 ThemeOption.LIGHT                        -> false
                 else                                      -> isSystemInDarkTheme()
             }
 
-            // Přizpůsob barvu ikon systémových lišt aktuálnímu tématu
-            SideEffect {
+            // Přizpůsob barvu ikon systémových lišt jen při skutečné změně světlého/tmavého režimu.
+            LaunchedEffect(isDark) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
                 controller.isAppearanceLightStatusBars = !isDark
                 controller.isAppearanceLightNavigationBars = !isDark
             }
 
-            // Per-page styly: navController je vyss nez theme, aby slo effective styl
-            // (override aktualni stranky ?: globalni vychozi) aplikovat jednotne pres
-            // applyPaletteMode v theme. Stranka bez prepisu / podstranky = globalni.
+            // Per-page styly: sledujeme jen výsledný `effectiveGlassStyle` s distinctUntilChanged,
+            // takže běžná navigace mezi obrazovkami se stejným stylem nerekomponuje kořen aplikace.
             val navController = rememberNavController()
-            val backStackEntry by navController.currentBackStackEntryAsState()
-            val styleOverrides by settings.glassPageOverrides.collectAsStateWithLifecycle(initialValue = emptyMap())
-            val currentPageKey = StylePages.pageKeyForRoute(backStackEntry?.destination?.route)
-            val effectiveGlassStyle = currentPageKey?.let { styleOverrides[it] } ?: glassStyle
+            val effectiveGlassStyle by remember(navController, settings) {
+                combine(
+                    navController.currentBackStackEntryFlow
+                        .map { StylePages.pageKeyForRoute(it.destination.route) }
+                        .distinctUntilChanged(),
+                    settings.glassStyle,
+                    settings.glassPageOverrides,
+                ) { currentPageKey, globalGlass, styleOverrides ->
+                    currentPageKey?.let { styleOverrides[it] } ?: globalGlass
+                }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = true)
 
-            JiyuTheme(mode = theme, accentKey = accent, fontKey = uiFont, fontScale = uiFontScale, headingFontKey = headingFont, glassStyle = effectiveGlassStyle) {
+            JiyuTheme(
+                mode = themeState.theme,
+                accentKey = themeState.accent,
+                fontKey = themeState.uiFont,
+                fontScale = themeState.uiFontScale,
+                headingFontKey = themeState.headingFont,
+                glassStyle = effectiveGlassStyle,
+            ) {
                 // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
                 if (onboardingCompleted != null) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,
@@ -243,6 +263,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+private data class RootThemeState(
+    val theme: String = ThemeOption.SYSTEM,
+    val accent: String = com.haise.jiyu.settings.AccentOption.VIOLET,
+    val uiFont: String = com.haise.jiyu.ui.theme.UiFont.DEFAULT.key,
+    val uiFontScale: Float = 1.0f,
+    val headingFont: String = com.haise.jiyu.ui.theme.UiFont.SYSTEM.key,
+)
 
 /** Supabase vrací neplatný nebo prošlý odkaz s `error=` v query nebo #fragmentu. */
 internal fun isConfirmedEmailLink(url: String): Boolean =

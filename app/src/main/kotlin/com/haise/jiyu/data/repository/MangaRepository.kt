@@ -42,6 +42,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
@@ -65,6 +66,23 @@ private const val LISTING_MAX = 48
 private const val DETAILS_MAX = 16
 // Audit DB-3 - viz observeUpdates().
 private const val AGGREGATE_DEBOUNCE_MS = 300L
+
+/**
+ * Propustí první emisi okamžitě (0 ms zpoždění při otevření obrazovky) a teprve
+ * navazující burst změny v Roomu slučuje s oknem [timeoutMillis].
+ */
+@OptIn(FlowPreview::class)
+internal fun <T> Flow<T>.debounceAfterFirst(timeoutMillis: Long): Flow<T> = flow {
+    var first = true
+    debounce {
+        if (first) {
+            first = false
+            0L
+        } else {
+            timeoutMillis
+        }
+    }.collect { emit(it) }
+}
 
 /** Typy, kde má katalogová verifikace smysl - NOVEL/COMIC zdroje jsou téměř vždy
  *  uniformní (celý web je jeden typ) a oraculům chybí signál pro western comics. */
@@ -122,7 +140,7 @@ class MangaRepository @Inject constructor(
     // zapisu do jednoho prepoctu; obsahove se nic nemeni (obsah se cte az po ustaleni).
     @OptIn(FlowPreview::class)
     fun observeUpdates(): Flow<List<com.haise.jiyu.data.db.UpdateItem>> =
-        chapterDao.observeUpdates().debounce(AGGREGATE_DEBOUNCE_MS)
+        chapterDao.observeUpdates().debounceAfterFirst(AGGREGATE_DEBOUNCE_MS)
     suspend fun markEverythingRead() = chapterDao.markAllRead()
     fun observeRecentlyRead(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyRead()
     // Apply the type before limiting the shelf; the full section uses SQLite's LIMIT -1.
@@ -193,7 +211,7 @@ class MangaRepository @Inject constructor(
      *  (JIYU-21). */
     @OptIn(FlowPreview::class)
     fun observeChapterCounts(): Flow<List<com.haise.jiyu.data.db.MangaChapterCount>> =
-        chapterDao.observeChapterCounts().debounce(AGGREGATE_DEBOUNCE_MS)
+        chapterDao.observeLibraryChapterCounts().debounceAfterFirst(AGGREGATE_DEBOUNCE_MS)
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>> = chapterDao.observeDownloadedCountPerManga()
     fun observeNonEmptyDownloads(): Flow<List<ChapterEntity>> = chapterDao.observeNonEmptyDownloads()
     fun observeDownloadedCount(): Flow<Int> = chapterDao.observeDownloadedCount()

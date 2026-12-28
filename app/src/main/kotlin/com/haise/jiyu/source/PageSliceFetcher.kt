@@ -39,8 +39,10 @@ class PageSliceFetcher(
         )
     }
 
-    class Factory(private val slicer: PageSlicer) : Fetcher.Factory<PageSliceRequest> {
+    class Factory(private val slicerProvider: () -> PageSlicer) : Fetcher.Factory<PageSliceRequest> {
+        constructor(slicer: PageSlicer) : this({ slicer })
+
         override fun create(data: PageSliceRequest, options: Options, imageLoader: ImageLoader): Fetcher =
-            PageSliceFetcher(data, options, slicer)
+            PageSliceFetcher(data, options, slicerProvider())
     }
 }

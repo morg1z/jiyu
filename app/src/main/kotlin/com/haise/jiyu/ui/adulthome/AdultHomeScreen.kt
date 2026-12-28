@@ -94,9 +94,8 @@ import com.haise.jiyu.ui.theme.violetGlow
 import com.haise.jiyu.util.AggregateSection
 import com.haise.jiyu.util.deriveAggregateSections
 import com.haise.jiyu.util.isCompletedStatus
-import com.haise.jiyu.util.prioritizePrefixMatches
+import com.haise.jiyu.util.filterAndPrioritizePrefixMatches
 import com.haise.jiyu.util.relativeTimeLabel
-import com.haise.jiyu.util.searchPrefixRank
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
@@ -169,10 +168,12 @@ fun AdultHomeScreen(
                 val queryMatchesActive = trimmedSearch.isNotEmpty() && activeQuery.equals(trimmedSearch, ignoreCase = true)
                 val localSuggestions = remember(trimmedSearch, catalogSnapshot) {
                     if (trimmedSearch.isEmpty()) emptyList()
-                    else prioritizePrefixMatches(
-                        catalogSnapshot.filter { searchPrefixRank(it.representative.title, trimmedSearch) <= 2 },
+                    else filterAndPrioritizePrefixMatches(
+                        catalogSnapshot,
                         trimmedSearch,
-                    ) { it.representative.title }.take(12)
+                        maxRank = 2,
+                        limit = 12,
+                    ) { it.representative.title }
                 }
                 val showingLocalPreview = trimmedSearch.isNotEmpty() &&
                     (!queryMatchesActive || (searching && items.isEmpty())) &&

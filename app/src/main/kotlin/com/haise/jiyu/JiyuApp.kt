@@ -43,21 +43,20 @@ import javax.inject.Inject
 class JiyuApp : Application(), Configuration.Provider {
 
     @Inject lateinit var workerFactory: HiltWorkerFactory
-    @Inject lateinit var httpClient: OkHttpClient
-    @Inject @ImageHttpClient lateinit var imageHttpClient: OkHttpClient
-    @Inject lateinit var translatedPageDao: TranslatedPageDao
-    @Inject lateinit var translatedNovelDao: TranslatedNovelDao
+    @Inject @ImageHttpClient lateinit var imageHttpClient: dagger.Lazy<OkHttpClient>
+    @Inject lateinit var translatedPageDao: dagger.Lazy<TranslatedPageDao>
+    @Inject lateinit var translatedNovelDao: dagger.Lazy<TranslatedNovelDao>
 
     /** Souhlas s hlášením pádů - viz [initFirebase]. */
     @Inject lateinit var settings: com.haise.jiyu.settings.SettingsRepository
 
     /** Úklid jen prohlédnuté mangy při startu - viz [evictOldTranslationCache]. */
-    @Inject lateinit var database: com.haise.jiyu.data.db.AppDatabase
+    @Inject lateinit var database: dagger.Lazy<com.haise.jiyu.data.db.AppDatabase>
 
     /** Odblokování zaseknutých stahování při startu - viz [resetStuckDownloads]. */
-    @Inject lateinit var mangaRepository: com.haise.jiyu.data.repository.MangaRepository
+    @Inject lateinit var mangaRepository: dagger.Lazy<com.haise.jiyu.data.repository.MangaRepository>
 
-    @Inject lateinit var downloadQueue: com.haise.jiyu.download.DownloadQueue
+    @Inject lateinit var downloadQueue: dagger.Lazy<com.haise.jiyu.download.DownloadQueue>
 
     /** Obnovení periodické cloud synchronizace při startu - viz [resumeBackgroundSyncIfSignedIn]. */
     @Inject lateinit var authRepository: com.haise.jiyu.auth.AuthRepository
@@ -72,16 +71,16 @@ class JiyuApp : Application(), Configuration.Provider {
     @Inject lateinit var dohConfig: com.haise.jiyu.di.DnsOverHttpsConfig
 
     /** Region-decode řezů extrémně vysokých stránek - viz komponenty ImageLoaderu níž. */
-    @Inject lateinit var pageSlicer: com.haise.jiyu.util.PageSlicer
+    @Inject lateinit var pageSlicer: dagger.Lazy<com.haise.jiyu.util.PageSlicer>
 
     /** Paměťová cache výsledků ze zdrojů - při tlaku na paměť se uvolňuje (viz [onTrimMemory]). */
     @Inject lateinit var sourceContentCache: com.haise.jiyu.data.repository.SourceContentCache
 
     /** Proaktivni reseni Cloudflare vyzv na pozadi - viz [com.haise.jiyu.source.interceptor.CloudflareWarmup]. */
-    @Inject lateinit var cloudflareWarmup: com.haise.jiyu.source.interceptor.CloudflareWarmup
+    @Inject lateinit var cloudflareWarmup: dagger.Lazy<com.haise.jiyu.source.interceptor.CloudflareWarmup>
 
     /** Start-up backfill seznamu kapitol importovanych Comick titulu - viz [backfillComickChapters]. */
-    @Inject lateinit var comickImportManager: com.haise.jiyu.data.tracking.ComickImportManager
+    @Inject lateinit var comickImportManager: dagger.Lazy<com.haise.jiyu.data.tracking.ComickImportManager>
 
     /**
      * Vynutit sestavení Supabase klienta TADY, na hlavním vlákně při startu appky.
@@ -100,6 +99,7 @@ class JiyuApp : Application(), Configuration.Provider {
             level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
         ) {
             com.haise.jiyu.translate.IdleReleased.releaseAllIdle()
+            com.haise.jiyu.translate.TextPatchProvider.clearActiveCache()
         }
         if (!::sourceContentCache.isInitialized) return
         when {
@@ -120,28 +120,32 @@ class JiyuApp : Application(), Configuration.Provider {
         // v super.onCreate - tento milnik meritkuje cenu celeho grafu.
         com.haise.jiyu.util.StartupTrace.mark("app:hilt-injected")
 
-        // Cache jako sdilené INSTANCE pro oba loadery (viz PageDisplayImageLoader) -
-        // disk cache je pres Coil SingletonDiskCache na stejnem adresari automaticky
-        // ta sama, memory cache by byla jinak u druheho loaderu separatni nadrz.
-        val pageMemoryCache = MemoryCache.Builder(this)
-            // 30 % (driv 20): webtoon stranka ~800x1280 px ≈ 4 MB bitmapy -
-            // pri 20 % se stranky ~15-25 zpet uz vyhodily a vraceni se nahoru
-            // znamenalo re-decode z disku (viditelny indikator). Vice drzene
-            // pameti = "back pages zustanou nactene".
-            .maxSizePercent(0.30)
-            .build()
-        val pageDiskCache = DiskCache.Builder()
-            .directory(cacheDir.resolve("image_cache"))
-            // 1 GB (driv 512/256): velka webtoon kapitola (~400 hi-res stranek)
-            // muze mit 150-400 MB a prefetch cele kapitoly + par okolnich ji
-            // protaci rychle - vraceni se zpet pak znamenalo znovu-stazeni
-            // ("obrazky maji zustat nactene").
-            .maxSizeBytes(1024L * 1024 * 1024)
-            .build()
+        // Sdílená memory a disk cache se vytvářejí líně až při prvním obrázkovém dotazu
+        // (Coil ImageLoaderFactory + PageDisplayImageLoader.installLazy), aby Application.onCreate
+        // neblokovalo hlavní vlákno diskem ani sestavováním celého imageHttpClient grafu.
+        val sharedMemoryCache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            MemoryCache.Builder(this)
+                // 30 % (driv 20): webtoon stranka ~800x1280 px ≈ 4 MB bitmapy -
+                // pri 20 % se stranky ~15-25 zpet uz vyhodily a vraceni se nahoru
+                // znamenalo re-decode z disku (viditelny indikator). Vice drzene
+                // pameti = "back pages zustanou nactene".
+                .maxSizePercent(0.30)
+                .build()
+        }
+        val sharedDiskCache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+            DiskCache.Builder()
+                .directory(cacheDir.resolve("image_cache"))
+                // 1 GB (driv 512/256): velka webtoon kapitola (~400 hi-res stranek)
+                // muze mit 150-400 MB a prefetch cele kapitoly + par okolnich ji
+                // protaci rychle - vraceni se zpet pak znamenalo znovu-stazeni
+                // ("obrazky maji zustat nactene").
+                .maxSizeBytes(1024L * 1024 * 1024)
+                .build()
+        }
 
         fun buildImageLoader(client: okhttp3.OkHttpClient) = ImageLoader.Builder(this)
-            .memoryCache(pageMemoryCache)
-            .diskCache(pageDiskCache)
+            .memoryCache { sharedMemoryCache.value }
+            .diskCache { sharedDiskCache.value }
             .okHttpClient(client)
             .crossfade(true)
             .respectCacheHeaders(false)
@@ -150,25 +154,28 @@ class JiyuApp : Application(), Configuration.Provider {
                 add(MangaPlusImageFetcher.Factory(client))
                 // Stránky zdrojů s líným resolvováním (MangaHome, FanFox...) -
                 // jejich Page.url není obrázek, resolvuje se přes getImageUrl.
-                add(com.haise.jiyu.source.LazyPageFetcher.Factory(client, mangaRepository))
+                // Líný provider zabrání sestavení MangaRepository + 231 zdrojů při prvním coveru.
+                add(com.haise.jiyu.source.LazyPageFetcher.Factory(client) { mangaRepository.get() })
                 // Řezy extrémně vysokých stránek (>8192 px) - dekódují se přes
                 // BitmapRegionDecoder per-řez, celá bitmapa se nikdy nematerializuje
                 // (OOM + GPU texture limit - viz PageSlicer).
-                add(com.haise.jiyu.source.PageSliceFetcher.Factory(pageSlicer))
+                add(com.haise.jiyu.source.PageSliceFetcher.Factory { pageSlicer.get() })
             }
             .build()
 
-        Coil.setImageLoader(buildImageLoader(imageHttpClient))
+        Coil.setImageLoader(coil.ImageLoaderFactory { buildImageLoader(imageHttpClient.get()) })
         // Display loader: vlastni OkHttp Dispatcher, aby zobrazovaci request stranky
         // nikdy necekal ve fronte za prefetch requesty stejneho hostitele (viz
         // PageDisplayImageLoader). Klient sdili connection pool i interceptory.
-        val displayClient = imageHttpClient.newBuilder()
-            .dispatcher(okhttp3.Dispatcher().apply {
-                maxRequests = 32
-                maxRequestsPerHost = 8
-            })
-            .build()
-        com.haise.jiyu.util.PageDisplayImageLoader.install(buildImageLoader(displayClient))
+        com.haise.jiyu.util.PageDisplayImageLoader.installLazy {
+            val displayClient = imageHttpClient.get().newBuilder()
+                .dispatcher(okhttp3.Dispatcher().apply {
+                    maxRequests = 32
+                    maxRequestsPerHost = 8
+                })
+                .build()
+            buildImageLoader(displayClient)
+        }
         com.haise.jiyu.util.StartupTrace.mark("app:coil-ready")
 
         proxyRepository.bind(appScope)
@@ -202,7 +209,9 @@ class JiyuApp : Application(), Configuration.Provider {
         // (SharedFlow replay=0 — pozdější start by kicky z prvních sekund ztratil) i network
         // callback pro revalidaci clearance. Odložení by přineslo jen pár sekund navíc proti
         // ztrátě této registrace.
-        cloudflareWarmup.start()
+        // Cloudflare warm-up startujeme na background dispatcheru, aby jeho DI graf
+        // (probeClient + CloudflareInterceptor) neblokoval hlavní vlákno v onCreate.
+        appScope.launch { cloudflareWarmup.get().start() }
 
         // JIYU-104: tezsi startovni prace se NESPOUSTI v t=0 naraz - konkurovala by prvni
         // kompozici a prvnimu scrollu UI o CPU, disk, sit i DB zamky. Fronta se otevre az
@@ -216,7 +225,7 @@ class JiyuApp : Application(), Configuration.Provider {
             com.haise.jiyu.util.StartupTaskQueue.StartupTask("evictCache") { evictOldTranslationCache() },
             com.haise.jiyu.util.StartupTaskQueue.StartupTask("resetStuckDownloads") { resetStuckDownloads() },
             com.haise.jiyu.util.StartupTaskQueue.StartupTask("repairCanonical") {
-                mangaRepository.repairCanonicalIntegrity()
+                mangaRepository.get().repairCanonicalIntegrity()
             },
             com.haise.jiyu.util.StartupTaskQueue.StartupTask("comickBackfill") { backfillComickChapters() },
         ))
@@ -244,15 +253,16 @@ class JiyuApp : Application(), Configuration.Provider {
      * kdyz uz je vse naplnene, je to no-op.
      */
     private suspend fun backfillComickChapters() {
+        val importer = comickImportManager.get()
         try {
-            comickImportManager.pullLibrarySync()
+            importer.pullLibrarySync()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             e.report("comick:pullSync")
         }
         try {
-            comickImportManager.backfillMissingChapterLists()
+            importer.backfillMissingChapterLists()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -312,14 +322,14 @@ class JiyuApp : Application(), Configuration.Provider {
     private suspend fun evictOldTranslationCache() {
         run {
             val cutoff = System.currentTimeMillis() - 30L * 24 * 3600 * 1000
-            translatedPageDao.deleteOlderThan(cutoff)
+            translatedPageDao.get().deleteOlderThan(cutoff)
             // Novely se dřív neuklízely vůbec - byly jediná část cache, která rostla donekonečna.
-            translatedNovelDao.deleteOlderThan(cutoff)
+            translatedNovelDao.get().deleteOlderThan(cutoff)
             // Stejný důvod, jiná tabulka: procházení vkládá mangu do databáze a nic ji nikdy
             // nemazalo, takže rostla z každého otevřeného detailu. Viz [deleteBrowsedManga] -
             // maže jen to, co uživatel prokazatelně nechtěl (není v knihovně, nečetl ji,
             // nezařadil, nestáhl).
-            runCatching { database.deleteBrowsedManga(keepIds = settings.pendingRemovedMangaIds.first()) }
+            runCatching { database.get().deleteBrowsedManga(keepIds = settings.pendingRemovedMangaIds.first()) }
                 .onFailure { it.report("db:evictBrowsedManga") }
         }
     }
@@ -337,11 +347,13 @@ class JiyuApp : Application(), Configuration.Provider {
      * uvědomělý mechanismus používaný jinde).
      */
     private suspend fun resetStuckDownloads() {
-        runCatching { mangaRepository.reconcilePendingDownloadCleanups() }
+        val repo = mangaRepository.get()
+        runCatching { repo.reconcilePendingDownloadCleanups() }
             .onFailure { it.report("storage:reconcilePendingCleanups") }
         // Pozastavená fronta práci mít nemá - čeká na "Pokračovat" ve Správci stahování.
-        if (downloadQueue.isPaused()) return
-        mangaRepository.resetOrphanedDownloads(downloadQueue.liveChapterIds())
+        val queue = downloadQueue.get()
+        if (queue.isPaused()) return
+        repo.resetOrphanedDownloads(queue.liveChapterIds())
     }
 
     /**

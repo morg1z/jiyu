@@ -22,9 +22,32 @@ object PageDisplayImageLoader {
     @Volatile
     private var loader: ImageLoader? = null
 
+    @Volatile
+    private var factory: (() -> ImageLoader)? = null
+
     fun install(imageLoader: ImageLoader) {
-        loader = imageLoader
+        synchronized(this) {
+            factory = null
+            loader = imageLoader
+        }
     }
 
-    fun get(context: Context): ImageLoader = loader ?: Coil.imageLoader(context)
+    /** Registruje línou továrnu, aby se OkHttp/DiskCache nestavěly synchronně v Application.onCreate. */
+    fun installLazy(provider: () -> ImageLoader) {
+        synchronized(this) {
+            loader = null
+            factory = provider
+        }
+    }
+
+    fun get(context: Context): ImageLoader {
+        loader?.let { return it }
+        val f = factory ?: return Coil.imageLoader(context)
+        return synchronized(this) {
+            loader ?: f().also {
+                loader = it
+                factory = null
+            }
+        }
+    }
 }

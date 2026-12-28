@@ -1,7 +1,10 @@
 package com.haise.jiyu.settings
 
 import androidx.datastore.preferences.core.edit
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -735,5 +738,42 @@ class SettingsRepositoryRoundTripTest {
 
         assertEquals("body{color:red}", s.customCss.first())
         assertEquals("https://f.example/font.ttf", s.customFontUrl.first())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `unrelated preference writes do not re-emit unchanged theme flows`() = runTest {
+        val s = repository()
+        val themes = mutableListOf<String>()
+        val glass = mutableListOf<Boolean>()
+        val accents = mutableListOf<String>()
+
+        val job1 = launch { s.theme.collect { themes += it } }
+        val job2 = launch { s.glassStyle.collect { glass += it } }
+        val job3 = launch { s.effectiveThemeAccent.collect { accents += it } }
+        runCurrent()
+
+        assertEquals(listOf(ThemeOption.SYSTEM), themes)
+        assertEquals(listOf(true), glass)
+        assertEquals(listOf(AccentOption.VIOLET), accents)
+
+        // Unrelated high-frequency writes (reading timer, sync watermark, search history)
+        s.addReadingTime(60_000L)
+        s.setSyncLastChapterPushAt(123_456L)
+        s.addComickSearchHistory("solo")
+        runCurrent()
+
+        assertEquals("theme must not re-emit on unrelated writes", 1, themes.size)
+        assertEquals("glassStyle must not re-emit on unrelated writes", 1, glass.size)
+        assertEquals("effectiveThemeAccent must not re-emit on unrelated writes", 1, accents.size)
+
+        // Actual theme change still propagates immediately.
+        s.setTheme(ThemeOption.DARK)
+        runCurrent()
+        assertEquals(listOf(ThemeOption.SYSTEM, ThemeOption.DARK), themes)
+
+        job1.cancel()
+        job2.cancel()
+        job3.cancel()
     }
 }

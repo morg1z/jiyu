@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -343,8 +344,17 @@ internal fun encodeTrackerHighWatermarks(map: Map<String, Int>): String {
 class SettingsRepository @Inject constructor(
     private val dataStore: DataStore<Preferences>,
 ) {
+    /**
+     * Každý zápis do libovolného klíče DataStore (např. časovač čtení nebo CF cache)
+     * znovu emituje celý `dataStore.data` snapshot. `distinctUntilChanged()` zajistí,
+     * že se odběratelé ostatních nastavení (včetně kořene UI v MainActivity) probudí
+     * jen při skutečné změně své hodnoty.
+     */
+    private fun <T> pref(transform: (Preferences) -> T): Flow<T> =
+        dataStore.data.map(transform).distinctUntilChanged()
+
     val targetLanguage: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.TARGET_LANGUAGE] ?: "Czech" }
+        pref { it[SettingsKeys.TARGET_LANGUAGE] ?: "Czech" }
 
     /**
      * "Auto" místo napevno zvoleného písma: kdo si appku nainstaloval a otevřel japonskou
@@ -355,7 +365,7 @@ class SettingsRepository @Inject constructor(
      * latinkovou stránku vyřeší hned prvním průchodem, takže to nic nestojí navíc.
      */
     val sourceLanguage: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.SOURCE_LANGUAGE] ?: "Auto" }
+        pref { it[SettingsKeys.SOURCE_LANGUAGE] ?: "Auto" }
 
     /**
      * Uživatelský režim překladu zvukových efektů (SFX) — viz
@@ -364,7 +374,7 @@ class SettingsRepository @Inject constructor(
      * nezapočítává se jako neúspěch).
      */
     val sfxTranslationMode: Flow<com.haise.jiyu.translate.SfxTranslationMode> =
-        dataStore.data.map { com.haise.jiyu.translate.SfxTranslationMode.fromKey(it[SettingsKeys.SFX_TRANSLATION_MODE]) }
+        pref { com.haise.jiyu.translate.SfxTranslationMode.fromKey(it[SettingsKeys.SFX_TRANSLATION_MODE]) }
 
     suspend fun setSfxTranslationMode(mode: com.haise.jiyu.translate.SfxTranslationMode) =
         dataStore.edit { it[SettingsKeys.SFX_TRANSLATION_MODE] = mode.key }
@@ -376,7 +386,7 @@ class SettingsRepository @Inject constructor(
      * (dekorativní logo echo `isArtText` zůstává vždy nedotčené).
      */
     val artTextTranslationMode: Flow<com.haise.jiyu.translate.ArtTextTranslationMode> =
-        dataStore.data.map { com.haise.jiyu.translate.ArtTextTranslationMode.fromKey(it[SettingsKeys.ART_TEXT_TRANSLATION_MODE]) }
+        pref { com.haise.jiyu.translate.ArtTextTranslationMode.fromKey(it[SettingsKeys.ART_TEXT_TRANSLATION_MODE]) }
 
     suspend fun setArtTextTranslationMode(mode: com.haise.jiyu.translate.ArtTextTranslationMode) =
         dataStore.edit { it[SettingsKeys.ART_TEXT_TRANSLATION_MODE] = mode.key }
@@ -387,17 +397,17 @@ class SettingsRepository @Inject constructor(
      * na "en"), ale už ho nemění změna OCR zdrojového jazyka (audit SET-5).
      */
     val mangadexChapterLanguage: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.MANGADEX_CHAPTER_LANGUAGE] ?: "English" }
+        pref { it[SettingsKeys.MANGADEX_CHAPTER_LANGUAGE] ?: "English" }
 
     suspend fun setMangadexChapterLanguage(lang: String) =
         dataStore.edit { it[SettingsKeys.MANGADEX_CHAPTER_LANGUAGE] = lang }
 
     val theme: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.THEME] ?: ThemeOption.SYSTEM }
+        pref { it[SettingsKeys.THEME] ?: ThemeOption.SYSTEM }
 
     /** Akcentová barva - klíč z [AccentOption], neznámá/stará hodnota padne na výchozí fialovou. */
     val themeAccent: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.THEME_ACCENT] ?: AccentOption.VIOLET }
+        pref { it[SettingsKeys.THEME_ACCENT] ?: AccentOption.VIOLET }
 
     /** Dočasná náhledová barva během tahu hue sliderem ve Vzhledu - přebíjí [themeAccent],
      * dokud se tah nedokončí a hodnota se nezapíše. Jen v paměti: DataStore zápis za
@@ -407,45 +417,45 @@ class SettingsRepository @Inject constructor(
 
     /** Akcent pro vykreslení UI - během tahu hue sliderem náhled, jinak persistovaná hodnota. */
     val effectiveThemeAccent: Flow<String> =
-        combine(themeAccent, _themeAccentPreview) { saved, preview -> preview ?: saved }
+        combine(themeAccent, _themeAccentPreview) { saved, preview -> preview ?: saved }.distinctUntilChanged()
 
     val readingDirection: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.READING_DIRECTION] ?: ReadingDirection.LTR }
+        pref { it[SettingsKeys.READING_DIRECTION] ?: ReadingDirection.LTR }
 
     val readingMode: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.READING_MODE] ?: ReadingMode.MANGA }
+        pref { it[SettingsKeys.READING_MODE] ?: ReadingMode.MANGA }
 
     val updateIntervalHours: Flow<Long> =
-        dataStore.data.map { it[SettingsKeys.UPDATE_INTERVAL_HOURS] ?: 12L }
+        pref { it[SettingsKeys.UPDATE_INTERVAL_HOURS] ?: 12L }
 
     /** ID rozpracovaného self-update stahování v systémovém DownloadManageru, nebo `null`,
      * když žádné neběží - viz [com.haise.jiyu.update.ApkUpdateInstaller]. Persistováno, aby
      * restart appky uprostřed stahování nezpůsobil kolizi (starý běžící DownloadManager
      * záznam by jinak zůstal appce neviditelný a další pokus by pod ním smazal cílový soubor). */
     val pendingUpdateDownloadId: Flow<Long?> =
-        dataStore.data.map { it[SettingsKeys.PENDING_UPDATE_DOWNLOAD_ID] }
+        pref { it[SettingsKeys.PENDING_UPDATE_DOWNLOAD_ID] }
 
     suspend fun setPendingUpdateDownloadId(id: Long?) = dataStore.edit {
         if (id == null) it.remove(SettingsKeys.PENDING_UPDATE_DOWNLOAD_ID) else it[SettingsKeys.PENDING_UPDATE_DOWNLOAD_ID] = id
     }
 
     val tapZonesEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.TAP_ZONES_ENABLED] ?: true }
+        pref { it[SettingsKeys.TAP_ZONES_ENABLED] ?: true }
 
     val webtoonScrollSpeed: Flow<Float> =
-        dataStore.data.map { it[SettingsKeys.WEBTOON_SCROLL_SPEED] ?: 1.0f }
+        pref { it[SettingsKeys.WEBTOON_SCROLL_SPEED] ?: 1.0f }
 
     val readerTextScale: Flow<Float> =
-        dataStore.data.map { it[SettingsKeys.READER_TEXT_SCALE] ?: 1f }
+        pref { it[SettingsKeys.READER_TEXT_SCALE] ?: 1f }
 
     val doublePageSpread: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.DOUBLE_PAGE_SPREAD] ?: false }
+        pref { it[SettingsKeys.DOUBLE_PAGE_SPREAD] ?: false }
 
     val autoDeleteRead: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.AUTO_DELETE_READ] ?: false }
+        pref { it[SettingsKeys.AUTO_DELETE_READ] ?: false }
 
     val autoDeleteDelayDays: Flow<Int> =
-        dataStore.data.map { it[SettingsKeys.AUTO_DELETE_DELAY_DAYS] ?: 0 }
+        pref { it[SettingsKeys.AUTO_DELETE_DELAY_DAYS] ?: 0 }
 
     suspend fun setAutoDeleteRead(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.AUTO_DELETE_READ] = enabled }
@@ -466,7 +476,7 @@ class SettingsRepository @Inject constructor(
         }
 
     suspend fun isChapterTranslateDisabled(chapterId: String): Boolean =
-        dataStore.data.map {
+        pref {
             it[booleanPreferencesKey("chapter_translate_disabled_" + chapterId)] ?: false
         }.first()
 
@@ -485,7 +495,7 @@ class SettingsRepository @Inject constructor(
     /** UI font cele appky (JIYU-117) - klic z [com.haise.jiyu.ui.theme.UiFont],
      * neznama/stara hodnota pada na vychozi pri cteni v UI vrstve. */
     val uiFont: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.UI_FONT] ?: com.haise.jiyu.ui.theme.UiFont.DEFAULT.key }
+        pref { it[SettingsKeys.UI_FONT] ?: com.haise.jiyu.ui.theme.UiFont.DEFAULT.key }
 
     suspend fun setUiFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.UI_FONT] = fontKey }
@@ -493,7 +503,7 @@ class SettingsRepository @Inject constructor(
     /** Skalovani velikosti pisma celeho UI (JIYU-121) - nasobi systemovy fontScale,
      * 1.0 = vychozí. Rozsah presetu 0.85-1.3 - pristupnostni volba, ne libovolny slider. */
     val uiFontScale: Flow<Float> =
-        dataStore.data.map { it[SettingsKeys.UI_FONT_SCALE] ?: 1.0f }
+        pref { it[SettingsKeys.UI_FONT_SCALE] ?: 1.0f }
 
     suspend fun setUiFontScale(scale: Float) =
         dataStore.edit { it[SettingsKeys.UI_FONT_SCALE] = scale }
@@ -501,13 +511,13 @@ class SettingsRepository @Inject constructor(
     /** Font noveloveho cteni (JIYU-123) - NEZAVISLY na UI fontu. Vyber Dota pro UI
      * nesmi prepsat citelnost dlouheho textu; "system" = dedicnost theme (vychozi). */
     val novelFont: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.NOVEL_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
+        pref { it[SettingsKeys.NOVEL_FONT] ?: com.haise.jiyu.ui.theme.UiFont.SYSTEM.key }
 
     suspend fun setNovelFont(fontKey: String) =
         dataStore.edit { it[SettingsKeys.NOVEL_FONT] = fontKey }
 
     /** Velikost písma, řádkování a pozadí nastavené přímo v novelové čtečce. */
-    val novelAppearance: Flow<NovelAppearance> = dataStore.data.map { prefs ->
+    val novelAppearance: Flow<NovelAppearance> = pref { prefs ->
         val default = NovelAppearance()
         NovelAppearance(
             fontSize = prefs[SettingsKeys.NOVEL_FONT_SIZE] ?: default.fontSize,
@@ -522,10 +532,10 @@ class SettingsRepository @Inject constructor(
         it[SettingsKeys.NOVEL_BACKGROUND] = appearance.background
     }
 
-    val glassStyle: Flow<Boolean> = dataStore.data.map { it[SettingsKeys.GLASS_STYLE] ?: true }
+    val glassStyle: Flow<Boolean> = pref { it[SettingsKeys.GLASS_STYLE] ?: true }
 
     /** Styl docku - viz SettingsKeys.DOCK_STYLE. Vychozi "auto" = sleduje styl stranky. */
-    val dockStyle: Flow<String> = dataStore.data.map { it[SettingsKeys.DOCK_STYLE] ?: DockStyle.AUTO }
+    val dockStyle: Flow<String> = pref { it[SettingsKeys.DOCK_STYLE] ?: DockStyle.AUTO }
 
     suspend fun setDockStyle(style: String) =
         dataStore.edit { it[SettingsKeys.DOCK_STYLE] = style }
@@ -543,10 +553,10 @@ class SettingsRepository @Inject constructor(
 
     /** Per-page přepis stylu; null = stránka nemá přepis a následuje globální výchozí. */
     fun glassPageOverride(page: String): Flow<Boolean?> =
-        dataStore.data.map { it[SettingsKeys.glassPageKey(page)] }
+        pref { it[SettingsKeys.glassPageKey(page)] }
 
     /** Přepisy všech stránek najednou jako mapa page -> glass (jen stránky s přepisem). */
-    val glassPageOverrides: Flow<Map<String, Boolean>> = dataStore.data.map { prefs ->
+    val glassPageOverrides: Flow<Map<String, Boolean>> = pref { prefs ->
         StylePages.ALL.mapNotNull { page ->
             prefs[SettingsKeys.glassPageKey(page)]?.let { page to it }
         }.toMap()
@@ -561,7 +571,7 @@ class SettingsRepository @Inject constructor(
 
     /** Font nadpisu (JIYU-123) - SYSTEM sdili UI font. */
     val headingFont: Flow<String> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             // Vychozi je vzdy SYSTEM = sdilen UI font. Drivejsi default podmineny glass
             // stylem (glass -> Doto) znamenal, ze prepnuti globalniho fontu nadpisy
             // nepreplo - uzivatel hlasil jako bug ("prepnu z Dota na System a titulky/
@@ -576,7 +586,7 @@ class SettingsRepository @Inject constructor(
     /** Metadata importovanych UI fontu jako JSON pole (JIYU-122) - vlastni je
      *  ImportedFontStore, zde jen perzistence. */
     val importedFontsJson: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.IMPORTED_FONTS] ?: "" }
+        pref { it[SettingsKeys.IMPORTED_FONTS] ?: "" }
 
     suspend fun setImportedFontsJson(json: String) =
         dataStore.edit { it[SettingsKeys.IMPORTED_FONTS] = json }
@@ -603,7 +613,7 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.DOUBLE_PAGE_SPREAD] = enabled }
 
     val totalReadingTimeMs: Flow<Long> =
-        dataStore.data.map { it[SettingsKeys.TOTAL_READING_TIME] ?: 0L }
+        pref { it[SettingsKeys.TOTAL_READING_TIME] ?: 0L }
 
     suspend fun addReadingTime(deltaMs: Long) =
         dataStore.edit { prefs ->
@@ -616,12 +626,12 @@ class SettingsRepository @Inject constructor(
         }
 
     /** Minuty přečtené dnes (resetuje se automaticky při první aktivitě dalšího dne). */
-    val todayReadingTimeMs: Flow<Long> = dataStore.data.map { prefs ->
+    val todayReadingTimeMs: Flow<Long> = pref { prefs ->
         val today = java.time.LocalDate.now().toString()
         if (prefs[SettingsKeys.DAILY_READING_DAY] == today) prefs[SettingsKeys.DAILY_READING_TIME] ?: 0L else 0L
     }
 
-    val aniListIdMap: Flow<String>  = dataStore.data.map { it[SettingsKeys.ANILIST_ID_MAP] ?: "{}" }
+    val aniListIdMap: Flow<String>  = pref { it[SettingsKeys.ANILIST_ID_MAP] ?: "{}" }
 
     suspend fun saveAniListIdMap(json: String) = dataStore.edit { it[SettingsKeys.ANILIST_ID_MAP] = json }
 
@@ -631,7 +641,7 @@ class SettingsRepository @Inject constructor(
     fun trackerWatermarksResetVersion(): Long = _trackerWatermarksResetVersion.get()
 
     val trackerHighWatermarks: Flow<Map<String, Int>> =
-        dataStore.data.map { decodeTrackerHighWatermarks(it[SettingsKeys.TRACKER_HIGH_WATERMARKS]) }
+        pref { decodeTrackerHighWatermarks(it[SettingsKeys.TRACKER_HIGH_WATERMARKS]) }
 
     suspend fun getTrackerHighWatermarks(): Map<String, Int> = trackerHighWatermarks.first()
 
@@ -679,10 +689,10 @@ class SettingsRepository @Inject constructor(
     }
 
     val fullscreenEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.FULLSCREEN_ENABLED] ?: true }
+        pref { it[SettingsKeys.FULLSCREEN_ENABLED] ?: true }
 
     val readerTheme: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.READER_THEME] ?: ReaderTheme.DARK }
+        pref { it[SettingsKeys.READER_THEME] ?: ReaderTheme.DARK }
 
     suspend fun setFullscreenEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.FULLSCREEN_ENABLED] = enabled }
@@ -691,19 +701,19 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.READER_THEME] = theme }
 
     val oledMode: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.OLED_MODE] ?: false }
+        pref { it[SettingsKeys.OLED_MODE] ?: false }
 
     suspend fun setOledMode(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.OLED_MODE] = enabled }
 
     val readingStreak: Flow<Int> =
-        dataStore.data.map { it[SettingsKeys.READING_STREAK_DAYS] ?: 0 }
+        pref { it[SettingsKeys.READING_STREAK_DAYS] ?: 0 }
 
     val lastReadDate: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.LAST_READ_DATE] ?: "" }
+        pref { it[SettingsKeys.LAST_READ_DATE] ?: "" }
 
     val customCss: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.CUSTOM_CSS] ?: "" }
+        pref { it[SettingsKeys.CUSTOM_CSS] ?: "" }
 
     /**
      * URL fontu, který si uživatel nahrál pro bubliny v čtečce (viz
@@ -713,7 +723,7 @@ class SettingsRepository @Inject constructor(
      * flow nikdy neukazuje na URL, pro kterou appka nemá stažený, použitelný soubor.
      */
     val customFontUrl: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.CUSTOM_FONT_URL] ?: "" }
+        pref { it[SettingsKeys.CUSTOM_FONT_URL] ?: "" }
 
     suspend fun setCustomFontUrl(url: String) =
         dataStore.edit { it[SettingsKeys.CUSTOM_FONT_URL] = url }
@@ -725,11 +735,11 @@ class SettingsRepository @Inject constructor(
      * (šifrovaně přes Android Keystore), tohle jsou jen netajné konfigurační hodnoty.
      */
     val byokEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.BYOK_ENABLED] ?: false }
+        pref { it[SettingsKeys.BYOK_ENABLED] ?: false }
     val byokBaseUrl: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.BYOK_BASE_URL] ?: "" }
+        pref { it[SettingsKeys.BYOK_BASE_URL] ?: "" }
     val byokModel: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.BYOK_MODEL] ?: "" }
+        pref { it[SettingsKeys.BYOK_MODEL] ?: "" }
 
     suspend fun setByokEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.BYOK_ENABLED] = enabled }
@@ -742,19 +752,19 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.CUSTOM_CSS] = css }
 
     val pageScale: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.PAGE_SCALE] ?: "fit_width" }
+        pref { it[SettingsKeys.PAGE_SCALE] ?: "fit_width" }
 
     suspend fun setPageScale(scale: String) =
         dataStore.edit { it[SettingsKeys.PAGE_SCALE] = scale }
 
     val autoBackupEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.AUTO_BACKUP_ENABLED] ?: false }
+        pref { it[SettingsKeys.AUTO_BACKUP_ENABLED] ?: false }
 
     suspend fun setAutoBackupEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.AUTO_BACKUP_ENABLED] = enabled }
 
     val autoNextChapter: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.AUTO_NEXT_CHAPTER] ?: false }
+        pref { it[SettingsKeys.AUTO_NEXT_CHAPTER] ?: false }
 
     suspend fun setAutoNextChapter(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.AUTO_NEXT_CHAPTER] = enabled }
@@ -765,14 +775,14 @@ class SettingsRepository @Inject constructor(
      * plynule dál (viz WebtoonReader/ReaderViewModel.appendNextChapterSegment).
      */
     val infiniteScrollEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.INFINITE_SCROLL_ENABLED] ?: false }
+        pref { it[SettingsKeys.INFINITE_SCROLL_ENABLED] ?: false }
 
     suspend fun setInfiniteScrollEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.INFINITE_SCROLL_ENABLED] = enabled }
 
     /** Výchozí true - warmuje Room cache pro další kapitolu light novel na pozadí, viz ReaderViewModel.preloadNextNovelChapter. */
     val preloadNextNovelChapter: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.PRELOAD_NEXT_NOVEL_CHAPTER] ?: true }
+        pref { it[SettingsKeys.PRELOAD_NEXT_NOVEL_CHAPTER] ?: true }
 
     suspend fun setPreloadNextNovelChapter(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PRELOAD_NEXT_NOVEL_CHAPTER] = enabled }
@@ -784,14 +794,14 @@ class SettingsRepository @Inject constructor(
      * přepínač od [preloadNextNovelChapter], ne stejný.
      */
     val preloadNextChapterManga: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_MANGA] ?: true }
+        pref { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_MANGA] ?: true }
 
     suspend fun setPreloadNextChapterManga(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_MANGA] = enabled }
 
     /** Výchozí true (jen WiFi) - vypnutím jde přednačítání povolit i na mobilních datech. */
     val preloadNextChapterWifiOnly: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_WIFI_ONLY] ?: true }
+        pref { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_WIFI_ONLY] ?: true }
 
     suspend fun setPreloadNextChapterWifiOnly(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PRELOAD_NEXT_CHAPTER_WIFI_ONLY] = enabled }
@@ -803,7 +813,7 @@ class SettingsRepository @Inject constructor(
      * ReaderViewModel při startu překladu, nikdy se neresetuje (jednorázový signál).
      */
     val hasUsedTranslation: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.HAS_USED_TRANSLATION] ?: false }
+        pref { it[SettingsKeys.HAS_USED_TRANSLATION] ?: false }
 
     suspend fun setHasUsedTranslation() =
         dataStore.edit { it[SettingsKeys.HAS_USED_TRANSLATION] = true }
@@ -812,7 +822,7 @@ class SettingsRepository @Inject constructor(
     // MangaSource je rozhraní za natvrdo zapsanými singletony (ne Room entita), takže
     // "oblíbenost" žije jen jako množina ID v DataStore, ne jako pole na samotném zdroji.
     val favoriteSourceIds: Flow<Set<String>> =
-        dataStore.data.map { it[SettingsKeys.FAVORITE_SOURCE_IDS] ?: emptySet() }
+        pref { it[SettingsKeys.FAVORITE_SOURCE_IDS] ?: emptySet() }
 
     /**
      * ID titulů odebraných z knihovny na tomhle zařízení, o kterých cloud zatím neví - sync z nich
@@ -824,14 +834,14 @@ class SettingsRepository @Inject constructor(
     // pozde prepsal i legitimni novejsi re-add z jineho zarizeni - audit). Stare polozky
     // bez "|" se ctou jako id s timestamp 0.
     val pendingRemovedMangaIds: Flow<Set<String>> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             (prefs[SettingsKeys.PENDING_REMOVED_MANGA_IDS] ?: emptySet())
                 .mapTo(HashSet()) { it.substringBefore('|') }
         }
 
     /** mangaId -> cas odebrani (ms). Polozky stareho formatu (bez "|") maji ts 0. */
     val pendingRemovedMangaTimestamps: Flow<Map<String, Long>> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             (prefs[SettingsKeys.PENDING_REMOVED_MANGA_IDS] ?: emptySet())
                 .associate { raw ->
                     val id = raw.substringBefore('|')
@@ -840,7 +850,7 @@ class SettingsRepository @Inject constructor(
         }
 
     /** Id účtu, kterému patří lokální knihovna - viz [com.haise.jiyu.sync.decideOwnership]. */
-    val localDataOwnerId: Flow<String?> = dataStore.data.map { it[SettingsKeys.LOCAL_DATA_OWNER_ID] }
+    val localDataOwnerId: Flow<String?> = pref { it[SettingsKeys.LOCAL_DATA_OWNER_ID] }
 
     suspend fun setLocalDataOwnerId(userId: String) = dataStore.edit { it[SettingsKeys.LOCAL_DATA_OWNER_ID] = userId }
 
@@ -848,17 +858,17 @@ class SettingsRepository @Inject constructor(
      * Čas (ms) posledního úspěšného odeslání kapitol do cloudu - další push posílá jen kapitoly změněné od té doby
      * (viz SyncRepository.pushToCloud). 0 = ještě nic neodesláno, pošle se všechno.
      */
-    val syncLastChapterPushAt: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] ?: 0L }
+    val syncLastChapterPushAt: Flow<Long> = pref { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] ?: 0L }
 
     suspend fun setSyncLastChapterPushAt(millis: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PUSH_AT] = millis }
 
     /** Server-side monotonic sequence high-watermark pro delta pull `manga_sync` (audit DATA-04). */
-    val syncLastMangaPullSeq: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] ?: 0L }
+    val syncLastMangaPullSeq: Flow<Long> = pref { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] ?: 0L }
 
     suspend fun setSyncLastMangaPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] = seq }
 
     /** Server-side monotonic sequence high-watermark pro delta pull `chapter_sync` (audit DATA-04). */
-    val syncLastChapterPullSeq: Flow<Long> = dataStore.data.map { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] ?: 0L }
+    val syncLastChapterPullSeq: Flow<Long> = pref { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] ?: 0L }
 
     suspend fun setSyncLastChapterPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] = seq }
 
@@ -868,7 +878,7 @@ class SettingsRepository @Inject constructor(
      * cíleně přes `sync_pull_chapters_for_manga` místo plného pullu celé knihovny (DATA-04).
      */
     val syncPendingChapterMangaIds: Flow<Set<String>> =
-        dataStore.data.map { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] ?: emptySet() }
+        pref { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] ?: emptySet() }
 
     suspend fun setSyncPendingChapterMangaIds(mangaIds: Set<String>) =
         dataStore.edit { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] = mangaIds }
@@ -890,7 +900,7 @@ class SettingsRepository @Inject constructor(
      * podle (updatedAt, writerId) lexikograficky, takže i milisekundově shodné zápisy
      * konvergují ke stejnému stavu. Není to tajné ani uživatelské id - jen losovací mince.
      */
-    val syncWriterId: Flow<String?> = dataStore.data.map { it[SettingsKeys.SYNC_WRITER_ID] }
+    val syncWriterId: Flow<String?> = pref { it[SettingsKeys.SYNC_WRITER_ID] }
 
     suspend fun getOrCreateSyncWriterId(): String {
         var existing: String? = null
@@ -932,14 +942,14 @@ class SettingsRepository @Inject constructor(
 
     /** "jp"/"kr"/"cn"/"others" - vychozi vsechny (nic se needilo). */
     val comickUpdatesCountries: Flow<Set<String>> =
-        dataStore.data.map { it[SettingsKeys.COMICK_UPD_COUNTRIES] ?: setOf("jp", "kr", "cn", "others") }
+        pref { it[SettingsKeys.COMICK_UPD_COUNTRIES] ?: setOf("jp", "kr", "cn", "others") }
 
     suspend fun setComickUpdatesCountries(values: Set<String>) =
         dataStore.edit { it[SettingsKeys.COMICK_UPD_COUNTRIES] = values }
 
     /** "0".."4" (0 = bez demografie) - vychozi vsechny. */
     val comickUpdatesDemographics: Flow<Set<String>> =
-        dataStore.data.map { it[SettingsKeys.COMICK_UPD_DEMOGRAPHICS] ?: setOf("0", "1", "2", "3", "4") }
+        pref { it[SettingsKeys.COMICK_UPD_DEMOGRAPHICS] ?: setOf("0", "1", "2", "3", "4") }
 
     suspend fun setComickUpdatesDemographics(values: Set<String>) =
         dataStore.edit { it[SettingsKeys.COMICK_UPD_DEMOGRAPHICS] = values }
@@ -951,13 +961,13 @@ class SettingsRepository @Inject constructor(
      * navic), aby appka nezacala nekomu bez varovani ukazovat 18+ obsah v Aktualizacich.
      */
     val comickUpdatesMatureFlags: Flow<Set<String>> =
-        dataStore.data.map { it[SettingsKeys.COMICK_UPD_MATURE] ?: emptySet() }
+        pref { it[SettingsKeys.COMICK_UPD_MATURE] ?: emptySet() }
 
     suspend fun setComickUpdatesMatureFlags(values: Set<String>) =
         dataStore.edit { it[SettingsKeys.COMICK_UPD_MATURE] = values }
 
     val appMode: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.APP_MODE] ?: AppMode.SOURCES }
+        pref { it[SettingsKeys.APP_MODE] ?: AppMode.SOURCES }
 
     /**
      * Povolené agregované režimy - viz [SettingsKeys.AGGREGATED_MODES]. Hodnoty mimo
@@ -965,7 +975,7 @@ class SettingsRepository @Inject constructor(
      * přes toggly, ale ochrana proti ručně posraným datům / starším verzím).
      */
     val aggregatedModes: Flow<Set<String>> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             val stored = prefs[SettingsKeys.AGGREGATED_MODES]
             if (stored != null) {
                 stored.filter { it != AppMode.SOURCES && it in AGGREGATED_MODE_VALUES }.toSet()
@@ -1038,7 +1048,7 @@ class SettingsRepository @Inject constructor(
      * explicitnim klici: stary boolean prepinac (true=mix/false=hide), jinak potvrzeny vek.
      */
     val adultSourceMode: Flow<String> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             prefs[SettingsKeys.ADULT_SOURCE_MODE]
                 ?: if (prefs[SettingsKeys.SHOW_ADULT_SOURCES] ?: prefs[SettingsKeys.IS_ADULT] ?: false)
                     AdultSourceMode.MIX else AdultSourceMode.HIDE
@@ -1050,7 +1060,7 @@ class SettingsRepository @Inject constructor(
     /** True ve rezimu MIX i ONLY - zpetne kompatibilni pohled pro konzumenty, ktere
      * zajima jen "je adult obsah videt" (ComicK mature content filtering apod.). */
     val showAdultSources: Flow<Boolean> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             prefs[SettingsKeys.ADULT_SOURCE_MODE]?.let { it != AdultSourceMode.HIDE }
                 ?: prefs[SettingsKeys.SHOW_ADULT_SOURCES] ?: prefs[SettingsKeys.IS_ADULT] ?: false
         }
@@ -1064,9 +1074,9 @@ class SettingsRepository @Inject constructor(
         }
 
     /** Uložená proxy bez hesla, nebo `null` = vypnuto. */
-    val proxy: Flow<StoredProxy?> = dataStore.data.map { prefs ->
-        val host = prefs[SettingsKeys.PROXY_HOST]?.takeIf { it.isNotBlank() } ?: return@map null
-        val port = prefs[SettingsKeys.PROXY_PORT] ?: return@map null
+    val proxy: Flow<StoredProxy?> = pref { prefs ->
+        val host = prefs[SettingsKeys.PROXY_HOST]?.takeIf { it.isNotBlank() } ?: return@pref null
+        val port = prefs[SettingsKeys.PROXY_PORT] ?: return@pref null
         StoredProxy(prefs[SettingsKeys.PROXY_TYPE] ?: "HTTP", host, port, prefs[SettingsKeys.PROXY_USER])
     }
 
@@ -1085,7 +1095,7 @@ class SettingsRepository @Inject constructor(
     }
 
     val imageProxyEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.IMAGE_PROXY_ENABLED] ?: false }
+        pref { it[SettingsKeys.IMAGE_PROXY_ENABLED] ?: false }
 
     suspend fun setImageProxyEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.IMAGE_PROXY_ENABLED] = enabled }
@@ -1096,7 +1106,7 @@ class SettingsRepository @Inject constructor(
      * předstahuje jen jedna stránka dopředu (rolling prefetch jako v úsporném režimu).
      */
     val prefetchPagesWifiOnly: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.PREFETCH_PAGES_WIFI_ONLY] ?: true }
+        pref { it[SettingsKeys.PREFETCH_PAGES_WIFI_ONLY] ?: true }
 
     suspend fun setPrefetchPagesWifiOnly(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PREFETCH_PAGES_WIFI_ONLY] = enabled }
@@ -1107,14 +1117,14 @@ class SettingsRepository @Inject constructor(
      * hodí se na sítích, kde je 1.1.1.1 sama zablokovaná, nebo při diagnoze DNS problémů.
      */
     val dnsOverHttpsEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.DNS_OVER_HTTPS_ENABLED] ?: true }
+        pref { it[SettingsKeys.DNS_OVER_HTTPS_ENABLED] ?: true }
 
     suspend fun setDnsOverHttpsEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.DNS_OVER_HTTPS_ENABLED] = enabled }
 
     /** Uživatelem zadané domény zdrojů: id zdroje -> host (viz [com.haise.jiyu.source.interceptor.DomainOverrides]). */
     val sourceDomainOverrides: Flow<Map<String, String>> =
-        dataStore.data.map { decodeDomainOverrides(it[SettingsKeys.SOURCE_DOMAIN_OVERRIDES]) }
+        pref { decodeDomainOverrides(it[SettingsKeys.SOURCE_DOMAIN_OVERRIDES]) }
 
     /** [host] `null` = zrušit přesměrování zdroje. Host se čeká už normalizovaný (viz `DomainOverrides.normalizeInput`). */
     suspend fun setSourceDomainOverride(sourceId: String, host: String?) {
@@ -1128,7 +1138,7 @@ class SettingsRepository @Inject constructor(
 
     /** Potvrzená plnoletost - viz [SettingsKeys.IS_ADULT]. Datum narození se neukládá. */
     val isAdult: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.IS_ADULT] ?: false }
+        pref { it[SettingsKeys.IS_ADULT] ?: false }
 
     suspend fun setIsAdult(adult: Boolean) =
         dataStore.edit { it[SettingsKeys.IS_ADULT] = adult }
@@ -1169,14 +1179,14 @@ class SettingsRepository @Inject constructor(
 
     /** Souhlas s hlášením pádů - viz [SettingsKeys.CRASH_REPORTING]. */
     val crashReporting: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.CRASH_REPORTING] ?: false }
+        pref { it[SettingsKeys.CRASH_REPORTING] ?: false }
 
     suspend fun setCrashReporting(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.CRASH_REPORTING] = enabled }
 
     val savedSearches: Flow<List<String>> =
-        dataStore.data.map { prefs ->
-            val raw = prefs[SettingsKeys.SAVED_SEARCHES] ?: return@map emptyList()
+        pref { prefs ->
+            val raw = prefs[SettingsKeys.SAVED_SEARCHES] ?: return@pref emptyList()
             raw.split("|||").filter { it.isNotBlank() }
         }
 
@@ -1198,8 +1208,8 @@ class SettingsRepository @Inject constructor(
      * "Recent" seznam po kliknutí na vyhledávací pole.
      */
     val comickSearchHistory: Flow<List<String>> =
-        dataStore.data.map { prefs ->
-            val raw = prefs[SettingsKeys.COMICK_SEARCH_HISTORY] ?: return@map emptyList()
+        pref { prefs ->
+            val raw = prefs[SettingsKeys.COMICK_SEARCH_HISTORY] ?: return@pref emptyList()
             raw.split("|||").filter { it.isNotBlank() }
         }
 
@@ -1215,7 +1225,7 @@ class SettingsRepository @Inject constructor(
     }
 
     val cropBorders: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.CROP_BORDERS] ?: false }
+        pref { it[SettingsKeys.CROP_BORDERS] ?: false }
 
     suspend fun setCropBorders(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.CROP_BORDERS] = enabled }
@@ -1224,7 +1234,7 @@ class SettingsRepository @Inject constructor(
      * mezi stránkami (manga/manhwa reader v ReadingMode.MANGA) místo dnešního scrollu/swipu.
      * Netýká se ReadingMode.WEBTOON (vertikální scroll nemá diskrétní stránky). */
     val pageCurlEnabled: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.PAGE_CURL_ENABLED] ?: false }
+        pref { it[SettingsKeys.PAGE_CURL_ENABLED] ?: false }
 
     suspend fun setPageCurlEnabled(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.PAGE_CURL_ENABLED] = enabled }
@@ -1232,20 +1242,20 @@ class SettingsRepository @Inject constructor(
     /** Vizuální styl [pageCurlEnabled] přechodu - [CurlStyleSetting.CLASSIC] (plochý ohyb jako
      * klasické otáčení listu) nebo [CurlStyleSetting.ROLL] (svinutí do trubičky). */
     val curlStyle: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.CURL_STYLE] ?: CurlStyleSetting.CLASSIC }
+        pref { it[SettingsKeys.CURL_STYLE] ?: CurlStyleSetting.CLASSIC }
 
     suspend fun setCurlStyle(style: String) =
         dataStore.edit { it[SettingsKeys.CURL_STYLE] = style }
 
     val libraryGridMode: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.LIBRARY_GRID_MODE] ?: true }
+        pref { it[SettingsKeys.LIBRARY_GRID_MODE] ?: true }
 
     suspend fun setLibraryGridMode(gridMode: Boolean) =
         dataStore.edit { it[SettingsKeys.LIBRARY_GRID_MODE] = gridMode }
 
     /** Režim hlavní obrazovky Knihovny ([LibraryLayoutMode.MODERN] výchozí, neznámá hodnota padá na výchozí). */
     val libraryLayoutMode: Flow<String> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             when (prefs[SettingsKeys.LIBRARY_LAYOUT_MODE]) {
                 LibraryLayoutMode.CLASSIC -> LibraryLayoutMode.CLASSIC
                 else -> LibraryLayoutMode.MODERN
@@ -1260,7 +1270,7 @@ class SettingsRepository @Inject constructor(
 
     /** Rozložení zdrojů v Procházet ([BrowseSourcesLayout.AUTO] výchozí, neznámá hodnota padá na výchozí). */
     val browseSourcesLayout: Flow<String> =
-        dataStore.data.map { prefs ->
+        pref { prefs ->
             when (prefs[SettingsKeys.BROWSE_SOURCES_LAYOUT]) {
                 BrowseSourcesLayout.LIST -> BrowseSourcesLayout.LIST
                 BrowseSourcesLayout.GRID -> BrowseSourcesLayout.GRID
@@ -1278,37 +1288,37 @@ class SettingsRepository @Inject constructor(
         }
 
     val downloadOnlyWifi: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] ?: false }
+        pref { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] ?: false }
 
     suspend fun setDownloadOnlyWifi(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.DOWNLOAD_ONLY_WIFI] = enabled }
 
     val downloadsPaused: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.DOWNLOADS_PAUSED] ?: false }
+        pref { it[SettingsKeys.DOWNLOADS_PAUSED] ?: false }
 
     suspend fun setDownloadsPaused(paused: Boolean) =
         dataStore.edit { it[SettingsKeys.DOWNLOADS_PAUSED] = paused }
 
     val onboardingCompleted: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.ONBOARDING_COMPLETED] ?: false }
+        pref { it[SettingsKeys.ONBOARDING_COMPLETED] ?: false }
 
     suspend fun setOnboardingCompleted() =
         dataStore.edit { it[SettingsKeys.ONBOARDING_COMPLETED] = true }
 
     val browseModeTipShown: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.BROWSE_MODE_TIP_SHOWN] ?: false }
+        pref { it[SettingsKeys.BROWSE_MODE_TIP_SHOWN] ?: false }
 
     suspend fun setBrowseModeTipShown() =
         dataStore.edit { it[SettingsKeys.BROWSE_MODE_TIP_SHOWN] = true }
 
     val comickFilterTipShown: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.COMICK_FILTER_TIP_SHOWN] ?: false }
+        pref { it[SettingsKeys.COMICK_FILTER_TIP_SHOWN] ?: false }
 
     suspend fun setComickFilterTipShown() =
         dataStore.edit { it[SettingsKeys.COMICK_FILTER_TIP_SHOWN] = true }
 
     val downloadFolderUri: Flow<String?> =
-        dataStore.data.map { it[SettingsKeys.DOWNLOAD_FOLDER_URI] }
+        pref { it[SettingsKeys.DOWNLOAD_FOLDER_URI] }
 
     suspend fun setDownloadFolderUri(uri: String?) = dataStore.edit {
         if (uri == null) it.remove(SettingsKeys.DOWNLOAD_FOLDER_URI)
@@ -1316,13 +1326,13 @@ class SettingsRepository @Inject constructor(
     }
 
     val tapZoneGrid: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.TAP_ZONE_GRID] ?: "" }
+        pref { it[SettingsKeys.TAP_ZONE_GRID] ?: "" }
 
     suspend fun setTapZoneGrid(serialized: String) =
         dataStore.edit { it[SettingsKeys.TAP_ZONE_GRID] = serialized }
 
     val newChaptersCount: Flow<Int> =
-        dataStore.data.map { it[SettingsKeys.NEW_CHAPTERS_COUNT] ?: 0 }
+        pref { it[SettingsKeys.NEW_CHAPTERS_COUNT] ?: 0 }
 
     suspend fun addNewChapters(count: Int) = dataStore.edit { prefs ->
         prefs[SettingsKeys.NEW_CHAPTERS_COUNT] = (prefs[SettingsKeys.NEW_CHAPTERS_COUNT] ?: 0) + count
@@ -1332,13 +1342,13 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.NEW_CHAPTERS_COUNT] = 0 }
 
     val volumeKeysNav: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.VOLUME_KEYS_NAV] ?: true }
+        pref { it[SettingsKeys.VOLUME_KEYS_NAV] ?: true }
 
     val keepScreenOn: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.KEEP_SCREEN_ON] ?: true }
+        pref { it[SettingsKeys.KEEP_SCREEN_ON] ?: true }
 
     val readerOrientation: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.READER_ORIENTATION] ?: "free" }
+        pref { it[SettingsKeys.READER_ORIENTATION] ?: "free" }
 
     suspend fun setVolumeKeysNav(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.VOLUME_KEYS_NAV] = enabled }
@@ -1350,25 +1360,25 @@ class SettingsRepository @Inject constructor(
         dataStore.edit { it[SettingsKeys.READER_ORIENTATION] = orientation }
 
     val skipReadChapters: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.SKIP_READ_CHAPTERS] ?: false }
+        pref { it[SettingsKeys.SKIP_READ_CHAPTERS] ?: false }
 
     suspend fun setSkipReadChapters(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.SKIP_READ_CHAPTERS] = enabled }
 
     val saveAsCbz: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.SAVE_AS_CBZ] ?: false }
+        pref { it[SettingsKeys.SAVE_AS_CBZ] ?: false }
 
     suspend fun setSaveAsCbz(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.SAVE_AS_CBZ] = enabled }
 
     val libraryGridColumns: Flow<Int> =
-        dataStore.data.map { it[SettingsKeys.LIBRARY_GRID_COLUMNS] ?: 3 }
+        pref { it[SettingsKeys.LIBRARY_GRID_COLUMNS] ?: 3 }
 
     suspend fun setLibraryGridColumns(n: Int) =
         dataStore.edit { it[SettingsKeys.LIBRARY_GRID_COLUMNS] = n }
 
     val defaultCategoryId: Flow<String?> =
-        dataStore.data.map { it[SettingsKeys.DEFAULT_CATEGORY_ID] }
+        pref { it[SettingsKeys.DEFAULT_CATEGORY_ID] }
 
     suspend fun setDefaultCategoryId(id: String?) = dataStore.edit {
         if (id == null) it.remove(SettingsKeys.DEFAULT_CATEGORY_ID)
@@ -1376,19 +1386,19 @@ class SettingsRepository @Inject constructor(
     }
 
     val parallelDownloads: Flow<Int> =
-        dataStore.data.map { it[SettingsKeys.PARALLEL_DOWNLOADS] ?: 3 }
+        pref { it[SettingsKeys.PARALLEL_DOWNLOADS] ?: 3 }
 
     suspend fun setParallelDownloads(n: Int) =
         dataStore.edit { it[SettingsKeys.PARALLEL_DOWNLOADS] = n }
 
     val notifyNewChapters: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.NOTIFY_NEW_CHAPTERS] ?: true }
+        pref { it[SettingsKeys.NOTIFY_NEW_CHAPTERS] ?: true }
 
     suspend fun setNotifyNewChapters(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.NOTIFY_NEW_CHAPTERS] = enabled }
 
     val notifyDownloads: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.NOTIFY_DOWNLOADS] ?: true }
+        pref { it[SettingsKeys.NOTIFY_DOWNLOADS] ?: true }
 
     suspend fun setNotifyDownloads(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.NOTIFY_DOWNLOADS] = enabled }
@@ -1399,7 +1409,7 @@ class SettingsRepository @Inject constructor(
      * cloud API nevolá, jen zapisuje do vybrané složky jako do lokálního úložiště.
      */
     val backupFolderUri: Flow<String?> =
-        dataStore.data.map { it[SettingsKeys.BACKUP_FOLDER_URI] }
+        pref { it[SettingsKeys.BACKUP_FOLDER_URI] }
 
     suspend fun setBackupFolderUri(uri: String?) = dataStore.edit {
         if (uri == null) it.remove(SettingsKeys.BACKUP_FOLDER_URI)
@@ -1408,7 +1418,7 @@ class SettingsRepository @Inject constructor(
     }
 
     val autoBackupSafFallbackWarning: Flow<Boolean> =
-        dataStore.data.map { it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] ?: false }
+        pref { it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] ?: false }
 
     suspend fun setAutoBackupSafFallbackWarning(active: Boolean) =
         dataStore.edit { it[SettingsKeys.AUTO_BACKUP_SAF_FALLBACK_WARNING] = active }
@@ -1429,20 +1439,20 @@ class SettingsRepository @Inject constructor(
     // region Comick Library API - necitlivy stav; tokeny jsou v ComickAuthManager/SecureCredentialStore
 
     val comickSyncMode: Flow<String> =
-        dataStore.data.map { it[SettingsKeys.COMICK_SYNC_MODE] ?: ComickSyncMode.OFF }
+        pref { it[SettingsKeys.COMICK_SYNC_MODE] ?: ComickSyncMode.OFF }
 
     suspend fun setComickSyncMode(mode: String) =
         dataStore.edit { it[SettingsKeys.COMICK_SYNC_MODE] = mode }
 
     val comickLastSyncAt: Flow<Long> =
-        dataStore.data.map { it[SettingsKeys.COMICK_LAST_SYNC_AT] ?: 0L }
+        pref { it[SettingsKeys.COMICK_LAST_SYNC_AT] ?: 0L }
 
     suspend fun setComickLastSyncAt(ts: Long) =
         dataStore.edit { it[SettingsKeys.COMICK_LAST_SYNC_AT] = ts }
 
     /** Display name pripojeneho uctu pro settings radek (cache - pravda je GET /me). */
     val comickUserName: Flow<String?> =
-        dataStore.data.map { it[SettingsKeys.COMICK_USER_NAME] }
+        pref { it[SettingsKeys.COMICK_USER_NAME] }
 
     suspend fun setComickUserName(name: String?) = dataStore.edit {
         if (name == null) it.remove(SettingsKeys.COMICK_USER_NAME)
@@ -1451,7 +1461,7 @@ class SettingsRepository @Inject constructor(
 
     /** Checkpoint rozdeleneho importu - cursor predat API BEZE ZMENY, null = zadny beh. */
     val comickImportCursor: Flow<String?> =
-        dataStore.data.map { it[SettingsKeys.COMICK_IMPORT_CURSOR] }
+        pref { it[SettingsKeys.COMICK_IMPORT_CURSOR] }
 
     suspend fun setComickImportCursor(cursor: String?) = dataStore.edit {
         if (cursor == null) it.remove(SettingsKeys.COMICK_IMPORT_CURSOR)
