@@ -198,7 +198,7 @@ class ApkUpdateInstaller @Inject constructor(
     @param:ApiHttpClient private val httpClient: OkHttpClient,
 ) {
 
-    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var downloadJob: Job? = null
 
     private val _downloadState = MutableStateFlow<UpdateDownloadState>(UpdateDownloadState.Idle)
@@ -231,17 +231,15 @@ class ApkUpdateInstaller @Inject constructor(
                 tmpFile.delete()
                 finalFile.delete()
 
-                val result = withContext(Dispatchers.IO) {
-                    streamVerifiedApkDownload(
-                        baseClient = httpClient,
-                        initialUrl = apkUrl,
-                        tmpFile = tmpFile,
-                        expectedSha256 = expectedSha256,
-                        onProgress = { progress ->
-                            _downloadState.value = UpdateDownloadState.Downloading(progress)
-                        },
-                    )
-                }
+                val result = streamVerifiedApkDownload(
+                    baseClient = httpClient,
+                    initialUrl = apkUrl,
+                    tmpFile = tmpFile,
+                    expectedSha256 = expectedSha256,
+                    onProgress = { progress ->
+                        _downloadState.value = UpdateDownloadState.Downloading(progress)
+                    },
+                )
 
                 when (result) {
                     is ApkDownloadResult.Failure -> {
@@ -250,30 +248,19 @@ class ApkUpdateInstaller @Inject constructor(
                         _downloadState.value = UpdateDownloadState.Failed(reason = result.reason)
                     }
                     is ApkDownloadResult.Success -> {
-                        val signatureMatches = withContext(Dispatchers.IO) {
-                            verifyApkMatchesInstalledSigner(appContext, result.file)
-                        }
-                        if (!signatureMatches) {
+                        if (!verifyApkMatchesInstalledSigner(appContext, result.file)) {
                             result.file.delete()
                             _downloadState.value = UpdateDownloadState.Failed(reason = REASON_INTEGRITY_CHECK_FAILED)
                             return@launch
                         }
-                        val moved = withContext(Dispatchers.IO) {
-                            if (finalFile.exists()) finalFile.delete()
-                            result.file.renameTo(finalFile) || run {
-                                result.file.copyTo(finalFile, overwrite = true)
-                                result.file.delete()
-                                finalFile.exists()
-                            }
-                        }
-                        if (!moved) {
+                        if (!result.file.renameTo(finalFile)) {
                             result.file.delete()
                             finalFile.delete()
                             _downloadState.value = UpdateDownloadState.Failed(reason = null)
                             return@launch
                         }
                         _downloadState.value = UpdateDownloadState.ReadyToInstall
-                        installDownloadedFile(appContext, finalFile)
+                        withContext(Dispatchers.Main) { installDownloadedFile(appContext, finalFile) }
                     }
                 }
             } catch (e: CancellationException) {
@@ -369,7 +356,7 @@ class ApkUpdateInstaller @Inject constructor(
         const val REASON_INTEGRITY_CHECK_FAILED = -1
         internal const val UPDATES_DIR = "updates"
         internal const val APK_FILE_NAME = "jiyu-update.apk"
-        internal const val TMP_APK_FILE_NAME = "jiyu-update.apk.tmp"
+        internal const val TMP_APK_FILE_NAME = "jiyu-update.pending.apk"
         internal const val MAX_APK_BYTES = 512L * 1024 * 1024 // 512 MB horní pojistka
         internal const val MAX_REDIRECT_HOPS = 5
     }

@@ -1,5 +1,6 @@
 package com.haise.jiyu.sync
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,26 +47,22 @@ class SupabaseSchemaParityTest {
 
     @Test
     fun `SEC-08 - supabase config keeps email signup disabled, secure_password_change and translate-proxy verify_jwt enabled`() {
-        val configToml = File(repoRoot(), "supabase/config.toml").readText()
-        assertTrue(
-            "enable_signup under [auth.email] must stay false in supabase/config.toml (email auth retired)",
-            Regex("""(?m)^\s*enable_signup\s*=\s*false\s*$""").containsMatchIn(configToml),
-        )
-        assertTrue(
-            "secure_password_change must be true in supabase/config.toml",
-            Regex("""(?m)^\s*secure_password_change\s*=\s*true\s*$""").containsMatchIn(configToml),
-        )
-        assertTrue(
-            "translate-proxy must require verify_jwt = true in supabase/config.toml",
-            Regex("""\[functions\.translate-proxy\][\s\S]*?verify_jwt\s*=\s*true""").containsMatchIn(configToml),
-        )
-        assertFalse(
-            "additional_redirect_urls must not use wildcard jiyu://**",
-            configToml.contains("\"jiyu://**\""),
-        )
-        assertTrue(
-            "additional_redirect_urls must explicitly allowlist jiyu://auth and jiyu://email-confirmed",
-            configToml.contains("\"jiyu://auth\"") && configToml.contains("\"jiyu://email-confirmed\""),
+        val lines = File(repoRoot(), "supabase/config.toml").readLines()
+            .map { it.substringBefore('#').trim() }
+        fun setting(section: String, key: String): String = lines
+            .dropWhile { it != "[$section]" }.drop(1)
+            .takeWhile { !it.startsWith('[') }
+            .single { it.substringBefore('=').trim() == key }
+            .substringAfter('=').trim()
+
+        assertEquals("false", setting("auth.email", "enable_signup"))
+        assertEquals("true", setting("auth.email", "secure_password_change"))
+        assertEquals("true", setting("functions.translate-proxy", "verify_jwt"))
+        val redirects = setting("auth", "additional_redirect_urls")
+        assertTrue(redirects.startsWith('[') && redirects.endsWith(']'))
+        assertEquals(
+            setOf("\"jiyu://auth\"", "\"jiyu://email-confirmed\""),
+            redirects.removeSurrounding("[", "]").split(',').map { it.trim() }.toSet(),
         )
     }
 

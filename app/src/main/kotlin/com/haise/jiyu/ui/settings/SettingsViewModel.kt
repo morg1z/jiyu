@@ -158,7 +158,7 @@ class SettingsViewModel @Inject constructor(
     /**
      * Uloží konfiguraci najednou (URL/model nešifrovaně do DataStore, klíč šifrovaně do
      * [com.haise.jiyu.security.SecureCredentialStore] - viz [ByokTranslateClient]). Prázdný
-     * klíč = ponechat stávající (uživatel needituje pole při každé změně URL).
+     * klíč = ponechat stávající pouze při zachování stejného serveru.
      */
     fun saveByokConfig(baseUrl: String, model: String, apiKey: String) {
         viewModelScope.launch {
@@ -166,15 +166,16 @@ class SettingsViewModel @Inject constructor(
             val oldUrl = settings.byokBaseUrl.first().trim()
             val oldOrigin = byokOriginOf(oldUrl)
             val newOrigin = byokOriginOf(newUrl)
+            // Invalidate before publishing a different endpoint to concurrent translations.
+            if (oldUrl != newUrl && (oldOrigin == null || oldOrigin != newOrigin)) {
+                byokTranslateClient.clearApiKey()
+                _byokHasApiKey.value = false
+            }
             settings.setByokBaseUrl(newUrl)
             settings.setByokModel(model.trim())
             if (apiKey.isNotBlank()) {
                 byokTranslateClient.setApiKey(apiKey.trim())
                 _byokHasApiKey.value = true
-            } else if (oldOrigin != null && oldOrigin != newOrigin) {
-                // Změna cílového serveru bez zadání nového klíče nesmí poslat starý API klíč jinému serveru.
-                byokTranslateClient.clearApiKey()
-                _byokHasApiKey.value = false
             }
         }
     }

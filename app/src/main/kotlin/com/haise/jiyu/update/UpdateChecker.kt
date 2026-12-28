@@ -47,8 +47,8 @@ internal fun isNewerVersion(remote: String, current: String): Boolean {
  * "sha256: <64 hex znaků>" nebo "SHA-256: <...>"). Parsuje se z PLNÉHO textu release body,
  * ne z [UpdateInfo.notes] (ten je zkrácený na 500 znaků jen pro zobrazení - digest by tak
  * mohl zmizet, kdyby release poznámky byly delší). `null`, když release žádný digest
- * neobsahuje (starší vydání před zavedením týhle konvence) - [ApkUpdateInstaller] pak
- * integritu z důvodu zpětné kompatibility nekontroluje.
+ * neobsahuje (starší vydání před zavedením týhle konvence). [ApkUpdateInstaller]
+ * i v takovém případě vyžaduje shodu balíčku a podpisového certifikátu.
  */
 internal fun extractSha256FromReleaseNotes(body: String): String? =
     Regex("(?i)sha-?256[:\\s]*([0-9a-fA-F]{64})").find(body)?.groupValues?.get(1)?.lowercase()

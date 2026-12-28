@@ -103,7 +103,7 @@ class ChapterStorageCbzTest {
         val urls = ChapterStorage.listPageUrls(context, chapterDir.absolutePath)
         assertEquals(
             listOf("1.jpg", "2.jpg", "10.jpg"),
-            urls.map { it.removePrefix("file://").substringAfterLast('/') },
+            urls.map { File(it.removePrefix("file://")).name },
         )
     }
 

@@ -81,6 +81,17 @@ class ErrorReporterTest {
     }
 
     @Test
+    fun `suppressed exceptions and cyclic references never restore raw diagnostic text`() {
+        val outer = IllegalStateException("download failed")
+        val nested = IOException("https://example.org?token=private_value", outer)
+        outer.addSuppressed(nested)
+
+        val sanitized = ErrorReporter.sanitizeThrowable(outer)
+        assertTrue(sanitized.suppressed.single().message.orEmpty().contains("[REDACTED]"))
+        assertFalse(sanitized.stackTraceToString().contains("private_value"))
+    }
+
+    @Test
     fun `sanitizeThrowable returns original instance when clean and redacts sensitive messages and causes`() {
         val clean = IllegalStateException("chapter list empty for manga 123")
         assertSame(clean, ErrorReporter.sanitizeThrowable(clean))

@@ -80,18 +80,23 @@ object ErrorReporter {
         sanitizeThrowableInternal(t, mutableSetOf())
 
     private fun sanitizeThrowableInternal(t: Throwable, visited: MutableSet<Throwable>): Throwable {
-        if (!visited.add(t)) return t
+        if (!visited.add(t)) return SanitizedThrowable(t.javaClass.name, "[repeated exception]", null)
         val rawMsg = t.message
         val safeMsg = rawMsg?.let(::sanitizeSensitiveText)
         val rawCause = t.cause
         val safeCause = rawCause?.let { sanitizeThrowableInternal(it, visited) }
-        if (safeMsg == rawMsg && safeCause === rawCause) return t
+        val suppressed = t.suppressed
+        val safeSuppressed = suppressed.map { sanitizeThrowableInternal(it, visited) }
+        if (safeMsg == rawMsg && safeCause === rawCause &&
+            suppressed.indices.all { suppressed[it] === safeSuppressed[it] }
+        ) return t
         return SanitizedThrowable(
             originalClassName = t::class.java.name,
             message = safeMsg,
             cause = safeCause,
         ).apply {
             stackTrace = t.stackTrace
+            safeSuppressed.forEach { addSuppressed(it) }
         }
     }
 
