@@ -1,5 +1,7 @@
 package com.haise.jiyu.source.dynasty
 
+import kotlinx.coroutines.delay
+
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.toSourcePath
 import com.haise.jiyu.util.resolveSourceUrl
@@ -43,11 +45,11 @@ class DynastySource @Inject constructor(
     // Bez retry cover-burst v getPopular saturuje limit a nasledny detail fetch
     // (klik na titul hned po vypsani) vraci 503 -> "zadne kapitoly" u titulu,
     // co kapitoly normalne ma (overeno zive).
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         var lastError: java.io.IOException? = null
         repeat(2) { attempt ->
             try {
-                if (attempt > 0) Thread.sleep(1_200)
+                if (attempt > 0) delay(1_200L)
                 val req = Request.Builder().url(url)
                     .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
                     .build()
@@ -57,7 +59,7 @@ class DynastySource @Inject constructor(
                 lastError = e
             }
         }
-        throw lastError!!
+        throw lastError ?: java.io.IOException("Failed to fetch $url")
     }
 
     // series.json vraci strankovane vysledky, zabalene do "tags" pole objektu

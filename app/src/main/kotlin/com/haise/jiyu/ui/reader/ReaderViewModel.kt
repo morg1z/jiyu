@@ -16,13 +16,7 @@ import coil.Coil
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.haise.jiyu.R
-import com.haise.jiyu.anilist.AniListRepository
-import com.haise.jiyu.data.db.GlossaryDao
-import com.haise.jiyu.data.db.ReadHistoryDao
 import com.haise.jiyu.data.db.entity.GlossaryEntity
-import com.haise.jiyu.data.tracking.KitsuRepository
-import com.haise.jiyu.data.tracking.MalRepository
-import com.haise.jiyu.data.tracking.MangaUpdatesRepository
 import com.haise.jiyu.util.SleepTimerManager
 import com.haise.jiyu.work.AutoDeleteWorker
 import com.haise.jiyu.data.db.entity.ChapterEntity
@@ -73,7 +67,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.io.File
 import javax.inject.Inject
 import com.haise.jiyu.util.ErrorReporter
 import com.haise.jiyu.util.LazyPageUrl
@@ -1002,16 +995,6 @@ class ReaderViewModel @Inject constructor(
     // ── Sleep timer (#42) ────────────────────────────────────────────────────
     val sleepTimerRemaining: StateFlow<Int?> = sleepTimerManager.remainingSeconds
 
-    // ── Panel mode (#38) ─────────────────────────────────────────────────────
-    private val _panelMode = MutableStateFlow(false)
-    val panelMode: StateFlow<Boolean> = _panelMode.asStateFlow()
-
-    private val _panelRects = MutableStateFlow<List<android.graphics.Rect>>(emptyList())
-    val panelRects: StateFlow<List<android.graphics.Rect>> = _panelRects.asStateFlow()
-
-    private val _currentPanel = MutableStateFlow(0)
-    val currentPanel: StateFlow<Int> = _currentPanel.asStateFlow()
-
     private val _batchProgress = MutableStateFlow<TranslationProgress?>(null)
     val batchProgress: StateFlow<TranslationProgress?> = _batchProgress.asStateFlow()
 
@@ -1235,74 +1218,6 @@ class ReaderViewModel @Inject constructor(
     fun startSleepTimer(minutes: Int) = sleepTimerManager.start(minutes)
 
     fun cancelSleepTimer() = sleepTimerManager.cancel()
-
-    fun togglePanelMode() { _panelMode.value = !_panelMode.value; _currentPanel.value = 0 }
-
-    fun nextPanel() {
-        val rects = _panelRects.value
-        if (rects.isEmpty()) return
-        _currentPanel.value = (_currentPanel.value + 1).coerceAtMost(rects.lastIndex)
-    }
-
-    fun prevPanel() {
-        _currentPanel.value = (_currentPanel.value - 1).coerceAtLeast(0)
-    }
-
-    fun detectPanels(bitmap: android.graphics.Bitmap) {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
-            _panelRects.value = analyzePanelBorders(bitmap)
-            _currentPanel.value = 0
-        }
-    }
-
-    private fun analyzePanelBorders(bmp: android.graphics.Bitmap): List<android.graphics.Rect> {
-        val w = bmp.width
-        val h = bmp.height
-        val threshold = 80
-        val minPanelHeight = h / 12
-
-        // Analyza na zmensene kopii - webtoon stranky byvaji klidne 2000x30000 px, IntArray
-        // w*h by sam sezral ~240 MB heapu a OOMl appku pri prvnim Panel mode (audit).
-        // Na detekci horizontalnich rezu staci ~1.3 MP; vysledne rezy se prepocitaji zpatky.
-        val maxAnalysisPixels = 1_300_000L
-        val scale = kotlin.math.sqrt(maxAnalysisPixels.toDouble() / (w.toLong() * h)).coerceAtMost(1.0)
-        val aw = (w * scale).toInt().coerceAtLeast(1)
-        val ah = (h * scale).toInt().coerceAtLeast(1)
-        val work = if (scale < 1.0) android.graphics.Bitmap.createScaledBitmap(bmp, aw, ah, true) else bmp
-
-        // Single getPixels() call instead of w/4 * h individual JNI calls
-        val pixels = IntArray(aw * ah)
-        work.getPixels(pixels, 0, aw, 0, 0, aw, ah)
-        if (work !== bmp) work.recycle()
-
-        val aMinPanelHeight = ah / 12
-        val horizontalCuts = mutableListOf(0)
-        for (y in 0 until ah) {
-            var darkCount = 0
-            var x = 0
-            while (x < aw) {
-                val pixel = pixels[y * aw + x]
-                val brightness = ((pixel shr 16 and 0xFF) + (pixel shr 8 and 0xFF) + (pixel and 0xFF)) / 3
-                if (brightness < threshold) darkCount++
-                x += 4
-            }
-            if (darkCount > aw / 8 && (horizontalCuts.last() == 0 || y - horizontalCuts.last() > aMinPanelHeight)) {
-                horizontalCuts.add(y)
-            }
-        }
-        horizontalCuts.add(ah)
-
-        // Prepoctat rezy zpet na souradnice plneho obrazku.
-        val invScale = 1.0 / scale
-        return (0 until horizontalCuts.lastIndex).map { i ->
-            android.graphics.Rect(
-                0,
-                (horizontalCuts[i] * invScale).toInt().coerceIn(0, h),
-                w,
-                (horizontalCuts[i + 1] * invScale).toInt().coerceIn(0, h),
-            )
-        }.filter { it.height() > minPanelHeight }
-    }
 
     private var translationJob: Job? = null
     // Kapitola, pro kterou bezi translationJob - pro handoff do TranslateQueue pri

@@ -8,7 +8,6 @@ import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.IncrementalChapterContext
 import com.haise.jiyu.source.IncrementalChapterResult
 import com.haise.jiyu.source.IncrementalChapterSource
-import com.haise.jiyu.source.LanguageMap
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page

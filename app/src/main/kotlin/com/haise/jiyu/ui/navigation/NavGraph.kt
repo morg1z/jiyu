@@ -1,8 +1,14 @@
 package com.haise.jiyu.ui.navigation
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
@@ -187,18 +193,71 @@ fun JiyuNavGraph(
     appMode: String,
 ) {
     val tabs = mainTabs(appMode)
-    val tabFade by rememberUpdatedState(if (JiyuMotion.allowMovement()) JiyuMotion.feedback else snap())
-    NavHost(navController = navController, startDestination = startDestination) {
-        // Only shorten the long default crossfade between dock destinations.
-        // Returning null leaves detail, reader and back gestures with their own transitions.
+    val allowMotion by rememberUpdatedState(JiyuMotion.allowMovement())
+    NavHost(
+        navController = navController,
+        startDestination = startDestination,
+        // Jednotné fluidní sdílené-osové přechody pro push/pop obrazovek (nahrazuje
+        // pomalý 700ms default crossfade z Navigation Compose).
+        enterTransition = {
+            if (!allowMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(JiyuMotion.screenEnterOffset) { (it * 0.08f).toInt() } +
+                    fadeIn(JiyuMotion.screenEnterFloat)
+            }
+        },
+        exitTransition = {
+            if (!allowMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(JiyuMotion.screenExitOffset) { -(it * 0.04f).toInt() } +
+                    fadeOut(tween(JiyuMotion.SCREEN_EXIT_MS, easing = JiyuMotion.emphasizedDecelerate), targetAlpha = 0.88f)
+            }
+        },
+        popEnterTransition = {
+            if (!allowMotion) {
+                EnterTransition.None
+            } else {
+                slideInHorizontally(JiyuMotion.screenEnterOffset) { -(it * 0.04f).toInt() } +
+                    fadeIn(JiyuMotion.screenEnterFloat, initialAlpha = 0.88f)
+            }
+        },
+        popExitTransition = {
+            if (!allowMotion) {
+                ExitTransition.None
+            } else {
+                slideOutHorizontally(JiyuMotion.screenExitOffset) { (it * 0.08f).toInt() } +
+                    fadeOut(JiyuMotion.screenExitFloat)
+            }
+        },
+    ) {
+        // Plynulý crossfade + jemný micro-scale pro přepínání záložek v docku; push/pop
+        // podstránek (detail, čtečka, nastavení) dědí sdílený horizontální přechod výše.
         fun tab(route: String, screen: @Composable () -> Unit) {
             composable(
                 route = route,
                 enterTransition = {
-                    if (tabs.any { it.route == initialState.destination.route }) fadeIn(tabFade) else null
+                    if (tabs.any { it.route == initialState.destination.route }) {
+                        if (!allowMotion) fadeIn(snap())
+                        else fadeIn(JiyuMotion.tabFadeSpec) + scaleIn(JiyuMotion.tabFadeSpec, initialScale = 0.985f)
+                    } else null
                 },
                 exitTransition = {
-                    if (tabs.any { it.route == targetState.destination.route }) fadeOut(tabFade) else null
+                    if (tabs.any { it.route == targetState.destination.route }) {
+                        if (!allowMotion) fadeOut(snap()) else fadeOut(JiyuMotion.tabFadeSpec)
+                    } else null
+                },
+                popEnterTransition = {
+                    if (tabs.any { it.route == initialState.destination.route }) {
+                        if (!allowMotion) fadeIn(snap())
+                        else fadeIn(JiyuMotion.tabFadeSpec) + scaleIn(JiyuMotion.tabFadeSpec, initialScale = 0.985f)
+                    } else null
+                },
+                popExitTransition = {
+                    if (tabs.any { it.route == targetState.destination.route }) {
+                        if (!allowMotion) fadeOut(snap()) else fadeOut(JiyuMotion.tabFadeSpec)
+                    } else null
                 },
             ) { screen() }
         }
@@ -329,6 +388,10 @@ fun JiyuNavGraph(
             route = Routes.READER,
             arguments = readerArguments,
             deepLinks = readerDeepLinks,
+            enterTransition = { if (!allowMotion) EnterTransition.None else fadeIn(JiyuMotion.screenEnterFloat) },
+            exitTransition = { if (!allowMotion) ExitTransition.None else fadeOut(JiyuMotion.screenExitFloat) },
+            popEnterTransition = { if (!allowMotion) EnterTransition.None else fadeIn(JiyuMotion.screenEnterFloat) },
+            popExitTransition = { if (!allowMotion) ExitTransition.None else fadeOut(JiyuMotion.screenExitFloat) },
         ) { backStackEntry ->
             val chapterId = backStackEntry.arguments?.getString("chapterId")
             ReaderScreen(

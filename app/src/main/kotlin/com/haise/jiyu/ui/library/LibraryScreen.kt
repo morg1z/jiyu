@@ -233,7 +233,7 @@ internal fun LibraryContent(
                         else -> items(results, key = { it.id }) { manga ->
                             ShelfBook(
                                 manga = manga,
-                                modifier = Modifier.padding(7.dp),
+                                modifier = Modifier.animateItem().padding(7.dp),
                                 onOpen = { onOpenManga(manga.id) },
                                 onRemove = { onRemove(manga) },
                             )

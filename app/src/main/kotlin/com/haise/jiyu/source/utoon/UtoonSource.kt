@@ -1,7 +1,6 @@
 package com.haise.jiyu.source.utoon
 
 import com.haise.jiyu.source.SourceHttp
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 
 import com.haise.jiyu.source.MangaFilter

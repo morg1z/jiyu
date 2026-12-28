@@ -1,5 +1,7 @@
 package com.haise.jiyu.backup
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import android.content.Context
 import android.net.Uri
 import android.util.JsonReader
@@ -80,7 +82,7 @@ class BackupManager @Inject constructor(
     // withContext(Dispatchers.IO) kolem celého těla + streamovaný zápis kapitol po dávkách
     // přes keyset dotaz (DATA-05): kapitoly velké knihovny se nikdy nedrží v RAM najednou.
     suspend fun exportToUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             // Zapisujeme nejdřív do dočasného souboru v cacheDir, aby selhání DB uprostřed
             // exportu neotevřelo/nezničilo existující soubor na cílovém SAF Uri.
             val tmp = java.io.File.createTempFile("jiyu-export-", ".json.tmp", context.cacheDir)
@@ -97,7 +99,7 @@ class BackupManager @Inject constructor(
     }
 
     suspend fun exportToFile(file: java.io.File): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             // Přes dočasný soubor a přejmenování - přerušený zápis nesmí nechat v cílové cestě
             // půlku zálohy místo předchozí funkční.
             val tmp = java.io.File(file.parentFile, file.name + ".tmp")
@@ -319,7 +321,7 @@ class BackupManager @Inject constructor(
     // ── Import ────────────────────────────────────────────────────────────────
 
     suspend fun importFromUri(uri: Uri): Result<ImportStats> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             val sizeBytes = context.contentResolver.query(
                 uri, arrayOf(android.provider.OpenableColumns.SIZE), null, null, null,
             )?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else -1L } ?: -1L
@@ -334,7 +336,7 @@ class BackupManager @Inject constructor(
 
     /** Oddělené od [importFromUri], aby šla obnova otestovat bez SAF a bez Uri. */
     internal suspend fun importFromJson(json: String): Result<ImportStats> = withContext(Dispatchers.IO) {
-        runCatching {
+        runCatchingCancellable {
             json.byteInputStream(Charsets.UTF_8).use { restoreFromStream(it, MAX_BACKUP_FILE_BYTES) }
         }
     }
@@ -344,7 +346,7 @@ class BackupManager @Inject constructor(
         input: InputStream,
         maxBytes: Long = MAX_BACKUP_FILE_BYTES,
     ): Result<ImportStats> = withContext(Dispatchers.IO) {
-        runCatching { restoreFromStream(input, maxBytes) }
+        runCatchingCancellable { restoreFromStream(input, maxBytes) }
     }
 
     /**

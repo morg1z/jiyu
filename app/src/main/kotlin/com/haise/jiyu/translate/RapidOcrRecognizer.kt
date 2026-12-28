@@ -6,7 +6,6 @@ import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.graphics.Bitmap
 import com.haise.jiyu.util.report
-import java.io.File
 import java.nio.FloatBuffer
 import kotlin.math.ceil
 

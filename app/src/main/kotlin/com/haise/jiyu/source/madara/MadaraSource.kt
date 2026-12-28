@@ -16,7 +16,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
@@ -160,10 +159,6 @@ class MadaraSource(
         // samo o sobe nestaci).
         private const val BROWSER_USER_AGENT =
             SourceHttp.USER_AGENT_DESKTOP
-
-        // Ruzne Madara motivy formatuji datum vydani jinak - zkousi se v tomto poradi
-        // (viz parseRelativeOrAbsoluteDate).
-        private val ABSOLUTE_DATE_FORMATS = listOf("MMMM d, yyyy", "MMM d, yyyy", "yyyy-MM-dd", "dd/MM/yyyy")
 
         // Interni slugy wp-manga-status taxonomie (madara-core je instaluje
         // fixne; "end" = dokonceno, "on-hold" = pozastaveno).

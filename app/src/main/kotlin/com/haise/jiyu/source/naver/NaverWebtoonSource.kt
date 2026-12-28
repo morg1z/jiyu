@@ -9,7 +9,6 @@ import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.fetchPagesParallel
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.util.resolveSourceUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex

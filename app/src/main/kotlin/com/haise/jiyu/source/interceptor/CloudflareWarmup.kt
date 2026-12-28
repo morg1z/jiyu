@@ -1,5 +1,7 @@
 package com.haise.jiyu.source.interceptor
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -208,7 +210,7 @@ class CloudflareWarmup @Inject constructor(
 
     /** Tichy WebView solve + zapis backoffu. */
     private suspend fun solveAndTrack(host: String) {
-        val ok = runCatching { interceptor.solveForWarmup("https://$host/") }.getOrDefault(false)
+        val ok = runCatchingCancellable { interceptor.solveForWarmup("https://$host/") }.getOrDefault(false)
         if (!ok) markFailed(host, System.currentTimeMillis())
         if (ok) delay(INTER_HOST_DELAY_MS)
     }

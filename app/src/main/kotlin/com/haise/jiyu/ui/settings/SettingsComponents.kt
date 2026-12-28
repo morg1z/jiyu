@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,7 +41,6 @@ import com.haise.jiyu.ui.theme.glassGradient
 import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
-import com.haise.jiyu.ui.theme.titleGradient
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
 import com.haise.jiyu.ui.theme.screenTitleStyle

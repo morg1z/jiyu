@@ -551,10 +551,6 @@ class SettingsRepository @Inject constructor(
             StylePages.ALL.forEach { prefs.remove(SettingsKeys.glassPageKey(it)) }
         }
 
-    /** Per-page přepis stylu; null = stránka nemá přepis a následuje globální výchozí. */
-    fun glassPageOverride(page: String): Flow<Boolean?> =
-        pref { it[SettingsKeys.glassPageKey(page)] }
-
     /** Přepisy všech stránek najednou jako mapa page -> glass (jen stránky s přepisem). */
     val glassPageOverrides: Flow<Map<String, Boolean>> = pref { prefs ->
         StylePages.ALL.mapNotNull { page ->
@@ -865,12 +861,8 @@ class SettingsRepository @Inject constructor(
     /** Server-side monotonic sequence high-watermark pro delta pull `manga_sync` (audit DATA-04). */
     val syncLastMangaPullSeq: Flow<Long> = pref { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] ?: 0L }
 
-    suspend fun setSyncLastMangaPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_MANGA_PULL_SEQ] = seq }
-
     /** Server-side monotonic sequence high-watermark pro delta pull `chapter_sync` (audit DATA-04). */
     val syncLastChapterPullSeq: Flow<Long> = pref { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] ?: 0L }
-
-    suspend fun setSyncLastChapterPullSeq(seq: Long) = dataStore.edit { it[SettingsKeys.SYNC_LAST_CHAPTER_PULL_SEQ] = seq }
 
     /**
      * ID mang v knihovně, pro které cloud doručil řádky `chapter_sync` dřív, než lokální DB
@@ -879,9 +871,6 @@ class SettingsRepository @Inject constructor(
      */
     val syncPendingChapterMangaIds: Flow<Set<String>> =
         pref { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] ?: emptySet() }
-
-    suspend fun setSyncPendingChapterMangaIds(mangaIds: Set<String>) =
-        dataStore.edit { it[SettingsKeys.SYNC_PENDING_CHAPTER_MANGA_IDS] = mangaIds }
 
     /** Atomicky uloží oba delta-pull watermarky i odložené backfill mangy po kompletním pullu. */
     suspend fun updateSyncPullState(mangaSeq: Long, chapterSeq: Long, pendingChapterMangaIds: Set<String>) =

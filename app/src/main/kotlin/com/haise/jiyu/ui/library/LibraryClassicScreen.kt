@@ -82,7 +82,6 @@ import com.haise.jiyu.data.db.entity.MangaEntity
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
-import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue

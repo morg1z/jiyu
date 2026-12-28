@@ -37,8 +37,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,7 +67,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +78,6 @@ import com.haise.jiyu.R
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.comick.ChapterUpdate
 import com.haise.jiyu.source.comick.ReviewItem
-import com.haise.jiyu.source.comick.TopFeed
 import com.haise.jiyu.ui.components.FeatureTipSheet
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.CompletedTitleStyle
@@ -111,9 +107,6 @@ import compose.icons.tablericons.Search
 import compose.icons.tablericons.Settings
 import compose.icons.tablericons.Sun
 import compose.icons.tablericons.X
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import com.haise.jiyu.ui.theme.sectionTitleTextStyle
 
 @Composable
@@ -274,11 +267,13 @@ fun ComicKHomeScreen(
                         }
                         showingLocalPreview -> {
                             items(localSuggestions, key = { "local_" + it.sourceId + it.url }) { manga ->
-                                ComicKSearchResultRow(
-                                    manga = manga,
-                                    highlightQuery = searchQuery,
-                                    onClick = { searchViewModel.openManga(manga, onOpenManga) },
-                                )
+                                Box(Modifier.animateItem()) {
+                                    ComicKSearchResultRow(
+                                        manga = manga,
+                                        highlightQuery = searchQuery,
+                                        onClick = { searchViewModel.openManga(manga, onOpenManga) },
+                                    )
+                                }
                             }
                         }
                         searchLoading && searchResults.isEmpty() -> item {
@@ -300,11 +295,13 @@ fun ComicKHomeScreen(
                         }
                         else -> {
                             items(searchResults, key = { it.sourceId + it.url }) { manga ->
-                                ComicKSearchResultRow(
-                                    manga = manga,
-                                    highlightQuery = searchQuery,
-                                    onClick = { searchViewModel.openManga(manga, onOpenManga) },
-                                )
+                                Box(Modifier.animateItem()) {
+                                    ComicKSearchResultRow(
+                                        manga = manga,
+                                        highlightQuery = searchQuery,
+                                        onClick = { searchViewModel.openManga(manga, onOpenManga) },
+                                    )
+                                }
                             }
                             if (searchLoadMoreError != null) {
                                 item(key = "search_footer_error") {

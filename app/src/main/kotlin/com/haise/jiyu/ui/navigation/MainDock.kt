@@ -1,10 +1,12 @@
 package com.haise.jiyu.ui.navigation
 
 import androidx.annotation.StringRes
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,21 +33,14 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Badge
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,22 +61,21 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import com.haise.jiyu.ui.theme.Accent
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.JiyuMotion
+import com.haise.jiyu.ui.theme.LibraryGlass
+import com.haise.jiyu.ui.theme.LiquidDeform
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextSecondary
-import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.glassPanel
+import com.haise.jiyu.ui.theme.pressFeedback
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Bell
 import compose.icons.tablericons.Book
-import compose.icons.tablericons.Settings
 import compose.icons.tablericons.ListCheck
 import compose.icons.tablericons.Search
+import compose.icons.tablericons.Settings
 
 internal data class NavTab(val route: String, @param:StringRes val label: Int, val icon: ImageVector)
 
@@ -112,16 +106,15 @@ internal fun MainDock(
     val navBottom = insets.asPaddingValues().calculateBottomPadding()
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val index = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
-    // Liquid pohyb: pruzina (ne tween) - rychle preklepnuti na jiny tab nese rychlost
-    // zpet do kapky misto restartu, a velocity z ni pohani squash-and-stretch nize.
-    // Pozice je v jednotkach indexu tabu (0..N-1), takze skok pres vice tabu kapku
-    // natahne vic - presne jako voda, co ma dalško letet.
+    // Liquid pohyb: pruzina s hladkou C∞ Lorentzian deformaci (JiyuMotion.liquidDeform) -
+    // rychle preklepnuti nese hybnost zpet do kapky a skok pres vice tabu ji plynule
+    // natahne vic bez tvrdeho orezu a bez zaškubnuti pri doskoku.
     val move = JiyuMotion.allowMovement()
     val position = remember { Animatable(index.toFloat()) }
     LaunchedEffect(index, move) {
         val target = index.toFloat()
         if (!move) position.snapTo(target)
-        else position.animateTo(target, spring(dampingRatio = JiyuMotion.liquidDamping, stiffness = JiyuMotion.liquidStiffness))
+        else position.animateTo(target, JiyuMotion.liquidSpring())
     }
     BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal)),
@@ -145,12 +138,9 @@ internal fun MainDock(
                     Modifier.fillMaxHeight().fillMaxWidth(1f / tabs.size)
                         .graphicsLayer {
                             translationX = direction * size.width * position.value
-                            // Kapka se natahne ve smeru letu a splostne na vysku (zachovani
-                            // objemu); pri dosednuti velocity -> 0 a zase sedne. Cte se v
-                            // bloku, ktery se kazdy snimek prepocte diky position.value.
-                            val stretch = if (!move) 1f else 1f + minOf(kotlin.math.abs(position.velocity) * JiyuMotion.liquidStretchPerVelocity, JiyuMotion.liquidMaxStretch)
-                            scaleX = stretch
-                            scaleY = 1f - (stretch - 1f) * 0.5f
+                            val deform = if (!move) LiquidDeform(1f, 1f) else JiyuMotion.liquidDeform(position.velocity)
+                            scaleX = deform.scaleX
+                            scaleY = deform.scaleY
                         }
                         .glassPanel(CircleShape, LibraryGlass.accentFill(0.65f), LibraryGlass.accentRim),
                 )
@@ -162,14 +152,26 @@ internal fun MainDock(
                 tabs.forEachIndexed { i, tab ->
                     val active = index == i
                     val isBrowse = tab.label == R.string.main_screen_tab_browse
-                    val tint = if (active) Color.White else LibraryGlass.secondary
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val tint by animateColorAsState(
+                        targetValue = if (active) Color.White else LibraryGlass.secondary,
+                        animationSpec = JiyuMotion.colorSpec,
+                        label = "dock_tint",
+                    )
+                    val iconScale = animateFloatAsState(
+                        targetValue = if (active && move) 1.08f else 1f,
+                        animationSpec = JiyuMotion.smoothSpring(),
+                        label = "dock_icon_scale",
+                    )
                     Column(
                         Modifier.weight(1f).heightIn(min = if (tightLabels) 52.dp else 48.dp)
+                            .pressFeedback(interactionSource)
                             // mergeDescendants: the label text and the selected state share
                             // one accessibility node, so TalkBack/tests read "Knihovna, selected".
                             .semantics(mergeDescendants = true) { selected = active }
                             .combinedClickable(
-                                interactionSource = null, indication = ripple(bounded = false, radius = 24.dp),
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = false, radius = 24.dp),
                                 role = Role.Tab,
                                 onClick = { onSelect(tab.route) },
                                 onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
@@ -193,7 +195,15 @@ internal fun MainDock(
                                 }
                             },
                         ) {
-                            Icon(tab.icon, contentDescription = null, Modifier.size(21.dp), tint)
+                            Icon(
+                                tab.icon,
+                                contentDescription = null,
+                                Modifier.size(21.dp).graphicsLayer {
+                                    scaleX = iconScale.value
+                                    scaleY = iconScale.value
+                                },
+                                tint,
+                            )
                         }
                         Text(
                             stringResource(tab.label),
@@ -210,14 +220,12 @@ internal fun MainDock(
     }
 }
 
-private const val LONG_PRESS_MS = 450L
-
 /**
  * Klasický spodní panel: plno-široková lišta s NightBlue pozadím, jemnou horní
- * linkou, accent indikátor-pilulkou za aktivní ikonou a čitelnými popisky. Vlastní
- * layout místo material3 NavigationBar (fixních 80dp) s vyváženou výškou ~66dp +
- * nav inset pro pohodlný dotyk bez pocitu stísněnosti. Dlouhý stisk na Procházet
- * otevírá výběr režimu stejně jako v plovoucí variantě (sdílená combinedClickable).
+ * linkou, plynule klouzající accent indikátor-pilulkou za aktivní ikonou a čitelnými
+ * popisky. Vlastní layout místo material3 NavigationBar (fixních 80dp) s vyváženou
+ * výškou ~66dp + nav inset pro pohodlný dotyk bez pocitu stísněnosti. Dlouhý stisk na
+ * Procházet otevírá výběr režimu stejně jako v plovoucí variantě (sdílená combinedClickable).
  */
 @Composable
 internal fun ClassicDock(
@@ -228,63 +236,117 @@ internal fun ClassicDock(
     onSelect: (String) -> Unit,
 ) {
     val insets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Ltr) 1 else -1
     val index = tabs.indexOfFirst { it.route == selectedRoute }.coerceAtLeast(0)
+    val move = JiyuMotion.allowMovement()
+    val position = remember { Animatable(index.toFloat()) }
+    LaunchedEffect(index, move) {
+        val target = index.toFloat()
+        if (!move) position.snapTo(target)
+        else position.animateTo(target, JiyuMotion.smoothSpring())
+    }
     Column(
         Modifier.fillMaxWidth()
             .background(NightBlue.copy(alpha = 0.96f))
             .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
     ) {
         HorizontalDivider(color = CardBorder.copy(alpha = 0.55f))
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = 66.dp).selectableGroup(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            tabs.forEachIndexed { i, tab ->
-                val active = index == i
-                val isBrowse = tab.label == R.string.main_screen_tab_browse
-                val tint = if (active) Accent else TextSecondary
+        Box(Modifier.fillMaxWidth().heightIn(min = 66.dp)) {
+            // Klouzající indikátor v GPU draw-fázi - identická vertikální geometrie jako
+            // tab sloupec zajišťuje přesné centrování za ikonou při libovolném fontScale.
+            Box(Modifier.matchParentSize()) {
                 Column(
-                    Modifier.weight(1f).heightIn(min = 66.dp)
-                        .semantics(mergeDescendants = true) { selected = active }
-                        .combinedClickable(
-                            interactionSource = null, indication = ripple(bounded = false, radius = 28.dp),
-                            role = Role.Tab,
-                            onClick = { onSelect(tab.route) },
-                            onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
-                            onLongClick = if (isBrowse) onBrowseLongClick else null,
-                        )
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(1f / tabs.size)
+                        .graphicsLayer {
+                            translationX = direction * size.width * position.value
+                        }
                         .padding(top = 6.dp, bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        if (active) {
-                            Box(
-                                Modifier.size(width = 50.dp, height = 30.dp)
-                                    .background(Accent.copy(alpha = 0.18f), CircleShape)
-                            )
-                        }
-                        BadgedBox(
-                            badge = {
-                                if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
-                                    Badge { Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount") }
-                                }
-                            },
-                        ) {
-                            Icon(tab.icon, contentDescription = null, Modifier.size(22.dp), tint)
-                        }
-                    }
+                    Box(
+                        Modifier
+                            .size(width = 50.dp, height = 30.dp)
+                            .background(Accent.copy(alpha = 0.18f), CircleShape),
+                    )
                     Spacer(Modifier.height(3.dp))
                     Text(
-                        stringResource(tab.label),
-                        fontSize = 10.5.sp, lineHeight = 13.sp,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                        color = tint, textAlign = TextAlign.Center,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        text = "",
+                        fontSize = 10.5.sp,
+                        lineHeight = 13.sp,
+                        maxLines = 1,
                     )
+                }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 66.dp).selectableGroup(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                tabs.forEachIndexed { i, tab ->
+                    val active = index == i
+                    val isBrowse = tab.label == R.string.main_screen_tab_browse
+                    val interactionSource = remember { MutableInteractionSource() }
+                    val tint by animateColorAsState(
+                        targetValue = if (active) Accent else TextSecondary,
+                        animationSpec = JiyuMotion.colorSpec,
+                        label = "classic_dock_tint",
+                    )
+                    val iconScale = animateFloatAsState(
+                        targetValue = if (active && move) 1.06f else 1f,
+                        animationSpec = JiyuMotion.smoothSpring(),
+                        label = "classic_dock_icon_scale",
+                    )
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 66.dp)
+                            .pressFeedback(interactionSource)
+                            .semantics(mergeDescendants = true) { selected = active }
+                            .combinedClickable(
+                                interactionSource = interactionSource,
+                                indication = ripple(bounded = false, radius = 28.dp),
+                                role = Role.Tab,
+                                onClick = { onSelect(tab.route) },
+                                onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
+                                onLongClick = if (isBrowse) onBrowseLongClick else null,
+                            )
+                            .padding(top = 6.dp, bottom = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier.size(width = 50.dp, height = 30.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            BadgedBox(
+                                badge = {
+                                    if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
+                                        Badge { Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount") }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    tab.icon,
+                                    contentDescription = null,
+                                    Modifier.size(22.dp).graphicsLayer {
+                                        scaleX = iconScale.value
+                                        scaleY = iconScale.value
+                                    },
+                                    tint,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            stringResource(tab.label),
+                            fontSize = 10.5.sp, lineHeight = 13.sp,
+                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            color = tint, textAlign = TextAlign.Center,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
     }
 }
-

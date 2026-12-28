@@ -1,5 +1,7 @@
 package com.haise.jiyu.source.wuxiaworld
 
+import kotlinx.coroutines.delay
+
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -71,21 +73,23 @@ class WuxiaWorldSource(
     private val cursorLock = Any()
     private val cursorPages = LinkedHashMap<String, MutableMap<Int, String>>(16, 0.75f, true)
 
-    private fun get(url: String): String {
+    private suspend fun get(url: String): String {
         repeat(2) { attempt ->
             val req = Request.Builder().url(url)
                 .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
                 .header("Referer", "$root/")
                 .build()
+            var waitMs = 0L
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) return resp.body?.string().orEmpty()
                 if (resp.code == 429 && attempt == 0) {
                     val waitSec = resp.header("Retry-After")?.trim()?.toLongOrNull()?.coerceIn(1L, 5L) ?: 2L
-                    Thread.sleep(waitSec * 1000L)
+                    waitMs = waitSec * 1000L
                 } else {
                     return resp.bodyOrThrow(url)
                 }
             }
+            if (waitMs > 0L) delay(waitMs)
         }
         throw java.io.IOException("HTTP 429 při načítání $url")
     }

@@ -120,11 +120,6 @@ class ElfToonSource @Inject constructor(private val client: OkHttpClient) : Mang
 
     // ── Detail (SSR HTML) ────────────────────────────────────────────────────
 
-    private fun mangaSlug(mangaUrl: String): String {
-        val path = mangaUrl.substringAfter("elftoon.com").substringAfter("elftoon.net")
-        return path.trimEnd('/').removePrefix("/series/comic/").substringBefore("/")
-    }
-
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         val html = get("$base${mangaUrlPath(manga.url)}")
         val doc = Jsoup.parse(html, base)

@@ -2,7 +2,6 @@ package com.haise.jiyu.ui.settings
 
 import com.haise.jiyu.source.madara.CustomSourceTester
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import com.haise.jiyu.R
@@ -15,7 +14,6 @@ import com.haise.jiyu.data.tracking.MalAuthManager
 import com.haise.jiyu.data.tracking.MalRepository
 import com.haise.jiyu.data.tracking.MangaUpdatesRepository
 import androidx.lifecycle.viewModelScope
-import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -23,8 +21,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.haise.jiyu.backup.BackupManager
 import com.haise.jiyu.backup.SettingsBackupManager
-import com.haise.jiyu.data.db.TranslatedNovelDao
-import com.haise.jiyu.data.db.TranslatedPageDao
 import com.haise.jiyu.data.db.entity.CustomSourceEntity
 import com.haise.jiyu.data.db.entity.DownloadStatus
 import com.haise.jiyu.data.repository.MangaRepository
@@ -40,7 +36,6 @@ import com.haise.jiyu.source.catalog.SourceCatalogManager
 import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.util.toFriendlyMessage
 import com.haise.jiyu.work.ChapterUpdateScheduler
-import com.haise.jiyu.work.ChapterUpdateWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow

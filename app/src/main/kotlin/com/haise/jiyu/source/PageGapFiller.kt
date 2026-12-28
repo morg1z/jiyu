@@ -1,5 +1,7 @@
 package com.haise.jiyu.source
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -621,7 +623,7 @@ class PageGapFiller @Inject constructor(
 
     /** Profil stránky původního zdroje (stáhne + zmenší na profilovou šířku). */
     private suspend fun profileOf(source: MangaSource, page: Page): RowSignature? {
-        val url = page.imageUrl ?: runCatching { source.getImageUrl(page) }.getOrNull() ?: return null
+        val url = page.imageUrl ?: runCatchingCancellable { source.getImageUrl(page) }.getOrNull() ?: return null
         val bytes = downloadBytes(url, source.homepageUrl) ?: return null
         val bmp = decodeSampled(bytes) ?: return null
         val sig = RowProfileMatcher.of(bmp)
@@ -672,7 +674,7 @@ class PageGapFiller @Inject constructor(
     /** Donor stránka: bajty → dočasný soubor (pro přesný ořez) + zmenšený profil. */
     private suspend fun loadDonorImage(source: MangaSource, page: Page, dirKey: String): DonorImage? {
         val t0 = System.nanoTime()
-        val url = page.imageUrl ?: runCatching { source.getImageUrl(page) }.getOrNull() ?: return null
+        val url = page.imageUrl ?: runCatchingCancellable { source.getImageUrl(page) }.getOrNull() ?: return null
         if (ScrambledImageUrl.parse(url) != null) return null
         if (Uri.parse(url).fragment != null) return null // scramble/lazy markery - viz donor skip
         val bytes = downloadBytes(url, source.homepageUrl) ?: run {

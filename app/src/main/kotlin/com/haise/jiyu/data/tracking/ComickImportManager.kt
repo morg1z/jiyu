@@ -642,12 +642,4 @@ class ComickImportManager @Inject constructor(
             false
         }
     }
-
-    /**
-     * Rucni navazani unmatched entry na lokalni mangu. Funkcni API - picker UI
-     * zatim neexistuje (sheet ukazuje jen pocet unmatched), candidateMangaIds
-     * v [ComickPendingImport] jsou pro nej pripravene.
-     */
-    suspend fun bindEntryToManga(mangaId: String, entry: ComickLibraryEntry) =
-        applyEntry(ComickPendingImport(entry, mangaId, ComickMatchKind.TITLE))
 }

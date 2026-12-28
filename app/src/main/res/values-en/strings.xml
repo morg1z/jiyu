@@ -64,7 +64,6 @@
     <string name="common_previous">Previous</string>
     <string name="common_next">Next</string>
     <string name="common_chapter_number">Chapter %1$s</string>
-    <string name="cloudflare_challenge_message">The site %1$s needs a quick check that you\'re not a robot. Please solve the challenge below.</string>
     <string name="detail_copy_title">Copy title</string>
     <string name="detail_title_copied">Title copied</string>
     <string name="common_clear">Clear</string>
@@ -543,7 +542,6 @@
 
     <!-- Novela - aggregated mode for novel sources -->
     <string name="novel_home_title">Novela</string>
-    <string name="novel_home_subtitle">Unified catalog across all novel sources</string>
     <string name="novel_home_search_hint">Search novels across sources…</string>
     <string name="novel_home_loading">Merging novel catalogs…</string>
     <string name="novel_home_empty">Nothing here.</string>
@@ -566,7 +564,6 @@
     <string name="adult_resolver_title">18+</string>
     <string name="novel_resolver_title">Novela</string>
     <string name="settings_sources_mode_sources_title">Individual sources</string>
-    <string name="settings_sources_mode_sources_desc">Browse and pick sources one by one - manga, novels and comics.</string>
     <string name="settings_sources_mode_comick_title">ComicK</string>
     <string name="settings_sources_mode_comick_desc">One manga/manhwa/manhua catalog with scan groups, just like ComicK.</string>
     <string name="settings_sources_mode_novel_title">Novela</string>
@@ -844,7 +841,6 @@
     <string name="reader_prev_novel">← Previous</string>
     <string name="reader_next_novel">Next →</string>
     <string name="reader_offline_desc">Offline</string>
-    <string name="reader_panel_mode_desc">Panel by panel</string>
     <string name="reader_pick_chapter_desc">Pick chapter</string>
     <string name="reader_settings_desc">Reading settings</string>
     <string name="reader_switch_source_desc">Switch source</string>
@@ -895,7 +891,6 @@
     <string name="reader_page_content_desc">Page %1$d</string>
     <string name="reader_page_curl_progress">Page %1$d of %2$d · %3$d%%</string>
     <string name="reader_page_load_failed">Page failed to load</string>
-    <string name="reader_error_missing_supabase_url">Missing SUPABASE_URL in local.properties - translation has nowhere to call</string>
     <string name="reader_error_translation_failed">Chapter translation failed, try again</string>
     <string name="reader_fallback_source_notice">This chapter was fetched from a different source because the original version was incomplete.</string>
     <string name="reader_error_rate_limited">Daily AI translation limit reached, please try again later</string>
@@ -913,7 +908,6 @@
     <string name="browse_filter_manga">Manga</string>
     <string name="browse_filter_novels">Novels</string>
     <string name="browse_filter_comics">Comics</string>
-    <string name="browse_lang_all">All</string>
     <string name="browse_no_sources_match">No sources match the filter</string>
     <string name="browse_source_type_manga">Manga</string>
     <string name="browse_source_type_manhwa">Manhwa</string>
@@ -946,7 +940,6 @@
     <string name="source_browse_apply">Apply</string>
     <string name="source_browse_status_cancelled">Cancelled</string>
     <string name="source_browse_tags_label">Tags</string>
-    <string name="source_browse_tags_none">None</string>
     <string name="source_browse_tags_pick">Pick tags…</string>
     <string name="source_browse_tags_picker_open">Genres/Tags</string>
     <string name="source_browse_tags_selected_count">Selected: %1$d</string>
@@ -986,16 +979,11 @@
     <string name="account_anilist_login_failed">AniList login failed. Please try again.</string>
     <string name="account_cloud_title">Jiyu Cloud</string>
     <string name="account_sync_subtitle">Sync your library across devices.</string>
-    <string name="account_email">Email</string>
     <string name="account_password">Password</string>
     <string name="account_show_password">Show password</string>
     <string name="account_hide_password">Hide password</string>
     <string name="account_signin_google">Sign in with Google</string>
-    <string name="account_signup_button">Sign up</string>
     <string name="account_signin_button">Sign in</string>
-    <string name="account_have_account">I already have an account</string>
-    <string name="account_new_account">New account</string>
-    <string name="account_forgot_password">Forgot password</string>
     <string name="account_reset_title">New password</string>
     <string name="account_reset_subtitle">Enter a new password for your account.</string>
     <string name="account_new_password">New password</string>
@@ -1155,8 +1143,6 @@
     <string name="main_screen_tab_settings">Settings</string>
 
     <!-- Widget -->
-    <string name="widget_library_label">Library</string>
-    <string name="widget_empty_library">No manga in library</string>
 
     <!-- Doplněno 2026-07-31: řetězce, které vznikly česky a chyběly v překladech -->
     <string name="common_send">Send</string>
@@ -1169,8 +1155,6 @@
     <string name="settings_sources_adult_mode_only">Only 18+ sources</string>
     <string name="settings_sources_adult_mode_only_desc">Browse and search show only sources with 18+ content</string>
     <string name="settings_sources_mode_section_title">App mode</string>
-    <string name="settings_sources_mode_toggle_title">ComicK aggregated mode</string>
-    <string name="settings_sources_mode_toggle_desc">Instead of picking from every source, the app shows only ComicK as the catalog - you\'ll see scan groups per title and per chapter exactly like on ComicK. Reading chapters through this mode doesn\'t work yet - it\'s being added incrementally.</string>
 
     <string name="settings_reader_page_curl_section_title">Page turning</string>
     <string name="settings_reader_page_curl_title">3D page-turn effect</string>

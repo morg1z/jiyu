@@ -5,7 +5,6 @@ import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
-import com.haise.jiyu.source.SGroup
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.source.bodyOrThrow
@@ -441,40 +440,6 @@ class ComixSource @Inject constructor(
             scanlationGroup = group,
             volume = o.optString("volume").takeIf { it.isNotBlank() },
         )
-    }
-
-    internal fun parseChaptersCompact(payload: JSONObject, hid: String, mangaUrl: String): List<SChapter> {
-        val items = payload.optJSONArray("items") ?: return emptyList()
-        val prefix = payload.optString("prefix")
-        val groups = payload.optJSONArray("groups")
-        return (0 until items.length()).mapNotNull { i ->
-            val c = items.optJSONObject(i) ?: return@mapNotNull null
-            val chapterId = c.optLong("i", 0L)
-            val number = c.optDouble("n", 0.0).toFloat()
-            val suffix = c.optString("u")
-            val path = if (prefix.isNotBlank() || suffix.isNotBlank()) prefix + suffix
-                else "/title/$hid/$chapterId-chapter-${formatNumber(number)}"
-            val group = groups?.optJSONObject(c.optInt("g", -1).takeIf { it >= 0 } ?: -1)
-            val groupName = group?.optString("name")?.takeIf { it.isNotBlank() }
-                ?: if (group?.optInt("o") == 1) "Official" else null
-            val epoch = c.optLong("c", 0L)
-            val date = when {
-                epoch > 0 -> if (epoch < SECONDS_LIMIT) epoch * 1000L else epoch
-                else -> parseChapterDate(c.optString("d"))
-            }
-            val name = c.optString("t").takeIf { it.isNotBlank() }
-            SChapter(
-                sourceId = id,
-                mangaUrl = mangaUrl,
-                url = "$BASE$path",
-                name = if (name != null) "Chapter ${formatNumber(number)}: $name" else "Chapter ${formatNumber(number)}",
-                chapterNumber = number,
-                dateUpload = date,
-                scanlationGroup = groupName,
-                volume = c.optString("v").takeIf { it.isNotBlank() },
-                groups = groupName?.let { listOf(SGroup(it)) } ?: emptyList(),
-            )
-        }.sortedByDescending { it.chapterNumber }
     }
 
     // ---------- pages ----------

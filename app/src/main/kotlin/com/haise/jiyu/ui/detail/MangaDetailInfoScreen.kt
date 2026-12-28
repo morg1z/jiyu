@@ -41,10 +41,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -52,7 +49,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -65,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,17 +70,14 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.source.SManga
-import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.Cyan
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
-import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
-import com.haise.jiyu.ui.theme.titleGradient
 import kotlin.math.roundToInt
 import com.haise.jiyu.ui.theme.screenTitleStyle
 import com.haise.jiyu.ui.theme.Accent
@@ -339,13 +331,14 @@ fun MangaDetailInfoScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
-                                val scoreText = if (userRating != null)
-                                    String.format("%.1f", userRating!! / 10.0) else "—"
+                                val ratingValue = userRating
+                                val scoreText = if (ratingValue != null)
+                                    String.format("%.1f", ratingValue / 10.0) else "—"
                                 val scoreColor = when {
-                                    userRating == null -> TextSecondary
-                                    userRating!! >= 85 -> GlowCyan
-                                    userRating!! >= 70 -> Color(0xFF10B981)
-                                    userRating!! >= 50 -> Color(0xFFF59E0B)
+                                    ratingValue == null -> TextSecondary
+                                    ratingValue >= 85 -> GlowCyan
+                                    ratingValue >= 70 -> Color(0xFF10B981)
+                                    ratingValue >= 50 -> Color(0xFFF59E0B)
                                     else              -> Color(0xFFEF4444)
                                 }
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -421,7 +414,8 @@ fun MangaDetailInfoScreen(
                                 color = malBlue,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
-                            if (malId != null) {
+                            val currentMalId = malId
+                            if (currentMalId != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -434,7 +428,7 @@ fun MangaDetailInfoScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column {
-                                        Text(stringResource(R.string.detail_info_mal_id, malId!!), color = TextPrimary, fontSize = 14.sp)
+                                        Text(stringResource(R.string.detail_info_mal_id, currentMalId), color = TextPrimary, fontSize = 14.sp)
                                         if (malScore != null) {
                                             Text(stringResource(R.string.detail_info_score, String.format("%.2f", malScore)), color = TextSecondary, fontSize = 12.sp)
                                         }
@@ -488,13 +482,14 @@ fun MangaDetailInfoScreen(
                                 color = aniListColor,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
+                            val currentAniListId = aniListId
                             if (!aniListIsLoggedIn) {
                                 Text(
                                     stringResource(R.string.detail_info_anilist_login_hint),
                                     color = TextSecondary.copy(alpha = 0.6f),
                                     fontSize = 12.sp,
                                 )
-                            } else if (aniListId != null) {
+                            } else if (currentAniListId != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -506,7 +501,7 @@ fun MangaDetailInfoScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(stringResource(R.string.detail_info_anilist_id, aniListId!!), color = TextPrimary, fontSize = 14.sp)
+                                    Text(stringResource(R.string.detail_info_anilist_id, currentAniListId), color = TextPrimary, fontSize = 14.sp)
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(onClick = {
                                             aniListSearchQuery = manga?.title ?: ""
@@ -543,13 +538,14 @@ fun MangaDetailInfoScreen(
                                 color = kitsuColor,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
+                            val currentKitsuId = kitsuId
                             if (!kitsuIsLoggedIn) {
                                 Text(
                                     stringResource(R.string.detail_info_kitsu_login_hint),
                                     color = TextSecondary.copy(alpha = 0.6f),
                                     fontSize = 12.sp,
                                 )
-                            } else if (kitsuId != null) {
+                            } else if (currentKitsuId != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -562,7 +558,7 @@ fun MangaDetailInfoScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column {
-                                        Text(stringResource(R.string.detail_info_kitsu_id, kitsuId!!), color = TextPrimary, fontSize = 14.sp)
+                                        Text(stringResource(R.string.detail_info_kitsu_id, currentKitsuId), color = TextPrimary, fontSize = 14.sp)
                                         if (kitsuScore != null) Text(stringResource(R.string.detail_info_score, String.format("%.2f", kitsuScore)), color = TextSecondary, fontSize = 12.sp)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -604,13 +600,14 @@ fun MangaDetailInfoScreen(
                                 color = muColor,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
+                            val currentMuId = muId
                             if (!muIsLoggedIn) {
                                 Text(
                                     stringResource(R.string.detail_info_mu_login_hint),
                                     color = TextSecondary.copy(alpha = 0.6f),
                                     fontSize = 12.sp,
                                 )
-                            } else if (muId != null) {
+                            } else if (currentMuId != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -623,7 +620,7 @@ fun MangaDetailInfoScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column {
-                                        Text(stringResource(R.string.detail_info_mu_id, muId!!), color = TextPrimary, fontSize = 14.sp)
+                                        Text(stringResource(R.string.detail_info_mu_id, currentMuId), color = TextPrimary, fontSize = 14.sp)
                                     }
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(onClick = {

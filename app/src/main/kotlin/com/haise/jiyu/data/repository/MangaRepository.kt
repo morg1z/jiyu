@@ -1,5 +1,7 @@
 package com.haise.jiyu.data.repository
 
+import com.haise.jiyu.util.runCatchingCancellable
+
 import androidx.room.withTransaction
 import com.haise.jiyu.data.db.AppDatabase
 import com.haise.jiyu.data.db.CategoryDao
@@ -47,7 +49,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.json.JSONArray
 import org.json.JSONObject
 import javax.inject.Inject
@@ -197,7 +198,6 @@ class MangaRepository @Inject constructor(
     /** Jednorázové čítače pro Statistiky - deduplikované přes skupinové verze kapitol
      * (viz ChapterDao.countDistinctInLibrary). */
     suspend fun countLibraryChaptersDistinct(): Int = chapterDao.countDistinctInLibrary()
-    suspend fun countLibraryReadChaptersDistinct(): Int = chapterDao.countReadDistinctInLibrary()
     suspend fun countLibraryRated(): Int = mangaDao.countRatedInLibrary()
     suspend fun earliestLibraryAddedAt(): Long? = mangaDao.earliestLibraryAddedAt()
     suspend fun latestLibraryReadAt(): Long? = mangaDao.latestLibraryReadAt()
@@ -257,7 +257,7 @@ class MangaRepository @Inject constructor(
         // kapitol - jinak by přidání titulu zbytečně čekalo sériově na oboje.
         // Pred refreshChapters - kdyby fetch kapitol selhal, tag se stejne opravi.
         coroutineScope {
-            val verify = async { runCatching { verifyContentType(id) } }
+            val verify = async { runCatchingCancellable { verifyContentType(id) } }
             refreshChapters(id, manga)
             verify.await()
         }
@@ -272,7 +272,7 @@ class MangaRepository @Inject constructor(
     suspend fun openPreview(manga: SManga): String {
         val id = upsertMangaMetadata(manga.withoutJsonNulls(), forceInLibrary = false)
         coroutineScope {
-            val verify = async { runCatching { verifyContentType(id) } }
+            val verify = async { runCatchingCancellable { verifyContentType(id) } }
             refreshChapters(id, manga)
             verify.await()
         }
@@ -330,7 +330,7 @@ class MangaRepository @Inject constructor(
                 libraryStateWriterId = writerId,
             )
         )
-        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
+        runCatchingCancellable { com.haise.jiyu.widget.refreshAllWidgets(context) }
     }
 
     private suspend fun upsertMangaMetadata(manga: SManga, forceInLibrary: Boolean): String {
@@ -606,7 +606,7 @@ class MangaRepository @Inject constructor(
             entries
         }
         pending.forEach { finishCleanup(it) }
-        runCatching { com.haise.jiyu.widget.refreshAllWidgets(context) }
+        runCatchingCancellable { com.haise.jiyu.widget.refreshAllWidgets(context) }
     }
 
     /**
@@ -1395,9 +1395,6 @@ class MangaRepository @Inject constructor(
 
     suspend fun upsertSourceResolution(entity: com.haise.jiyu.data.db.entity.SourceResolutionEntity) =
         db.sourceResolutionDao().upsert(entity)
-
-    suspend fun deleteSourceResolution(comickMangaId: String) =
-        db.sourceResolutionDao().delete(comickMangaId)
 
     /**
      * ComicK (agregovaný) rodič právě čtené kapitoly - pro přepínač zdrojů v čtečce.

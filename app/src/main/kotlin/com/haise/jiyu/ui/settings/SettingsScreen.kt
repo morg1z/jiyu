@@ -1,6 +1,13 @@
 package com.haise.jiyu.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import com.haise.jiyu.ui.theme.JiyuMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -195,8 +202,12 @@ private fun ClassicSettings(categories: List<SettingsCategory>, onBack: () -> Un
         }
     }
 
-    Column(Modifier.padding(horizontal = 16.dp)) {
-        if (query != null) {
+    Column(Modifier.padding(horizontal = 16.dp).animateContentSize(animationSpec = JiyuMotion.sizeSpec())) {
+        AnimatedVisibility(
+            visible = query != null,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
+        ) {
             OutlinedTextField(
                 value = query.orEmpty(),
                 onValueChange = { query = it },
@@ -277,14 +288,18 @@ private fun GlassSettings(categories: List<SettingsCategory>) {
     val partition = partitionSettingsCategories(categories, visible)
     // Titulek pres sdilenou ScreenTitleRow - jednotna vyska 12.dp pod stavovou listou
     // (reference Aktivita); spodni clearance resi rodicovsky scroll pomoci dockContentBottomPadding.
-    Column(Modifier.padding(horizontal = 16.dp)) {
+    Column(Modifier.padding(horizontal = 16.dp).animateContentSize(animationSpec = JiyuMotion.sizeSpec())) {
         ScreenTitleRow(stringResource(R.string.settings_title)) {
             IconButton(onClick = { query = if (query == null) "" else null }) {
                 if (query == null) Icon(TablerIcons.Search, stringResource(R.string.common_search))
                 else Icon(TablerIcons.X, stringResource(R.string.common_clear))
             }
         }
-        if (query != null) {
+        AnimatedVisibility(
+            visible = query != null,
+            enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
+        ) {
             OutlinedTextField(
                 value = query.orEmpty(), onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text(stringResource(R.string.common_search)) }, singleLine = true,

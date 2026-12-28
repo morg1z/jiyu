@@ -12,7 +12,16 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
+import com.haise.jiyu.ui.theme.JiyuMotion
 import androidx.compose.foundation.border
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -93,12 +102,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -135,7 +142,6 @@ import com.haise.jiyu.ui.theme.choiceShape
 import com.haise.jiyu.ui.theme.glassCard
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.ui.theme.screenCanvas
-import com.haise.jiyu.ui.theme.titleGradient
 import com.haise.jiyu.ui.theme.screenTitleStyle
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -619,7 +625,7 @@ fun MangaDetailScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier
                                         .padding(top = 3.dp)
-                                        .then(if (clickable) Modifier.clickable { onOpenAuthor(manga!!.sourceId, author) } else Modifier),
+                                        .then(if (clickable) Modifier.clickable { manga?.sourceId?.let { onOpenAuthor(it, author) } } else Modifier),
                                 )
                             }
                             val allGenres = manga?.genres?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() && it.length <= 30 } ?: emptyList()
@@ -912,6 +918,11 @@ fun MangaDetailScreen(
                 // pozadavek podle ComicK layoutu: obalka+info -> tlacitka -> popis) ─────
                 item {
                     if (!manga?.description.isNullOrBlank()) {
+                        val chevronRotation = animateFloatAsState(
+                            targetValue = if (descriptionExpanded) 180f else 0f,
+                            animationSpec = JiyuMotion.smoothSpring(),
+                            label = "desc_chevron",
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -920,6 +931,7 @@ fun MangaDetailScreen(
                                 .background(glassGradient)
                                 .border(1.dp, GlowViolet.copy(alpha = 0.2f), RoundedCornerShape(14.dp))
                                 .clickable { descriptionExpanded = !descriptionExpanded }
+                                .animateContentSize(animationSpec = JiyuMotion.sizeSpec())
                                 .padding(14.dp),
                         ) {
                             Column {
@@ -945,10 +957,13 @@ fun MangaDetailScreen(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Icon(
-                                        imageVector = if (descriptionExpanded) TablerIcons.ChevronUp else TablerIcons.ChevronDown,
+                                        imageVector = TablerIcons.ChevronDown,
                                         contentDescription = null,
                                         tint = GlowCyan,
-                                        modifier = Modifier.size(16.dp).padding(start = 4.dp),
+                                        modifier = Modifier
+                                            .padding(start = 4.dp)
+                                            .size(16.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation.value },
                                     )
                                 }
                             }
@@ -962,7 +977,8 @@ fun MangaDetailScreen(
                 run {
                     val tagList = manga?.genres?.split(",")?.map { it.trim() }
                         ?.filter { it.isNotBlank() && it.length <= 30 }?.distinct().orEmpty()
-                    if (tagList.isNotEmpty() && manga?.sourceId != null) {
+                    val tagSourceId = manga?.sourceId
+                    if (tagList.isNotEmpty() && tagSourceId != null) {
                         item {
                             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                                 FlowRow(
@@ -975,7 +991,7 @@ fun MangaDetailScreen(
                                                 .clip(RoundedCornerShape(50))
                                                 .background(Violet.copy(alpha = 0.12f))
                                                 .border(1.dp, Violet.copy(alpha = 0.35f), RoundedCornerShape(50))
-                                                .clickable { onOpenTag(manga!!.sourceId, tag) }
+                                                .clickable { onOpenTag(tagSourceId, tag) }
                                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                                         ) {
                                             Text(tag, color = Violet, fontSize = 11.sp)
@@ -1127,8 +1143,12 @@ fun MangaDetailScreen(
                 }
 
                 // ── Chapter search bar ────────────────────────────────────────
-                if (chapterSearchActive) {
-                    item {
+                item {
+                    AnimatedVisibility(
+                        visible = chapterSearchActive,
+                        enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(JiyuMotion.screenEnterFloat),
+                        exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut(JiyuMotion.screenExitFloat),
+                    ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1176,15 +1196,18 @@ fun MangaDetailScreen(
                     ) {
                         items(filters, key = { it.first }) { (key, label) ->
                             val isSelected = statusFilter == key
+                            val chipBg by animateColorAsState(if (isSelected) GlowViolet.copy(alpha = 0.22f) else Color.Transparent, JiyuMotion.colorSpec, label = "detail_chip_bg")
+                            val chipBorder by animateColorAsState(if (isSelected) GlowViolet else TextSecondary.copy(alpha = 0.35f), JiyuMotion.colorSpec, label = "detail_chip_border")
+                            val chipText by animateColorAsState(if (isSelected) GlowViolet else TextSecondary, JiyuMotion.colorSpec, label = "detail_chip_text")
                             Box(
                                 modifier = Modifier
                                     .clip(choiceShape)
-                                    .background(if (isSelected) GlowViolet.copy(alpha = 0.22f) else Color.Transparent)
-                                    .border(1.dp, if (isSelected) GlowViolet else TextSecondary.copy(alpha = 0.35f), choiceShape)
+                                    .background(chipBg)
+                                    .border(1.dp, chipBorder, choiceShape)
                                     .clickable { viewModel.setStatusFilter(key) }
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
                             ) {
-                                Text(label, color = if (isSelected) GlowViolet else TextSecondary, fontSize = 11.sp)
+                                Text(label, color = chipText, fontSize = 11.sp)
                             }
                         }
                     }

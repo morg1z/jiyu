@@ -13,7 +13,6 @@ import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.fetchPagesBatched
 import com.haise.jiyu.util.SourceParseException
 import com.haise.jiyu.util.absoluteMediaUrl
-import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.parseChapterNumber
 import com.haise.jiyu.util.resolveSourceUrl
 import kotlinx.coroutines.Dispatchers

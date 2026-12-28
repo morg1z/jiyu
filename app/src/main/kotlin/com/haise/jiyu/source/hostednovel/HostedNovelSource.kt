@@ -3,7 +3,6 @@ package com.haise.jiyu.source.hostednovel
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.source.SourceHttp
 import com.haise.jiyu.util.ChapterPreviewOnlyException
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.unlessJsonNull
 

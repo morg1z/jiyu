@@ -11,9 +11,6 @@ import androidx.lifecycle.viewModelScope
 import android.content.Context
 import com.haise.jiyu.R
 import com.haise.jiyu.anilist.AniListRepository
-import com.haise.jiyu.data.db.GlossaryDao
-import com.haise.jiyu.data.db.MangaNoteDao
-import com.haise.jiyu.data.db.MangaTagDao
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import com.haise.jiyu.data.tracking.ComickAuthManager
 import com.haise.jiyu.data.tracking.ComickImportManager
@@ -53,7 +50,6 @@ import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.source.comick.ComicKComment
 import com.haise.jiyu.source.comick.ComicKRecommendation
 import com.haise.jiyu.source.comick.SCover
-import com.haise.jiyu.util.ChapterStorage
 import com.haise.jiyu.util.NetworkMonitor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -241,8 +237,9 @@ class MangaDetailViewModel @Inject constructor(
      * autora v detailu/info sheetu - bez capability by klik dal jen zmateny fulltext. */
     val authorBrowseSupported: StateFlow<Boolean> = manga
         .map { m ->
-            val author = m?.author?.takeIf { it.isNotBlank() } ?: return@map false
-            sourceManager.getByIdSync(m!!.sourceId)?.authorSearchQuery(author) != null
+            val current = m ?: return@map false
+            val author = current.author?.takeIf { it.isNotBlank() } ?: return@map false
+            sourceManager.getByIdSync(current.sourceId)?.authorSearchQuery(author) != null
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -986,12 +983,12 @@ class MangaDetailViewModel @Inject constructor(
             comickAuthManager.hasWriteScope.first()
 
     private suspend fun pushComickStatus(status: String?) {
-        val hid = comickHid.value
+        val hid = comickHid.value ?: return
         if (!canPushComick(hid)) return
         // null = user status zrusil; Comick neumi status "odebrat" (jen unfollow) - nepushujem.
         val code = localStatusToComick(status) ?: return
         try {
-            comickRepository.patchEntry(hid!!, status = code)
+            comickRepository.patchEntry(hid, status = code)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1000,10 +997,10 @@ class MangaDetailViewModel @Inject constructor(
     }
 
     private suspend fun pushComickRating(rating: Int?, clear: Boolean) {
-        val hid = comickHid.value
+        val hid = comickHid.value ?: return
         if (!canPushComick(hid)) return
         try {
-            comickRepository.patchEntry(hid!!, rating = rating, clearRating = clear)
+            comickRepository.patchEntry(hid, rating = rating, clearRating = clear)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {

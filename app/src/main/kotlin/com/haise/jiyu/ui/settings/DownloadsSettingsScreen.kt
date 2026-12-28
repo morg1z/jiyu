@@ -1,7 +1,6 @@
 package com.haise.jiyu.ui.settings
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -92,9 +91,10 @@ fun DownloadsSettingsScreen(
                         }
                     }
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        val currentFolder = downloadFolderUri
                         Text(
-                            text = if (downloadFolderUri != null)
-                                android.net.Uri.parse(downloadFolderUri).lastPathSegment ?: downloadFolderUri!!
+                            text = if (currentFolder != null)
+                                android.net.Uri.parse(currentFolder).lastPathSegment ?: currentFolder
                             else
                                 stringResource(com.haise.jiyu.R.string.settings_download_folder_default),
                             color = TextSecondary,

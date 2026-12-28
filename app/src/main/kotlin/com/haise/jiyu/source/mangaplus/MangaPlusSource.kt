@@ -1,6 +1,5 @@
 package com.haise.jiyu.source.mangaplus
 
-import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
 import com.haise.jiyu.source.SChapter
