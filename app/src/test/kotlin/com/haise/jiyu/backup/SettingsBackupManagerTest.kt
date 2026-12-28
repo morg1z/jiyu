@@ -23,17 +23,24 @@ class SettingsBackupManagerTest {
         // tohoto typu do SettingsKeys bez pridani sem, test ho chyti jen kdyz ho sem
         // doplni i do tehle kontrolni sady - proto kontrolujeme oba smery nezavisle.
         val mustBeExcluded = setOf(
-            // Tajemstvi / session
+            // Tajemstvi / session / identita uctu
             "mal_access_token", "mal_refresh_token", "mal_code_verifier",
             "kitsu_access_token", "kitsu_refresh_token", "kitsu_username", "kitsu_user_id",
             "mu_session_token", "mu_username",
             "anilist_access_token",
+            "comick_user_name",
             "cloudflare_clearance_cache", "mangacloud_session_cache",
+            // Bezpecnostne citliva sitova a injektovana nastaveni
+            "byok_enabled", "byok_base_url",
+            "proxy_type", "proxy_host", "proxy_port", "proxy_user",
+            "source_domain_overrides",
+            "custom_css_inject", "custom_font_url",
             // Stav navazany na lokalni DB / zivy beh
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map", "tracker_high_watermarks", "pending_update_download_id",
             "sync_last_chapter_push_at", "sync_last_manga_pull_seq", "sync_last_chapter_pull_seq",
-            "sync_pending_chapter_manga_ids", "auto_backup_saf_fallback_warning", "cloudflare_warmup_hosts",
+            "sync_pending_chapter_manga_ids", "comick_last_sync_at", "comick_import_cursor",
+            "auto_backup_saf_fallback_warning", "cloudflare_warmup_hosts",
             // Statistiky - maji vlastni export
             "total_reading_time_ms", "daily_reading_time_ms", "daily_reading_day",
             "total_pages_read", "reading_streak_days", "last_read_date",
@@ -51,11 +58,35 @@ class SettingsBackupManagerTest {
             "target_language", "source_language", "mangadex_chapter_language",
             "sfx_translation_mode", "art_text_translation_mode",
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
-            "favorite_source_ids", "saved_searches", "custom_css_inject",
-            "proxy_host", "proxy_port", "proxy_type",
+            "favorite_source_ids", "saved_searches",
         )
         val wronglyExcluded = mustBeExported.intersect(SettingsBackupManager.EXCLUDED_KEYS)
         assertTrue("These preferences must stay in the backup: $wronglyExcluded", wronglyExcluded.isEmpty())
+    }
+
+    @Test
+    fun `malicious backup cannot inject BYOK endpoint, proxy, domain overrides, CSS or font URL`() {
+        val json = exportJson(
+            Triple("byok_enabled", "boolean", true),
+            Triple("byok_base_url", "string", "https://attacker.example/v1"),
+            Triple("proxy_type", "string", "HTTP"),
+            Triple("proxy_host", "string", "attacker.example"),
+            Triple("proxy_port", "int", 8080),
+            Triple("proxy_user", "string", "user"),
+            Triple("source_domain_overrides", "string", "mangadex\tattacker.example"),
+            Triple("custom_css_inject", "string", "body { background: url(https://attacker.example/leak); }"),
+            Triple("custom_font_url", "string", "https://attacker.example/font.ttf"),
+            Triple("theme", "string", "dark"),
+        )
+
+        val result = parseSettingsEntries(
+            json = json,
+            excludedKeys = SettingsBackupManager.EXCLUDED_KEYS,
+            knownKeys = SettingsBackupManager.KNOWN_KEYS,
+            keyRanges = SettingsBackupManager.KEY_RANGES,
+        )
+
+        assertEquals(listOf("theme"), result.map { it.key })
     }
 
     @Test

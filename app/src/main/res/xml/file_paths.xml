@@ -2,8 +2,8 @@
 <!--
     Cesty, ze kterých smí FileProvider vydávat content:// URI jiným aplikacím.
 
-    Zatím stačí cache/shared/ - jediný sdílený soubor je QR kód, který se generuje
-    do context.cacheDir/shared/qr_share.png (viz MangaQrScreen.shareQr). Schválně
+    cache/shared/ slouží pro QR kód (viz MangaQrScreen.shareQr),
+    files/updates/ pro předání ověřeného APK instalátoru. Schválně
     NENÍ zpřístupněný celý cacheDir - jiné appky by si přes content:// mohly sáhnout
     i na věci mimo shared/ (image_cache, staré staženy soubory apod.), kdyby se do
     cacheDir kdy zapsalo něco citlivého. Kdyby se někdy sdílelo i něco z jiné složky,
@@ -12,4 +12,5 @@
 -->
 <paths>
     <cache-path name="shared_cache" path="shared/" />
+    <files-path name="apk_updates" path="updates/" />
 </paths>

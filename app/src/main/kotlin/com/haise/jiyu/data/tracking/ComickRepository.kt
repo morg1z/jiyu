@@ -5,6 +5,7 @@ import com.haise.jiyu.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -166,7 +167,7 @@ internal fun parseComickTitles(body: String): List<ComickTitle> = try {
 
 @Singleton
 class ComickRepository @Inject constructor(
-    private val httpClient: OkHttpClient,
+    @param:ApiHttpClient private val httpClient: OkHttpClient,
     private val authManager: ComickAuthManager,
 ) {
     private val clientId get() = BuildConfig.COMICK_CLIENT_ID

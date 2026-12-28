@@ -281,15 +281,17 @@ function systemPromptFor(mode: string, fromClause: string, target: string): stri
   );
 }
 
-const CORS_HEADERS: Record<string, string> = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+// Nativní Android klient (OkHttp) CORS nepotřebuje - wildcard Access-Control-Allow-Origin: *
+// byl záměrně odstraněn, aby prohlížečové stránky třetích stran nemohly číst odpovědi proxy.
+const SECURITY_HEADERS: Record<string, string> = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
 };
 
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json", ...CORS_HEADERS },
+    headers: { "Content-Type": "application/json", ...SECURITY_HEADERS },
   });
 }
 
@@ -945,14 +947,10 @@ async function handleGroq(payload: Record<string, unknown>, mode: "manga" | "nov
 }
 
 /**
- * Pustí jen JWT přihlášeného uživatele (role "authenticated" + reálné sub).
- *
- * Podpis a expiraci už ověřil gateway (verify_jwt=true), takže stačí dekódovat
- * payload - anon klíč má role="anon" a žádné sub, service_role zase
- * role="service_role". Bez tohohle mohl kdokoliv s anon klíčem vytáhnutým z APK
- * volat proxy a vyčerpat globální denní kvótu překladu.
+ * Rychlá předběžná kontrola claimů JWT (role "authenticated" + neprázdné sub), která
+ * odfiltruje chybějící token, anon klíč i service_role ještě před síťovým ověřením.
  */
-function isAuthenticatedUserJwt(token: string): boolean {
+function hasAuthenticatedJwtClaims(token: string): boolean {
   try {
     const payloadB64 = token.split(".")[1];
     if (!payloadB64) return false;
@@ -962,6 +960,24 @@ function isAuthenticatedUserJwt(token: string): boolean {
     return payload.role === "authenticated" &&
       typeof payload.sub === "string" && payload.sub.length > 0;
   } catch {
+    return false;
+  }
+}
+
+/**
+ * Kryptografické a session-aware ověření JWT uživatele přes `supabaseAdmin.auth.getUser(token)`.
+ *
+ * Defense-in-depth nad gateway `verify_jwt=true`: i kdyby byla funkce omylem nasazena s
+ * `--no-verify-jwt`, nebo byl uživatel/session zneplatněn před expirací JWT, požadavek bude
+ * odmítnut 401.
+ */
+async function verifyAuthenticatedUserJwt(token: string): Promise<boolean> {
+  if (!hasAuthenticatedJwtClaims(token)) return false;
+  try {
+    const { data, error } = await supabaseAdmin.auth.getUser(token);
+    return !error && typeof data?.user?.id === "string" && data.user.id.length > 0;
+  } catch (e) {
+    console.error("auth.getUser verification failed", String(e));
     return false;
   }
 }
@@ -1198,12 +1214,12 @@ async function readBodyWithByteLimit(
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
-    return new Response(null, { headers: CORS_HEADERS });
+    return new Response(null, { status: 204, headers: SECURITY_HEADERS });
   }
 
   const authHeader = req.headers.get("authorization") ?? "";
-  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : "";
-  if (!isAuthenticatedUserJwt(bearerToken)) {
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!(await verifyAuthenticatedUserJwt(bearerToken))) {
     return json({ translations: [], error: "auth_required" }, 401);
   }
 

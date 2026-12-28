@@ -3,6 +3,7 @@ package com.haise.jiyu.update
 import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -46,22 +47,37 @@ internal fun isNewerVersion(remote: String, current: String): Boolean {
  * "sha256: <64 hex znaků>" nebo "SHA-256: <...>"). Parsuje se z PLNÉHO textu release body,
  * ne z [UpdateInfo.notes] (ten je zkrácený na 500 znaků jen pro zobrazení - digest by tak
  * mohl zmizet, kdyby release poznámky byly delší). `null`, když release žádný digest
- * neobsahuje (starší vydání před zavedením týhle konvence) - [ApkUpdateInstaller] pak
- * integritu z důvodu zpětné kompatibility nekontroluje.
+ * neobsahuje (starší vydání před zavedením týhle konvence). [ApkUpdateInstaller]
+ * i v takovém případě vyžaduje shodu balíčku a podpisového certifikátu.
  */
 internal fun extractSha256FromReleaseNotes(body: String): String? =
     Regex("(?i)sha-?256[:\\s]*([0-9a-fA-F]{64})").find(body)?.groupValues?.get(1)?.lowercase()
 
 /**
- * SEC-8: `browser_download_url` z release JSONu pustíme jen když vede na github.com přes
- * https - poškozená/přepsaná response (nebo zrcadlená API odpověď) by jinak mohla appku
- * poslat stáhnout APK odkudkoli. GitHub asset URL je vždy `github.com/.../releases/download/…`.
- * Funkce je top-level pro JVM testy (stejný vzor jako [isNewerVersion]).
+ * SEC-8: `browser_download_url` z release JSONu pustíme jen když vede přes HTTPS přímo
+ * na repozitář `github.com/morg1z/jiyu/releases/download/...` (bez cizích repozitářů,
+ * bez userinfo a bez path traversal segmentů `..`).
  */
 internal fun isAllowedApkUrl(url: String): Boolean {
     val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    if (uri.scheme != "https" || uri.userInfo != null) return false
     val host = uri.host?.lowercase() ?: return false
-    return uri.scheme == "https" && (host == "github.com" || host.endsWith(".github.com"))
+    if (host != "github.com") return false
+    val path = uri.rawPath ?: return false
+    if (!path.startsWith("/morg1z/jiyu/releases/download/")) return false
+    if (path.split('/').any { it == ".." }) return false
+    return path.length > "/morg1z/jiyu/releases/download/".length
+}
+
+/** Ověří `html_url` release stránky před otevřením v prohlížeči (`ACTION_VIEW`). */
+internal fun isAllowedReleaseUrl(url: String): Boolean {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return false
+    if (uri.scheme != "https" || uri.userInfo != null) return false
+    val host = uri.host?.lowercase() ?: return false
+    val path = uri.rawPath ?: return false
+    return host == "github.com" &&
+        path.startsWith("/morg1z/jiyu/releases") &&
+        path.split('/').none { it == ".." }
 }
 
 /**
@@ -73,10 +89,11 @@ class UpdateChecker internal constructor(
     private val client: OkHttpClient,
     private val releasesUrl: String,
 ) {
-    @Inject constructor(client: OkHttpClient) : this(client, RELEASES_URL)
+    @Inject constructor(@ApiHttpClient client: OkHttpClient) : this(client, RELEASES_URL)
 
     companion object {
         private const val RELEASES_URL = "https://api.github.com/repos/morg1z/jiyu/releases/latest"
+        private const val FALLBACK_RELEASES_HTML_URL = "https://github.com/morg1z/jiyu/releases"
     }
 
     /**
@@ -108,7 +125,7 @@ class UpdateChecker internal constructor(
             val fullNotes = json.optString("body")
             val notes = fullNotes.take(500)
             val sha256 = extractSha256FromReleaseNotes(fullNotes)
-            val url = json.optString("html_url")
+            val url = json.optString("html_url").takeIf { isAllowedReleaseUrl(it) } ?: FALLBACK_RELEASES_HTML_URL
             val assets = json.optJSONArray("assets")
             var apkUrl: String? = null
             if (assets != null) {

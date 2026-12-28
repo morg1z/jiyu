@@ -440,13 +440,20 @@ private fun AniListLoginDialog(
                                 val state = params
                                     .firstOrNull { it.startsWith("state=") }
                                     ?.substringAfter('=')
-                                if (token != null) onTokenReceived(token, state)
+                                if (!token.isNullOrBlank()) onTokenReceived(token, state)
                                 return true
                             }
-                            return false
+                            val target = url?.toString()
+                            if (request.isForMainFrame) {
+                                return !com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(target)
+                            }
+                            if (target == "about:blank") return false
+                            return !com.haise.jiyu.util.WebViewHardening.isSafeWebViewHttpsUrl(target)
                         }
                     }
-                    loadUrl(authUrl)
+                    if (com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(authUrl)) {
+                        loadUrl(authUrl)
+                    }
                 }
             },
             onRelease = { it.destroy() },

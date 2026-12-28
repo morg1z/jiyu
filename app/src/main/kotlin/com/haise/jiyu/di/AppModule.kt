@@ -115,6 +115,17 @@ annotation class LlmHttpClient
 annotation class TranslateProxyHttpClient
 
 /**
+ * Čistý HTTPS klient vyhrazený pro OAuth/tracker API (MAL, Kitsu, AniList, MangaUpdates,
+ * ComicK Library) a kontrolu/stahování aktualizací z GitHubu. Záměrně NEMÁ scrapovací
+ * interceptory (`DomainOverrideInterceptor`, `WebViewCookieInterceptor`, `CloudflareInterceptor`,
+ * `HotlinkRefererInterceptor` ani uživatelskou scraping proxy), aby nemohly unikat sdílené
+ * WebView cookies, přesměrovávat API domény ani posílat OAuth tokeny přes cizí scraping proxy.
+ */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApiHttpClient
+
+/**
  * Zapnutí DNS-over-HTTPS (výchozí zapnuto) - čtou ho klienti na vlákně OkHttp, proto
  * jen `@Volatile` příznak jako u [com.haise.jiyu.source.interceptor.ImageProxyConfig].
  */
@@ -653,6 +664,22 @@ object AppModule {
             it.isNotBlank() && !BuildConfig.SUPABASE_URL.contains("placeholder")
         }
     }.getOrNull()
+
+    @Provides
+    @Singleton
+    @ApiHttpClient
+    fun provideApiHttpClient(
+        networkMonitor: NetworkMonitor,
+        dohConfig: DnsOverHttpsConfig,
+    ): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
+        .dns(ToggleableDns(dohConfig))
+        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .addInterceptor(HttpsUpgradeInterceptor())
+        .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
+        .build()
 
     @Provides
     @Singleton

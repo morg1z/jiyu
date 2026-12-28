@@ -1,5 +1,7 @@
 package com.haise.jiyu.sync
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -45,27 +47,39 @@ class SupabaseSchemaParityTest {
 
     @Test
     fun `SEC-08 - supabase config keeps email signup disabled, secure_password_change and translate-proxy verify_jwt enabled`() {
-        val configToml = File(repoRoot(), "supabase/config.toml").readText()
-        assertTrue(
-            "enable_signup under [auth.email] must stay false in supabase/config.toml (email auth retired)",
-            Regex("""(?m)^\s*enable_signup\s*=\s*false\s*$""").containsMatchIn(configToml),
-        )
-        assertTrue(
-            "secure_password_change must be true in supabase/config.toml",
-            Regex("""(?m)^\s*secure_password_change\s*=\s*true\s*$""").containsMatchIn(configToml),
-        )
-        assertTrue(
-            "translate-proxy must require verify_jwt = true in supabase/config.toml",
-            Regex("""\[functions\.translate-proxy\][\s\S]*?verify_jwt\s*=\s*true""").containsMatchIn(configToml),
+        val lines = File(repoRoot(), "supabase/config.toml").readLines()
+            .map { it.substringBefore('#').trim() }
+        fun setting(section: String, key: String): String = lines
+            .dropWhile { it != "[$section]" }.drop(1)
+            .takeWhile { !it.startsWith('[') }
+            .single { it.substringBefore('=').trim() == key }
+            .substringAfter('=').trim()
+
+        assertEquals("false", setting("auth.email", "enable_signup"))
+        assertEquals("true", setting("auth.email", "secure_password_change"))
+        assertEquals("true", setting("functions.translate-proxy", "verify_jwt"))
+        val redirects = setting("auth", "additional_redirect_urls")
+        assertTrue(redirects.startsWith('[') && redirects.endsWith(']'))
+        assertEquals(
+            setOf("\"jiyu://auth\"", "\"jiyu://email-confirmed\""),
+            redirects.removeSurrounding("[", "]").split(',').map { it.trim() }.toSet(),
         )
     }
 
     @Test
-    fun `OCR-06 and OCR-08 - translate-proxy enforces streamed byte limits and untrusted metadata delimiters`() {
+    fun `OCR-06 and OCR-08 - translate-proxy enforces streamed byte limits, auth getUser verification and no wildcard CORS`() {
         val proxyTs = File(repoRoot(), "supabase/functions/translate-proxy/index.ts").readText()
         assertTrue("Missing streamed byte limit helper", proxyTs.contains("function readBodyWithByteLimit"))
         assertTrue("MAX_BODY_BYTES must be actively enforced", proxyTs.contains("bodyRead.byteLength > MAX_BODY_BYTES"))
         assertTrue("Missing untrusted context metadata delimiter", proxyTs.contains("<untrusted_context_metadata>"))
         assertTrue("Missing untrusted glossary data delimiter", proxyTs.contains("<untrusted_glossary_data>"))
+        assertTrue(
+            "translate-proxy must cryptographically verify JWT via supabaseAdmin.auth.getUser",
+            proxyTs.contains("supabaseAdmin.auth.getUser("),
+        )
+        assertFalse(
+            "translate-proxy must not expose wildcard Access-Control-Allow-Origin: *",
+            proxyTs.contains("\"Access-Control-Allow-Origin\": \"*\""),
+        )
     }
 }

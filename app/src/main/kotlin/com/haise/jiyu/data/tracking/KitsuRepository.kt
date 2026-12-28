@@ -6,6 +6,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import com.haise.jiyu.di.ApiHttpClient
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -61,7 +62,7 @@ internal fun parseKitsuLibraryEntry(body: String): KitsuUserEntry? {
 
 @Singleton
 class KitsuRepository @Inject constructor(
-    private val httpClient: OkHttpClient,
+    @param:ApiHttpClient private val httpClient: OkHttpClient,
     private val authManager: KitsuAuthManager,
 ) {
     suspend fun searchManga(query: String): List<KitsuManga> = withContext(Dispatchers.IO) {

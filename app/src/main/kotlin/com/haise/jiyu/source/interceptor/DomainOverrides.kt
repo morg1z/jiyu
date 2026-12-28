@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.interceptor
 
+import com.haise.jiyu.util.CustomSourceUrlValidator
 import okhttp3.Interceptor
 import okhttp3.Response
 import java.net.URI
@@ -23,9 +24,13 @@ class DomainOverrides @Inject constructor() {
     init { shared = this }
 
     fun resolve(host: String): String? {
+        val canonical = canonicalHost(host)
+        if (isProtectedHost(canonical)) return null
         val map = hostMap
         if (map.isEmpty()) return null
-        return map[canonicalHost(host)]
+        val target = map[canonical] ?: return null
+        if (isProtectedHost(target)) return null
+        return target
     }
 
     companion object {
@@ -33,11 +38,35 @@ class DomainOverrides @Inject constructor() {
 
         private val HOST_REGEX = Regex("""^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$""")
 
+        /**
+         * Systémové, OAuth, aktualizační a cloudové domény, které uživatelské "zrcadlo"
+         * nikdy nesmí přepsat ani na ně přesměrovat požadavek.
+         */
+        private val PROTECTED_SUFFIXES = setOf(
+            "github.com",
+            "githubusercontent.com",
+            "supabase.co",
+            "myanimelist.net",
+            "kitsu.io",
+            "kitsu.app",
+            "anilist.co",
+            "mangaupdates.com",
+            "googleapis.com",
+            "google.com",
+            "wsrv.nl",
+        )
+
+        fun isProtectedHost(host: String): Boolean {
+            val h = canonicalHost(host)
+            if (h.isEmpty()) return true
+            return PROTECTED_SUFFIXES.any { suffix -> h == suffix || h.endsWith(".$suffix") }
+        }
+
         fun canonicalHost(host: String): String = host.trim().lowercase().removePrefix("www.")
 
         /**
          * Z uživatelského vstupu ("https://Novy-Web.com/manga/", "novy-web.com") vytáhne čistý host, nebo `null`,
-         * pokud to není platná doménová adresa (mezery, IP, port, prázdné, jen TLD).
+         * pokud to není platná veřejná doménová adresa (mezery, IP, port, lokální/privátní nebo chráněná doména).
          */
         fun normalizeInput(input: String): String? {
             var s = input.trim()
@@ -50,6 +79,8 @@ class DomainOverrides @Inject constructor() {
             s = s.trim().trimEnd('.').lowercase()
             if (!HOST_REGEX.matches(s)) return null
             if (s.matches(Regex("""[0-9.]+"""))) return null
+            if (isProtectedHost(s)) return null
+            if (!CustomSourceUrlValidator.isAllowed("https://$s")) return null
             return s
         }
     }

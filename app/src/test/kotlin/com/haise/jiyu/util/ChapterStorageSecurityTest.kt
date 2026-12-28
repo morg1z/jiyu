@@ -13,17 +13,29 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNoException
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.io.File
+import java.nio.file.FileSystemException
 import java.nio.file.Files
 
 @RunWith(RobolectricTestRunner::class)
 class ChapterStorageSecurityTest {
 
     private lateinit var context: Context
+
+    private fun createTestLink(link: File, target: File) {
+        try {
+            Files.createSymbolicLink(link.toPath(), target.toPath())
+        } catch (e: FileSystemException) {
+            // Windows needs Developer Mode or explicit symlink privileges. Never skip on CI/Linux.
+            if (File.separatorChar != '\\') throw e
+            assumeNoException("Windows cannot create the symlink fixture", e)
+        }
+    }
 
     @Before
     fun setUp() {
@@ -53,6 +65,8 @@ class ChapterStorageSecurityTest {
 
     @Test
     fun `legacy download directory containing chapter id separator remains managed`() {
+        assertTrue(ChapterStorage.isManagedDownloadRelativePath(listOf("security::legacy")))
+        if (File.separatorChar == '\\') return // NTFS cannot represent this Android filename.
         val dir = File(context.filesDir, "downloads/security::legacy")
         dir.mkdirs()
         File(dir, "001.jpg").writeBytes(byteArrayOf(1))
@@ -107,7 +121,7 @@ class ChapterStorageSecurityTest {
         try {
             File(foreign, "important.txt").writeText("keep")
             link.parentFile?.mkdirs()
-            Files.createSymbolicLink(link.toPath(), foreign.toPath())
+            createTestLink(link, foreign)
 
             assertFalse(ChapterStorage.isManagedStoragePath(context, link.absolutePath))
             assertFalse(ChapterStorage.deleteRecursively(context, link.absolutePath))
@@ -193,7 +207,7 @@ class ChapterStorageSecurityTest {
         val archive = File(dir, "chapter.CBZ").apply { writeText("keep") }
         val link = File(dir, "other")
         try {
-            Files.createSymbolicLink(link.toPath(), foreign.toPath())
+            createTestLink(link, foreign)
             assertFalse(ChapterStorage.deleteRecursively(context, dir.absolutePath))
             assertTrue(original.isFile)
             assertTrue(archive.isFile)

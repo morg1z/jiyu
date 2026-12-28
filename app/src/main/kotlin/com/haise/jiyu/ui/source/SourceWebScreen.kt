@@ -2,6 +2,7 @@ package com.haise.jiyu.ui.source
 
 import android.annotation.SuppressLint
 import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -83,13 +84,22 @@ fun SourceWebScreen(
                     // cross-origin kontext a bez nich by challenge v prohlizeci zamrzla.
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val target = request.url?.toString()
+                            if (!request.isForMainFrame && target == "about:blank") return false
+                            // Blokujeme všechny ne-HTTPS nebo privátní/lokální/intent/file navigace.
+                            return !com.haise.jiyu.util.WebViewHardening.isSafeWebViewHttpsUrl(target)
+                        }
+
                         override fun onPageFinished(view: WebView, url: String) {
                             com.haise.jiyu.util.customCssInjectionJs(currentCss)
                                 ?.let { view.evaluateJavascript(it, null) }
                         }
                     }
                     webView = this
-                    loadUrl(url)
+                    if (com.haise.jiyu.util.WebViewHardening.isSafeWebViewHttpsUrl(url)) {
+                        loadUrl(url)
+                    }
                 }
             },
             onRelease = { it.destroy() },

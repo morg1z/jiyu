@@ -1,6 +1,7 @@
 package com.haise.jiyu.data.tracking
 
 import android.net.Uri
+import com.haise.jiyu.di.ApiHttpClient
 import com.haise.jiyu.security.SecureCredentialStore
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.settings.TrackerWatermarkPrefix
@@ -25,7 +26,7 @@ import javax.inject.Singleton
 @Singleton
 class MalAuthManager @Inject constructor(
     private val secureStore: SecureCredentialStore,
-    private val client: OkHttpClient,
+    @param:ApiHttpClient private val client: OkHttpClient,
     private val settings: SettingsRepository,
 ) {
     companion object {

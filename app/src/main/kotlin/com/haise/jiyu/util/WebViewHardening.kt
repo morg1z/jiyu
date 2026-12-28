@@ -1,7 +1,9 @@
 package com.haise.jiyu.util
 
 import android.webkit.CookieManager
+import android.webkit.WebSettings
 import android.webkit.WebView
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
  * Spolecne zabezpeceni pro vsechny WebView v appce (Cloudflare solver, OAuth
@@ -26,7 +28,36 @@ object WebViewHardening {
             setGeolocationEnabled(false)
             setSafeBrowsingEnabled(true)
             mediaPlaybackRequiresUserGesture = true
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
+    }
+
+    /**
+     * Povolí jen veřejné `https://` adresy bez userinfo a mimo localhost/privátní/link-local
+     * rozsahy (brání `file://`, `content://`, `javascript:`, `intent://`, cleartext HTTP i SSRF
+     * na lokální služby v in-app WebView).
+     */
+    fun isSafeWebViewHttpsUrl(url: String?): Boolean {
+        val trimmed = url?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        if (parsed.scheme != "https") return false
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+        return CustomSourceUrlValidator.isAllowed(trimmed)
+    }
+
+    /**
+     * Povolí hlavní navigaci OAuth dialogu AniList výhradně na `https://anilist.co` a její
+     * subdomény (bez userinfo a bez host-suffix pastí typu `evil-anilist.co`).
+     */
+    fun isAllowedAniListAuthUrl(url: String?): Boolean {
+        val trimmed = url?.trim().orEmpty()
+        if (trimmed.isEmpty()) return false
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        if (parsed.scheme != "https") return false
+        if (parsed.username.isNotEmpty() || parsed.password.isNotEmpty()) return false
+        val host = parsed.host.lowercase().trimEnd('.')
+        return host == "anilist.co" || host.endsWith(".anilist.co")
     }
 
     /**

@@ -4,15 +4,14 @@ project_id = "unanujppbymtbnyhbmsa"
 # nejsou (nečistá PATCH) - proto je tu celá sekce vypsaná podle skutečného
 # remote stavu (odčteno z `config push` diffu 2026-09-24).
 #
-# additional_redirect_urls: povolené redirect targety pro auth e-maily
-# (potvrzení registrace, reset hesla, magic link). "jiyu://**" pokrývá
-# jiyu://auth (reset hesla - viz AuthRepository.resetPassword) i budoucí
-# auth deep-linky appky. Bez záznamu tady Supabase odmítne link do mailu
-# vygenerovat (fallback na site_url = web, který appka nezvládne).
+# additional_redirect_urls: přesný allowlist povolených auth redirect cílů
+# (reset hesla = jiyu://auth, potvrzení e-mailu = jiyu://email-confirmed).
+# Záměrně bez wildcardu "jiyu://**", aby auth tokeny nemohly být přesměrovány
+# na libovolnou jinou cestu v aplikaci.
 [auth]
 enabled = true
 site_url = "http://localhost:3000"
-additional_redirect_urls = ["jiyu://**"]
+additional_redirect_urls = ["jiyu://auth", "jiyu://email-confirmed"]
 jwt_expiry = 3600
 external_url = "http://127.0.0.1:54321/auth/v1"
 jwt_issuer = "http://127.0.0.1:54321/auth/v1"

@@ -158,11 +158,20 @@ class SettingsViewModel @Inject constructor(
     /**
      * Uloží konfiguraci najednou (URL/model nešifrovaně do DataStore, klíč šifrovaně do
      * [com.haise.jiyu.security.SecureCredentialStore] - viz [ByokTranslateClient]). Prázdný
-     * klíč = ponechat stávající (uživatel needituje pole při každé změně URL).
+     * klíč = ponechat stávající pouze při zachování stejného serveru.
      */
     fun saveByokConfig(baseUrl: String, model: String, apiKey: String) {
         viewModelScope.launch {
-            settings.setByokBaseUrl(baseUrl.trim())
+            val newUrl = baseUrl.trim()
+            val oldUrl = settings.byokBaseUrl.first().trim()
+            val oldOrigin = byokOriginOf(oldUrl)
+            val newOrigin = byokOriginOf(newUrl)
+            // Invalidate before publishing a different endpoint to concurrent translations.
+            if (oldUrl != newUrl && (oldOrigin == null || oldOrigin != newOrigin)) {
+                byokTranslateClient.clearApiKey()
+                _byokHasApiKey.value = false
+            }
+            settings.setByokBaseUrl(newUrl)
             settings.setByokModel(model.trim())
             if (apiKey.isNotBlank()) {
                 byokTranslateClient.setApiKey(apiKey.trim())
@@ -170,6 +179,19 @@ class SettingsViewModel @Inject constructor(
             }
         }
     }
+
+    private fun byokOriginOf(rawUrl: String): String? = runCatching {
+        val uri = java.net.URI(rawUrl)
+        val scheme = uri.scheme?.lowercase() ?: return@runCatching null
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return@runCatching null
+        val port = when {
+            uri.port > 0 -> uri.port
+            scheme == "https" -> 443
+            scheme == "http" -> 80
+            else -> -1
+        }
+        "$scheme://$host:$port"
+    }.getOrNull()
 
     fun clearByokApiKey() {
         byokTranslateClient.clearApiKey()

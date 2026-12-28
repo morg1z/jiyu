@@ -1,8 +1,9 @@
 package com.haise.jiyu.translate
 
 import android.content.Context
-import com.haise.jiyu.di.ImageHttpClient
+import com.haise.jiyu.di.ApiHttpClient
 import com.haise.jiyu.settings.SettingsRepository
+import com.haise.jiyu.util.CustomSourceUrlValidator
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -48,10 +49,15 @@ internal fun cachedFontFileName(url: String): String {
     return "custom_font_${url.hashCode()}.$safeExt"
 }
 
+internal fun isAllowedCustomFontUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    return trimmed.startsWith("https://", ignoreCase = true) && CustomSourceUrlValidator.isAllowed(trimmed)
+}
+
 /**
  * Stažení a cache uživatelem zadaného fontu pro bubliny v čtečce (viz [SettingsRepository.customFontUrl],
- * item 15 v plánu). Přes [ImageHttpClient] - stejný jednoduchý (bez scrapovacích interceptorů)
- * klient jako pro stahování obrázků, protože font je jen další statický soubor z CDN/hostingu.
+ * item 15 v plánu). Přes [ApiHttpClient] - čistý HTTPS klient bez scrapovacích interceptorů,
+ * sdílených WebView cookies a scraping proxy.
  *
  * Uloženo do `filesDir/custom_fonts/` - soubor přežívá mezi běhy appky, takže se nestahuje
  * znovu při každém startu, jen při skutečné změně URL.
@@ -59,7 +65,7 @@ internal fun cachedFontFileName(url: String): String {
 @Singleton
 class CustomFontRepository @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    @param:ImageHttpClient private val client: OkHttpClient,
+    @param:ApiHttpClient private val client: OkHttpClient,
     private val settings: SettingsRepository,
 ) {
     /** Null = žádný vlastní font (neuloženo, nebo stažený soubor mezitím zmizel). */
@@ -73,8 +79,8 @@ class CustomFontRepository @Inject constructor(
      * platný vlastní font, který ve skutečnosti nikdy nedorazil.
      */
     suspend fun downloadAndApply(url: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (!url.startsWith("https://")) {
-            return@withContext Result.failure(IllegalArgumentException("only https:// URLs are supported"))
+        if (!isAllowedCustomFontUrl(url)) {
+            return@withContext Result.failure(IllegalArgumentException("only public https:// URLs are supported"))
         }
         try {
             val request = Request.Builder().url(url).build()

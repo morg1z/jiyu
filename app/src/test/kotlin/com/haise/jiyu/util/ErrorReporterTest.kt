@@ -1,6 +1,8 @@
 package com.haise.jiyu.util
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
@@ -45,5 +47,62 @@ class ErrorReporterTest {
         // spadlo, appka ukazala prazdny seznam a nikdo se nedozvedel proc.
         assertFalse(ErrorReporter.isExpectedNoise(org.json.JSONException("no value for id")))
         assertFalse(ErrorReporter.isExpectedNoise(NumberFormatException("not a number")))
+    }
+
+    @Test
+    fun `sanitizeSensitiveText redacts bearer tokens, JWTs, headers, query secrets and provider keys`() {
+        val jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEyMyIsInJvbGUiOiJhdXRoZW50aWNhdGVkIn0.signaturePayload123"
+        val raw = buildString {
+            append("Authorization: Bearer super_secret_token_987654; ")
+            append("Cookie: cf_clearance=abc123; session=xyz789\n")
+            append("URL https://alice:hunter2@proxy.example/cb?access_token=tok123&code=pkce999&page=2 ")
+            append("jwt=$jwt ")
+            append("keys sk-proj1234567890abcdef gsk_1234567890abcdefgh AIzaSyD1234567890abcdefghij")
+        }
+
+        val sanitized = ErrorReporter.sanitizeSensitiveText(raw)
+
+        assertFalse(sanitized.contains("super_secret_token_987654"))
+        assertFalse(sanitized.contains("cf_clearance=abc123"))
+        assertFalse(sanitized.contains("hunter2"))
+        assertFalse(sanitized.contains("tok123"))
+        assertFalse(sanitized.contains("pkce999"))
+        assertFalse(sanitized.contains("signaturePayload123"))
+        assertFalse(sanitized.contains("sk-proj1234567890abcdef"))
+        assertFalse(sanitized.contains("gsk_1234567890abcdefgh"))
+        assertFalse(sanitized.contains("AIzaSyD1234567890abcdefghij"))
+        assertTrue("Non-secret query parameters remain intact", sanitized.contains("page=2"))
+    }
+
+    @Test
+    fun `sanitizeSensitiveText leaves ordinary diagnostic messages untouched`() {
+        val msg = "source:comix:chapterList failed parsing chapter 42 on page 3"
+        assertEquals(msg, ErrorReporter.sanitizeSensitiveText(msg))
+    }
+
+    @Test
+    fun `suppressed exceptions and cyclic references never restore raw diagnostic text`() {
+        val outer = IllegalStateException("download failed")
+        val nested = IOException("https://example.org?token=private_value", outer)
+        outer.addSuppressed(nested)
+
+        val sanitized = ErrorReporter.sanitizeThrowable(outer)
+        assertTrue(sanitized.suppressed.single().message.orEmpty().contains("[REDACTED]"))
+        assertFalse(sanitized.stackTraceToString().contains("private_value"))
+    }
+
+    @Test
+    fun `sanitizeThrowable returns original instance when clean and redacts sensitive messages and causes`() {
+        val clean = IllegalStateException("chapter list empty for manga 123")
+        assertSame(clean, ErrorReporter.sanitizeThrowable(clean))
+
+        val rootCause = RuntimeException("HTTP 401 with Bearer my_secret_oauth_token_12345")
+        val outer = IllegalStateException("Failed refresh for https://api.example?refresh_token=ref_999", rootCause)
+        val sanitized = ErrorReporter.sanitizeThrowable(outer)
+
+        assertFalse(sanitized.message.orEmpty().contains("ref_999"))
+        assertFalse(sanitized.cause?.message.orEmpty().contains("my_secret_oauth_token_12345"))
+        assertTrue(sanitized.toString().contains("IllegalStateException"))
+        assertTrue(sanitized.cause.toString().contains("RuntimeException"))
     }
 }

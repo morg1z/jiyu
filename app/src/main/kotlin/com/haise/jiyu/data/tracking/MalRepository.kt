@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import com.haise.jiyu.BuildConfig
+import com.haise.jiyu.di.ApiHttpClient
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -55,7 +56,7 @@ internal fun parseMalUserStatus(body: String): MalUserStatus? {
 
 @Singleton
 class MalRepository @Inject constructor(
-    private val httpClient: OkHttpClient,
+    @param:ApiHttpClient private val httpClient: OkHttpClient,
     private val authManager: MalAuthManager,
 ) {
     private val clientId get() = BuildConfig.MAL_CLIENT_ID
