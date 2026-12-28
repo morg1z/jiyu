@@ -28,7 +28,8 @@ import java.util.UUID
 @RunWith(RobolectricTestRunner::class)
 class DownloadCleanupReconciliationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private val dbName = "cleanup-${UUID.randomUUID()}.db"
+    // Short unique DB name so Robolectric temp paths stay below Windows MAX_PATH (260 chars).
+    private val dbName = "c-${UUID.randomUUID().toString().take(8)}.db"
     private val settings = SettingsRepository(FakeDataStore())
     private val root = File(context.filesDir, "downloads/$dbName")
     private lateinit var db: AppDatabase
