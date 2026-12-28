@@ -69,56 +69,68 @@ private fun variableFamily(resId: Int) = FontFamily(
 
 /** FontFamily pro katalogovou položku - nevariable fonty mají separátní soubory
  * per váha, variabilní jedou přes osu. Weights 400/500/600/700/800 pokrývají
- * všechny typografické role appky. */
+ * všechny typografické role appky. Výsledek se cachuje per [UiFont], aby každá
+ * rekompozice [JiyuTheme] zbytečně nealokovala nové `FontFamily`/`Font` objekty. */
 @OptIn(ExperimentalTextApi::class)
-fun fontFamilyFor(font: UiFont): FontFamily? = when (font) {
+fun fontFamilyFor(font: UiFont): FontFamily? {
     // null = Compose default (system font) - zadny asset se nenacita.
-    UiFont.SYSTEM -> null
-    UiFont.INTER -> FontFamily(
-        variableFont(R.font.inter_variable, 400),
-        variableFont(R.font.inter_variable, 500),
-        variableFont(R.font.inter_variable, 600),
-        variableFont(R.font.inter_variable, 700),
-        variableFont(R.font.inter_variable, 800),
-    )
-    UiFont.EXO2 -> FontFamily(
-        variableFont(R.font.exo2_variable, 400),
-        variableFont(R.font.exo2_variable, 500),
-        variableFont(R.font.exo2_variable, 600),
-        variableFont(R.font.exo2_variable, 700),
-        variableFont(R.font.exo2_variable, 800),
-    )
-    UiFont.COMIC_NEUE -> FontFamily(
-        staticFont(R.font.comic_neue_regular, FontWeight.Normal),
-        staticFont(R.font.comic_neue_bold, FontWeight.Bold),
-    )
-    // Doto: bundlovany soubor je offline instantace upstream dvouoseho variable fontu
-    // s ROND osou pripnutou na 0 - ostrejsi body jsou v UI ctenarsky lepsi a soubor
-    // je o 45% mensi (245 KB vs 457 KB). Regenerace: fonttools varLib.instancer ROND=0.
-    UiFont.DOTO -> FontFamily(
-        variableFont(R.font.doto_variable, 400),
-        variableFont(R.font.doto_variable, 500),
-        variableFont(R.font.doto_variable, 600),
-        variableFont(R.font.doto_variable, 700),
-        variableFont(R.font.doto_variable, 800),
-    )
-    UiFont.GEIST -> variableFamily(R.font.geist_variable)
-    UiFont.GEIST_MONO -> variableFamily(R.font.geist_mono_variable)
-    // IBM Plex Sans: bundlovany soubor je offline instantace dvouoseho [wdth,wght]
-    // fontu s wdth osou pripnutou na 100 (normal) - stejny duvod jako u Dota,
-    // dvouose fonty se na Androidu instantuji nespolehlive. Regenerace:
-    // fonttools varLib.instancer wdth=100.
-    UiFont.IBM_PLEX -> variableFamily(R.font.ibm_plex_variable)
-    UiFont.JETBRAINS_MONO -> variableFamily(R.font.jetbrains_mono_variable)
-    UiFont.MANROPE -> variableFamily(R.font.manrope_variable)
-    UiFont.OUTFIT -> variableFamily(R.font.outfit_variable)
-    UiFont.PLUS_JAKARTA -> variableFamily(R.font.plus_jakarta_variable)
-    UiFont.SPACE_GROTESK -> variableFamily(R.font.space_grotesk_variable)
-    // Atkinson Hyperlegible: pristupnostni font (maximalni rozlisitelnost glyfu),
-    // upstream je jen staticke vahy - Regular+Bold staci pro UI role appky.
-    UiFont.ATKINSON -> FontFamily(
-        staticFont(R.font.atkinson_regular, FontWeight.Normal),
-        staticFont(R.font.atkinson_bold, FontWeight.Bold),
+    if (font == UiFont.SYSTEM) return null
+    return catalogFamilyCache.getOrPut(font) {
+        when (font) {
+            UiFont.SYSTEM -> error("handled above")
+            UiFont.INTER -> InterFontFamily
+            UiFont.EXO2 -> variableFamily(R.font.exo2_variable)
+            UiFont.COMIC_NEUE -> FontFamily(
+                staticFont(R.font.comic_neue_regular, FontWeight.Normal),
+                staticFont(R.font.comic_neue_bold, FontWeight.Bold),
+            )
+            // Doto: bundlovany soubor je offline instantace upstream dvouoseho variable fontu
+            // s ROND osou pripnutou na 0 - ostrejsi body jsou v UI ctenarsky lepsi a soubor
+            // je o 45% mensi (245 KB vs 457 KB). Regenerace: fonttools varLib.instancer ROND=0.
+            UiFont.DOTO -> variableFamily(R.font.doto_variable)
+            UiFont.GEIST -> variableFamily(R.font.geist_variable)
+            UiFont.GEIST_MONO -> variableFamily(R.font.geist_mono_variable)
+            // IBM Plex Sans: bundlovany soubor je offline instantace dvouoseho [wdth,wght]
+            // fontu s wdth osou pripnutou na 100 (normal) - stejny duvod jako u Dota,
+            // dvouose fonty se na Androidu instantuji nespolehlive. Regenerace:
+            // fonttools varLib.instancer wdth=100.
+            UiFont.IBM_PLEX -> variableFamily(R.font.ibm_plex_variable)
+            UiFont.JETBRAINS_MONO -> variableFamily(R.font.jetbrains_mono_variable)
+            UiFont.MANROPE -> variableFamily(R.font.manrope_variable)
+            UiFont.OUTFIT -> variableFamily(R.font.outfit_variable)
+            UiFont.PLUS_JAKARTA -> variableFamily(R.font.plus_jakarta_variable)
+            UiFont.SPACE_GROTESK -> variableFamily(R.font.space_grotesk_variable)
+            // Atkinson Hyperlegible: pristupnostni font (maximalni rozlisitelnost glyfu),
+            // upstream je jen staticke vahy - Regular+Bold staci pro UI role appky.
+            UiFont.ATKINSON -> FontFamily(
+                staticFont(R.font.atkinson_regular, FontWeight.Normal),
+                staticFont(R.font.atkinson_bold, FontWeight.Bold),
+            )
+        }
+    }
+}
+
+private val catalogFamilyCache = java.util.concurrent.ConcurrentHashMap<UiFont, FontFamily>()
+private val catalogTypographyCache = java.util.concurrent.ConcurrentHashMap<UiFont, Typography>()
+private val importedTypographyCache = java.util.concurrent.ConcurrentHashMap<String, Typography>()
+
+private fun buildTypographyWithFamily(family: FontFamily): Typography = Typography().run {
+    copy(
+        displayLarge = displayLarge.copy(fontFamily = family),
+        displayMedium = displayMedium.copy(fontFamily = family),
+        displaySmall = displaySmall.copy(fontFamily = family),
+        headlineLarge = headlineLarge.copy(fontFamily = family),
+        headlineMedium = headlineMedium.copy(fontFamily = family),
+        headlineSmall = headlineSmall.copy(fontFamily = family),
+        titleLarge = titleLarge.copy(fontFamily = family),
+        titleMedium = titleMedium.copy(fontFamily = family),
+        titleSmall = titleSmall.copy(fontFamily = family),
+        bodyLarge = bodyLarge.copy(fontFamily = family),
+        bodyMedium = bodyMedium.copy(fontFamily = family),
+        bodySmall = bodySmall.copy(fontFamily = family),
+        labelLarge = labelLarge.copy(fontFamily = family),
+        labelMedium = labelMedium.copy(fontFamily = family),
+        labelSmall = labelSmall.copy(fontFamily = family),
     )
 }
 
@@ -166,25 +178,14 @@ private val importedFamilyCache = java.util.concurrent.ConcurrentHashMap<String,
  */
 fun typographyForKey(context: android.content.Context, key: String): Typography? {
     if (!key.startsWith("imported:")) return typographyFor(UiFont.fromKey(key))
-    val family = fontFamilyForKey(context, key) ?: return null
-    return Typography().run {
-        copy(
-            displayLarge = displayLarge.copy(fontFamily = family),
-            displayMedium = displayMedium.copy(fontFamily = family),
-            displaySmall = displaySmall.copy(fontFamily = family),
-            headlineLarge = headlineLarge.copy(fontFamily = family),
-            headlineMedium = headlineMedium.copy(fontFamily = family),
-            headlineSmall = headlineSmall.copy(fontFamily = family),
-            titleLarge = titleLarge.copy(fontFamily = family),
-            titleMedium = titleMedium.copy(fontFamily = family),
-            titleSmall = titleSmall.copy(fontFamily = family),
-            bodyLarge = bodyLarge.copy(fontFamily = family),
-            bodyMedium = bodyMedium.copy(fontFamily = family),
-            bodySmall = bodySmall.copy(fontFamily = family),
-            labelLarge = labelLarge.copy(fontFamily = family),
-            labelMedium = labelMedium.copy(fontFamily = family),
-            labelSmall = labelSmall.copy(fontFamily = family),
-        )
+    val id = key.removePrefix("imported:")
+    if (!id.all { it.isDigit() || it in 'a'..'f' }) return null
+    val file = java.io.File(context.filesDir, "${ImportedFontStore.IMPORT_DIR}/imported_$id.ttf")
+    if (!file.exists()) return null
+    val cacheKey = file.absolutePath + ":" + file.lastModified()
+    return importedTypographyCache.getOrPut(cacheKey) {
+        val family = fontFamilyForKey(context, key) ?: return null
+        buildTypographyWithFamily(family)
     }
 }
 
@@ -196,24 +197,10 @@ fun typographyForKey(context: android.content.Context, key: String): Typography?
  * SYSTEM varianta vraci null (= zachovat vychozi typography beze zmeny).
  */
 fun typographyFor(font: UiFont): Typography? {
-    val family = fontFamilyFor(font) ?: return null
-    return Typography().run {
-        copy(
-            displayLarge = displayLarge.copy(fontFamily = family),
-            displayMedium = displayMedium.copy(fontFamily = family),
-            displaySmall = displaySmall.copy(fontFamily = family),
-            headlineLarge = headlineLarge.copy(fontFamily = family),
-            headlineMedium = headlineMedium.copy(fontFamily = family),
-            headlineSmall = headlineSmall.copy(fontFamily = family),
-            titleLarge = titleLarge.copy(fontFamily = family),
-            titleMedium = titleMedium.copy(fontFamily = family),
-            titleSmall = titleSmall.copy(fontFamily = family),
-            bodyLarge = bodyLarge.copy(fontFamily = family),
-            bodyMedium = bodyMedium.copy(fontFamily = family),
-            bodySmall = bodySmall.copy(fontFamily = family),
-            labelLarge = labelLarge.copy(fontFamily = family),
-            labelMedium = labelMedium.copy(fontFamily = family),
-            labelSmall = labelSmall.copy(fontFamily = family),
-        )
+    if (font == UiFont.SYSTEM) return null
+    if (font == UiFont.INTER) return JiyuTypography
+    return catalogTypographyCache.getOrPut(font) {
+        val family = fontFamilyFor(font) ?: return null
+        buildTypographyWithFamily(family)
     }
 }

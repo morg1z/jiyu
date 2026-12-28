@@ -111,6 +111,15 @@ class TextPatchProvider @Inject constructor(
             value.values.sumOf { (it.patch?.byteCount ?: 0) + SHAPE_ENTRY_BYTES }.coerceAtLeast(1)
     }
 
+    init {
+        activeInstance = java.lang.ref.WeakReference(this)
+    }
+
+    /** Uvolní držené bitmapy záplat při tlaku na paměť (volá `JiyuApp.onTrimMemory`). */
+    fun clearCache() {
+        cache.evictAll()
+    }
+
     /**
      * @param positioned bloky i s obdélníkem, přes který se doopravdy vykreslí - záplata se
      *   počítá přesně přes něj (viz [patchPlan]), ne přes OCR box textu. POZOR: musí to být
@@ -582,6 +591,14 @@ class TextPatchProvider @Inject constructor(
 
         /** Nominální cena obnoveného obrysu v cache (24 bodů x 3 floaty - zanedbatelné vedle bitmapy). */
         private const val SHAPE_ENTRY_BYTES = 512
+
+        @Volatile
+        private var activeInstance: java.lang.ref.WeakReference<TextPatchProvider>? = null
+
+        /** Vyčistí bitmapovou cache záplat, pokud už byl provider vytvořen (jinak no-op). */
+        internal fun clearActiveCache() {
+            activeInstance?.get()?.clearCache()
+        }
     }
 }
 

@@ -360,6 +360,16 @@ class ChapterDaoTest {
         assertEquals(MangaChapterCount("m-mixed", total = 8, unread = 3), byManga["m-mixed"])
         assertEquals(MangaChapterCount("m-all-read", total = 2, unread = 0), byManga["m-all-read"])
         assertEquals(MangaChapterCount("m-browsed", total = 1, unread = 1), byManga["m-browsed"])
+
+        // Library-scoped variant excludes non-library browsed manga while preserving exact counts.
+        val libraryOnly = dao.observeLibraryChapterCounts().first().sortedBy { it.mangaId }
+        assertEquals(
+            listOf(
+                MangaChapterCount("m-all-read", total = 2, unread = 0),
+                MangaChapterCount("m-mixed", total = 8, unread = 3),
+            ),
+            libraryOnly,
+        )
     }
 
     @Test

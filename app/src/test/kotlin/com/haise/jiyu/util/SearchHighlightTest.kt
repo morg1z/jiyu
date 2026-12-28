@@ -96,4 +96,32 @@ class SearchHighlightTest {
         assertEquals(25, second.end)
         assertEquals(SearchHighlightBackground, second.item.background)
     }
+
+    @Test
+    fun `filterAndPrioritizePrefixMatches matches legacy filter-sort-take in a single pass`() {
+        val pool = listOf(
+            "Completely Different",
+            "Prosoloist Chronicles",
+            "The Solo Leveling Side Story",
+            "Solo Farming in the Tower",
+            "Solo Leveling",
+            "I Level Up Alone: Solo",
+            "Solo Max-Level Newbie",
+            "Another Unrelated",
+        )
+        for (query in listOf("s", "solo", "solo lev", "   ")) {
+            val expected = if (query.isBlank()) {
+                emptyList()
+            } else {
+                prioritizePrefixMatches(pool.filter { searchPrefixRank(it, query) <= 2 }, query) { it }.take(4)
+            }
+            var titleReads = 0
+            val actual = filterAndPrioritizePrefixMatches(pool, query, maxRank = 2, limit = 4) {
+                titleReads++
+                it
+            }
+            assertEquals("Mismatch for query '$query'", expected, actual)
+            assertTrue("Expected single-pass O(N) reads, got $titleReads for ${pool.size} items", titleReads <= pool.size)
+        }
+    }
 }

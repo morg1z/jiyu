@@ -85,12 +85,14 @@ class LazyPageFetcher(
 
     class Factory(
         private val httpClient: OkHttpClient,
-        private val repository: MangaRepository,
+        private val repositoryProvider: () -> MangaRepository,
     ) : Fetcher.Factory<Uri> {
+        constructor(httpClient: OkHttpClient, repository: MangaRepository) : this(httpClient, { repository })
+
         override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? {
             val hit = LazyPageUrl.decodeFragment(data.fragment) != null
             if (hit && BuildConfig.DEBUG) android.util.Log.i("LazyPageFetcher", "create for ${data.toString().take(100)}")
-            return if (hit) LazyPageFetcher(data, options, httpClient, repository, PageDiskCache(imageLoader, options, data.toString()))
+            return if (hit) LazyPageFetcher(data, options, httpClient, repositoryProvider(), PageDiskCache(imageLoader, options, data.toString()))
             else null
         }
     }

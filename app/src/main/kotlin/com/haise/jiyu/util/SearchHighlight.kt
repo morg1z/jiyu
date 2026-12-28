@@ -63,29 +63,33 @@ private fun normalizeForPrefix(text: String): String {
     return sb.toString().trim()
 }
 
-/**
- * Priorita řazení výsledků při živém vyhledávání (nižší číslo = výš v nabídce):
- *  - `0`: název ZAČÍNÁ celým zadaným dotazem (např. `"solo"` / `"solo lev"` → `"Solo Leveling"`)
- *  - `1`: všechna zadaná slova sedí na začátku slov v názvu (např. `"solo lev"` → `"The Solo Leveling"`)
- *  - `2`: název začíná prvním slovem dotazu nebo obsahuje celý dotaz uvnitř
- *  - `3`: název obsahuje všechna zadaná slova kdekoli v textu
- *  - `4`: ostatní výsledky (např. shoda přes alternativní název na serveru)
- */
-fun searchPrefixRank(title: String, query: String): Int {
-    val q = normalizeForPrefix(query)
-    if (q.isEmpty()) return 0
+private class PreparedPrefixQuery(
+    val normalized: String,
+    val words: List<String>,
+)
+
+private fun preparePrefixQuery(query: String): PreparedPrefixQuery? {
+    val normalized = normalizeForPrefix(query)
+    if (normalized.isEmpty()) return null
+    return PreparedPrefixQuery(
+        normalized = normalized,
+        words = normalized.split(' ').filter { it.isNotEmpty() },
+    )
+}
+
+private fun rankTitle(title: String, q: PreparedPrefixQuery): Int {
     val t = normalizeForPrefix(title)
     if (t.isEmpty()) return 4
 
-    if (t.startsWith(q)) return 0
+    if (t.startsWith(q.normalized)) return 0
 
-    val queryWords = q.split(' ').filter { it.isNotEmpty() }
+    val queryWords = q.words
     val titleWords = t.split(' ').filter { it.isNotEmpty() }
 
     if (queryWords.isNotEmpty() && queryWords.all { qw -> titleWords.any { tw -> tw.startsWith(qw) } }) {
         return 1
     }
-    if (t.contains(q) || (queryWords.isNotEmpty() && t.startsWith(queryWords[0]))) {
+    if (t.contains(q.normalized) || (queryWords.isNotEmpty() && t.startsWith(queryWords[0]))) {
         return 2
     }
     if (queryWords.isNotEmpty() && queryWords.all { qw -> t.contains(qw) }) {
@@ -95,12 +99,73 @@ fun searchPrefixRank(title: String, query: String): Int {
 }
 
 /**
+ * Priorita řazení výsledků při živém vyhledávání (nižší číslo = výš v nabídce):
+ *  - `0`: název ZAČÍNÁ celým zadaným dotazem (např. `"solo"` / `"solo lev"` → `"Solo Leveling"`)
+ *  - `1`: všechna zadaná slova sedí na začátku slov v názvu (např. `"solo lev"` → `"The Solo Leveling"`)
+ *  - `2`: název začíná prvním slovem dotazu nebo obsahuje celý dotaz uvnitř
+ *  - `3`: název obsahuje všechna zadaná slova kdekoli v textu
+ *  - `4`: ostatní výsledky (např. shoda přes alternativní název na serveru)
+ */
+fun searchPrefixRank(title: String, query: String): Int {
+    val q = preparePrefixQuery(query) ?: return 0
+    return rankTitle(title, q)
+}
+
+/**
  * Stabilně seřadí výsledky vyhledávání tak, aby tituly začínající na zadaný dotaz
  * vyskakovaly jako první, přičemž uvnitř každé úrovně zachová původní pořadí (popularitu).
+ * Dotaz se normalizuje jen jednou a položky se rozdělí v jediném `O(N)` průchodu do 5 košů.
  */
 fun <T> prioritizePrefixMatches(items: List<T>, query: String, titleOf: (T) -> String): List<T> {
-    if (query.isBlank() || items.size <= 1) return items
-    return items.sortedBy { searchPrefixRank(titleOf(it), query) }
+    if (items.size <= 1) return items
+    val prepared = preparePrefixQuery(query) ?: return items
+    val buckets = Array(5) { ArrayList<T>() }
+    for (item in items) {
+        buckets[rankTitle(titleOf(item), prepared)].add(item)
+    }
+    val out = ArrayList<T>(items.size)
+    for (bucket in buckets) {
+        out.addAll(bucket)
+    }
+    return out
+}
+
+/**
+ * Jednoprůchodové `O(N)` filtrování + prioritní řazení pro živé návrhy při psaní:
+ * každý titul se normalizuje a oboduje nejvýše jednou (místo `filter` + `O(N log N)` `sortedBy`),
+ * a jakmile se naplní nejvyšší koš `0` do [limit], průchod skončí okamžitě.
+ */
+fun <T> filterAndPrioritizePrefixMatches(
+    items: List<T>,
+    query: String,
+    maxRank: Int = 2,
+    limit: Int = Int.MAX_VALUE,
+    titleOf: (T) -> String,
+): List<T> {
+    if (items.isEmpty() || limit <= 0) return emptyList()
+    val prepared = preparePrefixQuery(query) ?: return emptyList()
+    val clampedMax = maxRank.coerceIn(0, 4)
+    val buckets = Array(clampedMax + 1) { ArrayList<T>() }
+    for (item in items) {
+        val rank = rankTitle(titleOf(item), prepared)
+        if (rank <= clampedMax) {
+            val bucket = buckets[rank]
+            if (bucket.size < limit) {
+                bucket.add(item)
+                if (rank == 0 && bucket.size >= limit) {
+                    return bucket
+                }
+            }
+        }
+    }
+    val out = ArrayList<T>(minOf(limit, items.size))
+    for (bucket in buckets) {
+        for (item in bucket) {
+            out.add(item)
+            if (out.size >= limit) return out
+        }
+    }
+    return out
 }
 
 /**

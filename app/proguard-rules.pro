@@ -1,26 +1,21 @@
 # Jiyu — ProGuard / R8 pravidla pro release build
 
-# Hilt – generované tříedy musí zůstat
--keep class dagger.hilt.** { *; }
--keep class javax.inject.** { *; }
+# Hilt a Room dodávají vlastní consumer ProGuard pravidla v AAR a Room 2.x generuje
+# veškeré mapování entit v compile-time přes KSP (žádná reflexe nad entitami).
+# Zbytečná plošná `-keep` pravidla bránila R8 ve zmenšování a inliningu release DEXu.
 -keepclassmembers class * {
     @dagger.hilt.android.lifecycle.HiltViewModel <init>(...);
     @javax.inject.Inject <init>(...);
     @javax.inject.Inject <fields>;
 }
 
-# Room – entity třídy (sloupeček mapování probíhá přes reflection)
--keep class com.haise.jiyu.data.db.entity.** { *; }
--keepclassmembers class com.haise.jiyu.data.db.entity.** { *; }
-
 # Kotlin data class serialization (org.json nemá reflection ale pro jistotu)
 -keepclassmembers class com.haise.jiyu.translate.** { *; }
 
-# OkHttp + Okio
+# OkHttp + Okio (vlastní consumer rules uvnitř JARu; bez plošného -keep R8 odstraní
+# nepoužité WebSocket/platform adaptéry a umožní inlining)
 -dontwarn okhttp3.**
 -dontwarn okio.**
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
 
 # Coil
 -dontwarn coil.**
@@ -69,12 +64,10 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
-# Jsoup (HTML parsing pro generický Madara zdroj)
+# Jsoup (čistá Java bez reflexe - bez plošného -keep R8 odstraní nepoužité části knihovny)
 -dontwarn org.jsoup.**
--keep class org.jsoup.** { *; }
 
-# DataStore
--keep class androidx.datastore.** { *; }
+# DataStore (dodává vlastní consumer ProGuard pravidla v AAR)
 -dontwarn androidx.datastore.**
 
 # Kotlinx serialization
@@ -95,9 +88,8 @@
 -dontwarn io.github.jan.supabase.**
 -keep class io.github.jan.supabase.** { *; }
 
-# ZXing (QR code generation)
+# ZXing (používáme jen QRCodeWriter - bez plošného -keep R8 zahodí 1D/2D dekodéry)
 -dontwarn com.google.zxing.**
--keep class com.google.zxing.** { *; }
 
 # slf4j - volitelná vazba na logovací backend, kterou si tahá tranzitivní závislost
 # (Jsoup/Ktor). Za běhu se nepoužívá, slf4j si absenci backendu ošetří sám, ale R8 na ni

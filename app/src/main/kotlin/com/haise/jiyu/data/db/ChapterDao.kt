@@ -398,6 +398,25 @@ interface ChapterDao {
     )
     fun observeChapterCounts(): Flow<List<MangaChapterCount>>
 
+    /**
+     * Stejná sémantika jako [observeChapterCounts], ale omezená jen na tituly v knihovně
+     * (`inLibrary = 1`) — knihovna nepotřebuje agregovat ani držet v RAM tisíce kapitol
+     * z jen prohlédnutých preview/resolver mang mimo knihovnu.
+     */
+    @Query(
+        """
+        SELECT c.mangaId,
+               COUNT(DISTINCT (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END)) AS total,
+               COUNT(DISTINCT (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END))
+                 - COUNT(DISTINCT CASE WHEN c.read = 1 THEN (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) END) AS unread
+        FROM chapter c
+        INNER JOIN manga m ON m.id = c.mangaId
+        WHERE m.inLibrary = 1
+        GROUP BY c.mangaId
+        """
+    )
+    fun observeLibraryChapterCounts(): Flow<List<MangaChapterCount>>
+
     @Query("SELECT mangaId, COUNT(*) as count FROM chapter WHERE downloadStatus = 'DOWNLOADED' GROUP BY mangaId")
     fun observeDownloadedCountPerManga(): Flow<List<MangaDownloadedCount>>
 

@@ -3979,17 +3979,24 @@ class ReaderViewModel @Inject constructor(
         // s obrazovkou, ale práce má doběhnout na pozadí (notifikace + Room cache).
         handoffTranslationToBackground()
         flushPendingAutoDelete()
-        // Flush debounce-ovaneho scroll offsetu - viewModelScope uz je zruseny, proto
-        // primo (mimo viewModelScope). Bez toho se posledni ~600 ms scroll pozice
-        // ztratila pri zavreni ctecky/killu (audit #27).
+        // Flush debounce-ovaneho scroll offsetu mimo viewModelScope, ale bez blokování
+        // hlavního vlákna (dřívější runBlocking v onCleared uměl zaseknout animaci návratu
+        // ze čtečky při souběžném SQLite zápisu).
         pendingScrollPersist?.let { (chapterId, offset) ->
             scrollPersistJob?.cancel()
-            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
-                runCatching { repository.updateScrollOffset(chapterId, offset, System.currentTimeMillis()) }
+            val savedAt = System.currentTimeMillis()
+            scrollPersistScope.launch {
+                runCatching { repository.updateScrollOffset(chapterId, offset, savedAt) }
             }
             pendingScrollPersist = null
         }
         pageProgressEvents.close()
         super.onCleared()
+    }
+
+    private companion object {
+        val scrollPersistScope = kotlinx.coroutines.CoroutineScope(
+            Dispatchers.IO + kotlinx.coroutines.SupervisorJob()
+        )
     }
 }

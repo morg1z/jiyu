@@ -3,9 +3,15 @@ package com.haise.jiyu.source.interceptor
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.Handler
+import android.os.Looper
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.haise.jiyu.di.ImageHttpClient
 import com.haise.jiyu.settings.SettingsKeys
 import com.haise.jiyu.util.CloudflareBlockedException
@@ -73,10 +79,33 @@ class CloudflareWarmup @Inject constructor(
     /** Hosti prave reseni (kick i kola sdili stejny WebView zdroj - dedup). */
     private val inFlight = ConcurrentHashMap.newKeySet<String>()
     private val networkRevalidateGate = NetworkRevalidateGate(NETWORK_REVALIDATE_DEBOUNCE_MS)
+    private val pendingForegroundWarmup = AtomicBoolean(false)
+    private val pendingForegroundRevalidate = AtomicBoolean(false)
+
+    private fun isAppInForeground(): Boolean = runCatching {
+        ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+    }.getOrDefault(true)
 
     /** Spusti automaticky warm-up - volat jednou z Application.onCreate. Idempotentni. */
     fun start() {
         if (!started.compareAndSet(false, true)) return
+        // Pozastaveni na pozadi: kdyz periodicky timer nebo zmena site prijde v pozadi,
+        // nespoustime skryty WebView/Chromium (RAM + baterie), ale dobehne po navratu do appky.
+        runCatching {
+            Handler(Looper.getMainLooper()).post {
+                runCatching {
+                    ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
+                        override fun onStart(owner: LifecycleOwner) {
+                            val revalidate = pendingForegroundRevalidate.getAndSet(false)
+                            val regular = pendingForegroundWarmup.getAndSet(false)
+                            if (revalidate || regular) {
+                                scope.launch { warmupOnce(revalidate = revalidate) }
+                            }
+                        }
+                    })
+                }
+            }
+        }
         // 1) Pocatecni kolo - zpozdene, at WebView nesoutezi se startem appky o main thread.
         scope.launch {
             delay(INITIAL_DELAY_MS)
@@ -117,6 +146,10 @@ class CloudflareWarmup @Inject constructor(
      * skutecny request to pozna a host se pre-resi.
      */
     private suspend fun warmupOnce(revalidate: Boolean = false) {
+        if (!isAppInForeground()) {
+            if (revalidate) pendingForegroundRevalidate.set(true) else pendingForegroundWarmup.set(true)
+            return
+        }
         if (!mutex.tryLock()) return
         try {
             if (!isOnline()) return
@@ -161,6 +194,7 @@ class CloudflareWarmup @Inject constructor(
      * pokus nevyresi nikdy, takze by kazda mrizka obalek spoustela dalsi marny WebView.
      */
     private suspend fun warmupHost(host: String) {
+        if (!isAppInForeground()) return
         if (interceptor.hasValidClearance(host)) return
         val json = dataStore.data.first()[SettingsKeys.CLOUDFLARE_WARMUP_HOSTS]
         if (isWarmupBackedOff(json, host, System.currentTimeMillis(), RETRY_BACKOFF_MS)) return
