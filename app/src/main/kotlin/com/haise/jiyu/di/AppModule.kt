@@ -73,6 +73,10 @@ import javax.inject.Qualifier
 import javax.inject.Singleton
 import io.github.jan.supabase.gotrue.auth
 
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class BaseHttpClient
+
 /**
  * Klient jen pro stahování bajtů obrázků (Coil - covery i stránky kapitol), oddělený od
  * [provideOkHttpClient] použitého pro scraping HTML zdrojů. Na rozdíl od něj NEMÁ
@@ -510,15 +514,26 @@ object AppModule {
 
     @Provides
     @Singleton
+    @BaseHttpClient
+    fun provideBaseHttpClient(
+        dohConfig: DnsOverHttpsConfig,
+    ): OkHttpClient = OkHttpClient.Builder()
+        .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
+        .dns(ToggleableDns(dohConfig))
+        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
+        .build()
+
+    @Provides
+    @Singleton
     fun provideOkHttpClient(
         @ApplicationContext context: Context,
+        @BaseHttpClient baseHttpClient: OkHttpClient,
         cloudflare: CloudflareInterceptor,
         domainOverrides: DomainOverrides,
         networkMonitor: NetworkMonitor,
         slowdown: SourceSlowdown,
         proxyConfig: NetworkProxyConfig,
-        dohConfig: DnsOverHttpsConfig,
-    ): OkHttpClient = OkHttpClient.Builder()
+    ): OkHttpClient = baseHttpClient.newBuilder()
         .proxySelector(proxyConfig.selector)
         .proxyAuthenticator(proxyConfig.authenticator)
         // HTTP cache zdrojů: podmíněné dotazy (ETag/Last-Modified -> 304) šetří přenos na slabém signálu a JSON API
@@ -536,8 +551,6 @@ object AppModule {
         // retezce muze bezet Cloudflare solve (silent ~18 s + interaktivni dialog az ~90 s)
         // + samotne cteni 30 s.
         .callTimeout(150, TimeUnit.SECONDS)
-        .dns(ToggleableDns(dohConfig))
-        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
         .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
@@ -561,14 +574,14 @@ object AppModule {
     @Singleton
     @ImageHttpClient
     fun provideImageHttpClient(
+        @BaseHttpClient baseHttpClient: OkHttpClient,
         cloudflare: CloudflareInterceptor,
         domainOverrides: DomainOverrides,
         networkMonitor: NetworkMonitor,
         slowdown: SourceSlowdown,
         imageProxyConfig: ImageProxyConfig,
         proxyConfig: NetworkProxyConfig,
-        dohConfig: DnsOverHttpsConfig,
-    ): OkHttpClient = OkHttpClient.Builder()
+    ): OkHttpClient = baseHttpClient.newBuilder()
         .proxySelector(proxyConfig.selector)
         .proxyAuthenticator(proxyConfig.authenticator)
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -584,9 +597,6 @@ object AppModule {
         // se stránka "nenačetla", i když spojení běželo. Zaseknuté spojení pořád hlídá readTimeout (30 s
         // bez dat), tenhle strop je jen pojistka proti pomalému, ale živému stahování.
         .callTimeout(120, TimeUnit.SECONDS)
-        .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
-        .dns(ToggleableDns(dohConfig))
-        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
         .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(DomainOverrideInterceptor(domainOverrides))
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
@@ -669,14 +679,12 @@ object AppModule {
     @Singleton
     @ApiHttpClient
     fun provideApiHttpClient(
+        @BaseHttpClient baseHttpClient: OkHttpClient,
         networkMonitor: NetworkMonitor,
-        dohConfig: DnsOverHttpsConfig,
-    ): OkHttpClient = OkHttpClient.Builder()
+    ): OkHttpClient = baseHttpClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
-        .dns(ToggleableDns(dohConfig))
-        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
         .addInterceptor(HttpsUpgradeInterceptor())
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
         .build()
@@ -685,15 +693,13 @@ object AppModule {
     @Singleton
     @TranslateProxyHttpClient
     fun provideTranslateProxyHttpClient(
+        @BaseHttpClient baseHttpClient: OkHttpClient,
         networkMonitor: NetworkMonitor,
-        dohConfig: DnsOverHttpsConfig,
         supabase: io.github.jan.supabase.SupabaseClient,
-    ): OkHttpClient = OkHttpClient.Builder()
+    ): OkHttpClient = baseHttpClient.newBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .callTimeout(150, TimeUnit.SECONDS)
-        .dns(ToggleableDns(dohConfig))
-        .connectionSpecs(listOf(chromeLikeConnectionSpec, ConnectionSpec.COMPATIBLE_TLS))
         // Offline = selhat hned, ne až po 30s connect timeoutu - překlad bez sítě stejně
         // nemá šanci a čekání jen zdržuje fallback na další provider.
         .addInterceptor(NoNetworkInterceptor { networkMonitor.isOnline })
@@ -703,7 +709,13 @@ object AppModule {
     @Provides
     @Singleton
     @LlmHttpClient
-    fun provideLlmHttpClient(): OkHttpClient = OkHttpClient.Builder()
+    fun provideLlmHttpClient(
+        @BaseHttpClient baseHttpClient: OkHttpClient,
+    ): OkHttpClient = baseHttpClient.newBuilder()
+        // Zachovat systémové DNS — lokální LAN BYOK server nesmí jít přes Cloudflare DoH,
+        // zatímco ConnectionPool a Dispatcher sdílí s @BaseHttpClient.
+        .dns(Dns.SYSTEM)
+        .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT))
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         // Celkový strop jednoho volání: readTimeout hlídá jen ticho MEZI bajty - lokální

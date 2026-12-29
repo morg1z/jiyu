@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Paint
@@ -87,16 +88,19 @@ fun Modifier.screenCanvas(): Modifier {
     val bg = screenGradient
     return this
         .background(bg)
-        .drawBehind {
+        .drawWithCache {
             val glowHeight = topInset.toPx() + 96.dp.toPx()
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(glowColor, glowColor.copy(alpha = 0f)),
-                    startY = 0f,
-                    endY = glowHeight,
-                ),
-                size = androidx.compose.ui.geometry.Size(size.width, glowHeight),
+            val glowBrush = Brush.verticalGradient(
+                colors = listOf(glowColor, glowColor.copy(alpha = 0f)),
+                startY = 0f,
+                endY = glowHeight,
             )
+            onDrawBehind {
+                drawRect(
+                    brush = glowBrush,
+                    size = androidx.compose.ui.geometry.Size(size.width, glowHeight),
+                )
+            }
         }
 }
 
@@ -123,24 +127,28 @@ fun Modifier.glassBorder(radius: Dp = 16.dp): Modifier = this.border(
  * ať karty nepůsobí naprosto ploše na tmavém pozadí.
  */
 fun Modifier.violetGlow(radius: Float = 24f, alpha: Float = 0.25f): Modifier =
-    this.drawBehind {
-        drawIntoCanvas { canvas ->
-            val paint = Paint().also { p ->
-                p.asFrameworkPaint().apply {
-                    isAntiAlias = true
-                    color = android.graphics.Color.TRANSPARENT
-                    setShadowLayer(radius * 0.4f, 0f, 2f,
-                        android.graphics.Color.argb(
-                            (alpha * 60).toInt(), 0, 0, 0
-                        )
-                    )
-                }
+    this.drawWithCache {
+        val cornerPx = 16.dp.toPx()
+        val paint = Paint().also { p ->
+            p.asFrameworkPaint().apply {
+                isAntiAlias = true
+                color = android.graphics.Color.TRANSPARENT
+                setShadowLayer(
+                    radius * 0.4f, 0f, 2f,
+                    android.graphics.Color.argb(
+                        (alpha * 60).toInt(), 0, 0, 0,
+                    ),
+                )
             }
-            canvas.drawRoundRect(
-                left = 0f, top = 0f,
-                right = size.width, bottom = size.height,
-                radiusX = 16.dp.toPx(), radiusY = 16.dp.toPx(),
-                paint = paint,
-            )
+        }
+        onDrawBehind {
+            drawIntoCanvas { canvas ->
+                canvas.drawRoundRect(
+                    left = 0f, top = 0f,
+                    right = size.width, bottom = size.height,
+                    radiusX = cornerPx, radiusY = cornerPx,
+                    paint = paint,
+                )
+            }
         }
     }

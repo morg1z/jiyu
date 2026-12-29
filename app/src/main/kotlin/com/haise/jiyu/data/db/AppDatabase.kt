@@ -53,7 +53,7 @@ class Converters {
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
     ],
-    version = 60,
+    version = 61,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -695,6 +695,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_60_61 = object : Migration(60, 61) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_chapter_mangaId`")
+                db.execSQL("DROP INDEX IF EXISTS `index_chapter_chapterNumber`")
+                db.execSQL("DROP INDEX IF EXISTS `index_chapter_read`")
+                db.execSQL("DROP INDEX IF EXISTS `index_chapter_mangaId_chapterNumber`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_chapter_mangaId_chapterNumber_read_id` ON `chapter` (`mangaId`, `chapterNumber`, `read`, `id`)")
+            }
+        }
+
         /**
          * VŠECHNY migrace v pořadí - jediný zdroj pravdy pro [com.haise.jiyu.di.AppModule] i testy. Dřív je
          * AppModule i migrační test vypisovaly každý zvlášť, takže zapomenutá migrace v jednom místě prošla
@@ -758,6 +768,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_57_58,
             MIGRATION_58_59,
             MIGRATION_59_60,
+            MIGRATION_60_61,
         )
     }
 }

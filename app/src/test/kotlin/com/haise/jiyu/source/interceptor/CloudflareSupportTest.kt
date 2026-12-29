@@ -47,6 +47,21 @@ class CloudflareSupportTest {
     }
 
     @Test
+    fun `reducedChromeUaFromPackageVersion parses valid major and rejects invalid versions`() {
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36",
+            CloudflareUserAgent.reducedChromeUaFromPackageVersion("159.0.8154.107"),
+        )
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36",
+            CloudflareUserAgent.reducedChromeUaFromPackageVersion(" 141.0.7390.43 "),
+        )
+        assertEquals(null, CloudflareUserAgent.reducedChromeUaFromPackageVersion(null))
+        assertEquals(null, CloudflareUserAgent.reducedChromeUaFromPackageVersion("   "))
+        assertEquals(null, CloudflareUserAgent.reducedChromeUaFromPackageVersion("webview-custom"))
+    }
+
+    @Test
     fun `an unusable engine user agent falls back to the constant without caching it`() {
         val context = mockk<Context>()
         assertEquals(CloudflareInterceptor.CHROME_UA, CloudflareUserAgent.value(context) { null })

@@ -3,6 +3,7 @@ package com.haise.jiyu.source.interceptor
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebSettings
+import android.webkit.WebView
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /**
@@ -26,6 +27,19 @@ object CloudflareUserAgent {
     private var cached: String? = null
 
     private val chromeMajorRegex = Regex("""Chrome/(\d+)""")
+    private val leadingMajorRegex = Regex("""^(\d+)\.""")
+
+    /**
+     * Odvodí reduced Chrome UA přímo z `versionName` balíčku WebView provideru
+     * (např. `"159.0.8154.107"` -> `"Chrome/159.0.0.0"`). Čte jen metadata z PackageManageru
+     * (<0.5 ms), takže na rozdíl od `WebSettings.getDefaultUserAgent` nenačítá Chromium APK.
+     */
+    internal fun reducedChromeUaFromPackageVersion(versionName: String?): String? {
+        val major = versionName?.trim()?.let { leadingMajorRegex.find(it)?.groupValues?.get(1) }
+            ?: return null
+        return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/$major.0.0.0 Mobile Safari/537.36"
+    }
 
     /**
      * Z libovolného Chromium UA (WebView i desktop) odvodí reduced tvar, který posílá skutečný
@@ -40,7 +54,10 @@ object CloudflareUserAgent {
 
     fun value(
         context: Context,
-        engineUserAgent: (Context) -> String? = { runCatching { WebSettings.getDefaultUserAgent(it) }.getOrNull() },
+        engineUserAgent: (Context) -> String? = { ctx ->
+            runCatching { WebView.getCurrentWebViewPackage()?.versionName?.let(::reducedChromeUaFromPackageVersion) }.getOrNull()
+                ?: runCatching { WebSettings.getDefaultUserAgent(ctx) }.getOrNull()
+        },
     ): String {
         cached?.let { return it }
         val engine = engineUserAgent(context)?.trim()?.takeIf { it.isNotEmpty() && it.contains("Android") }

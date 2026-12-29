@@ -454,4 +454,47 @@ class ChapterDaoTest {
         dao.updateProgress(id = "c1", read = true, lastPageRead = 2, lastReadAt = realNow, progressChangedAt = realNow)
         assertEquals(realNow + 1L, dao.getById("c1")?.progressUpdatedAt)
     }
+
+    @Test
+    fun `observeLibraryChapterCounts deduplicates positive chapter numbers and keeps unnumbered chapters distinct`() = runTest {
+        db.mangaDao().upsertAll(
+            listOf(
+                com.haise.jiyu.data.db.entity.MangaEntity(
+                    id = "m-lib", sourceId = "comick", url = "/m-lib", title = "Lib",
+                    coverUrl = null, description = null, status = null, inLibrary = true,
+                ),
+                com.haise.jiyu.data.db.entity.MangaEntity(
+                    id = "m-out", sourceId = "comick", url = "/m-out", title = "Out",
+                    coverUrl = null, description = null, status = null, inLibrary = false,
+                ),
+            ),
+        )
+        dao.upsertAll(
+            listOf(
+                // Two editions of chapter 1: one read, one unread -> counts as 1 total, 0 unread
+                chapter("c1-a", read = true, chapterNumber = 1f).copy(mangaId = "m-lib"),
+                chapter("c1-b", read = false, chapterNumber = 1f).copy(mangaId = "m-lib"),
+                // Chapter 2 unread -> +1 total, +1 unread
+                chapter("c2", read = false, chapterNumber = 2f).copy(mangaId = "m-lib"),
+                // Two distinct unnumbered chapters (0f): one read, one unread -> +2 total, +1 unread
+                chapter("sp-a", read = true, chapterNumber = 0f).copy(mangaId = "m-lib"),
+                chapter("sp-b", read = false, chapterNumber = 0f).copy(mangaId = "m-lib"),
+                // Non-library manga must be excluded
+                chapter("out-1", read = false, chapterNumber = 1f).copy(mangaId = "m-out"),
+            ),
+        )
+
+        val libCounts = dao.observeLibraryChapterCounts().first()
+        assertEquals(1, libCounts.size)
+        assertEquals("m-lib", libCounts.single().mangaId)
+        assertEquals(4, libCounts.single().total)
+        assertEquals(2, libCounts.single().unread)
+
+        val allCounts = dao.observeChapterCounts().first().associateBy { it.mangaId }
+        assertEquals(2, allCounts.size)
+        assertEquals(4, allCounts["m-lib"]?.total)
+        assertEquals(2, allCounts["m-lib"]?.unread)
+        assertEquals(1, allCounts["m-out"]?.total)
+        assertEquals(1, allCounts["m-out"]?.unread)
+    }
 }

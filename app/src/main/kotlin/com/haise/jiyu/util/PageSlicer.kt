@@ -3,6 +3,7 @@ package com.haise.jiyu.util
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.BitmapRegionDecoder
 import android.graphics.Rect
 import coil.Coil
 import coil.annotation.ExperimentalCoilApi
@@ -12,11 +13,15 @@ import com.haise.jiyu.ui.reader.CropBordersTransformation
 import com.haise.jiyu.ui.reader.CropFractions
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
+import java.lang.ref.WeakReference
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -95,6 +100,82 @@ class PageSlicer @Inject constructor(
     private val planCache = boundedLruMap<String, PageSlicePlan>(MAX_PLANS)
     private val planLocks = Array(LOCK_STRIPES) { Mutex() }
 
+    private class PooledDecoder(
+        val decoder: BitmapRegionDecoder,
+        val pinned: PageImageSource.PinnedPageFile,
+        val config: Bitmap.Config,
+        val lock: Mutex = Mutex(),
+    ) {
+        @Volatile var closed = false
+    }
+
+    private val decoderPoolMutex = Mutex()
+    private val decoderPool = LinkedHashMap<String, PooledDecoder>(DECODER_POOL_SIZE + 1, 0.75f, true)
+
+    init {
+        activeInstances += WeakReference(this)
+    }
+
+    /** Uvolní všechny otevřené `BitmapRegionDecoder`y z LRU poolu (např. při `onTrimMemory`). */
+    fun clearDecoderPool() {
+        val evicted: List<PooledDecoder> = synchronized(decoderPool) {
+            val copy = decoderPool.values.toList()
+            decoderPool.clear()
+            copy
+        }
+        evicted.forEach { closePooledDecoder(it) }
+    }
+
+    private fun closePooledDecoder(entry: PooledDecoder) {
+        if (entry.closed) return
+        entry.closed = true
+        runCatching { entry.decoder.recycle() }
+        runCatching { entry.pinned.close() }
+    }
+
+    private suspend fun getOrOpenDecoder(pageUrl: String, referer: String?): PooledDecoder? {
+        synchronized(decoderPool) {
+            decoderPool[pageUrl]?.takeUnless { it.closed }?.let { return it }
+        }
+        return decoderPoolMutex.withLock {
+            synchronized(decoderPool) {
+                decoderPool[pageUrl]?.takeUnless { it.closed }?.let { return@withLock it }
+            }
+            val pinned = pageSource.openPinnedFile(pageUrl, referer) ?: return@withLock null
+            val config = withContext(Dispatchers.IO) { readPreferredDecodeConfig(pinned.file) }
+            val decoder = withContext(Dispatchers.IO) { pageSource.openRegionDecoder(pinned.file) }
+            if (decoder == null) {
+                runCatching { pinned.close() }
+                return@withLock null
+            }
+            val entry = PooledDecoder(decoder, pinned, config)
+            val evicted = mutableListOf<PooledDecoder>()
+            synchronized(decoderPool) {
+                decoderPool[pageUrl]?.let { evicted += it }
+                decoderPool[pageUrl] = entry
+                while (decoderPool.size > DECODER_POOL_SIZE) {
+                    val it = decoderPool.entries.iterator()
+                    if (it.hasNext()) {
+                        evicted += it.next().value
+                        it.remove()
+                    } else break
+                }
+            }
+            evicted.forEach { old ->
+                old.lock.withLock { closePooledDecoder(old) }
+            }
+            entry
+        }
+    }
+
+    private fun readPreferredDecodeConfig(file: File): Bitmap.Config = runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(16)
+            val n = input.read(header)
+            preferredDecodeConfig(if (n > 0) header.copyOf(n) else ByteArray(0))
+        }
+    }.getOrDefault(Bitmap.Config.ARGB_8888)
+
     /**
      * Plán pro [url]. Nikdy nehází - při JAKÉMKOLI problému vrací [PageSlicePlan.Single],
      * takže UI prostě spadne na původní jedno-obrázkovou cestu.
@@ -125,12 +206,29 @@ class PageSlicer @Inject constructor(
         val plan = plan(request.pageUrl, request.referer, request.wantCrop)
         if (plan !is PageSlicePlan.Tiled) return null
         val rect = plan.slices.getOrNull(request.sliceIndex) ?: return null
-        return pageSource.withFile(request.pageUrl, request.referer) { file ->
-            val decoder = pageSource.openRegionDecoder(file) ?: return@withFile null
-            try {
-                decoder.decodeRegion(rect, BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 })
-            } finally {
-                decoder.recycle()
+        val entry = getOrOpenDecoder(request.pageUrl, request.referer) ?: return null
+        return entry.lock.withLock {
+            if (entry.closed) return@withLock null
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    entry.decoder.decodeRegion(
+                        rect,
+                        BitmapFactory.Options().apply { inPreferredConfig = entry.config },
+                    )
+                }.getOrNull()
+            }
+        } ?: run {
+            // Dekodér mohl selhat na poškozeném pinu/evikci — vyčistit a 1× zkusit čerstvý.
+            synchronized(decoderPool) { decoderPool.remove(request.pageUrl, entry) }
+            entry.lock.withLock { closePooledDecoder(entry) }
+            pageSource.withFile(request.pageUrl, request.referer) { file ->
+                val decoder = pageSource.openRegionDecoder(file) ?: return@withFile null
+                val config = readPreferredDecodeConfig(file)
+                try {
+                    decoder.decodeRegion(rect, BitmapFactory.Options().apply { inPreferredConfig = config })
+                } finally {
+                    decoder.recycle()
+                }
             }
         }
     }
@@ -368,14 +466,34 @@ class PageSlicer @Inject constructor(
 
     companion object {
         private const val TAG = "PageSlicer"
-        /** Pod touto výškou stránku neřežeme - vejde se do GPU textury i paměti bezpečně. */
-        const val MAX_UNSLICED_HEIGHT = 8192
-        /** Výška jednoho řezu ve zdrojových pixelech (~6 MB bitmapa u 800px šířky). */
+        /** Pod touto výškou stránku neřežeme - 4096 px zavírá ~46 MB single-bitmap díru u 4k–8k stripů. */
+        const val MAX_UNSLICED_HEIGHT = 4096
+        /** Výška jednoho řezu ve zdrojových pixelech (~3–6 MB bitmapa u 800px šířky). */
         const val SLICE_HEIGHT = 2048
         /** Strop pro vzorkovaný decode při detekci ořezu (drží <2 MB v RAM). */
         const val CROP_DETECT_MAX_PIXELS = 2_000_000
         private const val MAX_PLANS = 128
+        private const val DECODER_POOL_SIZE = 3
         private const val LOCK_STRIPES = 16
+        private val activeInstances = CopyOnWriteArrayList<WeakReference<PageSlicer>>()
+
+        /** Uvolní LRU pooly jen u již existujících instancí (bez líné konstrukce přes Hilt). */
+        fun clearActivePools() {
+            activeInstances.removeAll { it.get() == null }
+            activeInstances.forEach { it.get()?.clearDecoderPool() }
+        }
+
+        /**
+         * Display-only pixel formát pro řezy webtoonu: neprůhledné JPEG (`FF D8`) nepotřebují
+         * alfa kanál a v `RGB_565` zaberou přesně polovinu RAM/VRAM. PNG/WebP/ostatní zůstávají
+         * v `ARGB_8888`. OCR a překladová pipeline čtou vždy plné `ARGB_8888` mimo PageSlicer.
+         */
+        internal fun preferredDecodeConfig(header: ByteArray): Bitmap.Config =
+            if (header.size >= 2 && header[0] == 0xFF.toByte() && header[1] == 0xD8.toByte()) {
+                Bitmap.Config.RGB_565
+            } else {
+                Bitmap.Config.ARGB_8888
+            }
         /**
          * Kolik bajtů od začátku souboru si probe stáhne přes `Range` - bounds jsou v
          * hlavičce (JPEG SOF může sedět až za EXIF/ICC segmenty, PNG ~33 B, WebP ~30 B),

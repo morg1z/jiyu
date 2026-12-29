@@ -143,4 +143,27 @@ class PageSlicerTest {
         assertEquals(0, slices[0].first)
         assertEquals(1_999, slices[0].last)
     }
+
+    // ── preferredDecodeConfig (display-only RAM úspora) ──────────────────────
+
+    @Test
+    fun `jpeg header selects RGB_565 and png webp short headers keep ARGB_8888`() {
+        assertEquals(4096, PageSlicer.MAX_UNSLICED_HEIGHT)
+        assertEquals(
+            android.graphics.Bitmap.Config.RGB_565,
+            PageSlicer.preferredDecodeConfig(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte())),
+        )
+        assertEquals(
+            android.graphics.Bitmap.Config.ARGB_8888,
+            PageSlicer.preferredDecodeConfig(byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())),
+        )
+        assertEquals(
+            android.graphics.Bitmap.Config.ARGB_8888,
+            PageSlicer.preferredDecodeConfig("RIFFxxxxWEBP".toByteArray()),
+        )
+        assertEquals(
+            android.graphics.Bitmap.Config.ARGB_8888,
+            PageSlicer.preferredDecodeConfig(byteArrayOf(0xFF.toByte())),
+        )
+    }
 }
