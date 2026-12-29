@@ -194,7 +194,7 @@ fun AboutSettingsScreen(
                     OutlinedButton(
                         onClick = { viewModel.checkForUpdate() },
                         enabled = !updateCheckLoading,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
                     ) {
                         if (updateCheckLoading) JiyuLoadingIndicator(modifier = Modifier.padding(end = 8.dp), size = 16.dp, strokeWidth = 2.dp)

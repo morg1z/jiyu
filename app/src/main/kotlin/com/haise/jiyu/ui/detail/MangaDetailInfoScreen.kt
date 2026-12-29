@@ -90,7 +90,7 @@ private fun DetailSubScreenHeader(title: String, onBack: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 8.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
     ) {
         IconButton(onClick = onBack) {
             Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
@@ -257,10 +257,10 @@ fun MangaDetailInfoScreen(
                                     color = Cyan,
                                     fontSize = 13.sp,
                                     modifier = Modifier
-                                        .clickable { dirDropdownExpanded = true }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        .clip(RoundedCornerShape(8.dp))
                                         .border(1.dp, Cyan.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        .clickable { dirDropdownExpanded = true }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
                                 )
                                 DropdownMenu(expanded = dirDropdownExpanded, onDismissRequest = { dirDropdownExpanded = false }) {
                                     listOf(null to dirDefaultShort, "LTR" to "LTR", "RTL" to "RTL", "WEBTOON" to dirWebtoonShort).forEach { (value, label) ->
@@ -341,7 +341,10 @@ fun MangaDetailInfoScreen(
                                     ratingValue >= 50 -> Color(0xFFF59E0B)
                                     else              -> Color(0xFFEF4444)
                                 }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier.width(68.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
                                     Text(
                                         text = scoreText,
                                         fontSize = 36.sp,
@@ -378,16 +381,22 @@ fun MangaDetailInfoScreen(
                                         Text("10", color = TextSecondary, fontSize = 10.sp)
                                     }
                                 }
-                                if (userRating != null) {
-                                    IconButton(
-                                        onClick = { viewModel.clearRating() },
-                                    ) {
-                                        Icon(
-                                            TablerIcons.X,
-                                            contentDescription = stringResource(R.string.detail_info_clear_rating),
-                                            tint = TextSecondary.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(16.dp),
-                                        )
+                                Box(
+                                    modifier = Modifier.size(40.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (userRating != null) {
+                                        IconButton(
+                                            onClick = { viewModel.clearRating() },
+                                            modifier = Modifier.size(40.dp),
+                                        ) {
+                                            Icon(
+                                                TablerIcons.X,
+                                                contentDescription = stringResource(R.string.detail_info_clear_rating),
+                                                tint = TextSecondary.copy(alpha = 0.6f),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }

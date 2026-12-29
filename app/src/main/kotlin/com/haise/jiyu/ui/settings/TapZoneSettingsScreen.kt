@@ -147,7 +147,7 @@ fun TapZoneSettingsScreen(
                 stringResource(R.string.settings_tapzone_intro),
                 color = TextSecondary,
                 fontSize = 13.sp,
-                modifier = Modifier.padding(horizontal = 20.dp),
+                modifier = Modifier.padding(horizontal = 16.dp),
                 lineHeight = 18.sp,
             )
 
@@ -239,7 +239,7 @@ fun TapZoneSettingsScreen(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 letterSpacing = 1.5.sp,
-                modifier = Modifier.padding(start = 20.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 16.dp, bottom = 8.dp),
             )
 
             Column(

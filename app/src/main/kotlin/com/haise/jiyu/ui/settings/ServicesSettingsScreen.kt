@@ -117,7 +117,7 @@ fun ServicesSettingsScreen(
                                 }
                             },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             Text(stringResource(R.string.settings_services_mal_login_button))
                         }
@@ -151,7 +151,7 @@ fun ServicesSettingsScreen(
                     } else {
                         var kitsuEmail by remember { mutableStateOf("") }
                         var kitsuPass  by remember { mutableStateOf("") }
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             Text(
                                 stringResource(R.string.settings_services_kitsu_login_desc),
                                 color = TextSecondary,
@@ -210,7 +210,7 @@ fun ServicesSettingsScreen(
                     } else {
                         var muUser by remember { mutableStateOf("") }
                         var muPass by remember { mutableStateOf("") }
-                        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                             Text(
                                 stringResource(R.string.settings_services_mu_login_desc),
                                 color = TextSecondary,
@@ -317,7 +317,7 @@ fun ServicesSettingsScreen(
                         OutlinedButton(
                             onClick = { viewModel.resetComickImport(); showComickImport = true; viewModel.startComickImport() },
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             Text(stringResource(R.string.settings_services_comick_import_button))
                         }
@@ -344,7 +344,7 @@ fun ServicesSettingsScreen(
                             },
                             enabled = viewModel.comickHasClientId,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             Text(stringResource(R.string.settings_services_comick_connect))
                         }

@@ -79,6 +79,7 @@ internal fun AnimeMangaCard(
             .scale(scale)
             .violetGlow(radius = 16f, alpha = if (isSelected) 0.4f else 0.15f)
             .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF101829))
             .then(
                 // Ramecek kolem cele karty jen pri vyberu - normalne postup cteni ukazuje
                 // uzsi lista dole (stejne jako v seznamovem zobrazeni, LibraryListRow), ne

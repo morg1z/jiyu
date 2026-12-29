@@ -262,7 +262,7 @@ internal fun LibraryListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .themedSurface(RoundedCornerShape(15.dp))
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
                 .plainCombinedClickable(onLongClick = { onLongPress() }) { onClick() }

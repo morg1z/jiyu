@@ -49,10 +49,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -418,11 +414,11 @@ fun MyListScreen(
             state = pullToRefreshState,
         ) {
             if (library.isEmpty()) {
-                Column {
+                Column(modifier = Modifier.fillMaxSize()) {
                     header()
                     if (libraryCount == null && searchQuery.isEmpty()) {
                         // Room jeste neemitoval - loading, ne falesne prazdny stav.
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = GlowViolet)
                         }
                     } else {
@@ -442,55 +438,68 @@ fun MyListScreen(
                 label = "mylist_layout_mode",
             ) { isGrid ->
             if (isGrid) {
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(gridColumns),
+                val rows = remember(library, gridColumns) { library.chunked(gridColumns) }
+                LazyColumn(
                     contentPadding = PaddingValues(top = 8.dp, bottom = dockContentBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    item(span = { GridItemSpan(maxLineSpan) }) { header() }
-                    items(library, key = { it.id }) { manga ->
-                        val isSelected = manga.id in selectedIds
-                        var dropdownExpanded by remember { mutableStateOf(false) }
-                        Box(Modifier.animateItem().padding(horizontal = 6.dp)) {
-                            AnimeMangaCard(
-                                manga = manga,
-                                isSelected = isSelected,
-                                onClick = {
-                                    if (selectionMode) viewModel.toggleSelection(manga.id)
-                                    else onOpenManga(manga.id)
-                                },
-                                onLongPress = {
-                                    if (selectionMode) viewModel.selectAll()
-                                    else viewModel.enterSelectionMode(manga.id)
-                                },
-                                unreadCount = chapterCounts?.get(manga.id)?.unread ?: 0,
-                                totalCount = chapterCounts?.get(manga.id)?.total ?: 0,
-                                hasDownloads = (downloadedPerManga[manga.id] ?: 0) > 0,
-                            )
-                            if (!selectionMode) {
-                                DropdownMenu(expanded = dropdownExpanded, onDismissRequest = { dropdownExpanded = false }) {
-                                    manga.lastReadChapterId?.let { chapterId ->
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.action_continue_reading)) },
-                                            onClick = { onOpenChapter(chapterId); dropdownExpanded = false },
-                                        )
-                                    }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.detail_download_all)) },
-                                        onClick = { viewModel.downloadAllChapters(manga.id); dropdownExpanded = false },
+                    item(key = "header") { header() }
+                    items(rows, key = { row -> row.joinToString("|") { it.id } }) { row ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            row.forEach { manga ->
+                                val isSelected = manga.id in selectedIds
+                                var dropdownExpanded by remember { mutableStateOf(false) }
+                                Box(Modifier.weight(1f)) {
+                                    AnimeMangaCard(
+                                        manga = manga,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (selectionMode) viewModel.toggleSelection(manga.id)
+                                            else onOpenManga(manga.id)
+                                        },
+                                        onLongPress = {
+                                            if (selectionMode) viewModel.selectAll()
+                                            else viewModel.enterSelectionMode(manga.id)
+                                        },
+                                        unreadCount = chapterCounts?.get(manga.id)?.unread ?: 0,
+                                        totalCount = chapterCounts?.get(manga.id)?.total ?: 0,
+                                        hasDownloads = (downloadedPerManga[manga.id] ?: 0) > 0,
                                     )
-                                    if (categories.isNotEmpty()) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.mylist_add_to_category)) },
-                                            onClick = { contextMenuManga = manga; showCategoryAssignDialog = true; dropdownExpanded = false },
-                                        )
+                                    if (!selectionMode) {
+                                        DropdownMenu(expanded = dropdownExpanded, onDismissRequest = { dropdownExpanded = false }) {
+                                            manga.lastReadChapterId?.let { chapterId ->
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.action_continue_reading)) },
+                                                    onClick = { onOpenChapter(chapterId); dropdownExpanded = false },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.detail_download_all)) },
+                                                onClick = { viewModel.downloadAllChapters(manga.id); dropdownExpanded = false },
+                                            )
+                                            if (categories.isNotEmpty()) {
+                                                DropdownMenuItem(
+                                                    text = { Text(stringResource(R.string.mylist_add_to_category)) },
+                                                    onClick = { contextMenuManga = manga; showCategoryAssignDialog = true; dropdownExpanded = false },
+                                                )
+                                            }
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.mylist_remove_from_library), color = MaterialTheme.colorScheme.error) },
+                                                onClick = { pendingRemoval = manga; dropdownExpanded = false },
+                                            )
+                                        }
                                     }
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(R.string.mylist_remove_from_library), color = MaterialTheme.colorScheme.error) },
-                                        onClick = { pendingRemoval = manga; dropdownExpanded = false },
-                                    )
                                 }
+                            }
+                            repeat(gridColumns - row.size) {
+                                Spacer(Modifier.weight(1f))
                             }
                         }
                     }
