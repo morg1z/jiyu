@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -70,6 +69,7 @@ import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.JiyuMotion
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.choiceShape
+import com.haise.jiyu.ui.theme.dockContentBottomPadding
 import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.pressFeedback
 import com.haise.jiyu.ui.theme.themedSurface
@@ -179,13 +179,8 @@ internal fun BulkActionBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
-            .background(
-                Brush.linearGradient(listOf(NightBlue.copy(alpha = 0.95f), Color(0xFF0D1530).copy(alpha = 0.95f))),
-                RoundedCornerShape(20.dp),
-            )
-            .border(1.dp, GlowViolet.copy(alpha = 0.35f), RoundedCornerShape(20.dp))
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = dockContentBottomPadding(8.dp))
+            .themedSurface(RoundedCornerShape(20.dp))
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Row(
@@ -267,11 +262,11 @@ internal fun LibraryListRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp)
+                .padding(horizontal = 16.dp, vertical = 4.dp)
                 .themedSurface(RoundedCornerShape(15.dp))
                 .background(if (isSelected) GlowViolet.copy(alpha = 0.15f) else Color.Transparent)
                 .plainCombinedClickable(onLongClick = { onLongPress() }) { onClick() }
-                .padding(horizontal = 10.dp, vertical = 10.dp),
+                .padding(start = 10.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -348,7 +343,10 @@ internal fun FilterSortBottomSheet(
 
             Text(stringResource(R.string.mylist_category_section), color = TextSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 CategoryChip(label = stringResource(R.string.common_all), colorHex = null, selected = selectedCategoryId == null, onClick = { onSelectCategory(null) })
                 categories.forEach { cat ->
                     CategoryChip(label = cat.name, colorHex = cat.colorHex, selected = selectedCategoryId == cat.id, onClick = { onSelectCategory(cat.id) })
@@ -371,7 +369,10 @@ internal fun FilterSortBottomSheet(
                 "NOVEL" to stringResource(R.string.mylist_content_novel),
                 "COMIC" to stringResource(R.string.mylist_content_comic),
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 types.forEach { (key, label) ->
                     ContentTypeChip(label = label, selected = contentTypeFilter == key, onClick = { onSelectContentType(key) })
                 }

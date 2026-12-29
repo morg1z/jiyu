@@ -139,17 +139,19 @@ fun ReaderSettingsScreen(
 
                 // ── Zobrazení stránky ───────────────────────────────────────
                 SettingsSection(title = stringResource(R.string.settings_reader_page_display_section_title)) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(stringResource(R.string.settings_reader_page_scale_title), color = TextPrimary, fontSize = 14.sp)
-                        Spacer(Modifier.height(4.dp))
-                        listOf(
-                            "fit_width"  to stringResource(R.string.settings_reader_page_scale_fit_width),
-                            "fit_height" to stringResource(R.string.settings_reader_page_scale_fit_height),
-                            "fit_screen" to stringResource(R.string.settings_reader_page_scale_fit_screen),
-                            "stretch"    to stringResource(R.string.settings_reader_page_scale_stretch),
-                        ).forEach { (value, label) ->
-                            GlassRadioRow(label = label, selected = pageScale == value, onClick = { viewModel.setPageScale(value) })
-                        }
+                    Text(
+                        stringResource(R.string.settings_reader_page_scale_title),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
+                    )
+                    listOf(
+                        "fit_width"  to stringResource(R.string.settings_reader_page_scale_fit_width),
+                        "fit_height" to stringResource(R.string.settings_reader_page_scale_fit_height),
+                        "fit_screen" to stringResource(R.string.settings_reader_page_scale_fit_screen),
+                        "stretch"    to stringResource(R.string.settings_reader_page_scale_stretch),
+                    ).forEach { (value, label) ->
+                        GlassRadioRow(label = label, selected = pageScale == value, onClick = { viewModel.setPageScale(value) })
                     }
 
                     SettingsToggleRow(

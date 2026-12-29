@@ -86,6 +86,7 @@ import com.haise.jiyu.ui.theme.GlowCyan
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.Pink
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.StyleTogglePencil
@@ -350,18 +351,7 @@ private fun ClassicLibraryHeader(
             // stavovou listou, jednotna reference Aktivita).
             .padding(bottom = 8.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // Jednotna metrika titulku jako vsude jinde (24sp/2sp, zacatek na 16.dp) -
-            // drive 28sp/6sp + start 8, takze brand skakal pri prepinani tabu.
-            Text(
-                text = "JIYU",
-                style = screenTitleStyle(fontSize = 24.sp, letterSpacing = 2.sp),
-                maxLines = 1,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 12.dp)
-                    .semantics { heading() },
-            )
+        ScreenTitleRow("JIYU") {
             StyleTogglePencil(StylePages.LIBRARY, tint = TextSecondary)
         }
 
@@ -375,7 +365,6 @@ private fun ClassicLibraryHeader(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 4.dp)
                     .heightIn(min = 48.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(NightBlue.copy(alpha = 0.7f))
@@ -383,7 +372,7 @@ private fun ClassicLibraryHeader(
                         if (active) Modifier.border(1.dp, GlowViolet.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
                         else Modifier.glassBorder(14.dp),
                     )
-                    .padding(start = 16.dp, end = if (searchQuery.isEmpty()) 16.dp else 4.dp),
+                    .padding(start = 16.dp, end = if (searchQuery.isEmpty()) 16.dp else 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
@@ -568,7 +557,10 @@ private fun ClassicHeroContinueReadingCard(
                     .weight(1f)
                     .semantics { heading() },
             )
-            IconButton(onClick = onFavoriteToggle) {
+            IconButton(
+                onClick = onFavoriteToggle,
+                modifier = Modifier.offset(x = 12.dp),
+            ) {
                 Icon(
                     imageVector = TablerIcons.Bookmark,
                     contentDescription = if (item.manga.isFavorite) {

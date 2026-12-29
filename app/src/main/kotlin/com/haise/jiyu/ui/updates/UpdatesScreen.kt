@@ -291,17 +291,31 @@ internal fun UpdateRow(
                     .background(GlowViolet, RoundedCornerShape(4.dp)),
             )
         }
-        if (item.sourceId != "comick") {
+        if (item.sourceId == "comick") {
+            Spacer(Modifier.size(48.dp))
+        } else {
             val downloadedTint = if (useGlassStyle) LibraryGlass.tint else Violet
             when (item.downloadStatus) {
-                DownloadStatus.DOWNLOADED -> Icon(
-                    TablerIcons.CircleCheck, stringResource(R.string.detail_chapter_downloaded),
-                    Modifier.padding(12.dp), tint = downloadedTint,
-                )
-                DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> Icon(
-                    TablerIcons.Clock, stringResource(if (item.downloadStatus == DownloadStatus.QUEUED) R.string.downloads_manager_queued_status else R.string.downloads_manager_downloading_status),
-                    Modifier.padding(12.dp), tint = TextSecondary,
-                )
+                DownloadStatus.DOWNLOADED -> Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        TablerIcons.CircleCheck,
+                        stringResource(R.string.detail_chapter_downloaded),
+                        tint = downloadedTint,
+                    )
+                }
+                DownloadStatus.QUEUED, DownloadStatus.DOWNLOADING -> Box(
+                    modifier = Modifier.size(48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        TablerIcons.Clock,
+                        stringResource(if (item.downloadStatus == DownloadStatus.QUEUED) R.string.downloads_manager_queued_status else R.string.downloads_manager_downloading_status),
+                        tint = TextSecondary,
+                    )
+                }
                 else -> IconButton(onClick = onDownload) {
                     val retry = item.downloadStatus == DownloadStatus.ERROR
                     Icon(

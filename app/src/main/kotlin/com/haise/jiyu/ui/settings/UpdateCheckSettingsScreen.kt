@@ -71,16 +71,11 @@ fun UpdateCheckSettingsScreen(
                         24L to stringResource(R.string.settings_update_interval_1d),
                         48L to stringResource(R.string.settings_update_interval_2d),
                     ).forEach { (hours, label) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .selectable(selected = updateInterval == hours, role = Role.RadioButton, onClick = { viewModel.setUpdateInterval(hours) })
-                                .padding(horizontal = 16.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = updateInterval == hours, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = GlowViolet, unselectedColor = TextSecondary))
-                            Text(text = label, color = if (updateInterval == hours) TextPrimary else TextSecondary, modifier = Modifier.padding(start = 12.dp))
-                        }
+                        GlassRadioRow(
+                            label = label,
+                            selected = updateInterval == hours,
+                            onClick = { viewModel.setUpdateInterval(hours) },
+                        )
                     }
                 }
 

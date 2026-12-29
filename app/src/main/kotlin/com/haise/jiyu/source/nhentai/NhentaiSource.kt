@@ -92,12 +92,19 @@ class NhentaiSource @Inject constructor(
         } catch (e: Exception) { e.rethrowIfControl(); throw e }
     }
 
-    // Obecny browse "/galleries?page=N" razeni neumi (vzdy chronologicky) -
-    // sort parametr se uplatni jen v zanrovych dotazech (sortParam), takze
-    // prepinac popular/latest by na hlavnim vypisu nic nedelal (audit).
-    override val supportsSortOrder: Boolean get() = false
+    // nhentai v2 podporuje plné stránkování pro nejnovější (/galleries?page=N) i pro
+    // všechny populární pohledy přes /search?query=*&sort=...&page=N (all-time ~27k
+    // stránek, dnes/týden/měsíc po 20 stránkách = 500 galerií; shoda s Kotatsu + měsíc).
+    override val availableSorts: Set<String>
+        get() = setOf("popular", "popular_today", "popular_week", "popular_month", "latest")
 
-    private fun sortParam(sortBy: String) = if (sortBy == "latest") "date" else "popular"
+    private fun sortParam(sortBy: String): String = when (sortBy) {
+        "latest" -> "date"
+        "popular_today" -> "popular-today"
+        "popular_week" -> "popular-week"
+        "popular_month" -> "popular-month"
+        else -> "popular"
+    }
 
     private suspend fun fetch(url: String): JSONObject {
         val req = Request.Builder()
@@ -156,6 +163,25 @@ class NhentaiSource @Inject constructor(
         return (0 until result.length()).map { listItemToSManga(result.getJSONObject(it)) }
     }
 
+    private fun detailToSManga(json: JSONObject): SManga? {
+        val galleryId = json.optInt("id", 0)
+        if (galleryId <= 0) return null
+        val titleObj = json.optJSONObject("title")
+        val title = titleObj?.optString("english")?.takeIf { it.isNotBlank() }
+            ?: titleObj?.optString("pretty")?.takeIf { it.isNotBlank() }
+            ?: titleObj?.optString("japanese")?.takeIf { it.isNotBlank() }
+            ?: "ID: $galleryId"
+        val coverPath = json.optJSONObject("cover")?.optString("path")?.takeIf { it.isNotBlank() }
+            ?: json.optJSONObject("thumbnail")?.optString("path")?.takeIf { it.isNotBlank() }
+        return SManga(
+            sourceId    = id,
+            url         = "/gallery/$galleryId",
+            title       = title,
+            coverUrl    = coverPath?.let { "$thumbBase/$it" },
+            contentType = "MANGA",
+        )
+    }
+
     override suspend fun getPopular(page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         // nhentai query syntax umi vic tagu najednou ("tag:a tag:b -tag:c" = AND / NOT) - drive
         // se aplikoval jen prvni vybrany a exclude se ignorovalo.
@@ -164,26 +190,52 @@ class NhentaiSource @Inject constructor(
             val q = URLEncoder.encode(terms.joinToString(" "), "UTF-8")
             return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
         }
-        // "/galleries/popular" NENÍ stránkovaný výpis - podle OpenAPI schématu appky
-        // (/api/v2/openapi.json) je to "Get today's popular galleries" bez jakéhokoli
-        // parametru, vrací vždy stejnou pevnou pětici bez ohledu na "page" (ověřeno
-        // živě: page=1/2/3 vrací identických 5 položek). Obecný výpis "/galleries" má
-        // v OpenAPI parametry page + per_page a živě vrací 25 různých položek na
-        // stránku, proto se browse teď opírá o ten.
-        parseList(fetch("$apiBase/galleries?page=$page"))
+        // "/galleries/popular" NENÍ stránkovaný výpis (vrací pevně 5 položek bez `page`).
+        // Nejnovější jdou přes "/galleries?page=N" (plný chronologický katalog),
+        // všechny populární pohledy (all-time / today / week / month) jdou přes
+        // "/search?query=*&sort=...&page=N" se skutečným stránkováním (shodné s Kotatsu).
+        if (filter.sortBy == "latest") {
+            return@withContext parseList(fetch("$apiBase/galleries?page=$page"))
+        }
+        parseList(fetch("$apiBase/search?query=*&sort=${sortParam(filter.sortBy)}&page=$page"))
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        val trimmed = query.trim()
         val terms = buildFilterTerms(filter)
+        val sort = sortParam(filter.sortBy)
         if (terms.isNotEmpty()) {
             val tagQuery = terms.joinToString(" ")
-            val combined = if (query.isNotBlank()) "${query.trim()} $tagQuery" else tagQuery
+            val combined = if (trimmed.isNotEmpty()) "$trimmed $tagQuery" else tagQuery
             val q = URLEncoder.encode(combined, "UTF-8")
-            return@withContext parseList(fetch("$apiBase/search?query=$q&sort=${sortParam(filter.sortBy)}&page=$page"))
+            return@withContext parseList(fetch("$apiBase/search?query=$q&sort=$sort&page=$page"))
         }
-        if (query.isBlank()) return@withContext getPopular(page, filter)
-        val q = URLEncoder.encode(query.trim(), "UTF-8")
-        parseList(fetch("$apiBase/search?query=$q&page=$page"))
+        if (trimmed.isBlank()) return@withContext getPopular(page, filter)
+
+        // Přímé vyhledání podle číselného kódu galerie (např. "227910" nebo "#227910"):
+        // /api/v2/search pro holé ID vrací 0 výsledků, zatímco /api/v2/galleries/{id}
+        // najde přesnou galerii okamžitě (Kotatsu parita).
+        val directMatch = if (page == 1 && NUMERIC_GALLERY_ID_REGEX.matches(trimmed)) {
+            val digits = trimmed.removePrefix("#")
+            try {
+                detailToSManga(fetchGalleryDetail(digits))
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                null
+            }
+        } else {
+            null
+        }
+
+        val q = URLEncoder.encode(trimmed, "UTF-8")
+        val searchResults = try {
+            parseList(fetch("$apiBase/search?query=$q&sort=$sort&page=$page"))
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            if (directMatch != null) emptyList() else throw e
+        }
+        if (directMatch == null) return@withContext searchResults
+        (listOf(directMatch) + searchResults).distinctBy { it.url }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -246,5 +298,6 @@ class NhentaiSource @Inject constructor(
         const val TAG_TOP_PAGES = 3
         const val GALLERY_CACHE_MAX = 16
         const val GALLERY_CACHE_TTL_MS = 5L * 60 * 1000
+        val NUMERIC_GALLERY_ID_REGEX = Regex("^#?\\d{1,8}$")
     }
 }

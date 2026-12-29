@@ -117,7 +117,7 @@ fun ExtendedStatsScreen(
             modifier = Modifier
                 .fillMaxWidth()
                                 .statusBarsPadding()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = 4.dp, vertical = 8.dp),
         ) {
             IconButton(onClick = onBack) {
                 Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
@@ -255,7 +255,8 @@ fun ExtendedStatsScreen(
                             stringResource(R.string.stats_no_reading_30days),
                             color = TextSecondary,
                             fontSize = 13.sp,
-                            modifier = Modifier.padding(vertical = 20.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
                         )
                     } else {
                         ReadingChart(stats.dailyCounts)
@@ -327,7 +328,7 @@ private fun BreakdownColumn(items: List<BreakdownItem>, modifier: Modifier = Mod
         Column(
             modifier = Modifier
                 .width(8.dp)
-                .height((items.size * 22).dp)
+                .height((items.size * 22 - 6).coerceAtLeast(16).dp)
                 .clip(RoundedCornerShape(4.dp)),
         ) {
             items.forEach { item ->

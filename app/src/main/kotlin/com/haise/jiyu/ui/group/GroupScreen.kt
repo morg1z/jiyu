@@ -100,13 +100,13 @@ fun GroupScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(16.dp),
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
                     Icon(TablerIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back), tint = TextPrimary)
                 }
-                Column(modifier = Modifier.padding(start = 8.dp)) {
+                Column(modifier = Modifier.padding(start = 4.dp, end = 12.dp)) {
                     Text(title, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     val info = groupInfo
                     if (info != null) {

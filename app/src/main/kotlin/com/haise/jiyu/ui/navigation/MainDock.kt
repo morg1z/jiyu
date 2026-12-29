@@ -82,6 +82,22 @@ internal data class NavTab(val route: String, @param:StringRes val label: Int, v
 private val DockLabelSize = TextAutoSize.StepBased(minFontSize = 7.5.sp, maxFontSize = 9.5.sp, stepSize = 0.25.sp)
 
 @Composable
+private fun UpdatesDockBadge(count: Int) {
+    Badge(
+        modifier = Modifier.offset(x = 3.dp, y = (-2).dp),
+        containerColor = Color(0xFFF05B6A),
+        contentColor = Color.White,
+    ) {
+        Text(
+            if (count > 99) "99+" else "$count",
+            fontSize = 9.sp,
+            lineHeight = 11.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+}
+
+@Composable
 internal fun mainTabs(appMode: String) = remember(appMode) {
     listOf(
         NavTab(Routes.LIBRARY, R.string.main_screen_tab_library, TablerIcons.Book),
@@ -183,15 +199,7 @@ internal fun MainDock(
                         BadgedBox(
                             badge = {
                                 if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
-                                    Badge(
-                                        modifier = Modifier.offset(x = 3.dp, y = (-2).dp),
-                                        containerColor = Color(0xFFF05B6A), contentColor = Color.White,
-                                    ) {
-                                        Text(
-                                            if (newChaptersCount > 99) "99+" else "$newChaptersCount",
-                                            fontSize = 9.sp, lineHeight = 11.sp, fontWeight = FontWeight.Bold,
-                                        )
-                                    }
+                                    UpdatesDockBadge(newChaptersCount)
                                 }
                             },
                         ) {
@@ -321,7 +329,7 @@ internal fun ClassicDock(
                             BadgedBox(
                                 badge = {
                                     if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
-                                        Badge { Text(if (newChaptersCount > 99) "99+" else "$newChaptersCount") }
+                                        UpdatesDockBadge(newChaptersCount)
                                     }
                                 },
                             ) {

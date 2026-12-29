@@ -68,7 +68,7 @@ fun UpdatesHistoryScreen(
             stringResource(R.string.main_screen_tab_history),
             segment == 1,
             { segment = if (it) 1 else 0 },
-            Modifier.padding(horizontal = 14.dp),
+            Modifier.padding(horizontal = 16.dp),
             TablerIcons.Bell,
             TablerIcons.History,
         )

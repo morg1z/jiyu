@@ -73,6 +73,7 @@ import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.NightBlue
+import com.haise.jiyu.ui.theme.ScreenTitleRow
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -100,23 +101,9 @@ internal fun LibraryHeader(query: String, onQuery: (String) -> Unit) {
     val focused by interaction.collectIsFocusedAsState()
     val active = focused || query.isNotEmpty()
     // Jednotna vyska titulku napric appkou (reference Aktivita = 12.dp pod stavovou
-    // listou) - drive 22.dp, takze brand radek sedel viditelne niz nez titulky ostatnich tabu.
+    // listou) - sdilena ScreenTitleRow drzi identickou geometrii i opticky zarovnanou tuzku.
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            // Brand titulek ve STEJNE metrice jako vsechny ostatni taby (24sp ExtraBold,
-            // 12.dp pod stavovou listou) - pozadavek uzivatele 2026-12-25: titulky jsou
-            // style-invariantni, zadny skew/letterspacing/velikost navic. Identitu nese
-            // samotny text JIYU, ne odchylka geometrie.
-            Text(
-                "JIYU",
-                style = MaterialTheme.typography.headlineMedium,
-                color = LibraryGlass.ink,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 24.sp,
-                letterSpacing = 2.sp,
-                maxLines = 1,
-                modifier = Modifier.weight(1f).padding(vertical = 12.dp).semantics { heading() },
-            )
+        ScreenTitleRow("JIYU") {
             StyleTogglePencil(StylePages.LIBRARY)
         }
         val hint = stringResource(R.string.library_search_placeholder)
@@ -174,7 +161,7 @@ internal fun LibraryHeading(title: String, onClick: () -> Unit, showAll: Boolean
     Row(
         Modifier.fillMaxWidth().heightIn(min = if (showAll) 48.dp else 52.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(start = 18.dp, end = 14.dp, top = 4.dp, bottom = if (showAll) 10.dp else 6.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = if (showAll) 10.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Spacer(Modifier.size(4.dp, 18.dp).background(barColor, CircleShape))
@@ -218,7 +205,7 @@ internal fun HeroContinueReadingCard(
             .border(1.dp, GlowViolet.copy(alpha = 0.35f), shape)
     }
     BoxWithConstraints(
-        modifier = Modifier.padding(horizontal = 10.dp).fillMaxWidth()
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth()
             .pressFeedback(press)
             .then(heroChrome)
             .clickable(interactionSource = press, indication = ripple(), role = Role.Button, onClick = onOpenDetail),
@@ -394,7 +381,7 @@ private fun ContinueActions(favorite: Boolean, onFavoriteToggle: () -> Unit, onC
 
 @Composable
 internal fun LibraryStatsRow(libraryCount: Int, favoriteCount: Int, minutes: Int, onClick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 11.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         val compact = maxWidth < 332.dp * LocalDensity.current.fontScale
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(12.dp))

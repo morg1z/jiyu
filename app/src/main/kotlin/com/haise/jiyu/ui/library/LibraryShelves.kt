@@ -104,7 +104,7 @@ internal fun contentTypeLabel(type: String): String =
 @Composable
 internal fun LibraryFilters(selected: String, onSelect: (String) -> Unit) {
     val scope = rememberCoroutineScope()
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 13.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         // Four primary shortcuts fit the phone. Novels and comics are a swipe
         // away; long translations or larger fonts scroll rather than truncate.
         val visible = if (maxWidth >= 540.dp) filters.size else 4
@@ -166,8 +166,7 @@ internal fun LibraryCarousel(
     Column {
         LibraryHeading(stringResource(section.titleRes), onShowAll)
         LazyRow(
-            modifier = Modifier.padding(horizontal = 14.dp),
-            contentPadding = PaddingValues(bottom = 20.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             content = content,
         )

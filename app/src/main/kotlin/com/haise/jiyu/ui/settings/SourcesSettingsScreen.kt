@@ -97,14 +97,14 @@ fun SourcesSettingsScreen(
                 SettingsSection(title = stringResource(R.string.settings_sources_section_title)) {
                     OutlinedButton(
                         onClick = onOpenSourceCatalog,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
                     ) {
                         Text(stringResource(R.string.settings_sources_catalog_button, viewModel.getCatalog().size))
                     }
                     OutlinedButton(
                         onClick = onOpenCustomCss,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Cyan),
                     ) {
                         Text(stringResource(R.string.settings_sources_custom_css_button))
@@ -185,7 +185,7 @@ fun SourcesSettingsScreen(
                                 onClick = null,
                                 colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = GlowViolet),
                             )
-                            Column(modifier = Modifier.padding(start = 8.dp)) {
+                            Column(modifier = Modifier.padding(start = 12.dp)) {
                                 Text(stringResource(labelRes), color = TextPrimary, fontSize = 14.sp)
                                 val descRes = when (mode) {
                                     com.haise.jiyu.settings.AdultSourceMode.HIDE -> R.string.settings_sources_adult_mode_hide_desc

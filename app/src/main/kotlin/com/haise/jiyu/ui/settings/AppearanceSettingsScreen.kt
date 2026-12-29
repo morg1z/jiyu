@@ -9,10 +9,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -189,7 +192,7 @@ fun AppearanceSettingsScreen(
                 val dockStyle by viewModel.dockStyle.collectAsStateWithLifecycle()
                 GlassHeading(stringResource(R.string.dock_style_title), Modifier.padding(bottom = 8.dp))
                 Row(
-                    Modifier.fillMaxWidth().selectableGroup(),
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     listOf(
@@ -201,10 +204,10 @@ fun AppearanceSettingsScreen(
                         val shape = RoundedCornerShape(12.dp)
                         val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                         Box(
-                            Modifier.weight(1f).themedSurface(shape)
+                            Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
                                 .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setDockStyle(mode) })
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
@@ -226,7 +229,7 @@ fun AppearanceSettingsScreen(
                 val browseSourcesLayout by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
                 GlassHeading(stringResource(R.string.browse_layout_title), Modifier.padding(bottom = 8.dp))
                 Row(
-                    Modifier.fillMaxWidth().selectableGroup(),
+                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     listOf(
@@ -238,13 +241,18 @@ fun AppearanceSettingsScreen(
                         val shape = RoundedCornerShape(12.dp)
                         val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
                         Box(
-                            Modifier.weight(1f).themedSurface(shape)
+                            Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
                                 .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
                                 .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setBrowseSourcesLayout(mode) })
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 6.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Text(stringResource(labelRes), color = TextPrimary, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                stringResource(labelRes),
+                                color = TextPrimary,
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
                         }
                     }
                 }
@@ -716,32 +724,33 @@ private fun LayoutPreview(modern: Boolean) {
 @Composable
 private fun FontPickerRow(font: UiFont, selected: Boolean, onClick: () -> Unit) {
     val family = fontFamilyFor(font)
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 4.dp),
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                colors = RadioButtonDefaults.colors(selectedColor = Violet, unselectedColor = TextSecondary),
-            )
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = Violet, unselectedColor = TextSecondary),
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
             Text(
                 text = font.displayName,
                 color = if (selected) TextPrimary else TextSecondary,
                 fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 fontFamily = family,
             )
+            Text(
+                text = font.sampleText,
+                color = TextMuted,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = family,
+            )
         }
-        Text(
-            text = font.sampleText,
-            color = TextMuted,
-            style = MaterialTheme.typography.bodySmall,
-            fontFamily = family,
-            modifier = Modifier.padding(start = 48.dp),
-        )
     }
 }
 

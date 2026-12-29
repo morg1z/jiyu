@@ -492,7 +492,7 @@ private fun GenreBar(
     }
     val unselectedGenres = remember(genres, selectedIds) { genres.filter { it.id !in selectedIds } }
 
-    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         // Tlacitko Žánry/Tagy na zacatku - rovnou otevre kompletni vyber (audit).
         item(key = "__open_picker") {
             androidx.compose.material3.FilterChip(
@@ -563,7 +563,7 @@ private fun SourceBrowseHeader(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(vertical = 8.dp),
         ) {
             IconButton(onClick = onBack) {
                 Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
@@ -624,7 +624,7 @@ private fun SourceBrowseHeader(
             // Jednotne kompaktni segmenty v obou stylech (drive classic fallback byla
             // velka Material Buttons ~48dp - 33%+ vyssi nez referencni prepinac).
             CatalogSegments(
-                showLatest, onSetShowLatest, Modifier.padding(horizontal = 12.dp).padding(top = 6.dp),
+                showLatest, onSetShowLatest, Modifier.padding(top = 8.dp),
             )
         }
     }
@@ -772,6 +772,9 @@ private fun BrowseFilterSheet(
     val availableSorts = source?.availableSorts
     val sorts = listOf(
         "popular" to stringResource(R.string.source_browse_popular),
+        "popular_today" to stringResource(R.string.source_browse_sort_popular_today),
+        "popular_week" to stringResource(R.string.source_browse_sort_popular_week),
+        "popular_month" to stringResource(R.string.source_browse_sort_popular_month),
         "latest" to stringResource(R.string.source_browse_latest),
         "rating" to stringResource(R.string.source_browse_sort_rating),
         "title" to stringResource(R.string.source_browse_sort_title),
@@ -805,7 +808,10 @@ private fun BrowseFilterSheet(
             // bug: filtry zobrazují možnosti, které zdroj ignoruje).
             if (source?.supportsStatusFilter == true) {
                 Text(stringResource(R.string.source_browse_status_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     statuses.forEach { (value, label) ->
                         val selected = selectedStatus == value
                         androidx.compose.material3.FilterChip(
@@ -844,7 +850,10 @@ private fun BrowseFilterSheet(
             if (demographics.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.source_browse_demographic_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     demographics.forEach { tag ->
                         val selected = tag.id in selectedDemographic
                         androidx.compose.material3.FilterChip(
@@ -873,7 +882,10 @@ private fun BrowseFilterSheet(
             if (comicTypes.isNotEmpty()) {
                 Spacer(Modifier.height(16.dp))
                 Text(stringResource(R.string.source_browse_type_label), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(bottom = 8.dp))
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     comicTypes.forEach { tag ->
                         val selected = tag.id in selectedTypes
                         androidx.compose.material3.FilterChip(

@@ -192,7 +192,7 @@ fun DownloadsSettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         OutlinedButton(
                             onClick = onOpenDownloadManager,
                             modifier = Modifier.weight(1f).padding(end = 6.dp),

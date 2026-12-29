@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,9 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,6 +36,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -91,8 +95,12 @@ import com.haise.jiyu.ui.theme.TrendingTitleStyle
 import com.haise.jiyu.ui.theme.UpdatesTitleStyle
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
+import com.haise.jiyu.settings.StylePages
 import com.haise.jiyu.ui.theme.CatalogSegments
 import com.haise.jiyu.ui.theme.GlassSegments
+import com.haise.jiyu.ui.theme.ScreenTitleRow
+import com.haise.jiyu.ui.theme.StyleTogglePencil
+import com.haise.jiyu.ui.theme.themedSurface
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Bolt
@@ -561,20 +569,23 @@ private fun ComicKHomeHeader(
     Column(modifier = Modifier.statusBarsPadding()) {
         if (searchActive) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = onBackFromSearch) {
+                IconButton(
+                    onClick = onBackFromSearch,
+                    modifier = Modifier.offset(x = (-12).dp),
+                ) {
                     Icon(TablerIcons.ArrowLeft, contentDescription = stringResource(R.string.common_back), tint = TextPrimary)
                 }
+                val pillShape = RoundedCornerShape(50.dp)
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(50.dp))
-                        .background(Color.White.copy(alpha = 0.06f))
-                        .border(1.dp, if (searchQuery.isNotEmpty()) Violet.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.08f), RoundedCornerShape(50.dp))
-                        .padding(horizontal = 14.dp),
+                        .heightIn(min = 44.dp)
+                        .themedSurface(pillShape)
+                        .then(if (searchQuery.isNotEmpty()) Modifier.border(1.dp, Violet.copy(alpha = 0.5f), pillShape) else Modifier)
+                        .padding(start = 14.dp, end = if (searchQuery.isNotEmpty()) 6.dp else 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(TablerIcons.Search, contentDescription = null, tint = TextSecondary.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
@@ -596,26 +607,25 @@ private fun ComicKHomeHeader(
                         modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
                     )
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = onClearQuery) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .clickable { onClearQuery() },
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(15.dp))
                         }
                     }
                 }
             }
         } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            ScreenTitleRow(
+                title = "ComicK",
+                modifier = Modifier.padding(horizontal = 16.dp),
+                titleModifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onTitleLongPress() }) },
             ) {
-                Text(
-                    "ComicK",
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 20.sp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .pointerInput(Unit) { detectTapGestures(onLongPress = { onTitleLongPress() }) },
-                )
+                StyleTogglePencil(StylePages.BROWSE, tint = TextSecondary)
                 IconButton(onClick = onSearchIconClick) {
                     Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)
                 }
@@ -827,7 +837,11 @@ internal fun ReviewCard(review: ReviewItem, onClick: () -> Unit, modifier: Modif
 
 /** Stejný vizuální střih jako `GroupScreen.GroupTitleCard`/`SourceBrowseScreen.BrowseMangaCard`, jen fixní šířka pro LazyRow místo mřížky (karty se v kódu nesdílí mezi soubory, zavedená konvence). */
 @Composable
-internal fun ComicKMangaCard(manga: SManga, onClick: () -> Unit) {
+internal fun ComicKMangaCard(
+    manga: SManga,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier.width(110.dp),
+) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
@@ -839,8 +853,7 @@ internal fun ComicKMangaCard(manga: SManga, onClick: () -> Unit) {
     var coverFailed by remember(manga.coverUrl) { mutableStateOf(false) }
 
     Box(
-        modifier = Modifier
-            .width(110.dp)
+        modifier = modifier
             .aspectRatio(0.74f)
             .scale(scale)
             .clip(RoundedCornerShape(12.dp))

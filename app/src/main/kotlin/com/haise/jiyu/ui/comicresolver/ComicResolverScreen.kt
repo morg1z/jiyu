@@ -49,6 +49,7 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.screenCanvas
+import com.haise.jiyu.ui.theme.themedSurface
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.Search
@@ -190,13 +191,13 @@ fun ComicResolverScreen(
 
 @Composable
 private fun ComicCandidateCard(candidate: ResolvedCandidate, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(NightBlue.copy(alpha = 0.6f))
-            .border(1.dp, if (candidate.isFavorite) Violet.copy(alpha = 0.6f) else GlowViolet.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
+            .themedSurface(shape)
+            .then(if (candidate.isFavorite) Modifier.border(1.dp, Violet.copy(alpha = 0.6f), shape) else Modifier)
             .clickable(enabled = enabled) { onClick() }
             .padding(14.dp),
     ) {

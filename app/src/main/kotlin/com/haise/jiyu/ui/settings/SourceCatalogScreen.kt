@@ -129,7 +129,7 @@ fun SourceCatalogScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
             ) {
                 IconButton(onClick = onBack) {
                     Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
@@ -177,9 +177,11 @@ fun SourceCatalogScreen(
 
             Spacer(Modifier.height(8.dp))
 
-            when (selectedTab) {
-                0 -> CatalogTab(catalog = catalog, viewModel = viewModel)
-                1 -> MySourcesTab(sources = customSources, onDelete = viewModel::deleteCustomSource)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                when (selectedTab) {
+                    0 -> CatalogTab(catalog = catalog, viewModel = viewModel)
+                    1 -> MySourcesTab(sources = customSources, onDelete = viewModel::deleteCustomSource)
+                }
             }
         }
     }
@@ -225,41 +227,43 @@ private fun CatalogTab(
     val catalogLoadError = viewModel.catalogLoadError
     val ctx = androidx.compose.ui.platform.LocalContext.current
 
-    Text(
-        text = stringResource(R.string.settings_source_catalog_catalog_desc),
-        color = TextSecondary,
-        style = MaterialTheme.typography.bodySmall,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-    )
-    Spacer(Modifier.height(4.dp))
+    Column(modifier = Modifier.fillMaxSize()) {
+        Text(
+            text = stringResource(R.string.settings_source_catalog_catalog_desc),
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        )
+        Spacer(Modifier.height(4.dp))
 
-    if (catalog.isEmpty()) {
-        if (catalogLoadError != null) {
-            Text(
-                catalogLoadError.toFriendlyMessage(ctx),
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.padding(horizontal = 20.dp),
-            )
+        if (catalog.isEmpty()) {
+            if (catalogLoadError != null) {
+                Text(
+                    catalogLoadError.toFriendlyMessage(ctx),
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            } else {
+                Text(stringResource(R.string.settings_source_catalog_empty_catalog), color = TextSecondary, modifier = Modifier.padding(horizontal = 16.dp))
+            }
         } else {
-            Text(stringResource(R.string.settings_source_catalog_empty_catalog), color = TextSecondary, modifier = Modifier.padding(horizontal = 20.dp))
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = dockContentBottomPadding(16.dp)),
-        ) {
-            items(catalog, key = { it.id }) { source ->
-                val installed = isCatalogEntryInstalled(
-                    entry = source,
-                    registeredSources = registeredSources,
-                    customSources = customSources,
-                )
-                CatalogSourceCard(
-                    source = source,
-                    installed = installed,
-                    onInstall = { viewModel.installCatalogSource(source) },
-                )
-                Spacer(Modifier.height(8.dp))
+            LazyColumn(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = dockContentBottomPadding(16.dp)),
+            ) {
+                items(catalog, key = { it.id }) { source ->
+                    val installed = isCatalogEntryInstalled(
+                        entry = source,
+                        registeredSources = registeredSources,
+                        customSources = customSources,
+                    )
+                    CatalogSourceCard(
+                        source = source,
+                        installed = installed,
+                        onInstall = { viewModel.installCatalogSource(source) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
             }
         }
     }

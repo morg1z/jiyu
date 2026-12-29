@@ -14,6 +14,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -78,6 +79,7 @@ internal fun AnimeMangaCard(
             .scale(scale)
             .violetGlow(radius = 16f, alpha = if (isSelected) 0.4f else 0.15f)
             .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF101829))
             .then(
                 // Ramecek kolem cele karty jen pri vyberu - normalne postup cteni ukazuje
                 // uzsi lista dole (stejne jako v seznamovem zobrazeni, LibraryListRow), ne
@@ -122,32 +124,35 @@ internal fun AnimeMangaCard(
                 Icon(TablerIcons.CircleCheck, contentDescription = stringResource(R.string.mylist_selected_desc), tint = Color.White, modifier = Modifier.size(16.dp))
             }
         }
-        // Unread badge — top-right (hide when selected)
-        if (unreadCount > 0 && !isSelected) {
-            Box(
+        // Top-right badges stacked in a Column so they never overlap at large font scales
+        if (!isSelected && (unreadCount > 0 || manga.contentType != "MANGA")) {
+            Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(5.dp)
-                    .background(GlowViolet, RoundedCornerShape(50))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
+                    .padding(5.dp),
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Text(text = if (unreadCount > 99) "99+" else "$unreadCount", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
-            }
-        }
-        // Content type badge (MANHWA / MANHUA) — skip for MANGA (default)
-        if (!isSelected && manga.contentType != "MANGA") {
-            // Stejna paleta jako v seznamovem zobrazeni (LibraryListRow) - viz
-            // contentTypeBadgeColor v MyListComponents.kt.
-            val badgeColor = contentTypeBadgeColor(manga.contentType)
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = if (unreadCount > 0) 28.dp else 5.dp, end = 5.dp)
-                    .background(badgeColor.copy(alpha = 0.90f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 4.dp, vertical = 1.dp),
-            ) {
-                Text(text = manga.contentType, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
+                if (unreadCount > 0) {
+                    Box(
+                        modifier = Modifier
+                            .background(GlowViolet, RoundedCornerShape(50))
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(text = if (unreadCount > 99) "99+" else "$unreadCount", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, lineHeight = 11.sp)
+                    }
+                }
+                if (manga.contentType != "MANGA") {
+                    val badgeColor = contentTypeBadgeColor(manga.contentType)
+                    Box(
+                        modifier = Modifier
+                            .background(badgeColor.copy(alpha = 0.90f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    ) {
+                        Text(text = manga.contentType, color = Color.White, fontSize = 8.sp, fontWeight = FontWeight.Bold, lineHeight = 10.sp)
+                    }
+                }
             }
         }
         // Offline icon — top-left (only when not selected)

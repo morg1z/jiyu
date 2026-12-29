@@ -418,9 +418,7 @@ fun MangaDetailScreen(
                     ) {
                         Text(
                             text = manga?.title ?: "",
-                            style = if (useGlassStyle) MaterialTheme.typography.bodyLarge.copy(
-                                color = TextPrimary, fontSize = 22.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold,
-                            ) else screenTitleStyle(fontSize = 22.sp, lineHeight = 26.sp),
+                            style = screenTitleStyle(fontSize = 22.sp, lineHeight = 26.sp),
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f),
@@ -554,12 +552,12 @@ fun MangaDetailScreen(
                                     }
                                     when {
                                         coverGallery == null -> {
-                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                                 JiyuLoadingIndicator()
                                             }
                                         }
                                         coverGallery.isNullOrEmpty() -> {
-                                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                                                 Text(
                                                     text = stringResource(R.string.detail_cover_gallery_empty),
                                                     color = TextSecondary,
@@ -573,7 +571,7 @@ fun MangaDetailScreen(
                                                 contentPadding = PaddingValues(12.dp),
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
-                                                modifier = Modifier.fillMaxSize(),
+                                                modifier = Modifier.weight(1f).fillMaxWidth(),
                                             ) {
                                                 items(coverGallery.orEmpty(), key = { it.imageUrl }) { cover ->
                                                     Column {
@@ -1275,7 +1273,7 @@ fun MangaDetailScreen(
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(4),
                             modifier = Modifier.fillMaxWidth().height(((chapters.size / 4 + 1) * 60).dp.coerceAtMost(400.dp)),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
@@ -1520,7 +1518,7 @@ fun MangaDetailScreen(
                     }
                     else -> LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 16.dp),
                     ) {
                         items(relinkCandidates, key = { it.source.id }) { candidate ->
                             RelinkCandidateCard(
@@ -1878,7 +1876,7 @@ fun MangaDetailScreen(
                     }
                     else -> LazyVerticalGrid(
                         columns = GridCells.Fixed(3),
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxWidth().heightIn(max = maxGridHeight),
@@ -2090,109 +2088,114 @@ internal fun GlassChapterRow(
     val isRead = chapter.read
     var showMenu by remember { mutableStateOf(false) }
 
-    Column {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .glassCard()
-                .plainCombinedClickable(onLongClick = { showMenu = true }) { onOpen() }
-                .padding(horizontal = 16.dp, vertical = 9.dp),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassCard()
+            .plainCombinedClickable(onLongClick = { showMenu = true }) { onOpen() }
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(6.dp).background(if (isRead) GlowCyan.copy(alpha = 0.4f) else GlowViolet, RoundedCornerShape(50)))
+            Box(modifier = Modifier.size(6.dp).background(if (isRead) GlowCyan.copy(alpha = 0.4f) else GlowViolet, RoundedCornerShape(50)))
+            Text(
+                text = chapter.name,
+                color = if (isRead) TextSecondary else TextPrimary,
+                fontWeight = if (isRead) FontWeight.Normal else FontWeight.SemiBold,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+            )
+            if (chapter.dateUpload > 0L) {
+                val date = java.text.SimpleDateFormat("d. M. yyyy", java.util.Locale.getDefault())
+                    .format(java.util.Date(chapter.dateUpload))
+                Text(text = date, color = TextSecondary.copy(alpha = 0.5f), fontSize = 11.sp, maxLines = 1)
+            }
+            val groups = remember(chapter.groupsJson) { deserializeChapterGroups(chapter.groupsJson).filter { it.name.isNotBlank() } }
+            // Vsichni prekladatele te kapitoly (ComicK je u kazde kapitoly vsechny
+            // uvadi), ne jen prvni - uzivatelsky pozadavek. Klepnuti porad otevre
+            // stranku prvni skupiny se slugem, samostatny tap na kazde jmeno by
+            // vyzadoval FlowRow a rozbil tenky jednoradkovy zaznam.
+            val groupName = groups.takeIf { it.isNotEmpty() }?.joinToString(" • ") { it.name } ?: chapter.scanlationGroup
+            if (!groupName.isNullOrBlank()) {
                 Text(
-                    text = chapter.name,
-                    color = if (isRead) TextSecondary else TextPrimary,
-                    fontWeight = if (isRead) FontWeight.Normal else FontWeight.SemiBold,
-                    fontSize = 14.sp,
+                    text = groupName,
+                    color = if (groups.firstOrNull()?.slug != null) Violet else TextSecondary.copy(alpha = 0.6f),
+                    fontSize = 11.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .widthIn(max = 120.dp)
+                        .then(
+                            groups.firstOrNull()?.slug?.let { Modifier.clickable { onGroupClick(groups.first()) } } ?: Modifier,
+                        ),
                 )
-                if (chapter.dateUpload > 0L) {
-                    val date = java.text.SimpleDateFormat("d. M. yyyy", java.util.Locale.getDefault())
-                        .format(java.util.Date(chapter.dateUpload))
-                    Text(text = date, color = TextSecondary.copy(alpha = 0.5f), fontSize = 11.sp, maxLines = 1)
-                }
-                val groups = remember(chapter.groupsJson) { deserializeChapterGroups(chapter.groupsJson).filter { it.name.isNotBlank() } }
-                // Vsichni prekladatele te kapitoly (ComicK je u kazde kapitoly vsechny
-                // uvadi), ne jen prvni - uzivatelsky pozadavek. Klepnuti porad otevre
-                // stranku prvni skupiny se slugem, samostatny tap na kazde jmeno by
-                // vyzadoval FlowRow a rozbil tenky jednoradkovy zaznam.
-                val groupName = groups.takeIf { it.isNotEmpty() }?.joinToString(" • ") { it.name } ?: chapter.scanlationGroup
-                if (!groupName.isNullOrBlank()) {
-                    Text(
-                        text = groupName,
-                        color = if (groups.firstOrNull()?.slug != null) Violet else TextSecondary.copy(alpha = 0.6f),
-                        fontSize = 11.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .widthIn(max = 120.dp)
-                            .then(
-                                groups.firstOrNull()?.slug?.let { Modifier.clickable { onGroupClick(groups.first()) } } ?: Modifier,
-                            ),
-                    )
-                }
-                if (dupMarker != null) {
-                    val dupIcon = when (dupMarkerStatus) {
-                        DupMarkerStatus.REFUTED -> TablerIcons.CircleCheck
-                        DupMarkerStatus.VERIFIED, DupMarkerStatus.SUSPECTED -> TablerIcons.AlertTriangle
-                    }
-                    val dupTint = when (dupMarkerStatus) {
-                        DupMarkerStatus.VERIFIED -> Color(0xFFFF6B6B)
-                        DupMarkerStatus.SUSPECTED -> Color(0xFFE5B567)
-                        DupMarkerStatus.REFUTED -> TextSecondary.copy(alpha = 0.5f)
-                    }
-                    val dupDesc = when (dupMarkerStatus) {
-                        DupMarkerStatus.VERIFIED -> stringResource(R.string.detail_dup_marker_verified)
-                        DupMarkerStatus.SUSPECTED -> stringResource(R.string.detail_dup_marker)
-                        DupMarkerStatus.REFUTED -> stringResource(R.string.detail_dup_marker_refuted)
-                    }
-                    Icon(
-                        dupIcon,
-                        contentDescription = dupDesc,
-                        tint = dupTint,
-                        modifier = Modifier
-                            .padding(start = 8.dp)
-                            .size(16.dp)
-                            .clickable { dupMarker() },
-                    )
-                }
-                // ComicK je jen katalog/metadata (viz design doc) - stahovani dava smysl
-                // az po vyreseni skutecneho zdroje (Sub-projekt 3), do te doby se ikonka
-                // u ComicK kapitol vubec nevykresluje.
-                if (chapter.sourceId != "comick") {
-                    when (chapter.downloadStatus) {
-                        DownloadStatus.DOWNLOADED  -> Icon(TablerIcons.CircleCheck, contentDescription = stringResource(R.string.detail_chapter_downloaded), tint = Cyan, modifier = Modifier.padding(start = 8.dp).size(18.dp))
-                        DownloadStatus.DOWNLOADING -> Text("↓", color = Violet, fontSize = 16.sp, modifier = Modifier.padding(start = 8.dp))
-                        DownloadStatus.QUEUED      -> Text("⏳", fontSize = 14.sp, modifier = Modifier.padding(start = 8.dp))
-                        DownloadStatus.ERROR       -> IconButton(onClick = onDownload) { Icon(TablerIcons.Download, contentDescription = stringResource(R.string.common_retry), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
-                        else                       -> IconButton(onClick = onDownload) { Icon(TablerIcons.Download, contentDescription = stringResource(R.string.common_download), tint = TextSecondary, modifier = Modifier.size(18.dp)) }
-                    }
-                }
             }
-            DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.detail_mark_read_up_to)) },
-                    onClick = { onMarkReadUpTo(); showMenu = false },
+            if (dupMarker != null) {
+                val dupIcon = when (dupMarkerStatus) {
+                    DupMarkerStatus.REFUTED -> TablerIcons.CircleCheck
+                    DupMarkerStatus.VERIFIED, DupMarkerStatus.SUSPECTED -> TablerIcons.AlertTriangle
+                }
+                val dupTint = when (dupMarkerStatus) {
+                    DupMarkerStatus.VERIFIED -> Color(0xFFFF6B6B)
+                    DupMarkerStatus.SUSPECTED -> Color(0xFFE5B567)
+                    DupMarkerStatus.REFUTED -> TextSecondary.copy(alpha = 0.5f)
+                }
+                val dupDesc = when (dupMarkerStatus) {
+                    DupMarkerStatus.VERIFIED -> stringResource(R.string.detail_dup_marker_verified)
+                    DupMarkerStatus.SUSPECTED -> stringResource(R.string.detail_dup_marker)
+                    DupMarkerStatus.REFUTED -> stringResource(R.string.detail_dup_marker_refuted)
+                }
+                Icon(
+                    dupIcon,
+                    contentDescription = dupDesc,
+                    tint = dupTint,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .size(16.dp)
+                        .clickable { dupMarker() },
                 )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.detail_mark_all_older_read)) },
-                    onClick = { onMarkAllOlderRead(); showMenu = false },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.detail_mark_all_newer_unread)) },
-                    onClick = { onMarkAllNewerUnread(); showMenu = false },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (isRead) stringResource(R.string.detail_mark_as_unread) else stringResource(R.string.detail_mark_as_read)) },
-                    onClick = { onToggleRead(); showMenu = false },
-                )
+            }
+            // ComicK je jen katalog/metadata (viz design doc) - stahovani dava smysl
+            // az po vyreseni skutecneho zdroje (Sub-projekt 3), do te doby se ikonka
+            // u ComicK kapitol vubec nevykresluje.
+            if (chapter.sourceId != "comick") {
+                Box(
+                    modifier = Modifier.padding(start = 4.dp).size(40.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    when (chapter.downloadStatus) {
+                        DownloadStatus.DOWNLOADED  -> Icon(TablerIcons.CircleCheck, contentDescription = stringResource(R.string.detail_chapter_downloaded), tint = Cyan, modifier = Modifier.size(18.dp))
+                        DownloadStatus.DOWNLOADING -> Text("↓", color = Violet, fontSize = 16.sp)
+                        DownloadStatus.QUEUED      -> Text("⏳", fontSize = 14.sp)
+                        DownloadStatus.ERROR       -> IconButton(onClick = onDownload, modifier = Modifier.size(40.dp)) { Icon(TablerIcons.Download, contentDescription = stringResource(R.string.common_retry), tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp)) }
+                        else                       -> IconButton(onClick = onDownload, modifier = Modifier.size(40.dp)) { Icon(TablerIcons.Download, contentDescription = stringResource(R.string.common_download), tint = TextSecondary, modifier = Modifier.size(18.dp)) }
+                    }
+                }
             }
         }
-        HorizontalDivider(color = TextSecondary.copy(alpha = 0.08f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.detail_mark_read_up_to)) },
+                onClick = { onMarkReadUpTo(); showMenu = false },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.detail_mark_all_older_read)) },
+                onClick = { onMarkAllOlderRead(); showMenu = false },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.detail_mark_all_newer_unread)) },
+                onClick = { onMarkAllNewerUnread(); showMenu = false },
+            )
+            DropdownMenuItem(
+                text = { Text(if (isRead) stringResource(R.string.detail_mark_as_unread) else stringResource(R.string.detail_mark_as_read)) },
+                onClick = { onToggleRead(); showMenu = false },
+            )
+        }
     }
 }
 
@@ -2408,53 +2411,54 @@ private fun GlassGapRow(
     onOpen: (() -> Unit)?,
 ) {
     val fillable = gap.fillEditionIds.isNotEmpty()
-    Column {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (onOpen != null) {
-                        Modifier.plainClickable { onOpen() }
-                    } else {
-                        Modifier
-                    },
-                )
-                .padding(horizontal = 16.dp, vertical = 7.dp),
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .glassCard()
+            .then(
+                if (onOpen != null) {
+                    Modifier.plainClickable { onOpen() }
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 16.dp, vertical = 9.dp),
+    ) {
+        Row(
+            modifier = Modifier.heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Dutá tečka proti plné u kapitol - mezera nemá obsah.
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .border(1.dp, TextSecondary.copy(alpha = 0.5f), RoundedCornerShape(50)),
+            // Dutá tečka proti plné u kapitol - mezera nemá obsah.
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .border(1.dp, TextSecondary.copy(alpha = 0.5f), RoundedCornerShape(50)),
+            )
+            Text(
+                text = stringResource(R.string.detail_gap_missing, gap.logicalNumber),
+                color = TextSecondary.copy(alpha = 0.75f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+            )
+            Text(
+                text = stringResource(
+                    if (fillable) R.string.detail_gap_fillable else R.string.detail_gap_unavailable,
+                ),
+                color = if (fillable) Violet else TextSecondary.copy(alpha = 0.5f),
+                fontSize = 11.sp,
+                maxLines = 1,
+            )
+            if (fillable) {
+                Icon(
+                    TablerIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = Violet.copy(alpha = 0.7f),
+                    modifier = Modifier.size(13.dp).padding(start = 2.dp),
                 )
-                Text(
-                    text = stringResource(R.string.detail_gap_missing, gap.logicalNumber),
-                    color = TextSecondary.copy(alpha = 0.75f),
-                    fontSize = 13.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
-                )
-                Text(
-                    text = stringResource(
-                        if (fillable) R.string.detail_gap_fillable else R.string.detail_gap_unavailable,
-                    ),
-                    color = if (fillable) Violet else TextSecondary.copy(alpha = 0.5f),
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                )
-                if (fillable) {
-                    Icon(
-                        TablerIcons.ChevronRight,
-                        contentDescription = null,
-                        tint = Violet.copy(alpha = 0.7f),
-                        modifier = Modifier.size(13.dp).padding(start = 2.dp),
-                    )
-                }
             }
         }
-        HorizontalDivider(color = TextSecondary.copy(alpha = 0.05f), thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
     }
 }
 

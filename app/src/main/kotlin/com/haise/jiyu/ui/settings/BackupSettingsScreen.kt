@@ -206,7 +206,7 @@ fun BackupSettingsScreen(
                         }
                     }
 
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         OutlinedButton(
                             onClick = {
                                 val date = LocalDate.now().toString()
@@ -241,7 +241,7 @@ fun BackupSettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
-                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         OutlinedButton(
                             onClick = {
                                 val date = LocalDate.now().toString()
@@ -279,7 +279,7 @@ fun BackupSettingsScreen(
                     OutlinedButton(
                         onClick = { tachyImportLauncher.launch(arrayOf("application/json", "text/plain", "*/*")) },
                         enabled = !tachyImportInProgress,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = GlowViolet),
                     ) {
                         if (tachyImportInProgress) {

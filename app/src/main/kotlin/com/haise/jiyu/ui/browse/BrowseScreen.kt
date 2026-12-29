@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -278,7 +279,6 @@ fun BrowseScreen(
                             stringResource(R.string.browse_favorites_section), Modifier.padding(bottom = 10.dp),
                         )
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(favoriteSources, key = { "fav_${it.id}" }) { source ->
@@ -694,20 +694,37 @@ private fun SourceCard(
                     TablerIcons.Heart,
                     contentDescription = null,
                     tint = Pink,
-                    modifier = Modifier.size(12.dp).padding(end = 4.dp),
+                    modifier = Modifier.padding(end = 4.dp).size(12.dp),
                 )
             }
             Box {
-                // IconButton (ne holý Icon) - vlastní clickable zastaví tap dřív, než se
-                // dostane ke klikatelnému Column celé karty (jinak by klik na tři tečky
-                // rovnou otevřel zdroj místo menu).
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(
-                        TablerIcons.DotsVertical,
-                        contentDescription = stringResource(R.string.browse_source_menu_desc),
-                        tint = TextSecondary,
-                        modifier = Modifier.size(14.dp),
-                    )
+                // Vlastní clickable zastaví tap dřív, než se dostane ke klikatelnému Column
+                // celé karty. V úzké 3sloupcové mřížce používáme kompaktní 28dp slot, aby
+                // ikona + 18+ badge + srdíčko nesmáčkly 3 tečky mimo kartu.
+                if (wideLayout) {
+                    IconButton(onClick = { showMenu = true }) {
+                        Icon(
+                            TablerIcons.DotsVertical,
+                            contentDescription = stringResource(R.string.browse_source_menu_desc),
+                            tint = TextSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { showMenu = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            TablerIcons.DotsVertical,
+                            contentDescription = stringResource(R.string.browse_source_menu_desc),
+                            tint = TextSecondary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
                 }
                 DropdownMenu(
                     expanded = showMenu,
