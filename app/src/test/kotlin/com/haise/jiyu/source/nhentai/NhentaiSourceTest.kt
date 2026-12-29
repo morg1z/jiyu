@@ -94,17 +94,71 @@ class NhentaiSourceTest {
     }
 
     @Test
-    fun `getPopular uses the paginated general listing, not the fixed today's-top-5 endpoint`() = runTest {
-        // "/galleries/popular" nema podle OpenAPI schematu appky vubec parametr "page" -
-        // je to "Get today's popular galleries", vzdy stejnych ~5 polozek bez ohledu na
-        // stranku (overeno zivym volanim: page=1/2/3 vraci identicky vysledek). Obecny
-        // "/galleries?page=N" ma realne strankovani (25 ruznych polozek na stranku) -
-        // presne to appka teď musí volat, jinak Prochazet zobrazi porad jen tu samou
-        // hrstku titulu bez ohledu na scroll.
-        source.getPopular(1)
-        val request = server.takeRequest()
-        assertTrue(request.path!!.startsWith("/api/v2/galleries?"))
-        assertTrue("nesmi volat fixni endpoint bez strankovani", !request.path!!.contains("/galleries/popular"))
+    fun `getPopular uses paginated search popular and latest uses paginated galleries, never fixed top-5`() = runTest {
+        assertTrue(source.supportsSortOrder)
+        assertTrue(source.availableSorts.containsAll(listOf("popular", "popular_today", "popular_week", "popular_month", "latest")))
+
+        source.getPopular(2, com.haise.jiyu.source.MangaFilter(sortBy = "popular"))
+        val popReq = server.takeRequest()
+        assertTrue(popReq.path!!.startsWith("/api/v2/search?"))
+        assertEquals("*", popReq.requestUrl!!.queryParameter("query"))
+        assertEquals("popular", popReq.requestUrl!!.queryParameter("sort"))
+        assertEquals("2", popReq.requestUrl!!.queryParameter("page"))
+        assertTrue("nesmi volat fixni endpoint bez strankovani", !popReq.path!!.contains("/galleries/popular"))
+
+        source.getPopular(3, com.haise.jiyu.source.MangaFilter(sortBy = "latest"))
+        val latestReq = server.takeRequest()
+        assertTrue(latestReq.path!!.startsWith("/api/v2/galleries?"))
+        assertEquals("3", latestReq.requestUrl!!.queryParameter("page"))
+    }
+
+    @Test
+    fun `getPopular maps popular_today, popular_week, and popular_month to nhentai v2 sort params`() = runTest {
+        val expected = listOf(
+            "popular_today" to "popular-today",
+            "popular_week" to "popular-week",
+            "popular_month" to "popular-month",
+        )
+        for ((sortBy, apiSort) in expected) {
+            source.getPopular(2, com.haise.jiyu.source.MangaFilter(sortBy = sortBy))
+            val req = server.takeRequest()
+            assertTrue(req.path!!.startsWith("/api/v2/search?"))
+            assertEquals("*", req.requestUrl!!.queryParameter("query"))
+            assertEquals(apiSort, req.requestUrl!!.queryParameter("sort"))
+            assertEquals("2", req.requestUrl!!.queryParameter("page"))
+        }
+    }
+
+    @Test
+    fun `search propagates sortBy parameter to nhentai search API`() = runTest {
+        source.search("azur lane", page = 2, filter = com.haise.jiyu.source.MangaFilter(sortBy = "popular_week"))
+        val req = server.takeRequest()
+        assertEquals("azur lane", req.requestUrl!!.queryParameter("query"))
+        assertEquals("popular-week", req.requestUrl!!.queryParameter("sort"))
+        assertEquals("2", req.requestUrl!!.queryParameter("page"))
+    }
+
+    @Test
+    fun `numeric gallery id search resolves gallery directly on page 1 and skips direct lookup on page 2`() = runTest {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path.startsWith("/api/v2/galleries/999") -> MockResponse().setBody(galleryDetailJson)
+                    path.startsWith("/api/v2/search") -> MockResponse().setBody("""{ "result": [] }""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+
+        val page1 = source.search("#999", page = 1)
+        assertEquals(1, page1.size)
+        assertEquals("/gallery/999", page1[0].url)
+        assertEquals("Test Gallery", page1[0].title)
+        assertTrue(page1[0].coverUrl!!.endsWith("12345/cover.webp.webp"))
+
+        val page2 = source.search("#999", page = 2)
+        assertTrue("page 2 must not repeat direct gallery lookup", page2.isEmpty())
     }
 
     @Test

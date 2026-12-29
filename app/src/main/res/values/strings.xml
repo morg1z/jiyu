@@ -1002,6 +1002,9 @@
     <string name="source_browse_filters">Filtry</string>
     <string name="source_browse_search_placeholder">Hledat v %1$s…</string>
     <string name="source_browse_popular">Populární</string>
+    <string name="source_browse_sort_popular_today">Populární dnes</string>
+    <string name="source_browse_sort_popular_week">Populární týden</string>
+    <string name="source_browse_sort_popular_month">Populární měsíc</string>
     <string name="source_browse_latest">Nejnovější</string>
     <string name="source_browse_load_failed">Načtení selhalo</string>
     <string name="source_browse_no_results">Žádné výsledky</string>

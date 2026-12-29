@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.CircularProgressIndicator
@@ -134,13 +135,26 @@ fun HistoryScreen(
                 },
             )
             if (searchQuery.isNotEmpty()) {
-                IconButton(onClick = { viewModel.setSearchQuery("") }) {
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { viewModel.setSearchQuery("") },
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_clear), tint = TextSecondary, modifier = Modifier.size(16.dp))
                 }
             }
             if (embedded && (groups.isNotEmpty() || searchQuery.isNotBlank())) {
-                IconButton(onClick = { viewModel.clearAll() }) {
-                    Icon(TablerIcons.Trash, stringResource(R.string.history_clear_all), tint = TextSecondary)
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(CircleShape)
+                        .clickable { viewModel.clearAll() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(TablerIcons.Trash, stringResource(R.string.history_clear_all), tint = TextSecondary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -200,10 +214,23 @@ fun HistoryScreen(
                     ) { entry ->
                         val accent = if (useGlassStyle) LibraryGlass.highlight else GlowViolet
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(formatTime(entry.readAt), color = TextSecondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 12.dp))
+                            // Fixní šířka časového sloupce drží vertikální linku, tečku i levou hranu
+                            // všech karet v jedné přímce napříč libovolným fontem (bez cik-caku).
+                            Box(
+                                modifier = Modifier.width(62.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    formatTime(entry.readAt),
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
                             HistoryEntryRow(
                                 entry = entry,
-                                modifier = Modifier.drawBehind {
+                                modifier = Modifier.weight(1f).drawBehind {
                                     val point = Offset(0f, size.height / 2)
                                     drawLine(accent.copy(.32f), Offset.Zero, Offset(0f, size.height), 1.dp.toPx())
                                     drawCircle(accent, 3.5.dp.toPx(), point)

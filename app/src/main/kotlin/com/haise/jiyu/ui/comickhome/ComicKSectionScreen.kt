@@ -109,10 +109,16 @@ fun ComicKSectionScreen(
                 else -> LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 110.dp),
                     contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = dockContentBottomPadding()),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(comics, key = { it.sourceId + it.url }) { manga ->
-                        ComicKMangaCard(manga = manga, onClick = { viewModel.openManga(manga, onOpenManga) })
+                        ComicKMangaCard(
+                            manga = manga,
+                            onClick = { viewModel.openManga(manga, onOpenManga) },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }

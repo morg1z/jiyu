@@ -919,6 +919,9 @@
     <string name="source_browse_filters">Filters</string>
     <string name="source_browse_search_placeholder">Search %1$s…</string>
     <string name="source_browse_popular">Popular</string>
+    <string name="source_browse_sort_popular_today">Popular today</string>
+    <string name="source_browse_sort_popular_week">Popular this week</string>
+    <string name="source_browse_sort_popular_month">Popular this month</string>
     <string name="source_browse_latest">Latest</string>
     <string name="source_browse_load_failed">Loading failed</string>
     <string name="source_browse_no_results">No results</string>

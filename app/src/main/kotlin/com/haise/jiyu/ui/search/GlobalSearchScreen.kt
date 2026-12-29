@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -74,6 +75,7 @@ import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.glassBorder
 import com.haise.jiyu.ui.theme.screenCanvas
 import com.haise.jiyu.ui.theme.screenTitleStyle
+import com.haise.jiyu.ui.theme.themedSurface
 
 @Composable
 fun GlobalSearchScreen(
@@ -143,8 +145,8 @@ fun GlobalSearchScreen(
             leadingIcon = { Icon(TablerIcons.Search, contentDescription = null, tint = TextSecondary) },
             textStyle = MaterialTheme.typography.bodyMedium.copy(color = TextPrimary, fontSize = 15.sp),
             colors = TextFieldDefaults.colors(
-                focusedContainerColor = NightBlue,
-                unfocusedContainerColor = NightBlue.copy(alpha = 0.7f),
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
                 focusedIndicatorColor = Color.Transparent,
                 unfocusedIndicatorColor = Color.Transparent,
                 cursorColor = Cyan,
@@ -155,7 +157,7 @@ fun GlobalSearchScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp)
-                .glassBorder(14.dp),
+                .themedSurface(RoundedCornerShape(14.dp)),
         )
 
         if (results.isEmpty() && query.isBlank()) {
@@ -167,7 +169,7 @@ fun GlobalSearchScreen(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.sp,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
@@ -177,21 +179,26 @@ fun GlobalSearchScreen(
                         items(savedSearches, key = { it }) { saved ->
                             Row(
                                 modifier = Modifier
+                                    .themedSurface(RoundedCornerShape(20.dp))
                                     .clickable {
                                         inputText = saved
                                         viewModel.search(saved)
                                         focusManager.clearFocus()
                                     }
-                                    .border(1.dp, GlowViolet.copy(alpha = 0.3f), RoundedCornerShape(20.dp))
-                                    .background(NightBlue, RoundedCornerShape(20.dp))
-                                    .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    .padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Icon(TablerIcons.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(14.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(saved, color = TextPrimary, fontSize = 13.sp)
                                 Spacer(Modifier.width(4.dp))
-                                IconButton(onClick = { viewModel.removeSavedSearch(saved) }) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clip(CircleShape)
+                                        .clickable { viewModel.removeSavedSearch(saved) },
+                                    contentAlignment = Alignment.Center,
+                                ) {
                                     Icon(TablerIcons.X, contentDescription = stringResource(R.string.common_remove), tint = TextSecondary, modifier = Modifier.size(12.dp))
                                 }
                             }

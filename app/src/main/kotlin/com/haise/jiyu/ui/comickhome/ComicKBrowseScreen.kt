@@ -460,7 +460,10 @@ private fun ComicKFilterSheet(
             ) {
                 item { SheetSectionLabel(stringResource(R.string.comick_browse_sort)) }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf(
                             "follow" to stringResource(R.string.source_browse_popular),
                             "latest" to stringResource(R.string.source_browse_latest),
@@ -487,7 +490,10 @@ private fun ComicKFilterSheet(
                 item { SheetDivider() }
                 item { SheetSectionLabel(stringResource(R.string.comick_browse_type)) }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf(
                             "jp" to stringResource(R.string.browse_source_type_manga),
                             "kr" to stringResource(R.string.browse_source_type_manhwa),
@@ -503,7 +509,10 @@ private fun ComicKFilterSheet(
                 item { SheetDivider() }
                 item { SheetSectionLabel(stringResource(R.string.comick_browse_demographic)) }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf(1 to "Shounen", 2 to "Josei", 3 to "Seinen", 4 to "Shoujo").forEach { (value, label) ->
                             SheetChip(label, value in demographics) {
                                 demographics = if (value in demographics) demographics - value else demographics + value
@@ -514,7 +523,10 @@ private fun ComicKFilterSheet(
                 item { SheetDivider() }
                 item { SheetSectionLabel(stringResource(R.string.comick_browse_status)) }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         listOf(
                             1 to stringResource(R.string.detail_status_ongoing),
                             2 to stringResource(R.string.detail_status_completed),
@@ -529,7 +541,10 @@ private fun ComicKFilterSheet(
                     item { SheetDivider() }
                     item { SheetSectionLabel(stringResource(R.string.comick_browse_content_rating)) }
                     item {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             listOf(
                                 "safe" to stringResource(R.string.comick_browse_content_rating_safe),
                                 "suggestive" to stringResource(R.string.comick_browse_content_rating_suggestive),
@@ -572,7 +587,10 @@ private fun ComicKFilterSheet(
                     )
                 }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         genreOptions.filter { it.group == "Genre" }.forEach { g ->
                             SheetChip(g.name, g.slug in genres) {
                                 genres = if (g.slug in genres) genres - g.slug else genres + g.slug
@@ -587,7 +605,11 @@ private fun ComicKFilterSheet(
                     )
                 }
                 item {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    ) {
                         genreOptions.filter { it.group != "Genre" }.forEach { g ->
                             SheetChip(g.name, g.slug in tags) {
                                 tags = if (g.slug in tags) tags - g.slug else tags + g.slug

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
@@ -338,6 +339,7 @@ internal fun GlassHeading(text: String, modifier: Modifier = Modifier, page: Boo
 fun ScreenTitleRow(
     title: String,
     modifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
     trailing: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
 ) {
     val metrics = MaterialTheme.typography.headlineMedium.copy(
@@ -351,11 +353,19 @@ fun ScreenTitleRow(
             style = if (useGlassStyle) metrics.copy(color = LibraryGlass.ink) else metrics.copy(brush = titleGradient),
             maxLines = 1,
             modifier = Modifier.weight(1f).padding(vertical = 12.dp)
+                .then(titleModifier)
                 .semantics(mergeDescendants = true) { heading() },
         )
-        trailing()
+        // Kompenzace 12.dp průhledného okraje v 48.dp Material3 IconButton touch-slotu,
+        // aby pravá vizuální hrana koncové ikony lícovala s 16.dp okrajem obsahu pod ní
+        // bez zmenšení dotykového cíle.
+        Row(
+            modifier = Modifier.offset(x = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = trailing,
+        )
     }
 }
 
 internal fun Modifier.glassCard(): Modifier =
-    padding(horizontal = 14.dp, vertical = 4.dp).themedSurface(RoundedCornerShape(15.dp))
+    padding(horizontal = 16.dp, vertical = 4.dp).themedSurface(RoundedCornerShape(15.dp))

@@ -29,8 +29,8 @@ object StylePages {
         route == "my_list" -> MY_LIST
         route == "updates" || route == "history" -> UPDATES
         route == "browse" || route == "comick_home" || route == "novel_home" ||
-            route == "comic_home" || route.startsWith("comick_section") ||
-            route == "comick_browse" -> BROWSE
+            route == "comic_home" || route == "adult_home" ||
+            route.startsWith("comick_section") || route == "comick_browse" -> BROWSE
         route.startsWith("source_browse") -> CATALOG
         else -> null
     }

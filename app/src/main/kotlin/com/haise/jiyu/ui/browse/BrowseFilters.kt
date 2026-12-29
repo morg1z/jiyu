@@ -57,6 +57,7 @@ import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
 import com.haise.jiyu.ui.theme.choiceShape
+import com.haise.jiyu.ui.theme.themedSurface
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Book
 import compose.icons.tablericons.Check
@@ -174,9 +175,8 @@ private fun FilterDropdownButton(
     Row(
         modifier = modifier
             .height(44.dp)
-            .clip(shape)
-            .background(NightBlue.copy(alpha = 0.7f))
-            .border(1.dp, if (active) Violet.copy(alpha = 0.7f) else CardBorder, shape)
+            .themedSurface(shape)
+            .then(if (active) Modifier.border(1.dp, Violet.copy(alpha = 0.7f), shape) else Modifier)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -208,7 +209,7 @@ internal fun LibraryContent(
     ) {
         BoxWithConstraints(Modifier.widthIn(max = 680.dp).fillMaxSize()) {
             val columns = (maxWidth / 120.dp).toInt().coerceAtLeast(3)
-            val bookWidth = (maxWidth - 28.dp - 10.dp * (columns - 1)) / columns
+            val bookWidth = (maxWidth - 32.dp - 10.dp * (columns - 1)) / columns
             val emptyHeight = (maxHeight - 160.dp).coerceAtLeast(180.dp)
 
             // Keep the same scrollable text field and IME across the first
@@ -230,13 +231,29 @@ internal fun LibraryContent(
                                 modifier = Modifier.heightIn(min = emptyHeight),
                             )
                         }
-                        else -> items(results, key = { it.id }) { manga ->
-                            ShelfBook(
-                                manga = manga,
-                                modifier = Modifier.animateItem().padding(7.dp),
-                                onOpen = { onOpenManga(manga.id) },
-                                onRemove = { onRemove(manga) },
-                            )
+                        else -> {
+                            val rows = results.chunked(columns)
+                            items(rows, span = { GridItemSpan(maxLineSpan) }, key = { "row_${it.first().id}" }) { rowItems ->
+                                Row(
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 5.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    rowItems.forEach { manga ->
+                                        ShelfBook(
+                                            manga = manga,
+                                            modifier = Modifier.weight(1f),
+                                            onOpen = { onOpenManga(manga.id) },
+                                            onRemove = { onRemove(manga) },
+                                        )
+                                    }
+                                    repeat(columns - rowItems.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
                         }
                     }
                     return@LazyVerticalGrid

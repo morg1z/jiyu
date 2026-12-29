@@ -31,16 +31,22 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -179,7 +185,14 @@ fun MyListScreen(
     BackHandler(enabled = selectionMode) { viewModel.clearSelection() }
 
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize().screenCanvas().statusBarsPadding()) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .screenCanvas()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+            .statusBarsPadding()
+            .imePadding(),
+    ) {
 
         // ── Header ───────────────────────────────────────────────────────────
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -214,10 +227,13 @@ fun MyListScreen(
         ) {
             if (selectionMode) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = { viewModel.clearSelection() }) {
+                    IconButton(
+                        onClick = { viewModel.clearSelection() },
+                        modifier = Modifier.offset(x = (-12).dp),
+                    ) {
                         Icon(TablerIcons.X, contentDescription = stringResource(R.string.mylist_clear_selection), tint = TextSecondary)
                     }
                     Text(
@@ -293,10 +309,10 @@ fun MyListScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp, start = 4.dp, end = 4.dp)
-                        .height(42.dp)
+                        .padding(top = 8.dp)
+                        .heightIn(min = 48.dp)
                         .themedSurface(RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp),
+                        .padding(start = 16.dp, end = if (searchQuery.isEmpty()) 16.dp else 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(TablerIcons.Search, contentDescription = null, tint = if (searchQuery.isNotEmpty()) GlowViolet else TextSecondary.copy(alpha = 0.7f), modifier = Modifier.size(17.dp))
@@ -345,7 +361,7 @@ fun MyListScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 readingStatuses.forEach { (key, label) ->
@@ -359,7 +375,7 @@ fun MyListScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
                     // 48.dp (ne 44.dp) - stejna vyska jako toggle kapsle nize (a11y touch
                     // target minimum), jinak ji tenhle obal oriznul zpet na 44.dp a kapsle
                     // do nej "nepadla" (nahlaseno uzivatelem).
