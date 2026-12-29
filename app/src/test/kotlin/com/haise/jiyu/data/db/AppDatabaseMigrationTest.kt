@@ -591,4 +591,53 @@ class AppDatabaseMigrationTest {
         context.deleteDatabase(name)
     }
 
+    @Test
+    fun `MIGRATION_60_61 replaces redundant chapter indices with covering index and preserves counts`() = runTest {
+        val context = context()
+        val name = "v61-migration-test.db"
+        context.deleteDatabase(name)
+        createFromSchema(context, 60, name)
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context).name(name)
+                .callback(object : SupportSQLiteOpenHelper.Callback(60) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                }).build()
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO manga (id, sourceId, url, title, inLibrary, lastUpdated, lastReadAt, genres, autoDownload, contentType, contentTypeVerified, excludeFromUpdates, addedAt, libraryStateChangedAt, libraryStateWriterId, readingTimeMs, detailFetchedAt, lastChapterRefreshAt, statusUpdatedAt, isFavorite, alternateTitles) " +
+                "VALUES ('m1','src','https://x/m','Manga',1,0,0,'',0,'MANGA',0,0,500,0,'',0,0,0,0,0,'')"
+        )
+        helper.writableDatabase.execSQL(
+            "INSERT INTO chapter (id, mangaId, sourceId, url, name, chapterNumber, dateUpload, `read`, lastPageRead, lastReadAt, progressUpdatedAt, progressWriterId, lastScrollOffset, downloadStatus, localPath, pageCount, scanlationGroup, volume, language, groupsJson, discoveredAt, seenAt, verifiedPageCount, isFallbackSource, fallbackChapterId) VALUES " +
+                "('c1a','m1','src','https://x/1a','Ch 1',1.0,1,1,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('c1b','m1','src','https://x/1b','Ch 1',1.0,1,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('sp1','m1','src','https://x/sp1','Sp 1',0.0,1,0,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)," +
+                "('sp2','m1','src','https://x/sp2','Sp 2',0.0,1,1,0,0,0,'',0,'NOT_DOWNLOADED',null,0,null,null,'en',null,1000,1000,null,0,null)"
+        )
+        helper.close()
+
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, name)
+            .addMigrations(*AppDatabase.ALL_MIGRATIONS)
+            .build()
+        val sqlite = db.openHelper.writableDatabase
+        val indexNames = mutableSetOf<String>()
+        sqlite.query("PRAGMA index_list(`chapter`)").use { c ->
+            while (c.moveToNext()) indexNames += c.getString(c.getColumnIndexOrThrow("name"))
+        }
+        assertEquals(true, "index_chapter_mangaId_chapterNumber_read_id" in indexNames)
+        assertEquals(false, "index_chapter_mangaId" in indexNames)
+        assertEquals(false, "index_chapter_chapterNumber" in indexNames)
+        assertEquals(false, "index_chapter_read" in indexNames)
+        assertEquals(false, "index_chapter_mangaId_chapterNumber" in indexNames)
+
+        val count = db.chapterDao().observeLibraryChapterCounts().first().single()
+        assertEquals(3, count.total)
+        assertEquals(1, count.unread)
+
+        db.close()
+        context.deleteDatabase(name)
+    }
+
 }

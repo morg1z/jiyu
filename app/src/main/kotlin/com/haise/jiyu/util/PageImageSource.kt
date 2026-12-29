@@ -197,6 +197,56 @@ class PageImageSource internal constructor(
         }
     }
 
+    /**
+     * Otevře zdrojový soubor stránky a vrátí ho spolu s případným Coil snapshot pinem,
+     * aby mohl poolovaný `BitmapRegionDecoder` v [PageSlicer] držet soubor otevřený
+     * napříč více řezy bez opakovaného parsování hlavičky. Volající MUSÍ zavřít `close()`
+     * při vyřazení z LRU poolu.
+     */
+    internal class PinnedPageFile(val file: File, private val closer: java.io.Closeable?) : java.io.Closeable {
+        override fun close() {
+            closer?.close()
+        }
+    }
+
+    internal suspend fun openPinnedFile(pageUrl: String, referer: String?): PinnedPageFile? {
+        openExistingPinnedFile(pageUrl)?.let { return it }
+        if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return null
+        val diskKey = diskKeyFor(pageUrl, imageProxyConfig.enabled)
+        return withUrlLock(pageUrl) {
+            openExistingPinnedFile(pageUrl, diskKey)?.let { return@withUrlLock it }
+            val diskCache = diskCacheProvider() ?: return@withUrlLock null
+            try {
+                downloadToCache(pageUrl, diskKey, referer, diskCache)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@withUrlLock null
+            } ?: return@withUrlLock null
+            openExistingPinnedFile(pageUrl, diskKey)
+        }
+    }
+
+    private suspend fun openExistingPinnedFile(pageUrl: String, diskKey: String? = null): PinnedPageFile? =
+        withContext(Dispatchers.IO) {
+            if (pageUrl.startsWith("file://")) {
+                val f = File(pageUrl.removePrefix("file://"))
+                return@withContext if (f.isFile && f.length() > 0) PinnedPageFile(f, null) else null
+            }
+            if (pageUrl.startsWith("/")) {
+                val f = File(pageUrl)
+                return@withContext if (f.isFile && f.length() > 0) PinnedPageFile(f, null) else null
+            }
+            if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
+            val diskCache = diskCacheProvider() ?: return@withContext null
+            val snapshot = diskCache.openSnapshot(diskKey ?: diskKeyFor(pageUrl, imageProxyConfig.enabled))
+            if (snapshot != null) {
+                return@withContext PinnedPageFile(snapshot.data.toFile(), snapshot)
+            }
+            val own = ownSliceSourceFile(pageUrl)
+            if (own.isFile && own.length() > 0) PinnedPageFile(own, null) else null
+        }
+
     /** `BitmapRegionDecoder` nad souborem; null = soubor nečitelný/nejde dekódovat. */
     fun openRegionDecoder(file: File): BitmapRegionDecoder? = try {
         if (file.isFile && file.length() > 0) BitmapRegionDecoder.newInstance(file.absolutePath) else null

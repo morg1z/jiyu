@@ -9,11 +9,8 @@ enum class DownloadStatus { NOT_DOWNLOADED, QUEUED, DOWNLOADING, DOWNLOADED, ERR
 @Entity(
     tableName = "chapter",
     indices = [
-        Index("mangaId"),
         Index(value = ["mangaId", "read"]),
-        Index(value = ["mangaId", "chapterNumber"]),
-        Index("chapterNumber"),
-        Index("read"),
+        Index(value = ["mangaId", "chapterNumber", "read", "id"]),
         Index("downloadStatus"),
         Index("dateUpload"),
         Index("discoveredAt"),

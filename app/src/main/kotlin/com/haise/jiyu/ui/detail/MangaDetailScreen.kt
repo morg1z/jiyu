@@ -343,8 +343,15 @@ fun MangaDetailScreen(
                         blendMode = BlendMode.DstIn,
                     )
                 }) {
+                    val backdropCtx = androidx.compose.ui.platform.LocalContext.current
+                    val backdropModel = remember(manga?.coverUrl) {
+                        coil.request.ImageRequest.Builder(backdropCtx)
+                            .data(manga?.coverUrl)
+                            .size(200)
+                            .build()
+                    }
                     AsyncImage(
-                        model = manga?.coverUrl, contentDescription = null,
+                        model = backdropModel, contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().blur(28.dp),
                     )

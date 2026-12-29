@@ -145,7 +145,8 @@ class MangaRepository @Inject constructor(
     suspend fun markEverythingRead() = chapterDao.markAllRead()
     fun observeRecentlyRead(): Flow<List<MangaEntity>> = mangaDao.observeRecentlyRead()
     // Apply the type before limiting the shelf; the full section uses SQLite's LIMIT -1.
-    fun observeContinueReading(type: String = "ALL", limit: Int = 20) = mangaDao.observeContinueReading(type, limit)
+    fun observeContinueReading(type: String = "ALL", limit: Int = 20) =
+        mangaDao.observeContinueReading(type, limit).debounceAfterFirst(AGGREGATE_DEBOUNCE_MS)
     fun observeRecentlyAdded(type: String = "ALL", limit: Int = 20) = mangaDao.observeRecentlyAdded(type, limit)
     fun observeCompleted(type: String = "ALL", limit: Int = 20) = mangaDao.observeCompleted(type, limit)
 

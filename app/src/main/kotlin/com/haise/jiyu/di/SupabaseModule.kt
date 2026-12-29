@@ -18,15 +18,25 @@ object SupabaseModule {
 
     @Provides
     @Singleton
-    fun provideSupabaseClient(secureSessionManager: SecureSessionManager): SupabaseClient = createSupabaseClient(
-        supabaseUrl = BuildConfig.SUPABASE_URL,
-        supabaseKey = BuildConfig.SUPABASE_ANON_KEY,
-    ) {
-        install(Auth) {
-            // Bez tohohle knihovna defaultně uklada session (access/refresh token k uctu
-            // Jiyu) do obycejnych nesifrovanych SharedPreferences - viz SecureSessionManager.
-            sessionManager = secureSessionManager
+    fun provideSupabaseClient(secureSessionManager: SecureSessionManager): SupabaseClient {
+        val build: () -> SupabaseClient = {
+            createSupabaseClient(
+                supabaseUrl = BuildConfig.SUPABASE_URL,
+                supabaseKey = BuildConfig.SUPABASE_ANON_KEY,
+            ) {
+                install(Auth) {
+                    // Bez tohohle knihovna defaultně uklada session (access/refresh token k uctu
+                    // Jiyu) do obycejnych nesifrovanych SharedPreferences - viz SecureSessionManager.
+                    sessionManager = secureSessionManager
+                }
+                install(Postgrest)
+            }
         }
-        install(Postgrest)
+        val mainLooper = runCatching { android.os.Looper.getMainLooper() }.getOrNull()
+        return if (mainLooper == null || android.os.Looper.myLooper() == mainLooper) {
+            build()
+        } else {
+            kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.Main.immediate) { build() }
+        }
     }
 }

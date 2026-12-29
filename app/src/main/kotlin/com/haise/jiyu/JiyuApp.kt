@@ -78,15 +78,12 @@ class JiyuApp : Application(), Configuration.Provider {
     @Inject lateinit var comickImportManager: dagger.Lazy<com.haise.jiyu.data.tracking.ComickImportManager>
 
     /**
-     * Vynutit sestavení Supabase klienta TADY, na hlavním vlákně při startu appky.
-     *
-     * Bez tohohle ho Hilt sestaví líně při prvním použití - a tím prvním použitím byl
-     * [com.haise.jiyu.work.SyncWorker] běžící na WorkManager threadu. Auth (GoTrue) plugin
-     * si při instalaci registruje pozorovatele ProcessLifecycle, což Android vyžaduje na
-     * hlavním vlákně - appka proto opakovaně padala s
-     * "Method addObserver must be called on the main thread" pár minut po startu čtení.
+     * Líná injekce Supabase klienta: samotná konstrukce v [com.haise.jiyu.di.SupabaseModule]
+     * se bezpečně přepne na `Dispatchers.Main.immediate`, pokud se poprvé zavolá z pozadí
+     * (např. [com.haise.jiyu.work.SyncWorker]), takže neblokuje `Application.onCreate()` na
+     * hlavním vlákně a přitom zachovává požadavek GoTrue na ProcessLifecycleObserver.
      */
-    @Inject lateinit var supabaseClient: SupabaseClient
+    @Inject lateinit var supabaseClient: dagger.Lazy<SupabaseClient>
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
@@ -95,6 +92,11 @@ class JiyuApp : Application(), Configuration.Provider {
         ) {
             com.haise.jiyu.translate.IdleReleased.releaseAllIdle()
             com.haise.jiyu.translate.TextPatchProvider.clearActiveCache()
+        }
+        if (level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= android.content.ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        ) {
+            com.haise.jiyu.util.PageSlicer.clearActivePools()
         }
         if (!::sourceContentCache.isInitialized) return
         when {
@@ -183,12 +185,6 @@ class JiyuApp : Application(), Configuration.Provider {
         // DNS-over-HTTPS přepínač - stejný vzor jako imageProxyConfig výš.
         appScope.launch {
             settings.dnsOverHttpsEnabled.collect { dohConfig.enabled = it }
-        }
-
-        // User-Agent skutečného WebView (viz CloudflareUserAgent) se zjistí předem na hlavním vlákně, ať ho interceptor
-        // na vlákně sítě rovnou najde v paměti.
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            runCatching { com.haise.jiyu.source.interceptor.CloudflareUserAgent.value(this) }
         }
 
         createNotificationChannel()

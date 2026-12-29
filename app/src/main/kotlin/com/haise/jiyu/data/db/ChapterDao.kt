@@ -386,10 +386,16 @@ interface ChapterDao {
     @Query(
         """
         SELECT mangaId,
-               COUNT(DISTINCT (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END)) AS total,
-               COUNT(DISTINCT (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END))
-                 - COUNT(DISTINCT CASE WHEN read = 1 THEN (CASE WHEN chapterNumber > 0 THEN CAST(chapterNumber AS TEXT) ELSE id END) END) AS unread
-        FROM chapter
+               COUNT(*) AS total,
+               SUM(CASE WHEN isRead = 0 THEN 1 ELSE 0 END) AS unread
+        FROM (
+            SELECT mangaId,
+                   MAX(read) AS isRead
+            FROM chapter
+            GROUP BY mangaId,
+                     CASE WHEN chapterNumber > 0 THEN chapterNumber ELSE -1.0 END,
+                     CASE WHEN chapterNumber > 0 THEN '' ELSE id END
+        )
         GROUP BY mangaId
         """
     )
@@ -402,14 +408,20 @@ interface ChapterDao {
      */
     @Query(
         """
-        SELECT c.mangaId,
-               COUNT(DISTINCT (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END)) AS total,
-               COUNT(DISTINCT (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END))
-                 - COUNT(DISTINCT CASE WHEN c.read = 1 THEN (CASE WHEN c.chapterNumber > 0 THEN CAST(c.chapterNumber AS TEXT) ELSE c.id END) END) AS unread
-        FROM chapter c
-        INNER JOIN manga m ON m.id = c.mangaId
-        WHERE m.inLibrary = 1
-        GROUP BY c.mangaId
+        SELECT mangaId,
+               COUNT(*) AS total,
+               SUM(CASE WHEN isRead = 0 THEN 1 ELSE 0 END) AS unread
+        FROM (
+            SELECT c.mangaId AS mangaId,
+                   MAX(c.read) AS isRead
+            FROM chapter c
+            INNER JOIN manga m ON m.id = c.mangaId
+            WHERE m.inLibrary = 1
+            GROUP BY c.mangaId,
+                     CASE WHEN c.chapterNumber > 0 THEN c.chapterNumber ELSE -1.0 END,
+                     CASE WHEN c.chapterNumber > 0 THEN '' ELSE c.id END
+        )
+        GROUP BY mangaId
         """
     )
     fun observeLibraryChapterCounts(): Flow<List<MangaChapterCount>>

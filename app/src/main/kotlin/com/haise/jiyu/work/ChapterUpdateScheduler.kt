@@ -42,7 +42,7 @@ object ChapterUpdateScheduler {
      * zadna dodatecna logika neni treba.
      */
     fun schedulePriority(context: Context) {
-        val request = PeriodicWorkRequestBuilder<ChapterUpdateWorker>(30, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<ChapterUpdateWorker>(2, TimeUnit.HOURS)
             .setConstraints(
                 Constraints.Builder()
                     .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -53,7 +53,7 @@ object ChapterUpdateScheduler {
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             PRIORITY_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
     }
