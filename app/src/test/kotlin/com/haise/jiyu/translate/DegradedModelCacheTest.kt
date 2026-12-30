@@ -67,7 +67,7 @@ class DegradedModelCacheTest {
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
         googleWebClient = mockk(relaxed = true), // isConfigured() -> false -> žádný vision OCR rozpočet
-        ).apply { rapidOcrDownloadEnabled = false }
+        ).apply { rapidOcrDownloadEnabled = false; coreOnnxDownloadEnabled = false }
     }
 
     private fun groqReturning(model: String?): GroqTranslateClient = mockk<GroqTranslateClient>().also { client ->

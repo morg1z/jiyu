@@ -151,12 +151,18 @@ fun MainScreen(
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            // Vyska docku se meri na jeho overlay obalu a publikuje pres LocalDockClearance -
-            // scrollovaci kontejnery tak misto hardcoded "96dp + navBottom" kopii pouzivaji
-            // skutecnou vysku prave viditelne varianty docku (viz DockAware.kt).
-            var dockHeightPx by remember { mutableIntStateOf(0) }
-            val dockClearance = with(LocalDensity.current) {
-                if (showNavBar) dockHeightPx.toDp() else 0.dp
+            val adaptive = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current
+            val onDockSelect: (String) -> Unit = { route ->
+                // A short detour to another tab should not discard an open detail.
+                val now = System.currentTimeMillis()
+                if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
+                val leftAt = tabLeftAt[route]
+                activeTabRoute = route
+                navController.navigate(route) {
+                    popUpTo(Routes.LIBRARY) { saveState = true }
+                    launchSingleTop = true
+                    restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
+                }
             }
             val browseModeSwitcherState = remember(appMode, browseModeRows.size) {
                 BrowseModeSwitcherState(
@@ -165,68 +171,84 @@ fun MainScreen(
                     onOpenPicker = { showModeSheet = true },
                 )
             }
-            CompositionLocalProvider(
-                LocalDockClearance provides dockClearance,
-                LocalBrowseModeSwitcher provides browseModeSwitcherState,
-            ) {
-                JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
-            }
-            // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
-            // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
-            val moveDock = JiyuMotion.allowMovement()
-            AnimatedVisibility(
-                visible = showNavBar,
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                enter = if (moveDock) {
-                    slideInVertically(JiyuMotion.screenEnterOffset) { it } + fadeIn(JiyuMotion.screenEnterFloat)
-                } else {
-                    EnterTransition.None
-                },
-                exit = if (moveDock) {
-                    slideOutVertically(JiyuMotion.screenExitOffset) { it } + fadeOut(JiyuMotion.screenExitFloat)
-                } else {
-                    ExitTransition.None
-                },
-            ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("main_dock_container")
-                        .onSizeChanged { dockHeightPx = it.height },
-                ) {
-                    // Varianta docku: auto = podle GLOBALNIHO stylu aplikace (konstantni
-                    // napric zalozkami), explicitni volba z Vzhledu vzdy vyhraje. Tim je
-                    // pilulka dostupna i v puvodnim stylu a listina i ve sklenenem.
-                    val usePillDock = when (dockStyleSetting) {
-                        com.haise.jiyu.settings.DockStyle.PILL -> true
-                        com.haise.jiyu.settings.DockStyle.CLASSIC -> false
-                        else -> glassStyleGlobal
-                    }
-                    val onDockSelect: (String) -> Unit = { route ->
-                        // A short detour to another tab should not discard an open detail.
-                        val now = System.currentTimeMillis()
-                        if (activeTabRoute != route) tabLeftAt[activeTabRoute] = now
-                        val leftAt = tabLeftAt[route]
-                        activeTabRoute = route
-                        navController.navigate(route) {
-                            popUpTo(Routes.LIBRARY) { saveState = true }
-                            launchSingleTop = true
-                            restoreState = leftAt != null && now - leftAt < GRACE_PERIOD_MS
-                        }
-                    }
-                    if (!usePillDock) ClassicDock(
-                        tabs = tabs,
-                        selectedRoute = currentTab ?: activeTabRoute,
-                        newChaptersCount = newChaptersCount,
-                        onBrowseLongClick = { showModeSheet = true },
-                        onSelect = onDockSelect,
-                    ) else MainDock(
+
+            if (adaptive.useNavigationRail && showNavBar) {
+                Row(Modifier.fillMaxSize()) {
+                    JiyuNavigationRail(
                         tabs = tabs,
                         selectedRoute = currentTab ?: activeTabRoute,
                         newChaptersCount = newChaptersCount,
                         onBrowseLongClick = { showModeSheet = true },
                         onSelect = onDockSelect,
                     )
+                    Box(Modifier.weight(1f).fillMaxSize()) {
+                        CompositionLocalProvider(
+                            LocalDockClearance provides 0.dp,
+                            LocalBrowseModeSwitcher provides browseModeSwitcherState,
+                        ) {
+                            JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+                        }
+                    }
+                }
+            } else {
+                // Vyska docku se meri na jeho overlay obalu a publikuje pres LocalDockClearance -
+                // scrollovaci kontejnery tak misto hardcoded "96dp + navBottom" kopii pouzivaji
+                // skutecnou vysku prave viditelne varianty docku (viz DockAware.kt).
+                var dockHeightPx by remember { mutableIntStateOf(0) }
+                val dockClearance = with(LocalDensity.current) {
+                    if (showNavBar) dockHeightPx.toDp() else 0.dp
+                }
+                CompositionLocalProvider(
+                    LocalDockClearance provides dockClearance,
+                    LocalBrowseModeSwitcher provides browseModeSwitcherState,
+                ) {
+                    JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
+                }
+                // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
+                // hrane displeje a jejich obsah je videt kolem plovouci pilulky i za ni.
+                val moveDock = JiyuMotion.allowMovement()
+                AnimatedVisibility(
+                    visible = showNavBar,
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                    enter = if (moveDock) {
+                        slideInVertically(JiyuMotion.screenEnterOffset) { it } + fadeIn(JiyuMotion.screenEnterFloat)
+                    } else {
+                        EnterTransition.None
+                    },
+                    exit = if (moveDock) {
+                        slideOutVertically(JiyuMotion.screenExitOffset) { it } + fadeOut(JiyuMotion.screenExitFloat)
+                    } else {
+                        ExitTransition.None
+                    },
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .testTag("main_dock_container")
+                            .onSizeChanged { dockHeightPx = it.height },
+                    ) {
+                        // Varianta docku: auto = podle GLOBALNIHO stylu aplikace (konstantni
+                        // napric zalozkami), explicitni volba z Vzhledu vzdy vyhraje. Tim je
+                        // pilulka dostupna i v puvodnim stylu a listina i ve sklenenem.
+                        val usePillDock = when (dockStyleSetting) {
+                            com.haise.jiyu.settings.DockStyle.PILL -> true
+                            com.haise.jiyu.settings.DockStyle.CLASSIC -> false
+                            else -> glassStyleGlobal
+                        }
+                        if (!usePillDock) ClassicDock(
+                            tabs = tabs,
+                            selectedRoute = currentTab ?: activeTabRoute,
+                            newChaptersCount = newChaptersCount,
+                            onBrowseLongClick = { showModeSheet = true },
+                            onSelect = onDockSelect,
+                        ) else MainDock(
+                            tabs = tabs,
+                            selectedRoute = currentTab ?: activeTabRoute,
+                            newChaptersCount = newChaptersCount,
+                            onBrowseLongClick = { showModeSheet = true },
+                            onSelect = onDockSelect,
+                        )
+                    }
                 }
             }
         }

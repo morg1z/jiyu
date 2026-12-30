@@ -255,6 +255,9 @@ dependencies {
     // AppCompat — potřebné pro AppCompatDelegate.setApplicationLocales()
     implementation("androidx.appcompat:appcompat:1.7.0")
 
+    // Window / FoldingFeature — adaptive NavigationRail, two-pane, and foldable double-page
+    implementation("androidx.window:window:1.3.0")
+
     // BiometricPrompt — odemykání zámku aplikace (otisk prstu / obličej)
     implementation("androidx.biometric:biometric:1.1.0")
 
@@ -329,13 +332,16 @@ tasks.withType<Test>().configureEach {
 }
 
 
-// Modely pro překlad jsou v git LFS. Bez `git lfs pull` leží v assets jen ~130bajtové textové odkazy,
-// build projde a vydá APK, které nic nepřeloží. Hlídá se jen release: debug a testy modely nepotřebují
-// (CI je kvůli limitu LFS záměrně nestahuje).
+// Modely ONNX jsou dodávány on-demand z pinovaného GitHub Release (onnx-models-v1) s ověřením
+// přesné velikosti i SHA-256 v OnnxModelManager.kt. Task hlídá, že:
+//  1) slovník `manga_ocr_vocab.txt` a `NOTICE.md` zůstaly v assets,
+//  2) žádný `.onnx` se omylem znovu nepřibalil do APK (~291 MB bloat),
+//  3) všech 6 modelů má v OnnxModelManager.kt platný SHA-256 pin (64 hex znaků).
 val verifyBundledModels = tasks.register("verifyBundledModels") {
     group = "verification"
-    description = "Overi, ze ONNX modely v assets jsou skutecne soubory, ne git LFS odkazy"
+    description = "Overi integritu on-demand ONNX konfigurace (zadne .onnx v assets, vocab + NOTICE + SHA-256 piny)"
     val modelsDir = layout.projectDirectory.dir("src/main/assets/models").asFile
+    val managerFile = layout.projectDirectory.file("src/main/kotlin/com/haise/jiyu/translate/OnnxModelManager.kt").asFile
     val requiredModels = listOf(
         "bubble_mask_segmenter.onnx",
         "comic_bubble_detector.onnx",
@@ -344,17 +350,28 @@ val verifyBundledModels = tasks.register("verifyBundledModels") {
         "manga_ocr_encoder.onnx",
         "migan_inpaint.onnx",
     )
+    val requiredSupportAssets = listOf("manga_ocr_vocab.txt", "NOTICE.md")
     doLast {
-        val broken = requiredModels.filter { name ->
-            val model = File(modelsDir, name)
-            // Nejmenší skutečný model má 17 MB, LFS odkaz stovky bajtů.
-            !model.isFile || model.length() < 1_000_000L
+        val missingSupport = requiredSupportAssets.filter { !File(modelsDir, it).isFile }
+        if (missingSupport.isNotEmpty()) {
+            throw GradleException("Missing model support assets in assets/models: ${missingSupport.joinToString()}")
         }
-        if (broken.isNotEmpty()) {
+        val bundledOnnx = modelsDir.listFiles()?.filter { it.extension.equals("onnx", ignoreCase = true) }.orEmpty()
+        if (bundledOnnx.isNotEmpty()) {
             throw GradleException(
-                "Missing translation models (absent or git LFS pointers): ${broken.joinToString()}. " +
-                    "Run `git lfs pull` before building a release."
+                "Unexpected bundled .onnx files in assets/models (should be delivered on-demand via OnnxModelManager): " +
+                    bundledOnnx.joinToString { it.name }
             )
+        }
+        if (!managerFile.isFile) {
+            throw GradleException("Missing OnnxModelManager.kt")
+        }
+        val text = managerFile.readText()
+        val missingPins = requiredModels.filter { name ->
+            !Regex("\"${Regex.escape(name)}\"[\\s\\S]{0,400}?expectedSha256\\s*=\\s*\"[0-9a-f]{64}\"").containsMatchIn(text)
+        }
+        if (missingPins.isNotEmpty()) {
+            throw GradleException("Missing SHA-256 pin(s) in OnnxModelManager.kt for: ${missingPins.joinToString()}")
         }
     }
 }

@@ -85,7 +85,7 @@ class ProviderResponseGuardsTest {
             manualDao = mockk(relaxed = true),
             byokClient = byokClient,
         googleWebClient = mockk(relaxed = true),
-        ).apply { rapidOcrDownloadEnabled = false }
+        ).apply { rapidOcrDownloadEnabled = false; coreOnnxDownloadEnabled = false }
     }
 
     @Test

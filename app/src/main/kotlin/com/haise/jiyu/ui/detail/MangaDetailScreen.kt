@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -394,11 +395,8 @@ fun MangaDetailScreen(
                     Spacer(Modifier.fillMaxSize().background(DeepSpace.copy(alpha = 0.65f)))
                 }
             }
-            LazyColumn(
-                state = scroll,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
-            ) {
+            val useTwoPane = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current.useTwoPane
+            val infoPane: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
 
                 // ── Top bar (zpět, detaily, sdílet, QR, knihovna) ──────────────
                 item {
@@ -1043,6 +1041,8 @@ fun MangaDetailScreen(
                         }
                     }
                 }
+            }
+            val chaptersPane: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {
 
                 // ── Chapters header se sort + bulk download ───────────────────
                 item {
@@ -1613,6 +1613,31 @@ fun MangaDetailScreen(
                 }
 
                 item { Spacer(Modifier.height(32.dp)) }
+            }
+            if (useTwoPane) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = scroll,
+                        modifier = Modifier.weight(0.42f).fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        content = infoPane,
+                    )
+                    androidx.compose.material3.VerticalDivider(color = com.haise.jiyu.ui.theme.CardBorder.copy(alpha = 0.55f))
+                    LazyColumn(
+                        modifier = Modifier.weight(0.58f).fillMaxHeight().statusBarsPadding(),
+                        contentPadding = PaddingValues(bottom = 24.dp),
+                        content = chaptersPane,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = scroll,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = dockContentBottomPadding()),
+                ) {
+                    infoPane()
+                    chaptersPane()
+                }
             }
 
         }

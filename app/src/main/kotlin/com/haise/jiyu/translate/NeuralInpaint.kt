@@ -44,6 +44,11 @@ internal object NeuralInpaint {
     /** True = model je připravený (nebo aspoň nezdiskvalifikovaný); false = nikdy nezatěžovat. */
     fun isAvailable(): Boolean = !disabled
 
+    /** Re-enables neural inpainting after models are downloaded or cleared. */
+    internal fun resetDisabled() {
+        disabled = false
+    }
+
     /**
      * Předehřeje session mimo kritickou cestu (první inference jinak nese i load).
      * Volá se z pre-warmu překladu; selhání tise znamená klasickou cestu.

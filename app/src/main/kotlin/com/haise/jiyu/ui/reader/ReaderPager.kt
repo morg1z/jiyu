@@ -185,7 +185,13 @@ fun MangaReader(
     }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val useSpread = doublePageSpread && isLandscape
+    val adaptiveLayout = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current
+    val useSpread = com.haise.jiyu.ui.theme.shouldUseAutoDoublePage(
+        userDoublePageSetting = doublePageSpread,
+        isLandscape = isLandscape,
+        foldPosture = adaptiveLayout.foldPosture,
+        widthClass = adaptiveLayout.widthClass,
+    )
 
     // Dvoustránkové zobrazení: skupiny po 2 stránkách.
     // Stránky, které jsou samy o sobě šiřší než vysoké (#29), se nezačleňují do páru.
@@ -676,8 +682,15 @@ fun MangaGroupContent(
         LaunchedEffect(loadedFlags.toList()) {
             onAllImagesLoaded(loadedFlags.isNotEmpty() && loadedFlags.all { it })
         }
+        val adaptiveLayout = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current
+        val hingeGapDp = if (adaptiveLayout.foldPosture.isUnfoldedBook && adaptiveLayout.foldPosture.hingeWidthDp > 0) {
+            adaptiveLayout.foldPosture.hingeWidthDp.dp
+        } else 0.dp
         Row(modifier = Modifier.fillMaxSize()) {
             ordered.forEachIndexed { i, idx ->
+                if (i == 1 && hingeGapDp > 0.dp) {
+                    Spacer(Modifier.width(hingeGapDp))
+                }
                 BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxSize()) {
                     var pageIntrinsicSize by remember(pages[idx]) { mutableStateOf<Size?>(null) }
                     // Stejný dead-page auto-retry jako single-page cesta výše - session-once

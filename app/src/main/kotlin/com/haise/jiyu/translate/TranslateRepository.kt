@@ -154,6 +154,52 @@ class TranslateRepository @Inject constructor(
         withTimeoutOrNull(rapidOcrAwaitTimeoutMs) { job.await() }
     }
 
+    // ── On-demand delivery of the 6 core/JA ONNX translation models ──────────
+    internal var coreOnnxDownloadEnabled: Boolean = true
+    internal var coreOnnxIsReadyProbe: (Boolean) -> Boolean = { includeJa ->
+        OnnxModelManager.areModelsReady(context, includeJapaneseOcr = includeJa)
+    }
+    internal var coreOnnxDownloadRunner: suspend (Boolean) -> Boolean = { includeJa ->
+        OnnxModelManager.ensureModelsDownloaded(context, okHttpClient, includeJapaneseOcr = includeJa)
+    }
+    internal var coreOnnxAwaitTimeoutMs: Long = 180_000L
+
+    private val coreOnnxDownloadMutex = Mutex()
+    private var coreOnnxDownloadJob: kotlinx.coroutines.Deferred<Boolean>? = null
+
+    private fun needsJapaneseOcrModels(sourceLanguage: String): Boolean =
+        sourceLanguage == "Japanese" || sourceLanguage == "Auto"
+
+    internal suspend fun awaitCoreOnnxModelsIfNeeded(sourceLanguage: String) {
+        if (!coreOnnxDownloadEnabled) return
+        val includeJa = needsJapaneseOcrModels(sourceLanguage)
+        if (coreOnnxIsReadyProbe(includeJa)) return
+        val job = coreOnnxDownloadMutex.withLock {
+            coreOnnxDownloadJob?.takeIf { it.isActive } ?: run {
+                if (coreOnnxIsReadyProbe(includeJa)) kotlinx.coroutines.CompletableDeferred(true)
+                else rapidOcrDownloadScope.async {
+                    try {
+                        coreOnnxDownloadRunner(includeJa)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        e.report("translate:onnx:download")
+                        false
+                    }
+                }.also { coreOnnxDownloadJob = it }
+            }
+        }
+        if (job.isCompleted) return
+        withTimeoutOrNull(coreOnnxAwaitTimeoutMs) { job.await() }
+    }
+
+    suspend fun downloadAllOnnxModels(): Boolean =
+        OnnxModelManager.ensureModelsDownloaded(context, okHttpClient, includeJapaneseOcr = true, includeAll = true)
+
+    fun deleteAllOnnxModels() {
+        OnnxModelManager.deleteAllDownloadedModels(context)
+    }
+
     /**
      * Dispatcher per-stránkových OCR korutin v [translateChapter] - testy ho přepnou na
      * virtuální [kotlinx.coroutines.test.TestDispatcher], aby stránkové/permit timeouty
@@ -755,6 +801,7 @@ class TranslateRepository @Inject constructor(
         val partial = AtomicReference<List<RawTextBlock>>(emptyList())
         // First-chapter race - viz translateChapterSerialized. Záměrně PŘED stránkovým
         // timeoutem: čekání na download by jinak sežralo budget samotného OCR.
+        awaitCoreOnnxModelsIfNeeded(sourceLanguage)
         awaitRapidOcrModelIfUseful(sourceLanguage)
         // Bitmapa se zachovává i vně timeout bloku - prázdný výsledek (no_text/timeout)
         // může chytit automatický retry s jinými OCR parametry (validace v68 M7/A1.2c,
@@ -1391,6 +1438,7 @@ class TranslateRepository @Inject constructor(
         // tady se na něj počká (s timeout stropem) PŘED startem OCR, aby i úplně první
         // kapitola po instalaci měla rescue. Cache-hit-only návrat výš žádné čekání
         // nepřidává - await se děje jen když je skutečně co překládat.
+        awaitCoreOnnxModelsIfNeeded(sourceLanguage)
         awaitRapidOcrModelIfUseful(sourceLanguage)
 
         val glossary = glossaryFor(mangaId, targetLanguage)

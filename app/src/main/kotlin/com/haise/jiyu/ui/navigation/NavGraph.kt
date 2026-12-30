@@ -572,6 +572,9 @@ fun JiyuNavGraph(
                 onOpenPrivacy = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                 onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
                 onOpenTapZones = { navController.navigate(Routes.TAP_ZONES) },
+                onOpenSourceCatalog = { navController.navigate(Routes.CATALOG) },
+                onOpenCustomCss = { navController.navigate(Routes.CUSTOM_CSS) },
+                onOpenDownloadManager = { navController.navigate(Routes.DOWNLOADS) },
             )
         }
 

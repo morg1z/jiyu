@@ -99,6 +99,7 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     // Storage
     SettingsSearchSpec(R.string.settings_storage_image_cache_title, R.string.settings_storage_clear_image_cache_button, "cache obrazky smazat uvolnit", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
     SettingsSearchSpec(R.string.settings_storage_translation_cache_title, null, "translation cache preklady smazat", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
+    SettingsSearchSpec(R.string.settings_storage_onnx_models_title, R.string.settings_storage_onnx_models_desc, "onnx ai model modely stahnout ocr inpaint", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
 
     // Downloads
     SettingsSearchSpec(R.string.settings_download_folder, R.string.settings_download_folder_change, "saf folder slozka sd", SettingsDestination.DOWNLOADS, R.string.settings_main_downloads_title),

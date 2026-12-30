@@ -358,3 +358,108 @@ internal fun ClassicDock(
         }
     }
 }
+
+/**
+ * Adaptive vertical navigation rail shown on medium/expanded windows (>= 600dp) and
+ * unfolded foldables. Reuses the same tabs, badge, and Browse long-press behavior.
+ */
+@Composable
+internal fun JiyuNavigationRail(
+    tabs: List<NavTab>,
+    selectedRoute: String,
+    newChaptersCount: Int,
+    onBrowseLongClick: () -> Unit,
+    onSelect: (String) -> Unit,
+) {
+    val insets = WindowInsets.navigationBars.union(WindowInsets.displayCutout)
+    val glass = com.haise.jiyu.ui.theme.useGlassStyle
+    val containerColor = if (glass) LibraryGlass.surface else NightBlue.copy(alpha = 0.96f)
+    Row(
+        Modifier
+            .fillMaxHeight()
+            .background(containerColor)
+            .windowInsetsPadding(insets.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
+    ) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .widthIn(min = 80.dp, max = 88.dp)
+                .selectableGroup()
+                .padding(horizontal = 6.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            tabs.forEach { tab ->
+                val active = tab.route == selectedRoute
+                val isBrowse = tab.label == R.string.main_screen_tab_browse
+                val interactionSource = remember { MutableInteractionSource() }
+                val tint by animateColorAsState(
+                    targetValue = if (active) {
+                        if (glass) Color.White else Accent
+                    } else {
+                        if (glass) LibraryGlass.secondary else TextSecondary
+                    },
+                    animationSpec = JiyuMotion.colorSpec,
+                    label = "rail_tint",
+                )
+                val pillColor = if (active) {
+                    if (glass) Accent.copy(alpha = 0.55f) else Accent.copy(alpha = 0.18f)
+                } else {
+                    Color.Transparent
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .pressFeedback(interactionSource)
+                        .semantics(mergeDescendants = true) { selected = active }
+                        .combinedClickable(
+                            interactionSource = interactionSource,
+                            indication = ripple(bounded = false, radius = 32.dp),
+                            role = Role.Tab,
+                            onClick = { onSelect(tab.route) },
+                            onLongClickLabel = if (isBrowse) stringResource(R.string.browse_mode_sheet_title) else null,
+                            onLongClick = if (isBrowse) onBrowseLongClick else null,
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 56.dp, height = 32.dp)
+                            .background(pillColor, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        BadgedBox(
+                            badge = {
+                                if (tab.route == Routes.UPDATES && newChaptersCount > 0) {
+                                    UpdatesDockBadge(newChaptersCount)
+                                }
+                            },
+                        ) {
+                            Icon(
+                                tab.icon,
+                                contentDescription = null,
+                                modifier = Modifier.size(22.dp),
+                                tint = tint,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(3.dp))
+                    Text(
+                        stringResource(tab.label),
+                        autoSize = DockLabelSize,
+                        lineHeight = 12.sp,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                        color = tint,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        androidx.compose.material3.VerticalDivider(color = CardBorder.copy(alpha = 0.55f))
+    }
+}

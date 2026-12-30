@@ -13,16 +13,19 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -97,36 +100,52 @@ fun SettingsScreen(
     onOpenPrivacy: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenTapZones: () -> Unit = {},
+    onOpenSourceCatalog: () -> Unit = {},
+    onOpenCustomCss: () -> Unit = {},
+    onOpenDownloadManager: () -> Unit = {},
 ) {
+    val useTwoPane = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current.useTwoPane
+    var selectedPaneName by rememberSaveable { mutableStateOf(SettingsDestination.APPEARANCE.name) }
+    val selectedPane = runCatching { SettingsDestination.valueOf(selectedPaneName) }
+        .getOrDefault(SettingsDestination.APPEARANCE)
+
+    fun selectOrNavigate(dest: SettingsDestination, fallback: () -> Unit) {
+        if (useTwoPane && dest != SettingsDestination.ACCOUNT && dest != SettingsDestination.DUPLICATES && dest != SettingsDestination.TAP_ZONES) {
+            selectedPaneName = dest.name
+        } else {
+            fallback()
+        }
+    }
+
     val categories = listOf(
         SettingsCategory(stringResource(R.string.settings_main_account_title), stringResource(R.string.settings_main_account_subtitle), TablerIcons.User, onOpenAccount),
-        SettingsCategory(stringResource(R.string.settings_main_appearance_title), stringResource(R.string.settings_main_appearance_subtitle), TablerIcons.Palette, onOpenAppearance),
-        SettingsCategory(stringResource(R.string.settings_main_sources_title), stringResource(R.string.settings_main_sources_subtitle), TablerIcons.Stack, onOpenSources),
-        SettingsCategory(stringResource(R.string.settings_main_reader_title), stringResource(R.string.settings_main_reader_subtitle), TablerIcons.Book, onOpenReaderSettings),
-        SettingsCategory(stringResource(R.string.settings_main_storage_title), stringResource(R.string.settings_main_storage_subtitle), TablerIcons.Database, onOpenStorage),
-        SettingsCategory(stringResource(R.string.settings_main_downloads_title), stringResource(R.string.settings_main_downloads_subtitle), TablerIcons.Download, onOpenDownloadsSettings),
-        SettingsCategory(stringResource(R.string.settings_main_update_check_title), stringResource(R.string.settings_main_update_check_subtitle), TablerIcons.Refresh, onOpenUpdateCheck),
-        SettingsCategory(stringResource(R.string.settings_main_services_title), stringResource(R.string.settings_main_services_subtitle), TablerIcons.Puzzle, onOpenServices),
-        SettingsCategory(stringResource(R.string.settings_main_backup_title), stringResource(R.string.settings_main_backup_subtitle), TablerIcons.History, onOpenBackup),
+        SettingsCategory(stringResource(R.string.settings_main_appearance_title), stringResource(R.string.settings_main_appearance_subtitle), TablerIcons.Palette) { selectOrNavigate(SettingsDestination.APPEARANCE, onOpenAppearance) },
+        SettingsCategory(stringResource(R.string.settings_main_sources_title), stringResource(R.string.settings_main_sources_subtitle), TablerIcons.Stack) { selectOrNavigate(SettingsDestination.SOURCES, onOpenSources) },
+        SettingsCategory(stringResource(R.string.settings_main_reader_title), stringResource(R.string.settings_main_reader_subtitle), TablerIcons.Book) { selectOrNavigate(SettingsDestination.READER, onOpenReaderSettings) },
+        SettingsCategory(stringResource(R.string.settings_main_storage_title), stringResource(R.string.settings_main_storage_subtitle), TablerIcons.Database) { selectOrNavigate(SettingsDestination.STORAGE, onOpenStorage) },
+        SettingsCategory(stringResource(R.string.settings_main_downloads_title), stringResource(R.string.settings_main_downloads_subtitle), TablerIcons.Download) { selectOrNavigate(SettingsDestination.DOWNLOADS, onOpenDownloadsSettings) },
+        SettingsCategory(stringResource(R.string.settings_main_update_check_title), stringResource(R.string.settings_main_update_check_subtitle), TablerIcons.Refresh) { selectOrNavigate(SettingsDestination.UPDATE_CHECK, onOpenUpdateCheck) },
+        SettingsCategory(stringResource(R.string.settings_main_services_title), stringResource(R.string.settings_main_services_subtitle), TablerIcons.Puzzle) { selectOrNavigate(SettingsDestination.SERVICES, onOpenServices) },
+        SettingsCategory(stringResource(R.string.settings_main_backup_title), stringResource(R.string.settings_main_backup_subtitle), TablerIcons.History) { selectOrNavigate(SettingsDestination.BACKUP, onOpenBackup) },
         SettingsCategory(stringResource(R.string.settings_main_duplicates_title), stringResource(R.string.settings_main_duplicates_subtitle), TablerIcons.Copy, onOpenDuplicates),
-        SettingsCategory(stringResource(R.string.settings_main_privacy_title), stringResource(R.string.settings_main_privacy_subtitle), TablerIcons.ShieldLock, onOpenPrivacy),
-        SettingsCategory(stringResource(R.string.settings_main_about_title), stringResource(R.string.settings_main_about_subtitle), TablerIcons.InfoCircle, onOpenAbout),
+        SettingsCategory(stringResource(R.string.settings_main_privacy_title), stringResource(R.string.settings_main_privacy_subtitle), TablerIcons.ShieldLock) { selectOrNavigate(SettingsDestination.PRIVACY, onOpenPrivacy) },
+        SettingsCategory(stringResource(R.string.settings_main_about_title), stringResource(R.string.settings_main_about_subtitle), TablerIcons.InfoCircle) { selectOrNavigate(SettingsDestination.ABOUT, onOpenAbout) },
     )
 
     val destinationActions: Map<SettingsDestination, () -> Unit> = mapOf(
         SettingsDestination.ACCOUNT to onOpenAccount,
-        SettingsDestination.APPEARANCE to onOpenAppearance,
-        SettingsDestination.SOURCES to onOpenSources,
-        SettingsDestination.READER to onOpenReaderSettings,
+        SettingsDestination.APPEARANCE to { selectOrNavigate(SettingsDestination.APPEARANCE, onOpenAppearance) },
+        SettingsDestination.SOURCES to { selectOrNavigate(SettingsDestination.SOURCES, onOpenSources) },
+        SettingsDestination.READER to { selectOrNavigate(SettingsDestination.READER, onOpenReaderSettings) },
         SettingsDestination.TAP_ZONES to onOpenTapZones,
-        SettingsDestination.STORAGE to onOpenStorage,
-        SettingsDestination.DOWNLOADS to onOpenDownloadsSettings,
-        SettingsDestination.UPDATE_CHECK to onOpenUpdateCheck,
-        SettingsDestination.SERVICES to onOpenServices,
-        SettingsDestination.BACKUP to onOpenBackup,
+        SettingsDestination.STORAGE to { selectOrNavigate(SettingsDestination.STORAGE, onOpenStorage) },
+        SettingsDestination.DOWNLOADS to { selectOrNavigate(SettingsDestination.DOWNLOADS, onOpenDownloadsSettings) },
+        SettingsDestination.UPDATE_CHECK to { selectOrNavigate(SettingsDestination.UPDATE_CHECK, onOpenUpdateCheck) },
+        SettingsDestination.SERVICES to { selectOrNavigate(SettingsDestination.SERVICES, onOpenServices) },
+        SettingsDestination.BACKUP to { selectOrNavigate(SettingsDestination.BACKUP, onOpenBackup) },
         SettingsDestination.DUPLICATES to onOpenDuplicates,
-        SettingsDestination.PRIVACY to onOpenPrivacy,
-        SettingsDestination.ABOUT to onOpenAbout,
+        SettingsDestination.PRIVACY to { selectOrNavigate(SettingsDestination.PRIVACY, onOpenPrivacy) },
+        SettingsDestination.ABOUT to { selectOrNavigate(SettingsDestination.ABOUT, onOpenAbout) },
     )
     val searchItems = ALL_SETTINGS_SEARCH_SPECS.map { spec ->
         ResolvedSettingsSearchItem(
@@ -139,30 +158,81 @@ fun SettingsScreen(
     }
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .screenCanvas()
-                .padding(innerPadding)
-                .statusBarsPadding(),
-        ) {
+        if (useTwoPane) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .screenCanvas()
+                    .padding(innerPadding),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .fillMaxHeight()
+                        .statusBarsPadding()
+                        .testTag("settings_scroll")
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    UnifiedSettings(
+                        categories = categories,
+                        searchItems = searchItems,
+                        destinationActions = destinationActions,
+                    )
+                    Spacer(modifier = Modifier.height(24.dp))
+                }
+                VerticalDivider(color = CardBorder.copy(alpha = 0.55f))
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    when (selectedPane) {
+                        SettingsDestination.APPEARANCE -> AppearanceSettingsScreen(onBack = {})
+                        SettingsDestination.SOURCES -> SourcesSettingsScreen(
+                            onBack = {},
+                            onOpenSourceCatalog = onOpenSourceCatalog,
+                            onOpenCustomCss = onOpenCustomCss,
+                        )
+                        SettingsDestination.READER -> ReaderSettingsScreen(
+                            onBack = {},
+                            onOpenTapZones = onOpenTapZones,
+                        )
+                        SettingsDestination.STORAGE -> StorageSettingsScreen(onBack = {})
+                        SettingsDestination.DOWNLOADS -> DownloadsSettingsScreen(
+                            onBack = {},
+                            onOpenDownloadManager = onOpenDownloadManager,
+                        )
+                        SettingsDestination.UPDATE_CHECK -> UpdateCheckSettingsScreen(onBack = {})
+                        SettingsDestination.SERVICES -> ServicesSettingsScreen(onBack = {})
+                        SettingsDestination.BACKUP -> BackupSettingsScreen(onBack = {})
+                        SettingsDestination.PRIVACY -> PrivacySettingsScreen(onBack = {})
+                        SettingsDestination.ABOUT -> AboutSettingsScreen(onBack = {})
+                        else -> AppearanceSettingsScreen(onBack = {})
+                    }
+                }
+            }
+        } else {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .testTag("settings_scroll")
-                    .verticalScroll(rememberScrollState()),
+                    .screenCanvas()
+                    .padding(innerPadding)
+                    .statusBarsPadding(),
             ) {
-                // Identické rozložení Nastavení pro Glass i Classic styl - liší se pouze
-                // vizuální chrome (skleněné panely vs klasické karty a barvy).
-                UnifiedSettings(
-                    categories = categories,
-                    searchItems = searchItems,
-                    destinationActions = destinationActions,
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("settings_scroll")
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    // Identické rozložení Nastavení pro Glass i Classic styl - liší se pouze
+                    // vizuální chrome (skleněné panely vs klasické karty a barvy).
+                    UnifiedSettings(
+                        categories = categories,
+                        searchItems = searchItems,
+                        destinationActions = destinationActions,
+                    )
 
-                // Spodní clearance platí pro oba styly i oba docky - "O aplikaci" musí
-                // vždy vyjet celé nad dock.
-                Spacer(modifier = Modifier.height(dockContentBottomPadding(16.dp)))
+                    // Spodní clearance platí pro oba styly i oba docky - "O aplikaci" musí
+                    // vždy vyjet celé nad dock.
+                    Spacer(modifier = Modifier.height(dockContentBottomPadding(16.dp)))
+                }
             }
         }
     }

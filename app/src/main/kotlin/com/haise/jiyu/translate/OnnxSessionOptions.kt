@@ -40,30 +40,36 @@ internal fun OrtSession.SessionOptions.withXnnpackIfAvailable(): OrtSession.Sess
 internal fun ensureModelFileFromAsset(context: Context, assetPath: String, fileName: String): File {
     val modelsDir = File(context.filesDir, "models").apply { if (!exists()) mkdirs() }
     val outFile = File(modelsDir, fileName)
-    val assetSize = context.assets.openFd(assetPath).use { it.length }
-    if (!outFile.exists() || outFile.length() != assetSize) {
-        val tmpFile = File(modelsDir, "$fileName.tmp")
-        try {
-            context.assets.open(assetPath).use { input ->
-                tmpFile.outputStream().use { output ->
-                    val buffer = ByteArray(8 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
+    val pinnedSize = OnnxModelManager.specFor(fileName)?.expectedSizeBytes
+    if (pinnedSize != null && outFile.isFile && outFile.length() == pinnedSize) {
+        return outFile
+    }
+    val assetSize = runCatching { context.assets.openFd(assetPath).use { it.length } }.getOrNull()
+    if (assetSize != null && assetSize > 1_000_000L) {
+        if (!outFile.exists() || outFile.length() != assetSize) {
+            val tmpFile = File(modelsDir, "$fileName.tmp")
+            try {
+                context.assets.open(assetPath).use { input ->
+                    tmpFile.outputStream().use { output ->
+                        val buffer = ByteArray(8 * 1024)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                        }
                     }
                 }
+                if (!tmpFile.renameTo(outFile)) {
+                    tmpFile.copyTo(outFile, overwrite = true)
+                }
+            } finally {
+                tmpFile.delete()
             }
-            if (!tmpFile.renameTo(outFile)) {
-                // renameTo() muze selhat na nekterych souborovych systemech/zarizenich i pri
-                // uspesnem zapisu - zkopirovat rovnou pres cil misto tise pokracovat, jako by
-                // outFile uz byl hotovy (createSession na chybejicim/starem souboru by pak
-                // spadl mnohem hure citelnou chybou az v ONNX Runtime).
-                tmpFile.copyTo(outFile, overwrite = true)
-            }
-        } finally {
-            tmpFile.delete()
         }
+        return outFile
     }
-    return outFile
+    if (outFile.isFile && outFile.length() > 1_000_000L) {
+        return outFile
+    }
+    throw java.io.FileNotFoundException("ONNX model $fileName not available locally")
 }

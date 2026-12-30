@@ -18,10 +18,25 @@ import org.junit.Assume.assumeTrue
  */
 internal fun assumeRealOnnxAssets(context: Context, vararg assetPaths: String) {
     for (path in assetPaths) {
-        val size = context.assets.openFd(path).length
+        val fileName = path.substringAfterLast('/')
+        val spec = OnnxModelManager.specFor(fileName)
+        if (spec != null && OnnxModelManager.isModelReady(context, spec)) {
+            continue
+        }
+        val assetSize = runCatching { context.assets.openFd(path).use { it.length } }.getOrDefault(0L)
+        if (assetSize > MIN_REAL_ONNX_BYTES) {
+            continue
+        }
+        val downloaded = if (spec != null) {
+            runCatching {
+                kotlinx.coroutines.runBlocking {
+                    OnnxModelManager.ensureModelDownloaded(context, okhttp3.OkHttpClient(), fileName)
+                }
+            }.getOrDefault(false)
+        } else false
         assumeTrue(
-            "$path je jen Git LFS pointer (CI checkout bez lfs:true, viz android-tests.yml) - test se preskakuje",
-            size > MIN_REAL_ONNX_BYTES,
+            "$path is not available locally and on-demand download did not succeed - skipping test",
+            downloaded,
         )
     }
 }

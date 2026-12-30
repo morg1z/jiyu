@@ -87,7 +87,7 @@ class RapidOcrFirstChapterAwaitTest {
 
     /** Repozitář s aktivním downloadem pod kontrolou testu (probe=false, runner z testu). */
     private fun TranslateRepository.withDownloadRunner(runner: suspend () -> Boolean): TranslateRepository = apply {
-        rapidOcrDownloadEnabled = true
+        rapidOcrDownloadEnabled = true; coreOnnxDownloadEnabled = false
         rapidOcrIsDownloadedProbe = { false }
         rapidOcrDownloadRunner = runner
     }
@@ -165,7 +165,7 @@ class RapidOcrFirstChapterAwaitTest {
             runs.incrementAndGet()
             true
         }
-        repo.rapidOcrDownloadEnabled = false
+        repo.rapidOcrDownloadEnabled = false; repo.coreOnnxDownloadEnabled = false
 
         repo.awaitRapidOcrModelIfUseful("Chinese")
 
