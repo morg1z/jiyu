@@ -16,7 +16,7 @@
 
     <!-- Onboarding -->
     <string name="onb_welcome_title">Vítej v Jiyu</string>
-    <string name="onb_welcome_subtitle">Tvůj manga čtečka.\nVyber jazyk aplikace.</string>
+    <string name="onb_welcome_subtitle">Tvoje manga čtečka.\nVyber jazyk aplikace.</string>
     <string name="onb_mode_title">Styl procházení</string>
     <string name="onb_mode_subtitle">Jak chceš v appce hledat a číst tituly?</string>
     <string name="onb_mode_aggregated_title">Agregovaný styl (ComicK)</string>
@@ -26,7 +26,7 @@
     <string name="onb_mode_manual_desc">Procházíš a vybíráš zdroje jednotlivě, včetně novel a amerických komiksů. Větší výběr, méně sjednocené.</string>
     <string name="onb_mode_changeable">Dá se kdykoli změnit v Nastavení → Zdroje mang.</string>
     <string name="onb_reading_title">Styl čtení</string>
-    <string name="onb_reading_subtitle">Jak chceš číst manga?</string>
+    <string name="onb_reading_subtitle">Jak chceš číst mangu?</string>
     <string name="onb_reading_opt_ltr">Zleva doprava (manhwa, webtoon)</string>
     <string name="onb_reading_opt_rtl">Zprava doleva (japonská manga)</string>
     <string name="onb_reading_opt_webtoon">Vertikální svitek (webtoon)</string>
@@ -94,7 +94,7 @@
     <string name="settings_main_sources_subtitle">Katalog zdrojů, Vlastní CSS, Madara zdroje</string>
     <string name="settings_main_reader_title">Nastavení čtečky</string>
     <string name="settings_main_reader_subtitle">Směr čtení, Režim čtení, Téma čtečky</string>
-    <string name="settings_main_storage_title">Uložiště a síť</string>
+    <string name="settings_main_storage_title">Úložiště a síť</string>
     <string name="settings_main_storage_subtitle">Cache překladů, Cache obrázků</string>
     <string name="settings_main_downloads_title">Stažené</string>
     <string name="settings_main_downloads_subtitle">Složka stahování, Wi-Fi, Správa</string>
@@ -224,8 +224,8 @@
 
     <!-- Settings: Čtečka -->
     <string name="settings_reader_direction_title">Směr čtení</string>
-    <string name="settings_reader_direction_ltr">← Zleva doprava (manhwa, western)</string>
-    <string name="settings_reader_direction_rtl">→ Zprava doleva (japonská manga)</string>
+    <string name="settings_reader_direction_ltr">→ Zleva doprava (manhwa, western)</string>
+    <string name="settings_reader_direction_rtl">← Zprava doleva (japonská manga)</string>
     <string name="settings_reader_mode_title">Režim čtení</string>
     <string name="settings_reader_mode_manga">Manga  (horizontální stránky)</string>
     <string name="settings_reader_mode_webtoon">Webtoon  (plynulé rolování)</string>
@@ -607,15 +607,15 @@
     <string name="settings_sources_mode_comick_title">ComicK</string>
     <string name="settings_sources_mode_comick_desc">Jeden katalog mangy, manhwy a manhuy s překladatelskými skupinami jako na ComicK.</string>
     <string name="settings_sources_mode_novel_title">Novela</string>
-    <string name="settings_sources_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
+    <string name="settings_sources_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
     <string name="settings_sources_mode_comic_title">Komiks</string>
-    <string name="settings_sources_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
+    <string name="settings_sources_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
     <string name="settings_sources_mode_adult_title">18+</string>
     <string name="settings_sources_mode_adult_desc">Sjednocený katalog výhradně pro 18+ zdroje - oddělený od běžného katalogu, otevře nejlepší dostupnou kopii.</string>
     <string name="onb_mode_novel_title">Agregovaný styl (Novela)</string>
-    <string name="onb_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
+    <string name="onb_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
     <string name="onb_mode_comic_title">Agregovaný styl (Komiks)</string>
-    <string name="onb_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroju s nejlepší dostupnou kopií.</string>
+    <string name="onb_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
 
     <!-- Stránka skupiny zdrojů -->
     <string name="group_screen_loading">Načítám skupinu…</string>

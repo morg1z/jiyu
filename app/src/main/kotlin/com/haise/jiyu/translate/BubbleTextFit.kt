@@ -310,21 +310,22 @@ fun fitFontSizeToBox(
         return true
     }
 
-    val searchCeiling = preferredFontSp?.coerceIn(minFontSp, maxFontSp) ?: maxFontSp
+    val effectiveMinFontSp = minFontSp.coerceAtMost(maxFontSp)
+    val searchCeiling = preferredFontSp?.coerceIn(effectiveMinFontSp, maxFontSp) ?: maxFontSp
 
     var coarse = searchCeiling
-    while (coarse > minFontSp && !fits(coarse)) {
+    while (coarse > effectiveMinFontSp && !fits(coarse)) {
         // coerceAtLeast: hrubý krok nesmí podlézt podlahu (dřív např. 5 -> 3 při podlaze 4 ověřil velikost, kterou
         // pak coerceIn stejně zvedl zpátky na 4, kde se text nevešel) - a podlaha se vždycky zkusí přesně.
-        coarse = (coarse - COARSE_STEP_SP).coerceAtLeast(minFontSp)
+        coarse = (coarse - COARSE_STEP_SP).coerceAtLeast(effectiveMinFontSp)
     }
-    if (!fits(coarse)) return ShapeFitResult(minFontSp, boxWidthPx)
+    if (!fits(coarse)) return ShapeFitResult(effectiveMinFontSp, boxWidthPx)
 
     var fine = coarse
     while (fine + FINE_STEP_SP <= searchCeiling && fits(fine + FINE_STEP_SP)) {
         fine += FINE_STEP_SP
     }
-    val chosen = fine.coerceIn(minFontSp, maxFontSp)
+    val chosen = fine.coerceIn(effectiveMinFontSp, maxFontSp)
 
     // preferredFontSp byl skutecny limitujici faktor, jen kdyz je PRISNEJSI nez maxFontSp -
     // jinak dosazeni stropu nic nerika o tom, jestli odhad nechal misto na stole.

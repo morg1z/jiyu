@@ -682,4 +682,17 @@ class BubbleTextFitTest {
         // Thai (0x0E00-0x17FF) láme zalamovač po slabikách bez mezer.
         assertFalse(isMidWordBreak("สวัสดีครับ", 3))
     }
+
+    @Test
+    fun `fitFontSizeToBox does not crash when minFontSp exceeds maxFontSp`() {
+        val result = fitFontSizeToBox(
+            minFontSp = 47.57f,
+            maxFontSp = 36f,
+            boxWidthPx = 800f,
+            maxHeightPx = 800f,
+            preferredFontSp = 95f,
+            measure = { fontSp, maxW -> fakeMeasure("VELKÝ NADPIS", fontSp, maxW) },
+        )
+        assertEquals(36f, result.fontSp, 0.01f)
+    }
 }

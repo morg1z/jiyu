@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -470,7 +471,11 @@ fun BubbleOverlayLayer(
                 )
             }
             is BlockRenderDecision.Skip -> {
-                if (BuildConfig.DEBUG) Log.d("BubbleSkip", "reason=${decision.reason} original=\"${pos.block.originalText}\"")
+                if (BuildConfig.DEBUG) {
+                    LaunchedEffect(pageIndex, pos.block.originalText, decision.reason) {
+                        Log.d("BubbleSkip", "reason=${decision.reason} original=\"${pos.block.originalText}\"")
+                    }
+                }
             }
         }
     }
@@ -1200,7 +1205,7 @@ private fun AutoFitTranslatedText(
     // než čitelné zkrácení s výpustkou - floor je kotvený zlomkem velikosti originálního
     // písma, viz [readabilityMinFontSp]. Zvětšené písmo v nastavení podlahu přes textScale
     // NEZVEDÁ - viz minTranslationFontSp v BubbleTextFit; samotný preferredFontSp už textScale obsahuje.
-    val minFontSp = readabilityMinFontSp(textScale, preferredFontSp)
+    val minFontSp = readabilityMinFontSp(textScale, preferredFontSp).coerceAtMost(maxFontSp)
 
     // Vzorkovaná barva pozadí bubliny může být i tmavá (stínovaný/černý shout box) - černý text
     // na černém pozadí by byl nečitelný, proto volíme barvu textu (a opačnou barvu obrysu)

@@ -94,6 +94,19 @@ fun MainScreen(
     val tabLeftAt = remember { mutableMapOf<String, Long>() }
 
     val browseRoute = Routes.browseRoute(appMode)
+    LaunchedEffect(appMode, currentRoute) {
+        if (activeTabRoute in Routes.BROWSE_ROUTES && activeTabRoute != browseRoute) {
+            activeTabRoute = browseRoute
+        }
+        val cur = currentRoute
+        if (cur != null && cur in Routes.BROWSE_ROUTES && cur != browseRoute) {
+            activeTabRoute = browseRoute
+            navController.navigate(browseRoute) {
+                popUpTo(cur) { inclusive = true }
+                launchSingleTop = true
+            }
+        }
+    }
     var showModeSheet by remember { mutableStateOf(false) }
     var showBrowseTip by remember { mutableStateOf(false) }
 
@@ -273,6 +286,7 @@ fun MainScreen(
             onDismiss = { showModeSheet = false },
             onManageModes = {
                 showModeSheet = false
+                activeTabRoute = Routes.SETTINGS
                 navController.navigate(Routes.SETTINGS_SOURCES) {
                     launchSingleTop = true
                 }

@@ -220,7 +220,8 @@ fun fitTextToShape(
     if (words.isEmpty() || shape.size < 2 || pageHeightPx <= 0f) return null
     val shapeHeightF = shapeBottomF - shapeTopF
     if (shapeHeightF <= 0f) return null
-    val searchCeiling = preferredFontSp?.coerceIn(minFontSp, maxFontSp) ?: maxFontSp
+    val effectiveMinFontSp = minFontSp.coerceAtMost(maxFontSp)
+    val searchCeiling = preferredFontSp?.coerceIn(effectiveMinFontSp, maxFontSp) ?: maxFontSp
 
     /** Hotové řádky + výška, na kterou se blok vycentroval (viz [ShapedTextLayout.centerYF]). */
     fun attempt(fontSp: Float): Pair<List<String>, Float>? {
@@ -256,14 +257,14 @@ fun fitTextToShape(
 
     var coarse = searchCeiling
     var result = attempt(coarse)
-    while (result == null && coarse - SHAPED_COARSE_STEP_SP >= minFontSp) {
+    while (result == null && coarse - SHAPED_COARSE_STEP_SP >= effectiveMinFontSp) {
         coarse -= SHAPED_COARSE_STEP_SP
         result = attempt(coarse)
     }
     // Hrubý krok nemusí na podlahu trefit přesně (např. strop 35,5 a podlaha 2) - poslední záchrana je zkusit
     // přímo podlahu, ať text, který se vejde jen na ní, nepropadne do náhradní sazby.
-    if (result == null && coarse > minFontSp) {
-        coarse = minFontSp
+    if (result == null && coarse > effectiveMinFontSp) {
+        coarse = effectiveMinFontSp
         result = attempt(coarse)
     }
     var best = result ?: return null
@@ -322,7 +323,8 @@ fun fitFixedLinesToShape(
     if (lines.isEmpty() || shape.size < 2 || pageHeightPx <= 0f) return null
     val shapeHeightF = shapeBottomF - shapeTopF
     if (shapeHeightF <= 0f) return null
-    val searchCeiling = preferredFontSp?.coerceIn(minFontSp, maxFontSp) ?: maxFontSp
+    val effectiveMinFontSp = minFontSp.coerceAtMost(maxFontSp)
+    val searchCeiling = preferredFontSp?.coerceIn(effectiveMinFontSp, maxFontSp) ?: maxFontSp
     val lineCount = lines.size
 
     /** Střed, na který se blok vycentroval, nebo null, když se řádky (v pevném pořadí/počtu) nevejdou. */
@@ -352,13 +354,13 @@ fun fitFixedLinesToShape(
 
     var coarse = searchCeiling
     var centerResult = attempt(coarse)
-    while (centerResult == null && coarse - SHAPED_COARSE_STEP_SP >= minFontSp) {
+    while (centerResult == null && coarse - SHAPED_COARSE_STEP_SP >= effectiveMinFontSp) {
         coarse -= SHAPED_COARSE_STEP_SP
         centerResult = attempt(coarse)
     }
     // Viz fitTextToShape: podlaha se vždycky zkusí přesně, i když na ni hrubý krok netrefí.
-    if (centerResult == null && coarse > minFontSp) {
-        coarse = minFontSp
+    if (centerResult == null && coarse > effectiveMinFontSp) {
+        coarse = effectiveMinFontSp
         centerResult = attempt(coarse)
     }
     var bestCenter = centerResult ?: return null

@@ -150,6 +150,8 @@ internal object Routes {
      * jinou cestu (source_browse/comick) - jinak by se rozbilo zvýraznění aktivní
      * záložky, které porovnává přesnou shodu cesty.
      */
+    val BROWSE_ROUTES: Set<String> = setOf(BROWSE, COMICK_HOME, NOVEL_HOME, COMIC_HOME, ADULT_HOME)
+
     fun browseRoute(appMode: String): String = when (appMode) {
         com.haise.jiyu.settings.AppMode.COMICK -> COMICK_HOME
         com.haise.jiyu.settings.AppMode.NOVEL  -> NOVEL_HOME

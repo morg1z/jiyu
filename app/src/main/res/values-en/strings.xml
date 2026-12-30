@@ -209,8 +209,8 @@
 
     <!-- Settings: Reader -->
     <string name="settings_reader_direction_title">Reading direction</string>
-    <string name="settings_reader_direction_ltr">← Left to right (manhwa, western)</string>
-    <string name="settings_reader_direction_rtl">→ Right to left (Japanese manga)</string>
+    <string name="settings_reader_direction_ltr">→ Left to right (manhwa, western)</string>
+    <string name="settings_reader_direction_rtl">← Right to left (Japanese manga)</string>
     <string name="settings_reader_mode_title">Reading mode</string>
     <string name="settings_reader_mode_manga">Manga  (horizontal pages)</string>
     <string name="settings_reader_mode_webtoon">Webtoon  (smooth scroll)</string>
