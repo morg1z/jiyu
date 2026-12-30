@@ -166,6 +166,7 @@ class TranslateRepository @Inject constructor(
 
     private val coreOnnxDownloadMutex = Mutex()
     private var coreOnnxDownloadJob: kotlinx.coroutines.Deferred<Boolean>? = null
+    private var coreOnnxDownloadIncludesJa: Boolean = false
 
     private fun needsJapaneseOcrModels(sourceLanguage: String): Boolean =
         sourceLanguage == "Japanese" || sourceLanguage == "Auto"
@@ -174,23 +175,35 @@ class TranslateRepository @Inject constructor(
         if (!coreOnnxDownloadEnabled) return
         val includeJa = needsJapaneseOcrModels(sourceLanguage)
         if (coreOnnxIsReadyProbe(includeJa)) return
-        val job = coreOnnxDownloadMutex.withLock {
-            coreOnnxDownloadJob?.takeIf { it.isActive } ?: run {
-                if (coreOnnxIsReadyProbe(includeJa)) kotlinx.coroutines.CompletableDeferred(true)
-                else rapidOcrDownloadScope.async {
-                    try {
-                        coreOnnxDownloadRunner(includeJa)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        e.report("translate:onnx:download")
-                        false
-                    }
-                }.also { coreOnnxDownloadJob = it }
+        val deadlineMs = System.currentTimeMillis() + coreOnnxAwaitTimeoutMs
+        repeat(2) {
+            if (coreOnnxIsReadyProbe(includeJa)) return
+            val remainingMs = deadlineMs - System.currentTimeMillis()
+            if (remainingMs <= 0L) return
+            val (job, jobCoversRequest) = coreOnnxDownloadMutex.withLock {
+                val active = coreOnnxDownloadJob?.takeIf { it.isActive }
+                if (active != null) {
+                    active to (!includeJa || coreOnnxDownloadIncludesJa)
+                } else if (coreOnnxIsReadyProbe(includeJa)) {
+                    null to true
+                } else {
+                    coreOnnxDownloadIncludesJa = includeJa
+                    rapidOcrDownloadScope.async {
+                        try {
+                            coreOnnxDownloadRunner(includeJa)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            e.report("translate:onnx:download")
+                            false
+                        }
+                    }.also { coreOnnxDownloadJob = it } to true
+                }
             }
+            if (job == null) return
+            val result = withTimeoutOrNull(remainingMs) { job.await() }
+            if (result != true || jobCoversRequest) return
         }
-        if (job.isCompleted) return
-        withTimeoutOrNull(coreOnnxAwaitTimeoutMs) { job.await() }
     }
 
     suspend fun downloadAllOnnxModels(): Boolean =

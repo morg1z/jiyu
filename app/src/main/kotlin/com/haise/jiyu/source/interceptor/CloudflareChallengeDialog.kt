@@ -219,6 +219,7 @@ internal class SilentWebView(context: android.content.Context) : WebView(context
 
     override fun dispatchPopulateAccessibilityEvent(event: AccessibilityEvent?): Boolean = false
 
+    @SuppressLint("MissingSuperCall") // Záměrně nevolá super – neviditelný SilentWebView nesmí předávat obsah do TalkBacku.
     override fun onPopulateAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun sendAccessibilityEvent(eventType: Int) = Unit

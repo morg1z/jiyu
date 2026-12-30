@@ -100,6 +100,7 @@ fun AppearanceSettingsScreen(
     val importedFonts     by viewModel.importedFonts.collectAsStateWithLifecycle()
     val fontImportResult  by viewModel.fontImportResult.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val resources = androidx.compose.ui.platform.LocalResources.current
 
     // JIYU-122: SAF import vlastniho fontu - OpenDocument se systemovym pickerem,
     // validace magic bytes+struktury v ImportedFontStore, chyby hlasi snackbar.
@@ -113,9 +114,9 @@ fun AppearanceSettingsScreen(
         val result = fontImportResult ?: return@LaunchedEffect
         val message = when {
             result.startsWith("OK:") -> result.removePrefix("OK:").let { name ->
-                context.getString(com.haise.jiyu.R.string.settings_font_import_success, name)
+                resources.getString(com.haise.jiyu.R.string.settings_font_import_success, name)
             }
-            else -> context.getString(com.haise.jiyu.R.string.settings_font_import_error, result.removePrefix("ERR:"))
+            else -> resources.getString(com.haise.jiyu.R.string.settings_font_import_error, result.removePrefix("ERR:"))
         }
         fontImportSnack.showSnackbar(message)
         viewModel.consumeFontImportResult()
