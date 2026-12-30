@@ -805,4 +805,34 @@ class SettingsRepositoryRoundTripTest {
         s.setAppLockTimeoutSec(-10)
         assertEquals(0, s.appLockTimeoutSec.first())
     }
+
+    @Test
+    fun `wave 3 reader upgrade preferences round-trip and coerce ranges`() = runTest {
+        val s = repository()
+        assertEquals("", s.readerColorFilter.first())
+        assertEquals(emptyMap<String, String>(), s.mangaColorFilterOverrides.first())
+        assertEquals(1.0f, s.autoScrollSpeed.first(), 0.001f)
+        assertEquals(6, s.autoScrollPageIntervalSec.first())
+        assertEquals("", s.longTapZoneGrid.first())
+
+        s.setReaderColorFilter("e=1;b=0.1;c=1.2;i=0;g=0;w=0.5")
+        s.setMangaColorFilterOverride("src::m1", "e=1;b=0.0;c=1.0;i=1;g=0;w=0.0")
+        s.setAutoScrollSpeed(2.5f)
+        s.setAutoScrollPageIntervalSec(12)
+        s.setLongTapZoneGrid("NONE,NONE,NONE,NONE,TOGGLE_BOOKMARK,NONE,NONE,NONE,NONE")
+
+        assertEquals("e=1;b=0.1;c=1.2;i=0;g=0;w=0.5", s.readerColorFilter.first())
+        assertEquals("e=1;b=0.0;c=1.0;i=1;g=0;w=0.0", s.mangaColorFilterOverrides.first()["src::m1"])
+        assertEquals(2.5f, s.autoScrollSpeed.first(), 0.001f)
+        assertEquals(12, s.autoScrollPageIntervalSec.first())
+        assertTrue(s.longTapZoneGrid.first().contains("TOGGLE_BOOKMARK"))
+
+        s.setMangaColorFilterOverride("src::m1", null)
+        assertEquals(emptyMap<String, String>(), s.mangaColorFilterOverrides.first())
+
+        s.setAutoScrollSpeed(99f)
+        s.setAutoScrollPageIntervalSec(1)
+        assertEquals(3.0f, s.autoScrollSpeed.first(), 0.001f)
+        assertEquals(2, s.autoScrollPageIntervalSec.first())
+    }
 }

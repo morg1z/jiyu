@@ -104,6 +104,15 @@ fun ReaderSettingsSheet(
     onSfxModeChange: (SfxTranslationMode) -> Unit = {},
     artTextMode: ArtTextTranslationMode = ArtTextTranslationMode.DEFAULT,
     onArtTextModeChange: (ArtTextTranslationMode) -> Unit = {},
+    colorFilter: ReaderColorFilterConfig = ReaderColorFilterConfig.DEFAULT,
+    isColorFilterPerManga: Boolean = false,
+    onColorFilterScopeChange: (Boolean) -> Unit = {},
+    onColorFilterChange: (ReaderColorFilterConfig) -> Unit = {},
+    onResetColorFilterOverride: () -> Unit = {},
+    autoScrollSpeed: Float = 1.0f,
+    onAutoScrollSpeedChange: (Float) -> Unit = {},
+    autoScrollPageIntervalSec: Int = 6,
+    onAutoScrollPageIntervalChange: (Int) -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -151,6 +160,7 @@ fun ReaderSettingsSheet(
             listOf(
                 ReadingMode.MANGA   to stringResource(R.string.settings_reader_mode_manga),
                 ReadingMode.WEBTOON to stringResource(R.string.settings_reader_mode_webtoon),
+                ReadingMode.AUTO    to stringResource(R.string.settings_reader_mode_auto),
             ).forEach { (value, label) ->
                 SheetRadioRow(label = label, selected = readingMode == value, onClick = { onReadingModeChange(value) })
             }
@@ -227,6 +237,113 @@ fun ReaderSettingsSheet(
                     SheetRadioRow(label = label, selected = curlStyle == value, onClick = { onCurlStyleChange(value) })
                 }
             }
+
+            SheetDivider()
+            SheetSectionTitle(stringResource(R.string.reader_color_filter_section))
+            SheetToggleRow(
+                title = stringResource(R.string.reader_color_filter_per_manga),
+                checked = isColorFilterPerManga,
+                onCheckedChange = onColorFilterScopeChange,
+            )
+            SheetToggleRow(
+                title = stringResource(R.string.reader_color_filter_enable),
+                checked = colorFilter.enabled,
+                onCheckedChange = { onColorFilterChange(colorFilter.copy(enabled = it)) },
+            )
+            if (colorFilter.enabled) {
+                Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp)) {
+                    listOf(
+                        R.string.reader_color_filter_preset_warm to ReaderColorFilterConfig.WARM_BOOK,
+                        R.string.reader_color_filter_preset_gray to ReaderColorFilterConfig.GRAYSCALE,
+                        R.string.reader_color_filter_preset_invert to ReaderColorFilterConfig.INVERT,
+                    ).forEach { (labelRes, preset) ->
+                        androidx.compose.material3.TextButton(
+                            onClick = { onColorFilterChange(preset) },
+                            modifier = Modifier.weight(1f),
+                        ) { Text(stringResource(labelRes), fontSize = 11.sp, color = Color.White) }
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.reader_color_filter_brightness, (colorFilter.brightness * 100).toInt()),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Slider(
+                    value = colorFilter.brightness,
+                    onValueChange = { onColorFilterChange(colorFilter.copy(brightness = it)) },
+                    valueRange = ReaderColorFilterConfig.MIN_BRIGHTNESS..ReaderColorFilterConfig.MAX_BRIGHTNESS,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                Text(
+                    text = stringResource(R.string.reader_color_filter_contrast, String.format("%.2f", colorFilter.contrast)),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Slider(
+                    value = colorFilter.contrast,
+                    onValueChange = { onColorFilterChange(colorFilter.copy(contrast = it)) },
+                    valueRange = ReaderColorFilterConfig.MIN_CONTRAST..ReaderColorFilterConfig.MAX_CONTRAST,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                Text(
+                    text = stringResource(R.string.reader_color_filter_warm, (colorFilter.warmTint * 100).toInt()),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+                Slider(
+                    value = colorFilter.warmTint,
+                    onValueChange = { onColorFilterChange(colorFilter.copy(warmTint = it)) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+                SheetToggleRow(
+                    title = stringResource(R.string.reader_color_filter_grayscale),
+                    checked = colorFilter.grayscale,
+                    onCheckedChange = { onColorFilterChange(colorFilter.copy(grayscale = it)) },
+                )
+                SheetToggleRow(
+                    title = stringResource(R.string.reader_color_filter_invert),
+                    checked = colorFilter.invert,
+                    onCheckedChange = { onColorFilterChange(colorFilter.copy(invert = it)) },
+                )
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        if (isColorFilterPerManga) onResetColorFilterOverride()
+                        else onColorFilterChange(ReaderColorFilterConfig.DEFAULT)
+                    },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text(stringResource(R.string.reader_color_filter_reset), color = Accent, fontSize = 12.sp) }
+            }
+
+            SheetDivider()
+            SheetSectionTitle(stringResource(R.string.reader_autoscroll_section))
+            Text(
+                text = stringResource(R.string.reader_autoscroll_speed_label, String.format("%.2f", autoScrollSpeed)),
+                color = Color.White,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+            Slider(
+                value = autoScrollSpeed,
+                onValueChange = onAutoScrollSpeedChange,
+                valueRange = 0.25f..3.0f,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            Text(
+                text = stringResource(R.string.reader_autoscroll_interval_label, autoScrollPageIntervalSec),
+                color = Color.White,
+                fontSize = 12.sp,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+            Slider(
+                value = autoScrollPageIntervalSec.toFloat(),
+                onValueChange = { onAutoScrollPageIntervalChange(it.toInt().coerceIn(2, 30)) },
+                valueRange = 2f..30f,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
 
             SheetDivider()
             SheetSectionTitle(stringResource(R.string.settings_reader_theme_title))

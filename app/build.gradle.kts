@@ -205,6 +205,7 @@ dependencies {
 
     // Obrázky
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-gif:2.7.0")
 
     // Lottie animace (zdarma, Apache-2.0) - vlastní loading animace ve čtečce
     // (viz res/raw/reader_page_loading.json), místo ručně kresleného Canvas indikátoru.

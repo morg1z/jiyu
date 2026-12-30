@@ -72,6 +72,7 @@ internal val detailDeepLinks = listOf(navDeepLink { uriPattern = "jiyu://manga?m
 internal val readerArguments = listOf(
     navArgument("chapterId") { type = NavType.StringType; nullable = true },
     navArgument("incognito") { type = NavType.BoolType; defaultValue = false },
+    navArgument("page") { type = NavType.IntType; defaultValue = -1 },
 )
 
 // Notifikace o nove kapitole i "pokracovat ve cteni" widget dosud vedly vzdy jen
@@ -89,7 +90,7 @@ internal object Routes {
     const val SOURCE_WEB    = "source_web?url={url}"
     const val DETAIL        = "detail/{mangaId}"
     const val DETAIL_INFO   = "detail_info/{mangaId}"
-    const val READER        = "reader/{chapterId}?incognito={incognito}"
+    const val READER        = "reader/{chapterId}?incognito={incognito}&page={page}"
     const val SETTINGS      = "settings"
     const val DOWNLOADS     = "downloads"
     const val HISTORY       = "history"
@@ -156,8 +157,8 @@ internal object Routes {
         com.haise.jiyu.settings.AppMode.ADULT  -> ADULT_HOME
         else -> BROWSE
     }
-    fun reader(chapterId: String, incognito: Boolean = false) =
-        "reader/${android.net.Uri.encode(chapterId)}?incognito=$incognito"
+    fun reader(chapterId: String, incognito: Boolean = false, page: Int = -1) =
+        "reader/${android.net.Uri.encode(chapterId)}?incognito=$incognito&page=$page"
     fun sourceResolver(chapterId: String, incognito: Boolean = false) =
         "source_resolver/${android.net.Uri.encode(chapterId)}?incognito=$incognito"
     fun group(slug: String, title: String) =
@@ -364,6 +365,7 @@ fun JiyuNavGraph(
                 onBack = { navController.popBackStack() },
                 onOpenChapter = { chapterId -> navController.navigate(Routes.reader(chapterId)) },
                 onOpenChapterIncognito = { chapterId -> navController.navigate(Routes.reader(chapterId, incognito = true)) },
+                onOpenBookmark = { chapterId, pageIndex -> navController.navigate(Routes.reader(chapterId, page = pageIndex)) },
                 onOpenQr = { id, title -> navController.navigate(Routes.qr(id, title)) },
                 onOpenDetails = { mangaId?.let { navController.navigate(Routes.detailInfo(it)) } },
                 onResolveChapter = { chapterId, incognito -> navController.navigate(Routes.sourceResolver(chapterId, incognito)) },

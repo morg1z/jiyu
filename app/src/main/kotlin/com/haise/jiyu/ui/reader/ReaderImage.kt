@@ -186,6 +186,8 @@ fun RetryableAsyncImage(
     onPermanentFailure: (() -> Unit)? = null,
     // Pozastaví nekonečnou Lottie animaci u předkomponovaných stránek mimo viewport (READER-07).
     animateLoading: Boolean = true,
+    // Pure render-only color filter (never affects OCR/translation/cache files).
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var retryTrigger by remember(url) { mutableStateOf(0) }
@@ -255,6 +257,7 @@ fun RetryableAsyncImage(
             imageLoader = com.haise.jiyu.util.PageDisplayImageLoader.get(context),
             contentDescription = contentDescription,
             contentScale = contentScale,
+            colorFilter = colorFilter,
             modifier = imageModifier,
             onState = { state ->
                 // Success s painterem bez rozměrů = "načteno", ale k vykreslení není

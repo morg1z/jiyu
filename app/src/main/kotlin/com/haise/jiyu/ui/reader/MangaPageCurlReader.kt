@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -91,10 +92,20 @@ fun MangaPageCurlReader(
     textScale: Float,
     tapZonesEnabled: Boolean,
     tapZoneGrid: TapZoneGrid = TapZoneGrid(),
+    longTapZoneGrid: TapZoneGrid = TapZoneGrid(TapZoneGrid.DEFAULT_LONG_TAP_GRID),
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
     onPageChanged: (Int) -> Unit,
     onShowPanel: () -> Unit,
     onNavigatePrevChapter: () -> Unit = {},
     onNavigateNextChapter: () -> Unit = {},
+    onToggleTranslate: () -> Unit = {},
+    onToggleBookmark: () -> Unit = {},
+    onToggleAutoScroll: () -> Unit = {},
+    onToggleIncognito: () -> Unit = {},
+    onPageDimensions: (Int, Int) -> Unit = { _, _ -> },
+    autoScrollActive: Boolean = false,
+    autoScrollPageIntervalSec: Int = 6,
+    controlsVisible: Boolean = false,
     onSharePage: (String) -> Unit = {},
     pageScale: String = "fit_width",
     jumpToPage: Int? = null,
@@ -470,6 +481,23 @@ fun MangaPageCurlReader(
             }
         }
 
+        LaunchedEffect(autoScrollActive, autoScrollPageIntervalSec, scale, controlsVisible) {
+            if (!autoScrollActive || scale > 1f || controlsVisible) return@LaunchedEffect
+            while (true) {
+                delay(autoScrollPageIntervalSec.coerceIn(2, 30) * 1_000L)
+                if (scale <= 1f && !controlsVisible && dragProgress == 0f && settleJob == null) {
+                    if (liveGroupIndex() < latestGroups.lastIndex) {
+                        tryTurn(TurnDirection.NEXT)
+                    } else if (autoNextChapter) {
+                        onAutoNextChapter()
+                        break
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+
         val focusRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) {
             try { focusRequester.requestFocus() } catch (_: IllegalStateException) { }
@@ -482,13 +510,32 @@ fun MangaPageCurlReader(
                 .focusable()
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    when (event.key) {
-                        Key.DirectionLeft, Key.A -> { tryTurn(if (reverseLayout) TurnDirection.NEXT else TurnDirection.PREV); true }
-                        Key.DirectionRight, Key.D -> { tryTurn(if (reverseLayout) TurnDirection.PREV else TurnDirection.NEXT); true }
-                        Key.VolumeDown -> if (volumeKeysNav) { tryTurn(if (reverseLayout) TurnDirection.PREV else TurnDirection.NEXT); true } else false
-                        Key.VolumeUp -> if (volumeKeysNav) { tryTurn(if (reverseLayout) TurnDirection.NEXT else TurnDirection.PREV); true } else false
-                        else -> false
+                    val action = resolveReaderKeyAction(
+                        key = event.key,
+                        isShiftPressed = event.isShiftPressed,
+                        reverseLayout = reverseLayout,
+                        volumeKeysNav = volumeKeysNav,
+                        isWebtoon = false,
+                    ) ?: return@onKeyEvent false
+                    when (action) {
+                        ReaderKeyAction.PREV_PAGE, ReaderKeyAction.SCROLL_UP -> tryTurn(TurnDirection.PREV)
+                        ReaderKeyAction.NEXT_PAGE, ReaderKeyAction.SCROLL_DOWN -> tryTurn(TurnDirection.NEXT)
+                        ReaderKeyAction.PREV_CHAPTER -> onNavigatePrevChapter()
+                        ReaderKeyAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                        ReaderKeyAction.ZOOM_IN -> scale = (scale + 0.5f).coerceIn(1f, 5f)
+                        ReaderKeyAction.ZOOM_OUT -> {
+                            val ns = (scale - 0.5f).coerceIn(1f, 5f)
+                            scale = ns
+                            if (ns <= 1f) panOffset = Offset.Zero
+                        }
+                        ReaderKeyAction.ZOOM_RESET -> { scale = 1f; panOffset = Offset.Zero }
+                        ReaderKeyAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                        ReaderKeyAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                        ReaderKeyAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                        ReaderKeyAction.TOGGLE_INCOGNITO -> onToggleIncognito()
+                        ReaderKeyAction.TOGGLE_PANEL -> onShowPanel()
                     }
+                    true
                 },
         ) {
             val density = LocalDensity.current
@@ -526,6 +573,7 @@ fun MangaPageCurlReader(
                         cropBorders,
                         textScale,
                         reverseLayout,
+                        colorFilter,
                         indices.map { page -> flippedBubbles.filter { it.startsWith("$page:") } },
                     ),
                 )
@@ -573,6 +621,8 @@ fun MangaPageCurlReader(
                     onAllImagesLoaded = { currentLoaded = it },
                     disableCrossfade = true,
                     referer = referer,
+                    colorFilter = colorFilter,
+                    onPageDimensions = onPageDimensions,
                 )
             }
             // Klic `currentKey` (ne `pages`) - append v nekonecnem cteni ani preklad cizi stranky
@@ -631,6 +681,7 @@ fun MangaPageCurlReader(
                         onAllImagesLoaded = { nextLoaded = it },
                         disableCrossfade = true,
                         referer = referer,
+                        colorFilter = colorFilter,
                     )
                 }
             }
@@ -682,6 +733,7 @@ fun MangaPageCurlReader(
                         onAllImagesLoaded = { prevLoaded = it },
                         disableCrossfade = true,
                         referer = referer,
+                        colorFilter = colorFilter,
                     )
                 }
             }
@@ -815,12 +867,25 @@ fun MangaPageCurlReader(
                     // Klíč `epoch` (ne `pages`) - append v nekonecnem cteni driv restartoval
                     // detektor a sezral prave letici tap. `pages`/`groups` se cte pres
                     // latest*; `epoch` restart zaridi cerstve delegaty pri zmene obsahu.
-                    .pointerInput(epoch, tapZonesEnabled, tapZoneGrid, reverseLayout) {
+                    .pointerInput(epoch, tapZonesEnabled, tapZoneGrid, longTapZoneGrid, reverseLayout) {
                         detectTapGestures(
-                            onLongPress = {
-                                val liveIndices = latestGroups.getOrElse(liveGroupIndex()) { listOf(0) }
-                                sharePageUrl = latestPages.getOrElse(liveIndices[0]) { "" }
-                                if (sharePageUrl.isNotEmpty()) showShareSheet = true
+                            onLongPress = { offset ->
+                                val longAction = tapZoneAction(offset, size, true, longTapZoneGrid)
+                                when (longAction) {
+                                    TapZoneAction.SHOW_PANEL -> onShowPanel()
+                                    TapZoneAction.PREV_PAGE -> tryTurn(if (reverseLayout) TurnDirection.NEXT else TurnDirection.PREV)
+                                    TapZoneAction.NEXT_PAGE -> tryTurn(if (reverseLayout) TurnDirection.PREV else TurnDirection.NEXT)
+                                    TapZoneAction.PREV_CHAPTER -> onNavigatePrevChapter()
+                                    TapZoneAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                                    TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                                    TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                                    TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                                    TapZoneAction.NONE -> {
+                                        val liveIndices = latestGroups.getOrElse(liveGroupIndex()) { listOf(0) }
+                                        sharePageUrl = latestPages.getOrElse(liveIndices[0]) { "" }
+                                        if (sharePageUrl.isNotEmpty()) showShareSheet = true
+                                    }
+                                }
                             },
                             onTap = { offset ->
                                 val action = tapZoneAction(offset, size, tapZonesEnabled, tapZoneGrid)
@@ -830,6 +895,9 @@ fun MangaPageCurlReader(
                                     TapZoneAction.NEXT_PAGE -> tryTurn(if (reverseLayout) TurnDirection.PREV else TurnDirection.NEXT)
                                     TapZoneAction.PREV_CHAPTER -> onNavigatePrevChapter()
                                     TapZoneAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                                    TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                                    TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                                    TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
                                     TapZoneAction.NONE -> {}
                                 }
                             },

@@ -130,6 +130,7 @@ fun ReaderSettingsScreen(
                     listOf(
                         ReadingMode.MANGA   to stringResource(R.string.settings_reader_mode_manga),
                         ReadingMode.WEBTOON to stringResource(R.string.settings_reader_mode_webtoon),
+                        ReadingMode.AUTO    to stringResource(R.string.settings_reader_mode_auto),
                     ).forEach { (value, label) ->
                         GlassRadioRow(label = label, selected = readingMode == value, onClick = { viewModel.setReadingMode(value) })
                     }

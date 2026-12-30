@@ -65,6 +65,7 @@ class SettingsBackupManager @Inject constructor(
             "app_lock_enabled", "app_lock_biometric", "app_lock_timeout_sec",
             // Stav navázaný na lokální DB / živý běh appky
             "pending_removed_manga_ids", "local_data_owner_id",
+            "manga_color_filter_overrides",
             "anilist_id_map",
             "tracker_high_watermarks",
             "pending_update_download_id",
@@ -109,6 +110,8 @@ class SettingsBackupManager @Inject constructor(
             "update_interval_hours" to 1.0..720.0,
             "reader_text_scale" to 0.5..3.0,
             "webtoon_scroll_speed" to 0.1..20.0,
+            "auto_scroll_speed" to 0.25..3.0,
+            "auto_scroll_page_interval_sec" to 2.0..30.0,
             "auto_delete_delay_days" to 0.0..365.0,
         )
     }

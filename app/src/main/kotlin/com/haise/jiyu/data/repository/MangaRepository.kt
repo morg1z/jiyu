@@ -1636,6 +1636,49 @@ class MangaRepository @Inject constructor(
         if (valid.isNotEmpty()) customSourceDao.upsertAll(valid)
     }
 
+    // ── Visual page bookmarks (Room v62) ──────────────────────────────────────
+
+    fun observeBookmarksForManga(mangaId: String): Flow<List<com.haise.jiyu.data.db.entity.PageBookmarkEntity>> =
+        db.pageBookmarkDao().observeByManga(mangaId)
+
+    fun observeAllBookmarks(): Flow<List<com.haise.jiyu.data.db.entity.PageBookmarkEntity>> =
+        db.pageBookmarkDao().observeAll()
+
+    fun observeBookmarkForPage(chapterId: String, pageIndex: Int): Flow<com.haise.jiyu.data.db.entity.PageBookmarkEntity?> =
+        db.pageBookmarkDao().observeForChapterPage(chapterId, pageIndex)
+
+    /** Toggles a bookmark for `(chapterId, pageIndex)`; returns `true` when added, `false` when removed. */
+    suspend fun togglePageBookmark(
+        mangaId: String,
+        chapterId: String,
+        chapterName: String,
+        pageIndex: Int,
+        pageUrl: String,
+        note: String = "",
+    ): Boolean {
+        val dao = db.pageBookmarkDao()
+        val existing = dao.getForChapterPage(chapterId, pageIndex)
+        return if (existing != null) {
+            dao.deleteById(existing.id)
+            false
+        } else {
+            dao.upsert(
+                com.haise.jiyu.data.db.entity.PageBookmarkEntity(
+                    mangaId = mangaId,
+                    chapterId = chapterId,
+                    chapterName = chapterName,
+                    pageIndex = pageIndex,
+                    pageUrl = pageUrl,
+                    note = note,
+                    createdAt = System.currentTimeMillis(),
+                ),
+            )
+            true
+        }
+    }
+
+    suspend fun deleteBookmark(id: Long) = db.pageBookmarkDao().deleteById(id)
+
     // ── Related manga (MangaDex) ──────────────────────────────────────────────
 
     suspend fun getRelatedManga(mangaId: String): List<SManga> {

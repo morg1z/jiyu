@@ -129,6 +129,9 @@ internal fun buildZoneGridSummary(grid: TapZoneGrid): String {
         TapZoneAction.NEXT_PAGE    -> "▶"
         TapZoneAction.PREV_CHAPTER -> "⏮Kap"
         TapZoneAction.NEXT_CHAPTER -> "Kap⏭"
+        TapZoneAction.TOGGLE_TRANSLATE -> "Překl"
+        TapZoneAction.TOGGLE_BOOKMARK -> "Zál"
+        TapZoneAction.TOGGLE_AUTO_SCROLL -> "Auto"
     }
     return (0..2).joinToString("  ") { col ->
         (0..2).joinToString("/") { row -> short(grid[row, col]) }
