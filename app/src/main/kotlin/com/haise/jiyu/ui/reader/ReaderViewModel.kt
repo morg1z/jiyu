@@ -61,6 +61,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -603,7 +604,7 @@ class ReaderViewModel @Inject constructor(
 
     fun saveWebtoonScrollOffset(offset: Int) {
         val chapterId = currentChapter?.id ?: return
-        if (_incognitoMode.value) return
+        if (incognitoMode.value) return
         // In-memory hodnota hned (pro restore po config-change) - do DB se zapise az
         // debounce-ovane nize; driv se _webtoonScrollOffset menil jen v loadChapter a
         // po rotaci se obnovoval stale pixel offset z doby otevreni kapitoly (audit).
@@ -617,10 +618,47 @@ class ReaderViewModel @Inject constructor(
         }
     }
 
-    // ── Incognito mode ───────────────────────────────────────────────────────
+    // ── Incognito mode (route flag + global setting + auto-NSFW) ─────────────
+    private val _sessionIncognitoOverride = MutableStateFlow<Boolean?>(if (startIncognito) true else null)
+    private val _globalIncognito = MutableStateFlow(false)
     private val _incognitoMode = MutableStateFlow(startIncognito)
     val incognitoMode: StateFlow<Boolean> = _incognitoMode.asStateFlow()
-    fun toggleIncognito() { _incognitoMode.value = !_incognitoMode.value }
+
+    private fun recomputeIncognito() {
+        _incognitoMode.value = _sessionIncognitoOverride.value ?: _globalIncognito.value
+    }
+
+    private val _isNsfwContent = MutableStateFlow(false)
+    val isNsfwContent: StateFlow<Boolean> = _isNsfwContent.asStateFlow()
+
+    private val _showNsfwIncognitoPrompt = MutableStateFlow(false)
+    val showNsfwIncognitoPrompt: StateFlow<Boolean> = _showNsfwIncognitoPrompt.asStateFlow()
+
+    private val promptedNsfwMangaIds = mutableSetOf<String>()
+    private var streakUpdated = false
+
+    fun toggleIncognito() {
+        _sessionIncognitoOverride.value = !_incognitoMode.value
+        recomputeIncognito()
+    }
+
+    fun confirmNsfwIncognito(enable: Boolean) {
+        _showNsfwIncognitoPrompt.value = false
+        if (enable) {
+            _sessionIncognitoOverride.value = true
+            recomputeIncognito()
+        } else if (!_incognitoMode.value) {
+            if (!streakUpdated) {
+                streakUpdated = true
+                viewModelScope.launch { settings.updateReadingStreak() }
+            }
+            currentChapter?.let { ch ->
+                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    repository.recordChapterOpened(ch.id, ch.mangaId)
+                }
+            }
+        }
+    }
 
     // ── Session timer ────────────────────────────────────────────────────────
     private val sessionStartMs = System.currentTimeMillis()
@@ -1316,9 +1354,15 @@ class ReaderViewModel @Inject constructor(
                 translateRepository.prefetchRapidOcrModelIfUseful(_sourceLanguage.value)
             }
         }
-        // Série čtení je taky zapsaná stopa, takže ji anonymní čtení nezvedá. Rozhoduje stav
-        // při otevření kapitoly - přepnutí přepínače uprostřed už zpětně nic neubírá.
-        if (!startIncognito) viewModelScope.launch { settings.updateReadingStreak() }
+        // Globalni inkognito se sleduje od startu; serie cteni se aktualizuje az v loadChapter
+        // (jakmile je znamy stav globalniho i auto-NSFW inkognita), aby zadny anonymni rezim
+        // nezapsal stopu.
+        viewModelScope.launch {
+            settings.globalIncognito.collect {
+                _globalIncognito.value = it
+                recomputeIncognito()
+            }
+        }
         // repeatOnLifecycle(STARTED) na ProcessLifecycleOwner - bez tohohle tikal ticker i po
         // zaminimalizovani appky, protoze viewModelScope zije, dokud existuje ViewModel (cela
         // obrazovka), ne dokud je appka v popredi (nahlaseno v auditu).
@@ -1475,6 +1519,34 @@ class ReaderViewModel @Inject constructor(
         _mangaTitle.value = mangaForDir?.title ?: ""
         _mangaDirectionOverride.value = mangaForDir?.readerDirectionOverride
         if (homeEditionId == null) homeEditionId = chapter.mangaId
+        val globalInc = settings.globalIncognito.firstOrNull() ?: _globalIncognito.value
+        _globalIncognito.value = globalInc
+        recomputeIncognito()
+        val sourceIsAdult = com.haise.jiyu.util.runCatchingCancellable {
+            sourceManager.getById(chapter.sourceId)?.isAdult == true
+        }.getOrDefault(false)
+        val isNsfw = com.haise.jiyu.security.ScreenshotPolicyEvaluator.isMangaNsfw(
+            mangaForDir,
+            sourceIsAdult,
+        )
+        _isNsfwContent.value = isNsfw
+        val autoMode = settings.autoIncognitoNsfw.firstOrNull() ?: com.haise.jiyu.settings.AutoIncognitoNsfw.OFF
+        val mangaKey = mangaForDir?.id ?: chapter.mangaId
+        val effectiveBeforePrompt = _sessionIncognitoOverride.value ?: globalInc
+        val askingNsfw = isNsfw && !effectiveBeforePrompt &&
+            autoMode == com.haise.jiyu.settings.AutoIncognitoNsfw.ASK &&
+            promptedNsfwMangaIds.add(mangaKey)
+        if (isNsfw && !effectiveBeforePrompt && autoMode == com.haise.jiyu.settings.AutoIncognitoNsfw.ALWAYS) {
+            _sessionIncognitoOverride.value = true
+            recomputeIncognito()
+        } else if (askingNsfw) {
+            _showNsfwIncognitoPrompt.value = true
+        }
+        val effectiveIncognito = _incognitoMode.value
+        if (!streakUpdated && !effectiveIncognito && !askingNsfw) {
+            streakUpdated = true
+            viewModelScope.launch { settings.updateReadingStreak() }
+        }
         ensureCanonicalGroupLoaded(mangaForDir)
         updateNavState()
 
@@ -1607,7 +1679,7 @@ class ReaderViewModel @Inject constructor(
         // kapitolu + odchod bez otoceni nechal "Pokracovat" trvale na predchozi kapitole
         // (hlaseno: skok z kap.0 na kap.5 a domu stale ukazovalo 0). Pod inkognitem se
         // jako vsude nezapisuje nic.
-        if (!_incognitoMode.value) {
+        if (!incognitoMode.value && !_showNsfwIncognitoPrompt.value) {
             viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                 repository.recordChapterOpened(chapter.id, chapter.mangaId)
             }
@@ -3041,7 +3113,7 @@ class ReaderViewModel @Inject constructor(
         lastPageChangeMs = 0L
         val pending = minOf(System.currentTimeMillis() - last, 3 * 60_000L)
         if (pending <= 0) return
-        if (_incognitoMode.value) return
+        if (incognitoMode.value) return
         val mangaId = currentChapter?.mangaId ?: return
         viewModelScope.launch {
             settings.addReadingTime(pending)
@@ -3078,7 +3150,7 @@ class ReaderViewModel @Inject constructor(
                     pageCount = totalItems,
                     chapter = chapter,
                     manga = currentManga,
-                    incognito = _incognitoMode.value,
+                    incognito = incognitoMode.value,
                     now = now,
                     deltaMs = deltaMs,
                 ),
@@ -3118,7 +3190,7 @@ class ReaderViewModel @Inject constructor(
                 pageCount = _pages.value.size,
                 chapter = chapter,
                 manga = currentManga,
-                incognito = _incognitoMode.value,
+                incognito = incognitoMode.value,
                 now = now,
                 deltaMs = deltaMs,
             ),

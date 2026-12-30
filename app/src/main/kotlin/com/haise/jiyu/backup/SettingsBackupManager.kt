@@ -60,6 +60,9 @@ class SettingsBackupManager @Inject constructor(
             "proxy_type", "proxy_host", "proxy_port", "proxy_user",
             "source_domain_overrides",
             "custom_css_inject", "custom_font_url",
+            // App Lock (PIN hash je jen v SecureCredentialStore; záloha nesmí zamknout zařízení
+            // bez PINu ani odzbrojit aktivní zámek).
+            "app_lock_enabled", "app_lock_biometric", "app_lock_timeout_sec",
             // Stav navázaný na lokální DB / živý běh appky
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map",

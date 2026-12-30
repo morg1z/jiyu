@@ -249,7 +249,16 @@ class PageImageSource internal constructor(
 
     /** `BitmapRegionDecoder` nad souborem; null = soubor nečitelný/nejde dekódovat. */
     fun openRegionDecoder(file: File): BitmapRegionDecoder? = try {
-        if (file.isFile && file.length() > 0) BitmapRegionDecoder.newInstance(file.absolutePath) else null
+        if (file.isFile && file.length() > 0) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                BitmapRegionDecoder.newInstance(file.absolutePath)
+            } else {
+                @Suppress("DEPRECATION")
+                BitmapRegionDecoder.newInstance(file.absolutePath, false)
+            }
+        } else {
+            null
+        }
     } catch (e: Exception) {
         e.rethrowIfControl()
         null

@@ -11,15 +11,20 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -28,11 +33,18 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.rememberNavController
+import com.haise.jiyu.security.AppLockManager
+import com.haise.jiyu.security.PrivacySessionTracker
+import com.haise.jiyu.security.PrivacySignal
+import com.haise.jiyu.security.ScreenshotPolicyEvaluator
 import com.haise.jiyu.settings.StylePages
 import com.haise.jiyu.settings.SettingsRepository
 import com.haise.jiyu.settings.ThemeOption
 import com.haise.jiyu.source.interceptor.CloudflareChallengeHost
 import com.haise.jiyu.ui.navigation.MainScreen
+import com.haise.jiyu.ui.navigation.Routes
+import com.haise.jiyu.ui.security.AppLockOverlay
+import com.haise.jiyu.ui.security.LocalPrivacySessionTracker
 import com.haise.jiyu.ui.theme.JiyuTheme
 import io.github.jan.supabase.gotrue.handleDeeplinks
 import com.haise.jiyu.update.ApkUpdateInstaller
@@ -50,7 +62,9 @@ class MainActivity : AppCompatActivity() {
 
     @Inject lateinit var settings: SettingsRepository
     @Inject lateinit var updateInstaller: ApkUpdateInstaller
-    @Inject lateinit var supabase: io.github.jan.supabase.SupabaseClient
+    @Inject lateinit var supabase: dagger.Lazy<io.github.jan.supabase.SupabaseClient>
+    @Inject lateinit var appLockManager: AppLockManager
+    @Inject lateinit var privacySessionTracker: PrivacySessionTracker
 
     private val _pendingDeepLink = MutableStateFlow<Intent?>(null)
     /** jiyu://auth?… / #access_token=… - recovery odkaz z e-mailu (reset hesla). Jde mimo
@@ -85,6 +99,9 @@ class MainActivity : AppCompatActivity() {
         // Edge-to-edge: obsah se kreslí pod status barem i navigační lištou
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Ensures AppLockManager initializes even when running under HiltTestApplication
+        // (where JiyuApp.onCreate() does not execute); Mutex keeps it idempotent with JiyuApp.
+        lifecycleScope.launch { appLockManager.initializeIfNeeded() }
         // POST_NOTIFICATIONS je runtime permission jen od Androidu 13 (API 33) - na starsich
         // verzich by volani bez SDK guardu bylo zbytecne systemove volani pri KAZDEM vytvoreni
         // activity, a puvodne bezelo jeste PRED super.onCreate(), coz pri obnove po process-death
@@ -97,7 +114,11 @@ class MainActivity : AppCompatActivity() {
 
         // Obsah se kreslí kolem výřezu přední kamery (notch / punch-hole)
         window.attributes.layoutInDisplayCutoutMode =
-            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
 
         // Appka běží na celou obrazovku bez rezervovaného pruhu pro status/nav bar
         // (stejně jako čtečka); lišty jdou dočasně vytáhnout tažením od okraje
@@ -136,10 +157,11 @@ class MainActivity : AppCompatActivity() {
             }.collectAsStateWithLifecycle(initialValue = RootThemeState())
             // null = ještě načítáme; false = onboarding nutný; true = přeskočit
             val onboardingCompleted by settings.onboardingCompleted.collectAsStateWithLifecycle(initialValue = null)
+            val lockStateReady by appLockManager.lockStateReady.collectAsStateWithLifecycle()
             // Time-to-first-useful-content (JIYU-106): systemova metrika fully-drawn
             // se odrazi od okamziku, kdy je rozhodnuto o skutecne obsahove vetvi
-            // (onboarding status znamy), ne od prazdne splash plochy.
-            if (onboardingCompleted != null) {
+            // (onboarding status znamy i stav zamku vyhodnoceny), ne od prazdne splash plochy.
+            if (onboardingCompleted != null && lockStateReady) {
                 com.haise.jiyu.util.StartupTrace.mark("act:content-decided")
                 LaunchedEffect(Unit) { reportFullyDrawn() }
             }
@@ -159,6 +181,52 @@ class MainActivity : AppCompatActivity() {
             // Per-page styly: sledujeme jen výsledný `effectiveGlassStyle` s distinctUntilChanged,
             // takže běžná navigace mezi obrazovkami se stejným stylem nerekomponuje kořen aplikace.
             val navController = rememberNavController()
+            val isAppLocked by appLockManager.isLocked.collectAsStateWithLifecycle()
+            val biometricEnabled by settings.appLockBiometric.collectAsStateWithLifecycle(initialValue = true)
+            val flagSecure by remember(settings, appLockManager, privacySessionTracker) {
+                combine(
+                    settings.screenshotPolicy,
+                    settings.globalIncognito,
+                    appLockManager.isLocked,
+                    privacySessionTracker.isReaderIncognitoActive,
+                    privacySessionTracker.isNsfwActive,
+                ) { policy, globalInc, locked, readerInc, nsfw ->
+                    ScreenshotPolicyEvaluator.shouldSetFlagSecure(
+                        policy = policy,
+                        signal = PrivacySignal(
+                            isAppLocked = locked,
+                            isIncognitoActive = globalInc || readerInc,
+                            isNsfwContent = nsfw,
+                        ),
+                    )
+                }.distinctUntilChanged()
+            }.collectAsStateWithLifecycle(initialValue = false)
+
+            LaunchedEffect(flagSecure) {
+                if (flagSecure) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
+
+            // Track dedicated 18+ routes automatically so FLAG_SECURE updates cleanly.
+            LaunchedEffect(navController, privacySessionTracker) {
+                navController.currentBackStackEntryFlow
+                    .map { entry ->
+                        val route = entry.destination.route
+                        route == Routes.ADULT_HOME || route?.startsWith("adult_resolver") == true
+                    }
+                    .distinctUntilChanged()
+                    .collect { onAdultRoute ->
+                        if (onAdultRoute) privacySessionTracker.enterNsfwScope("adult_route")
+                        else privacySessionTracker.exitNsfwScope("adult_route")
+                    }
+            }
+            DisposableEffect(privacySessionTracker) {
+                onDispose { privacySessionTracker.exitNsfwScope("adult_route") }
+            }
+
             val effectiveGlassStyle by remember(navController, settings) {
                 combine(
                     navController.currentBackStackEntryFlow
@@ -179,8 +247,9 @@ class MainActivity : AppCompatActivity() {
                 headingFontKey = themeState.headingFont,
                 glassStyle = effectiveGlassStyle,
             ) {
-                // Počkáme na načtení onboarding statusu — zobrazíme prázdnou plochu
-                if (onboardingCompleted != null) {
+                // Počkáme na načtení onboarding statusu i zámku aplikace — zabrání bliknutí
+                // odemčeného obsahu před zobrazením AppLockOverlay při cold startu.
+                if (onboardingCompleted != null && lockStateReady) {
                     // Explicitni color = colorScheme.background (ne vychozi colorScheme.surface,
                     // ktery je vizualne jina barva - Midnight misto DeepSpace, viz Color.kt).
                     // MainScreen's Scaffold je schvalne containerColor = Transparent (kazda
@@ -188,75 +257,92 @@ class MainActivity : AppCompatActivity() {
                     // uplne celou fyzickou plochu (pod status barem, u cutoutu), prosvital by
                     // spatny root color jako viditelny pruh jine barvy (nahlaseno uzivatelem).
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        val pendingDeepLink by _pendingDeepLink.collectAsStateWithLifecycle()
-                        LaunchedEffect(pendingDeepLink) {
-                            val i = pendingDeepLink ?: return@LaunchedEffect
-                            navController.handleDeepLink(i)
-                            _pendingDeepLink.value = null
-                        }
-                        val pendingAuthLink by _pendingAuthLink.collectAsStateWithLifecycle()
-                        pendingAuthLink?.let { authIntent ->
-                            // SEC-1: session import z externího intentu jen po potvrzení
-                            // uzivatelem - bez dialogu by stacilo nechat obet kliknout na
-                            // cizi reset link a appka by tise nacalovala utocnikovu session.
-                            AlertDialog(
-                                onDismissRequest = { _pendingAuthLink.value = null },
-                                title = { Text(stringResource(R.string.auth_reset_link_title)) },
-                                text = { Text(stringResource(R.string.auth_reset_link_message)) },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        _pendingAuthLink.value = null
-                                        // Recovery odkaz z e-mailu: fragment (#access_token…) nebo ?code=
-                                        // (PKCE) importuje knihovna asynchronně sama; obrazovka hesla
-                                        // mezitím čeká na session (handleDeeplinks nemá error callback -
-                                        // prošlý/škaredý link pozná sama přes timeout čekání na přihlášení).
-                                        lifecycleScope.launch {
-                                            supabase.handleDeeplinks(authIntent)
-                                            navController.navigate(com.haise.jiyu.ui.navigation.Routes.RESET_PASSWORD)
-                                        }
-                                    }) { Text(stringResource(R.string.common_confirm)) }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { _pendingAuthLink.value = null }) {
-                                        Text(stringResource(R.string.common_cancel))
+                        CompositionLocalProvider(LocalPrivacySessionTracker provides privacySessionTracker) {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                val contentModifier = if (isAppLocked) {
+                                    Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics {}
+                                } else {
+                                    Modifier.fillMaxSize()
+                                }
+                                Box(modifier = contentModifier) {
+                                    val pendingDeepLink by _pendingDeepLink.collectAsStateWithLifecycle()
+                                    LaunchedEffect(pendingDeepLink) {
+                                        val i = pendingDeepLink ?: return@LaunchedEffect
+                                        navController.handleDeepLink(i)
+                                        _pendingDeepLink.value = null
                                     }
-                                },
-                            )
-                        }
-                        val emailConfirmation by _emailConfirmation.collectAsStateWithLifecycle()
-                        emailConfirmation?.let { confirmed ->
-                            AlertDialog(
-                                onDismissRequest = { _emailConfirmation.value = null },
-                                title = {
-                                    Text(stringResource(if (confirmed) R.string.auth_email_confirmed_title else R.string.auth_email_link_expired_title))
-                                },
-                                text = {
-                                    Text(stringResource(if (confirmed) R.string.auth_email_confirmed_message else R.string.auth_email_link_expired_message))
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        _emailConfirmation.value = null
-                                        navController.navigate(com.haise.jiyu.ui.navigation.Routes.ACCOUNT)
-                                    }) { Text(stringResource(R.string.account_signin_button)) }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { _emailConfirmation.value = null }) {
-                                        Text(stringResource(R.string.common_cancel))
+                                    val pendingAuthLink by _pendingAuthLink.collectAsStateWithLifecycle()
+                                    pendingAuthLink?.let { authIntent ->
+                                        // SEC-1: session import z externího intentu jen po potvrzení
+                                        // uzivatelem - bez dialogu by stacilo nechat obet kliknout na
+                                        // cizi reset link a appka by tise nacalovala utocnikovu session.
+                                        AlertDialog(
+                                            onDismissRequest = { _pendingAuthLink.value = null },
+                                            title = { Text(stringResource(R.string.auth_reset_link_title)) },
+                                            text = { Text(stringResource(R.string.auth_reset_link_message)) },
+                                            confirmButton = {
+                                                TextButton(onClick = {
+                                                    _pendingAuthLink.value = null
+                                                    // Recovery odkaz z e-mailu: fragment (#access_token…) nebo ?code=
+                                                    // (PKCE) importuje knihovna asynchronně sama; obrazovka hesla
+                                                    // mezitím čeká na session (handleDeeplinks nemá error callback -
+                                                    // prošlý/škaredý link pozná sama přes timeout čekání na přihlášení).
+                                                    lifecycleScope.launch {
+                                                        supabase.get().handleDeeplinks(authIntent)
+                                                        navController.navigate(com.haise.jiyu.ui.navigation.Routes.RESET_PASSWORD)
+                                                    }
+                                                }) { Text(stringResource(R.string.common_confirm)) }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { _pendingAuthLink.value = null }) {
+                                                    Text(stringResource(R.string.common_cancel))
+                                                }
+                                            },
+                                        )
                                     }
-                                },
-                            )
+                                    val emailConfirmation by _emailConfirmation.collectAsStateWithLifecycle()
+                                    emailConfirmation?.let { confirmed ->
+                                        AlertDialog(
+                                            onDismissRequest = { _emailConfirmation.value = null },
+                                            title = {
+                                                Text(stringResource(if (confirmed) R.string.auth_email_confirmed_title else R.string.auth_email_link_expired_title))
+                                            },
+                                            text = {
+                                                Text(stringResource(if (confirmed) R.string.auth_email_confirmed_message else R.string.auth_email_link_expired_message))
+                                            },
+                                            confirmButton = {
+                                                TextButton(onClick = {
+                                                    _emailConfirmation.value = null
+                                                    navController.navigate(com.haise.jiyu.ui.navigation.Routes.ACCOUNT)
+                                                }) { Text(stringResource(R.string.account_signin_button)) }
+                                            },
+                                            dismissButton = {
+                                                TextButton(onClick = { _emailConfirmation.value = null }) {
+                                                    Text(stringResource(R.string.common_cancel))
+                                                }
+                                            },
+                                        )
+                                    }
+                                    MainScreen(
+                                        navController = navController,
+                                        startDestination = if (onboardingCompleted == true)
+                                            com.haise.jiyu.ui.navigation.Routes.LIBRARY
+                                        else
+                                            com.haise.jiyu.ui.navigation.Routes.ONBOARDING,
+                                    )
+                                    // Globalni overlay pro interaktivni Cloudflare vyzvy (viz CloudflareInterceptor)
+                                    CloudflareChallengeHost()
+                                    // Globalni overlay pro postup stahovani aktualizace (viz ApkUpdateInstaller)
+                                    UpdateProgressOverlay(installer = updateInstaller)
+                                }
+                                if (isAppLocked) {
+                                    AppLockOverlay(
+                                        appLockManager = appLockManager,
+                                        biometricEnabled = biometricEnabled,
+                                    )
+                                }
+                            }
                         }
-                        MainScreen(
-                            navController = navController,
-                            startDestination = if (onboardingCompleted == true)
-                                com.haise.jiyu.ui.navigation.Routes.LIBRARY
-                            else
-                                com.haise.jiyu.ui.navigation.Routes.ONBOARDING,
-                        )
-                        // Globalni overlay pro interaktivni Cloudflare vyzvy (viz CloudflareInterceptor)
-                        CloudflareChallengeHost()
-                        // Globalni overlay pro postup stahovani aktualizace (viz ApkUpdateInstaller)
-                        UpdateProgressOverlay(installer = updateInstaller)
                     }
                 }
             }

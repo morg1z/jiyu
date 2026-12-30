@@ -317,10 +317,21 @@ class ApkUpdateInstaller @Inject constructor(
     private fun verifyApkMatchesInstalledSigner(context: Context, apkFile: File): Boolean {
         if (!apkFile.isFile) return false
         val pm = context.packageManager
-        val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
-        val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+        val (archiveInfo, installedInfo) = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val flags = PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong())
+            pm.getPackageArchiveInfo(apkFile.absolutePath, flags) to
+                runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
+        } else {
+            @Suppress("DEPRECATION")
+            val legacyFlags = PackageManager.GET_SIGNING_CERTIFICATES
+            @Suppress("DEPRECATION")
+            val archive = pm.getPackageArchiveInfo(apkFile.absolutePath, legacyFlags)
+            @Suppress("DEPRECATION")
+            val installed = runCatching { pm.getPackageInfo(context.packageName, legacyFlags) }.getOrNull()
+            archive to installed
+        }
+        if (archiveInfo == null || installedInfo == null) return false
         if (archiveInfo.packageName != context.packageName) return false
-        val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull() ?: return false
         val archiveSigners = signerDigests(archiveInfo.signingInfo)
         val installedSigners = signerDigests(installedInfo.signingInfo)
         return archiveSigners.isNotEmpty() && archiveSigners == installedSigners

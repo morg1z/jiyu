@@ -34,9 +34,9 @@ android {
 
     defaultConfig {
         applicationId = "com.haise.jiyu"
-        // Android 13+ (API 33): appka pouziva AGSL RuntimeShader (UpdateProgressOverlay),
-        // ktery na nizsich verzich neexistuje.
-        minSdk = 33
+        // Android 9+ (API 28): PackageInfo.signingInfo and BiometricPrompt are native;
+        // older RuntimeShader comment was obsolete (no RuntimeShader remains in repo).
+        minSdk = 28
         targetSdk = 36
         versionCode = 138
         versionName = "2.0.8"
@@ -254,6 +254,9 @@ dependencies {
     // AppCompat — potřebné pro AppCompatDelegate.setApplicationLocales()
     implementation("androidx.appcompat:appcompat:1.7.0")
 
+    // BiometricPrompt — odemykání zámku aplikace (otisk prstu / obličej)
+    implementation("androidx.biometric:biometric:1.1.0")
+
     // ML Kit on-device language identification + translation (záloha bez API klíče)
     implementation("com.google.mlkit:language-id:17.0.6")
     implementation("com.google.mlkit:translate:17.0.3")
@@ -363,11 +366,11 @@ tasks.matching { it.name == "mergeReleaseAssets" }.configureEach { dependsOn(ver
 val rustCoreDir = rootProject.file("native/jiyu-core")
 val rustJniLibsDir = file("$buildDir/rust/jniLibs")
 
-// abi -> (rust target triple, NDK clang linker) - minSdk 33 = api33 clang wrapper
+// abi -> (rust target triple, NDK clang linker) - minSdk 28 = api28 clang wrapper
 val rustAbiMap = mapOf(
-    "arm64-v8a" to ("aarch64-linux-android" to "aarch64-linux-android33-clang"),
-    "armeabi-v7a" to ("armv7-linux-androideabi" to "armv7a-linux-androideabi33-clang"),
-    "x86_64" to ("x86_64-linux-android" to "x86_64-linux-android33-clang"),
+    "arm64-v8a" to ("aarch64-linux-android" to "aarch64-linux-android28-clang"),
+    "armeabi-v7a" to ("armv7-linux-androideabi" to "armv7a-linux-androideabi28-clang"),
+    "x86_64" to ("x86_64-linux-android" to "x86_64-linux-android28-clang"),
 )
 
 tasks.register("buildRustCore") {

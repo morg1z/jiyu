@@ -134,6 +134,13 @@ object SettingsKeys {
     val PREFETCH_PAGES_WIFI_ONLY = booleanPreferencesKey("prefetch_pages_wifi_only")
     /** DNS-over-HTTPS přes Cloudflare (výchozí zapnuto) - vypnutím jede resolving přes systémové DNS. */
     val DNS_OVER_HTTPS_ENABLED = booleanPreferencesKey("dns_over_https_enabled")
+    /** Zámek aplikace, politika snímků obrazovky a globální / auto-NSFW inkognito. */
+    val APP_LOCK_ENABLED       = booleanPreferencesKey("app_lock_enabled")
+    val APP_LOCK_BIOMETRIC     = booleanPreferencesKey("app_lock_biometric")
+    val APP_LOCK_TIMEOUT_SEC   = intPreferencesKey("app_lock_timeout_sec")
+    val SCREENSHOT_POLICY      = stringPreferencesKey("screenshot_policy")
+    val GLOBAL_INCOGNITO       = booleanPreferencesKey("global_incognito")
+    val AUTO_INCOGNITO_NSFW    = stringPreferencesKey("auto_incognito_nsfw")
     val ONBOARDING_COMPLETED   = booleanPreferencesKey("onboarding_completed")
 
     /**
@@ -1173,6 +1180,43 @@ class SettingsRepository @Inject constructor(
     suspend fun setCrashReporting(enabled: Boolean) =
         dataStore.edit { it[SettingsKeys.CRASH_REPORTING] = enabled }
 
+    // ── Soukromí a zabezpečení (Wave 2) ──────────────────────────────────────
+    val appLockEnabled: Flow<Boolean> =
+        pref { it[SettingsKeys.APP_LOCK_ENABLED] ?: false }
+
+    suspend fun setAppLockEnabled(enabled: Boolean) =
+        dataStore.edit { it[SettingsKeys.APP_LOCK_ENABLED] = enabled }
+
+    val appLockBiometric: Flow<Boolean> =
+        pref { it[SettingsKeys.APP_LOCK_BIOMETRIC] ?: true }
+
+    suspend fun setAppLockBiometric(enabled: Boolean) =
+        dataStore.edit { it[SettingsKeys.APP_LOCK_BIOMETRIC] = enabled }
+
+    val appLockTimeoutSec: Flow<Int> =
+        pref { (it[SettingsKeys.APP_LOCK_TIMEOUT_SEC] ?: 0).coerceAtLeast(0) }
+
+    suspend fun setAppLockTimeoutSec(seconds: Int) =
+        dataStore.edit { it[SettingsKeys.APP_LOCK_TIMEOUT_SEC] = seconds.coerceAtLeast(0) }
+
+    val screenshotPolicy: Flow<String> =
+        pref { it[SettingsKeys.SCREENSHOT_POLICY] ?: ScreenshotPolicy.ALLOW }
+
+    suspend fun setScreenshotPolicy(policy: String) =
+        dataStore.edit { it[SettingsKeys.SCREENSHOT_POLICY] = policy }
+
+    val globalIncognito: Flow<Boolean> =
+        pref { it[SettingsKeys.GLOBAL_INCOGNITO] ?: false }
+
+    suspend fun setGlobalIncognito(enabled: Boolean) =
+        dataStore.edit { it[SettingsKeys.GLOBAL_INCOGNITO] = enabled }
+
+    val autoIncognitoNsfw: Flow<String> =
+        pref { it[SettingsKeys.AUTO_INCOGNITO_NSFW] ?: AutoIncognitoNsfw.OFF }
+
+    suspend fun setAutoIncognitoNsfw(mode: String) =
+        dataStore.edit { it[SettingsKeys.AUTO_INCOGNITO_NSFW] = mode }
+
     val savedSearches: Flow<List<String>> =
         pref { prefs ->
             val raw = prefs[SettingsKeys.SAVED_SEARCHES] ?: return@pref emptyList()
@@ -1478,4 +1522,19 @@ object DockStyle {
     const val CLASSIC = "classic"
     /** Vzdy plovouci pilulka bez ohledu na styl stranky. */
     const val PILL = "pill"
+}
+
+/** Zásada pro FLAG_SECURE (snímky obrazovky a náhled v přepínači aplikací). */
+object ScreenshotPolicy {
+    const val ALLOW = "allow"
+    const val BLOCK_NSFW = "block_nsfw"
+    const val BLOCK_INCOGNITO = "block_incognito"
+    const val BLOCK_ALL = "block_all"
+}
+
+/** Automatické přepnutí čtečky do inkognito režimu u 18+ děl. */
+object AutoIncognitoNsfw {
+    const val OFF = "off"
+    const val ASK = "ask"
+    const val ALWAYS = "always"
 }

@@ -776,4 +776,33 @@ class SettingsRepositoryRoundTripTest {
         job2.cancel()
         job3.cancel()
     }
+
+    @Test
+    fun `privacy and security preferences round-trip with expected defaults`() = runTest {
+        val s = repository()
+        assertEquals(false, s.appLockEnabled.first())
+        assertEquals(true, s.appLockBiometric.first())
+        assertEquals(0, s.appLockTimeoutSec.first())
+        assertEquals(ScreenshotPolicy.ALLOW, s.screenshotPolicy.first())
+        assertEquals(false, s.globalIncognito.first())
+        assertEquals(AutoIncognitoNsfw.OFF, s.autoIncognitoNsfw.first())
+
+        s.setAppLockEnabled(true)
+        s.setAppLockBiometric(false)
+        s.setAppLockTimeoutSec(60)
+        s.setScreenshotPolicy(ScreenshotPolicy.BLOCK_INCOGNITO)
+        s.setGlobalIncognito(true)
+        s.setAutoIncognitoNsfw(AutoIncognitoNsfw.ASK)
+
+        assertEquals(true, s.appLockEnabled.first())
+        assertEquals(false, s.appLockBiometric.first())
+        assertEquals(60, s.appLockTimeoutSec.first())
+        assertEquals(ScreenshotPolicy.BLOCK_INCOGNITO, s.screenshotPolicy.first())
+        assertEquals(true, s.globalIncognito.first())
+        assertEquals(AutoIncognitoNsfw.ASK, s.autoIncognitoNsfw.first())
+
+        // Negative timeout coerces to 0 (immediate lock).
+        s.setAppLockTimeoutSec(-10)
+        assertEquals(0, s.appLockTimeoutSec.first())
+    }
 }

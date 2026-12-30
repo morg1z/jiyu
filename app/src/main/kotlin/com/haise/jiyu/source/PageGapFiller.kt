@@ -732,7 +732,13 @@ class PageGapFiller @Inject constructor(
             } ?: return null
             val dir = File(context.filesDir, "gapfill/$dirKey").apply { mkdirs() }
             val out = File(dir, "gap${insertIndex}_${part}.webp")
-            FileOutputStream(out).use { bmp.compress(Bitmap.CompressFormat.WEBP_LOSSY, 92, it) }
+            val compressFormat = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
+            }
+            FileOutputStream(out).use { bmp.compress(compressFormat, 92, it) }
             bmp.recycle()
             val uri = "file://${out.absolutePath}"
             Page(index = 0, url = uri, imageUrl = uri)

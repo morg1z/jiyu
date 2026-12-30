@@ -232,6 +232,16 @@ class MangaDetailViewModel @Inject constructor(
         .map { id -> id?.let { sourceManager.getById(it)?.name ?: it } }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
+    val isNsfwContent: StateFlow<Boolean> = manga
+        .map { m ->
+            m != null && com.haise.jiyu.security.ScreenshotPolicyEvaluator.isMangaNsfw(
+                m,
+                sourceManager.getByIdSync(m.sourceId)?.isAdult == true,
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     /** Čitelný název libovolného zdroje - pro řádky alternativních vydání. */
     /** Umí zdroj aktualni mangy server-side vyhledat tituly autora? Rizid klikatelnost
      * autora v detailu/info sheetu - bez capability by klik dal jen zmateny fulltext. */

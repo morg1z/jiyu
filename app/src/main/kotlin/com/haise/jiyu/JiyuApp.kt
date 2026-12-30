@@ -65,6 +65,9 @@ class JiyuApp : Application(), Configuration.Provider {
     /** Příznak DNS-over-HTTPS - aktualizuje se z nastavení (viz [onCreate]). */
     @Inject lateinit var dohConfig: com.haise.jiyu.di.DnsOverHttpsConfig
 
+    /** Správce zámku aplikace — napojený na ProcessLifecycleOwner (ON_STOP / ON_START). */
+    @Inject lateinit var appLockManager: com.haise.jiyu.security.AppLockManager
+
     /** Region-decode řezů extrémně vysokých stránek - viz komponenty ImageLoaderu níž. */
     @Inject lateinit var pageSlicer: dagger.Lazy<com.haise.jiyu.util.PageSlicer>
 
@@ -186,6 +189,21 @@ class JiyuApp : Application(), Configuration.Provider {
         appScope.launch {
             settings.dnsOverHttpsEnabled.collect { dohConfig.enabled = it }
         }
+
+        // App Lock: pozorujeme ProcessLifecycleOwner místo Activity.onPause/onStop, aby
+        // BiometricPrompt, systémové dialogy oprávnění ani rotace nespouštěly falešné zamčení.
+        appScope.launch { appLockManager.initializeIfNeeded() }
+        androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(
+            object : androidx.lifecycle.DefaultLifecycleObserver {
+                override fun onStop(owner: androidx.lifecycle.LifecycleOwner) {
+                    appLockManager.onAppBackgrounded()
+                }
+
+                override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
+                    appScope.launch { appLockManager.onAppForegrounded() }
+                }
+            }
+        )
 
         createNotificationChannel()
         scheduleChapterUpdates()

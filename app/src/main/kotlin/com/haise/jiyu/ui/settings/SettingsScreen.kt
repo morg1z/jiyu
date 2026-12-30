@@ -69,6 +69,7 @@ import compose.icons.tablericons.Palette
 import compose.icons.tablericons.Puzzle
 import compose.icons.tablericons.Refresh
 import compose.icons.tablericons.Search
+import compose.icons.tablericons.ShieldLock
 import compose.icons.tablericons.Stack
 import compose.icons.tablericons.User
 import compose.icons.tablericons.X
@@ -93,6 +94,7 @@ fun SettingsScreen(
     onOpenServices: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenDuplicates: () -> Unit,
+    onOpenPrivacy: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val categories = listOf(
@@ -106,6 +108,7 @@ fun SettingsScreen(
         SettingsCategory(stringResource(R.string.settings_main_services_title), stringResource(R.string.settings_main_services_subtitle), TablerIcons.Puzzle, onOpenServices),
         SettingsCategory(stringResource(R.string.settings_main_backup_title), stringResource(R.string.settings_main_backup_subtitle), TablerIcons.History, onOpenBackup),
         SettingsCategory(stringResource(R.string.settings_main_duplicates_title), stringResource(R.string.settings_main_duplicates_subtitle), TablerIcons.Copy, onOpenDuplicates),
+        SettingsCategory(stringResource(R.string.settings_main_privacy_title), stringResource(R.string.settings_main_privacy_subtitle), TablerIcons.ShieldLock, onOpenPrivacy),
         SettingsCategory(stringResource(R.string.settings_main_about_title), stringResource(R.string.settings_main_about_subtitle), TablerIcons.InfoCircle, onOpenAbout),
     )
 
