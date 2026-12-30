@@ -655,4 +655,45 @@ class BalancedLineBreakTest {
         // Stred obalového obdelniku tvaru (0.10..0.70) je 0.40 - stare chovani.
         assertEquals(0.40f, layout!!.centerYF, 0.02f)
     }
+
+    @Test
+    fun `fitTextToShape does not crash when minFontSp exceeds maxFontSp`() {
+        val layout = fitTextToShape(
+            words = listOf("VELKÝ", "NADPIS"),
+            minFontSp = 47.57f,
+            maxFontSp = 36f,
+            shape = ovalShape(),
+            centerF = 0.5f,
+            shapeTopF = 0f,
+            shapeBottomF = 1f,
+            pageWidthPx = 1000f,
+            pageHeightPx = 1000f,
+            measureWord = { word, fontSp -> word.length * fontSp * 0.6f },
+            spaceWidth = { fontSp -> fontSp * 0.6f },
+            lineHeightPx = { fontSp -> fontSp * 1.25f },
+            preferredFontSp = 95f,
+        )
+        assertNotNull(layout)
+        assertEquals(36f, layout!!.fontSp, 0.01f)
+    }
+
+    @Test
+    fun `fitFixedLinesToShape does not crash when minFontSp exceeds maxFontSp`() {
+        val layout = fitFixedLinesToShape(
+            lines = listOf("ŘÁDEK 1", "ŘÁDEK 2"),
+            minFontSp = 47.57f,
+            maxFontSp = 36f,
+            shape = ovalShape(),
+            centerF = 0.5f,
+            shapeTopF = 0f,
+            shapeBottomF = 1f,
+            pageWidthPx = 1000f,
+            pageHeightPx = 1000f,
+            measureLine = { line, fontSp -> line.length * fontSp * 0.6f },
+            lineHeightPx = { fontSp -> fontSp * 1.25f },
+            preferredFontSp = 95f,
+        )
+        assertNotNull(layout)
+        assertEquals(36f, layout!!.fontSp, 0.01f)
+    }
 }

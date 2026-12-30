@@ -1058,16 +1058,16 @@ class OcrEngine @Inject constructor(
             val tile = Bitmap.createBitmap(bitmap, 0, region.topPxIncl, bitmap.width, sliceH)
             val sliceLines = if (!invert) {
                 recognizeLines(language, InputImage.fromBitmap(tile, 0), w, sliceH.toFloat()).also {
-                    tile.recycle()
+                    if (tile !== bitmap) tile.recycle()
                 }
             } else if (skipBrightSlices && !shouldRunInvertedOcrPass(tile)) {
-                tile.recycle()
+                if (tile !== bitmap) tile.recycle()
                 continue
             } else {
                 val invTile = invertColors(tile)
-                tile.recycle()
+                if (tile !== bitmap) tile.recycle()
                 recognizeLines(language, InputImage.fromBitmap(invTile, 0), w, sliceH.toFloat()).also {
-                    invTile.recycle()
+                    if (invTile !== tile && invTile !== bitmap) invTile.recycle()
                 }
             }
             collected += remapSliceRawBlocks(sliceLines, region, bitmap.height)

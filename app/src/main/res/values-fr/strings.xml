@@ -206,8 +206,8 @@
 
     <!-- Paramètres : Lecteur -->
     <string name="settings_reader_direction_title">Sens de lecture</string>
-    <string name="settings_reader_direction_ltr">← Gauche à droite (manhwa, occidental)</string>
-    <string name="settings_reader_direction_rtl">→ Droite à gauche (manga japonais)</string>
+    <string name="settings_reader_direction_ltr">→ Gauche à droite (manhwa, occidental)</string>
+    <string name="settings_reader_direction_rtl">← Droite à gauche (manga japonais)</string>
     <string name="settings_reader_mode_title">Mode de lecture</string>
     <string name="settings_reader_mode_manga">Manga  (pages horizontales)</string>
     <string name="settings_reader_mode_webtoon">Webtoon  (défilement fluide)</string>

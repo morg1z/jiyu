@@ -105,7 +105,7 @@ class MangaOcrPipeline @Inject constructor(
                     RawTextBlock(text = text, leftF = box.leftF, topF = box.topF, rightF = box.rightF, bottomF = box.bottomF)
                 }
             } finally {
-                crop.recycle()
+                if (crop !== bitmap) crop.recycle()
             }
         }
     }

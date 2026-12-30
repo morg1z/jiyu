@@ -128,7 +128,7 @@ internal suspend fun detectWithTallImageSlicing(
         try {
             allDetections += remapSliceDetections(detectOnBitmap(slice), region, bitmap.height)
         } finally {
-            slice.recycle()
+            if (slice !== bitmap) slice.recycle()
         }
     }
     return deduplicateByIou(allDetections)
