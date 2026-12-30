@@ -74,6 +74,9 @@ import com.haise.jiyu.source.LanguageMap
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.ArrowRight
+import compose.icons.tablericons.Bookmark
+import compose.icons.tablericons.ListCheck
+import compose.icons.tablericons.PlayerPlay
 import compose.icons.tablericons.Check
 import compose.icons.tablericons.Eye
 import compose.icons.tablericons.EyeOff
@@ -375,6 +378,11 @@ fun ReaderBottomPanel(
     onSleepTimerClick: () -> Unit,
     incognitoMode: Boolean,
     onToggleIncognito: () -> Unit,
+    isPageBookmarked: Boolean = false,
+    onToggleBookmark: () -> Unit = {},
+    onOpenBookmarks: () -> Unit = {},
+    autoScrollActive: Boolean = false,
+    onToggleAutoScroll: () -> Unit = {},
     onAdvancedSheetVisibilityChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -537,6 +545,11 @@ fun ReaderBottomPanel(
                 onSleepTimerClick = onSleepTimerClick,
                 incognitoMode = incognitoMode,
                 onToggleIncognito = onToggleIncognito,
+                isPageBookmarked = isPageBookmarked,
+                onToggleBookmark = onToggleBookmark,
+                onOpenBookmarks = { showMore = false; onOpenBookmarks() },
+                autoScrollActive = autoScrollActive,
+                onToggleAutoScroll = { showMore = false; onToggleAutoScroll() },
             )
         }
     }
@@ -608,6 +621,11 @@ private fun ReaderAdvancedSheetContent(
     onSleepTimerClick: () -> Unit,
     incognitoMode: Boolean,
     onToggleIncognito: () -> Unit,
+    isPageBookmarked: Boolean = false,
+    onToggleBookmark: () -> Unit = {},
+    onOpenBookmarks: () -> Unit = {},
+    autoScrollActive: Boolean = false,
+    onToggleAutoScroll: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -633,6 +651,27 @@ private fun ReaderAdvancedSheetContent(
                     if (incognitoMode) TablerIcons.EyeOff else TablerIcons.Eye,
                     contentDescription = stringResource(if (incognitoMode) R.string.reader_incognito_off_desc else R.string.reader_incognito_on_desc),
                     tint = if (incognitoMode) Color(0xFFCE93D8) else Color.White.copy(alpha = 0.5f),
+                )
+            }
+            IconButton(onClick = onToggleBookmark) {
+                Icon(
+                    TablerIcons.Bookmark,
+                    contentDescription = stringResource(if (isPageBookmarked) R.string.reader_bookmark_remove_desc else R.string.reader_bookmark_add_desc),
+                    tint = if (isPageBookmarked) Color(0xFFFACC15) else Color.White.copy(alpha = 0.55f),
+                )
+            }
+            IconButton(onClick = onOpenBookmarks) {
+                Icon(
+                    TablerIcons.ListCheck,
+                    contentDescription = stringResource(R.string.reader_bookmarks_list_title),
+                    tint = Color.White.copy(alpha = 0.7f),
+                )
+            }
+            IconButton(onClick = onToggleAutoScroll) {
+                Icon(
+                    TablerIcons.PlayerPlay,
+                    contentDescription = stringResource(if (autoScrollActive) R.string.reader_autoscroll_stop_desc else R.string.reader_autoscroll_start_desc),
+                    tint = if (autoScrollActive) Color(0xFF38BDF8) else Color.White.copy(alpha = 0.55f),
                 )
             }
         }

@@ -39,6 +39,7 @@ class SettingsBackupManagerTest {
             "app_lock_enabled", "app_lock_biometric", "app_lock_timeout_sec",
             // Stav navazany na lokalni DB / zivy beh
             "pending_removed_manga_ids", "local_data_owner_id",
+            "manga_color_filter_overrides",
             "anilist_id_map", "tracker_high_watermarks", "pending_update_download_id",
             "sync_last_chapter_push_at", "sync_last_manga_pull_seq", "sync_last_chapter_pull_seq",
             "sync_pending_chapter_manga_ids", "comick_last_sync_at", "comick_import_cursor",
@@ -62,6 +63,7 @@ class SettingsBackupManagerTest {
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
             "favorite_source_ids", "saved_searches",
             "screenshot_policy", "global_incognito", "auto_incognito_nsfw",
+            "reader_color_filter", "auto_scroll_speed", "auto_scroll_page_interval_sec", "long_tap_zone_grid",
         )
         val wronglyExcluded = mustBeExported.intersect(SettingsBackupManager.EXCLUDED_KEYS)
         assertTrue("These preferences must stay in the backup: $wronglyExcluded", wronglyExcluded.isEmpty())

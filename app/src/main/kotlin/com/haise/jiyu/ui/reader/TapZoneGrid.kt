@@ -1,7 +1,8 @@
 package com.haise.jiyu.ui.reader
 
 enum class TapZoneAction {
-    NONE, SHOW_PANEL, PREV_PAGE, NEXT_PAGE, PREV_CHAPTER, NEXT_CHAPTER
+    NONE, SHOW_PANEL, PREV_PAGE, NEXT_PAGE, PREV_CHAPTER, NEXT_CHAPTER,
+    TOGGLE_TRANSLATE, TOGGLE_BOOKMARK, TOGGLE_AUTO_SCROLL,
 }
 
 // 9 akcí v row-major pořadí: top-left, top-center, top-right, mid-left, mid-center, mid-right, ...
@@ -23,14 +24,17 @@ data class TapZoneGrid(val grid: List<TapZoneAction>) {
             TapZoneAction.NONE,        TapZoneAction.NONE,         TapZoneAction.NONE,
         )
 
-        fun deserialize(s: String): TapZoneGrid {
-            if (s.isBlank()) return TapZoneGrid()
+        /** Default long-tap grid leaves every cell NONE so long-press opens the share/save sheet. */
+        val DEFAULT_LONG_TAP_GRID: List<TapZoneAction> = List(9) { TapZoneAction.NONE }
+
+        fun deserialize(s: String, fallback: List<TapZoneAction> = DEFAULT_GRID): TapZoneGrid {
+            if (s.isBlank()) return TapZoneGrid(fallback)
             return try {
                 val actions = s.split(",").mapNotNull {
                     runCatching { TapZoneAction.valueOf(it.trim()) }.getOrNull()
                 }
-                if (actions.size == 9) TapZoneGrid(actions) else TapZoneGrid()
-            } catch (_: Exception) { TapZoneGrid() }
+                if (actions.size == 9) TapZoneGrid(actions) else TapZoneGrid(fallback)
+            } catch (_: Exception) { TapZoneGrid(fallback) }
         }
     }
 }

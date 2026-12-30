@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -121,10 +122,20 @@ fun WebtoonReader(
     translatedPagesByChapter: Map<String, Map<Int, List<TranslatedBlock>>>,
     textScale: Float,
     tapZoneGrid: TapZoneGrid = TapZoneGrid(),
+    longTapZoneGrid: TapZoneGrid = TapZoneGrid(TapZoneGrid.DEFAULT_LONG_TAP_GRID),
     tapZonesEnabled: Boolean = true,
     onShowPanel: () -> Unit,
     onNavigatePrev: () -> Unit = {},
     onNavigateNext: () -> Unit = {},
+    onToggleTranslate: () -> Unit = {},
+    onToggleBookmark: () -> Unit = {},
+    onToggleAutoScroll: () -> Unit = {},
+    onToggleIncognito: () -> Unit = {},
+    onPageDimensions: (Int, Int) -> Unit = { _, _ -> },
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    autoScrollActive: Boolean = false,
+    autoScrollSpeed: Float = 1.0f,
+    controlsVisible: Boolean = false,
     scrollSpeedMultiplier: Float = 1.0f,
     cropBorders: Boolean = false,
     volumeKeysNav: Boolean = true,
@@ -443,6 +454,22 @@ fun WebtoonReader(
         derivedStateOf { medianPlaceholderAspect(pageAspectSamples) }
     }
 
+    val scrollDensity = LocalDensity.current
+    LaunchedEffect(autoScrollActive, autoScrollSpeed, listState, scale, controlsVisible) {
+        if (!autoScrollActive || scale > 1f || controlsVisible) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (true) {
+            withFrameNanos { frameNanos ->
+                if (lastFrameNanos != 0L && !listState.isScrollInProgress && scale <= 1f && !controlsVisible) {
+                    val dtSec = ((frameNanos - lastFrameNanos) / 1_000_000_000.0).coerceIn(0.0, 0.05)
+                    val pxPerSec = 140f * autoScrollSpeed.coerceIn(0.25f, 3.0f) * scrollDensity.density
+                    listState.dispatchRawDelta((pxPerSec * dtSec).toFloat())
+                }
+                lastFrameNanos = frameNanos
+            }
+        }
+    }
+
     LazyColumn(
         state = listState,
         flingBehavior = speedFling,
@@ -455,11 +482,32 @@ fun WebtoonReader(
             .focusable()
             .onKeyEvent { event ->
                 if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                when (event.key) {
-                    Key.VolumeDown -> if (volumeKeysNav) { webtoonNavStep(+1); true } else false
-                    Key.VolumeUp -> if (volumeKeysNav) { webtoonNavStep(-1); true } else false
-                    else -> false
+                val action = resolveReaderKeyAction(
+                    key = event.key,
+                    isShiftPressed = event.isShiftPressed,
+                    reverseLayout = false,
+                    volumeKeysNav = volumeKeysNav,
+                    isWebtoon = true,
+                ) ?: return@onKeyEvent false
+                when (action) {
+                    ReaderKeyAction.SCROLL_UP, ReaderKeyAction.PREV_PAGE -> webtoonNavStep(-1)
+                    ReaderKeyAction.SCROLL_DOWN, ReaderKeyAction.NEXT_PAGE -> webtoonNavStep(+1)
+                    ReaderKeyAction.PREV_CHAPTER -> onNavigatePrev()
+                    ReaderKeyAction.NEXT_CHAPTER -> onNavigateNext()
+                    ReaderKeyAction.ZOOM_IN -> scale = (scale + 0.5f).coerceIn(1f, 5f)
+                    ReaderKeyAction.ZOOM_OUT -> {
+                        val ns = (scale - 0.5f).coerceIn(1f, 5f)
+                        scale = ns
+                        if (ns <= 1f) panOffset = Offset.Zero
+                    }
+                    ReaderKeyAction.ZOOM_RESET -> { scale = 1f; panOffset = Offset.Zero }
+                    ReaderKeyAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                    ReaderKeyAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                    ReaderKeyAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                    ReaderKeyAction.TOGGLE_INCOGNITO -> onToggleIncognito()
+                    ReaderKeyAction.TOGGLE_PANEL -> onShowPanel()
                 }
+                true
             }
             // Vlastni pinch-zoom detekce misto `detectTransformGestures` - ta v Compose
             // Foundation počítá pan/zoom už z JEDNOHO prstu (jednoprstový tah = pan se
@@ -497,8 +545,22 @@ fun WebtoonReader(
                     }
                 } else Modifier
             )
-            .pointerInput(tapZonesEnabled, tapZoneGrid) {
+            .pointerInput(tapZonesEnabled, tapZoneGrid, longTapZoneGrid) {
                 detectTapGestures(
+                    onLongPress = { offset ->
+                        val longAction = tapZoneAction(offset, size, true, longTapZoneGrid)
+                        when (longAction) {
+                            TapZoneAction.SHOW_PANEL -> onShowPanel()
+                            TapZoneAction.PREV_PAGE -> webtoonNavStep(-1)
+                            TapZoneAction.NEXT_PAGE -> webtoonNavStep(+1)
+                            TapZoneAction.PREV_CHAPTER -> onNavigatePrev()
+                            TapZoneAction.NEXT_CHAPTER -> onNavigateNext()
+                            TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                            TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                            TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                            TapZoneAction.NONE -> {}
+                        }
+                    },
                     onTap = { offset ->
                         val action = tapZoneAction(offset, size, tapZonesEnabled, tapZoneGrid)
                         // Potlačení náhodného otevření panelu při scrollu
@@ -509,6 +571,9 @@ fun WebtoonReader(
                             TapZoneAction.NEXT_PAGE -> webtoonNavStep(+1)
                             TapZoneAction.PREV_CHAPTER -> onNavigatePrev()
                             TapZoneAction.NEXT_CHAPTER -> onNavigateNext()
+                            TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                            TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                            TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
                             TapZoneAction.NONE -> {}
                         }
                     },
@@ -551,6 +616,8 @@ fun WebtoonReader(
                 // jinou domovskou URL než právě aktivní kapitola (zabrání 403 při prefetchi).
                 referer = seg.referer ?: referer,
                 placeholderAspectRatio = placeholderAspectRatio,
+                colorFilter = colorFilter,
+                onPageDimensions = onPageDimensions,
                 onPageAspectMeasured = { ratio ->
                     pageAspectSamples.add(ratio)
                     // Strop na pocet vzorku - u dlouhe kapitoly by seznam rostl bez
@@ -609,6 +676,8 @@ private fun LazyListScope.webtoonSegmentItems(
     onPagePermanentlyFailed: (pageIndex: Int) -> Unit,
     referer: String?,
     placeholderAspectRatio: Float,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter?,
+    onPageDimensions: (Int, Int) -> Unit,
     onPageAspectMeasured: (Float) -> Unit,
 ) {
     val chapterTranslations = translatedPagesByChapter[segment.chapterId] ?: emptyMap()
@@ -642,6 +711,8 @@ private fun LazyListScope.webtoonSegmentItems(
             onImageReadyRetryFailed = { onImageReadyRetryFailed(index) },
             onPermanentFailure = { onPagePermanentlyFailed(index) },
             referer = referer,
+            colorFilter = colorFilter,
+            onPageDimensions = onPageDimensions,
             placeholderAspectRatio = placeholderAspectRatio,
             onPageAspectMeasured = onPageAspectMeasured,
         )
@@ -894,6 +965,8 @@ private fun WebtoonPage(
      *  volající zkusí donor splice z jiného zdroje. */
     onPermanentFailure: () -> Unit = {},
     referer: String? = null,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    onPageDimensions: (Int, Int) -> Unit = { _, _ -> },
     placeholderAspectRatio: Float = WEBTOON_PLACEHOLDER_ASPECT_RATIO,
     onPageAspectMeasured: (Float) -> Unit = {},
 ) {
@@ -1005,6 +1078,7 @@ private fun WebtoonPage(
                 pageUrl = pageUrl,
                 referer = referer,
                 cropBorders = cropBorders,
+                colorFilter = colorFilter,
                 zoomActive = zoomActive,
                 zoomTransform = zoomTransform,
                 onSizeChanged = { size = it },
@@ -1017,6 +1091,7 @@ private fun WebtoonPage(
                 contentDescription = stringResource(R.string.reader_page_content_desc, pageIndex + 1),
                 contentScale = ContentScale.FillWidth,
                 cropBorders = cropBorders,
+                colorFilter = colorFilter,
                 // fillMaxSize (ne jen fillMaxWidth) POUZE dokud platí vyhrazený poměr stran výš -
                 // jinak by loading indikátor (matchParentSize v RetryableAsyncImage) zdědil
                 // stejnou nulovou výšku, kterou má tenhle box vyřešit. Po načtení box zase
@@ -1025,6 +1100,7 @@ private fun WebtoonPage(
                 imageModifier = Modifier
                     .fillMaxWidth()
                     .onSizeChanged { size = it },
+                onImageSize = { onPageDimensions(it.width.toInt(), it.height.toInt()) },
                 onLoadedChange = { imageLoaded = it },
                 // Crossfade fade-uje i disk-cache hity - u predstazenych stranek scrollu
                 // "dolehal" obrazek ~300ms po zobrazeni boxu (viz ReaderPager).
@@ -1125,6 +1201,7 @@ private fun TiledWebtoonPage(
     pageUrl: String,
     referer: String?,
     cropBorders: Boolean,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
     zoomActive: Boolean,
     zoomTransform: () -> Any,
     onSizeChanged: (IntSize) -> Unit,
@@ -1178,6 +1255,7 @@ private fun TiledWebtoonPage(
                     sliceAspect = sliceAspect,
                     referer = referer,
                     cropBorders = cropBorders,
+                    colorFilter = colorFilter,
                     onShown = onSliceShown,
                     onPermanentFailure = onPermanentFailure,
                 )
@@ -1206,6 +1284,7 @@ private fun WebtoonPageSlice(
     sliceAspect: Float,
     referer: String?,
     cropBorders: Boolean,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
     onShown: () -> Unit,
     onPermanentFailure: () -> Unit = {},
 ) {
@@ -1265,6 +1344,7 @@ private fun WebtoonPageSlice(
             imageLoader = com.haise.jiyu.util.PageDisplayImageLoader.get(context),
             contentDescription = null,
             contentScale = ContentScale.FillWidth,
+            colorFilter = colorFilter,
             modifier = Modifier.fillMaxSize(),
             onState = { state ->
                 isError = state is AsyncImagePainter.State.Error

@@ -43,6 +43,11 @@ object SettingsKeys {
     val TAP_ZONES_ENABLED        = booleanPreferencesKey("tap_zones_enabled")
     val WEBTOON_SCROLL_SPEED     = floatPreferencesKey("webtoon_scroll_speed")
     val READER_TEXT_SCALE        = floatPreferencesKey("reader_text_scale")
+    val READER_COLOR_FILTER      = stringPreferencesKey("reader_color_filter")
+    val MANGA_COLOR_FILTER_OVERRIDES = stringPreferencesKey("manga_color_filter_overrides")
+    val AUTO_SCROLL_SPEED        = floatPreferencesKey("auto_scroll_speed")
+    val AUTO_SCROLL_PAGE_INTERVAL_SEC = intPreferencesKey("auto_scroll_page_interval_sec")
+    val LONG_TAP_ZONE_GRID       = stringPreferencesKey("long_tap_zone_grid")
     val DOUBLE_PAGE_SPREAD     = booleanPreferencesKey("double_page_spread")
     val AUTO_DELETE_READ       = booleanPreferencesKey("auto_delete_read")
     val AUTO_DELETE_DELAY_DAYS = intPreferencesKey("auto_delete_delay_days")
@@ -282,6 +287,7 @@ object CurlStyleSetting {
 object ReadingMode {
     const val MANGA    = "manga"    // horizontální stránky (klasická manga)
     const val WEBTOON  = "webtoon"  // vertikální scroll (manhwa/webtoon)
+    const val AUTO     = "auto"     // automatická detekce podle poměru stran
 }
 
 object AppMode {
@@ -454,6 +460,40 @@ class SettingsRepository @Inject constructor(
 
     val readerTextScale: Flow<Float> =
         pref { it[SettingsKeys.READER_TEXT_SCALE] ?: 1f }
+
+    val readerColorFilter: Flow<String> =
+        pref { it[SettingsKeys.READER_COLOR_FILTER] ?: "" }
+
+    suspend fun setReaderColorFilter(serialized: String) =
+        dataStore.edit { it[SettingsKeys.READER_COLOR_FILTER] = serialized }
+
+    val mangaColorFilterOverrides: Flow<Map<String, String>> =
+        pref { decodeKeyValueOverrides(it[SettingsKeys.MANGA_COLOR_FILTER_OVERRIDES].orEmpty()) }
+
+    suspend fun setMangaColorFilterOverride(mangaId: String, serialized: String?) = dataStore.edit { prefs ->
+        val updated = decodeKeyValueOverrides(prefs[SettingsKeys.MANGA_COLOR_FILTER_OVERRIDES].orEmpty()).toMutableMap()
+        if (serialized.isNullOrBlank()) updated.remove(mangaId) else updated[mangaId] = serialized
+        if (updated.isEmpty()) prefs.remove(SettingsKeys.MANGA_COLOR_FILTER_OVERRIDES)
+        else prefs[SettingsKeys.MANGA_COLOR_FILTER_OVERRIDES] = encodeKeyValueOverrides(updated)
+    }
+
+    val autoScrollSpeed: Flow<Float> =
+        pref { (it[SettingsKeys.AUTO_SCROLL_SPEED] ?: 1.0f).coerceIn(0.25f, 3.0f) }
+
+    suspend fun setAutoScrollSpeed(speed: Float) =
+        dataStore.edit { it[SettingsKeys.AUTO_SCROLL_SPEED] = speed.coerceIn(0.25f, 3.0f) }
+
+    val autoScrollPageIntervalSec: Flow<Int> =
+        pref { (it[SettingsKeys.AUTO_SCROLL_PAGE_INTERVAL_SEC] ?: 6).coerceIn(2, 30) }
+
+    suspend fun setAutoScrollPageIntervalSec(seconds: Int) =
+        dataStore.edit { it[SettingsKeys.AUTO_SCROLL_PAGE_INTERVAL_SEC] = seconds.coerceIn(2, 30) }
+
+    val longTapZoneGrid: Flow<String> =
+        pref { it[SettingsKeys.LONG_TAP_ZONE_GRID] ?: "" }
+
+    suspend fun setLongTapZoneGrid(serialized: String) =
+        dataStore.edit { it[SettingsKeys.LONG_TAP_ZONE_GRID] = serialized }
 
     val doublePageSpread: Flow<Boolean> =
         pref { it[SettingsKeys.DOUBLE_PAGE_SPREAD] ?: false }
@@ -1538,3 +1578,16 @@ object AutoIncognitoNsfw {
     const val ASK = "ask"
     const val ALWAYS = "always"
 }
+
+internal fun decodeKeyValueOverrides(raw: String): Map<String, String> {
+    if (raw.isBlank()) return emptyMap()
+    return raw.lineSequence()
+        .mapNotNull { line ->
+            val tab = line.indexOf('\t')
+            if (tab <= 0) null else line.substring(0, tab) to line.substring(tab + 1)
+        }
+        .toMap()
+}
+
+internal fun encodeKeyValueOverrides(map: Map<String, String>): String =
+    map.entries.joinToString("\n") { (k, v) -> "${k.replace('\t', ' ').replace('\n', ' ')}\t${v.replace('\n', ' ')}" }

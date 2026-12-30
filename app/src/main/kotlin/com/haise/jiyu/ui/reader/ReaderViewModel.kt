@@ -182,6 +182,8 @@ class ReaderViewModel @Inject constructor(
         }
     }
     private val startIncognito: Boolean = savedStateHandle["incognito"] ?: false
+    private val startPageOverride: Int = savedStateHandle["page"] ?: -1
+    private var startPageOverrideConsumed = false
     private var currentChapter: ChapterEntity? = null
     private var currentManga: MangaEntity? = null
     private var allChapters: List<ChapterEntity> = emptyList()
@@ -312,11 +314,31 @@ class ReaderViewModel @Inject constructor(
         }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    private val _detectedReadingMode = MutableStateFlow(DetectedReadingMode.UNKNOWN)
+    private val detectedPageDimensions = mutableListOf<Pair<Int, Int>>()
+
+    fun reportPageDimensions(width: Int, height: Int) {
+        if (width <= 0 || height <= 0) return
+        if (detectedPageDimensions.size >= 12) return
+        detectedPageDimensions.add(width to height)
+        val detected = DetectReaderModeUseCase.detect(detectedPageDimensions)
+        if (detected != DetectedReadingMode.UNKNOWN) {
+            _detectedReadingMode.value = detected
+        }
+    }
+
     val isWebtoonMode: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
         settings.readingMode,
         _mangaDirectionOverride,
-    ) { globalMode, override ->
-        override == "WEBTOON" || (override == null && globalMode == ReadingMode.WEBTOON)
+        _detectedReadingMode,
+    ) { globalMode, override, detected ->
+        when {
+            override == "WEBTOON" -> true
+            override != null -> false
+            globalMode == ReadingMode.WEBTOON -> true
+            globalMode == ReadingMode.AUTO -> detected == DetectedReadingMode.WEBTOON
+            else -> false
+        }
     }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     val readingMode: StateFlow<String> = settings.readingMode
@@ -329,9 +351,78 @@ class ReaderViewModel @Inject constructor(
         .map { TapZoneGrid.deserialize(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TapZoneGrid())
 
+    val longTapZoneGrid: StateFlow<TapZoneGrid> = settings.longTapZoneGrid
+        .map { TapZoneGrid.deserialize(it, TapZoneGrid.DEFAULT_LONG_TAP_GRID) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TapZoneGrid(TapZoneGrid.DEFAULT_LONG_TAP_GRID))
+
     fun setTapZoneGrid(grid: TapZoneGrid) {
         viewModelScope.launch { settings.setTapZoneGrid(grid.serialize()) }
     }
+
+    // ── Render-only Color Filters (global + per-manga override) ──────────────
+    val globalColorFilter: StateFlow<ReaderColorFilterConfig> = settings.readerColorFilter
+        .map { ReaderColorFilterConfig.deserialize(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderColorFilterConfig.DEFAULT)
+
+    private val mangaColorFilterOverrides: StateFlow<Map<String, String>> = settings.mangaColorFilterOverrides
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
+
+    fun setGlobalColorFilter(config: ReaderColorFilterConfig) {
+        viewModelScope.launch { settings.setReaderColorFilter(config.serialize()) }
+    }
+
+    fun setMangaColorFilterOverride(config: ReaderColorFilterConfig?) {
+        val mangaId = _currentMangaId.value ?: currentManga?.id ?: return
+        viewModelScope.launch { settings.setMangaColorFilterOverride(mangaId, config?.serialize()) }
+    }
+
+    // ── Timed Auto-Scroll (Webtoon smooth scroll / Paged auto-advance) ───────
+    private val _autoScrollActive = MutableStateFlow(false)
+    val autoScrollActive: StateFlow<Boolean> = _autoScrollActive.asStateFlow()
+
+    val autoScrollSpeed: StateFlow<Float> = settings.autoScrollSpeed
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
+
+    val autoScrollPageIntervalSec: StateFlow<Int> = settings.autoScrollPageIntervalSec
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 6)
+
+    fun toggleAutoScroll() { _autoScrollActive.value = !_autoScrollActive.value }
+    fun stopAutoScroll() { _autoScrollActive.value = false }
+    fun setAutoScrollSpeed(speed: Float) { viewModelScope.launch { settings.setAutoScrollSpeed(speed) } }
+    fun setAutoScrollPageIntervalSec(seconds: Int) { viewModelScope.launch { settings.setAutoScrollPageIntervalSec(seconds) } }
+
+    fun toggleCurrentPageBookmark() {
+        val chapter = currentChapter ?: return
+        val mangaId = currentManga?.id ?: chapter.mangaId
+        val pageIndex = _currentPage.value.coerceAtLeast(0)
+        val pageUrl = _pages.value.getOrNull(pageIndex) ?: return
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            repository.togglePageBookmark(
+                mangaId = mangaId,
+                chapterId = chapter.id,
+                chapterName = chapter.name,
+                pageIndex = pageIndex,
+                pageUrl = pageUrl,
+            )
+        }
+    }
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            repository.deleteBookmark(id)
+        }
+    }
+
+    fun jumpToBookmark(bookmark: com.haise.jiyu.data.db.entity.PageBookmarkEntity) {
+        if (bookmark.chapterId == _currentChapterId.value) {
+            jumpToPage(bookmark.pageIndex)
+        } else {
+            pendingBookmarkPage = bookmark.pageIndex
+            launchLoadChapter(bookmark.chapterId)
+        }
+    }
+
+    private var pendingBookmarkPage: Int? = null
 
     val webtoonScrollSpeed: StateFlow<Float> = settings.webtoonScrollSpeed
         .stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
@@ -855,6 +946,32 @@ class ReaderViewModel @Inject constructor(
     // ── Slovník AI překladu (rychlý přístup z čtečky) ────────────────────────
     private val _currentMangaId = MutableStateFlow<String?>(null)
     val mangaId: StateFlow<String?> = _currentMangaId.asStateFlow()
+
+    val mangaColorFilterOverride: StateFlow<ReaderColorFilterConfig?> = kotlinx.coroutines.flow.combine(
+        _currentMangaId,
+        mangaColorFilterOverrides,
+    ) { mangaId, map ->
+        mangaId?.let { map[it] }?.let { ReaderColorFilterConfig.deserialize(it) }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val effectiveColorFilter: StateFlow<ReaderColorFilterConfig> = kotlinx.coroutines.flow.combine(
+        globalColorFilter,
+        mangaColorFilterOverride,
+    ) { global, override -> override ?: global }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ReaderColorFilterConfig.DEFAULT)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val mangaBookmarks: StateFlow<List<com.haise.jiyu.data.db.entity.PageBookmarkEntity>> = _currentMangaId
+        .flatMapLatest { id -> if (id.isNullOrBlank()) flowOf(emptyList()) else repository.observeBookmarksForManga(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val isCurrentPageBookmarked: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(
+        mangaBookmarks,
+        _currentChapterId,
+        _currentPage,
+    ) { list, chId, pageIdx ->
+        chId != null && list.any { it.chapterId == chId && it.pageIndex == pageIdx }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val glossary: StateFlow<List<GlossaryEntity>> = kotlinx.coroutines.flow.combine(
@@ -1478,10 +1595,20 @@ class ReaderViewModel @Inject constructor(
         _currentChapterId.value = chapter.id
         // Presna pozice (stranka + scroll) se pamatuje jen POSITION_FRESHNESS_MS od posledniho
         // cteni - starsi otevreme rovnou od zacatku kapitoly, viz [POSITION_FRESHNESS_MS].
+        val overridePage = when {
+            pendingBookmarkPage != null -> pendingBookmarkPage.also { pendingBookmarkPage = null }
+            !startPageOverrideConsumed && startPageOverride >= 0 -> {
+                startPageOverrideConsumed = true
+                startPageOverride
+            }
+            else -> null
+        }
         val positionIsFresh = System.currentTimeMillis() - chapter.lastReadAt <= POSITION_FRESHNESS_MS
-        _initialPage.value = if (positionIsFresh) chapter.lastPageRead.coerceAtLeast(0) else 0
+        _initialPage.value = overridePage ?: if (positionIsFresh) chapter.lastPageRead.coerceAtLeast(0) else 0
         _currentPage.value = _initialPage.value
-        _webtoonScrollOffset.value = if (positionIsFresh) chapter.lastScrollOffset else 0
+        _webtoonScrollOffset.value = if (overridePage == null && positionIsFresh) chapter.lastScrollOffset else 0
+        detectedPageDimensions.clear()
+        _detectedReadingMode.value = DetectedReadingMode.UNKNOWN
 
         // Vicejazycne agregatory (ComicK, comickart): bez prefer-EN filtru by
         // navigace/next+prev a nekonecny proud skakaly do cizojazycne verze

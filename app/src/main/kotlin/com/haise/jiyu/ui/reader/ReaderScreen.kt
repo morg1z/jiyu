@@ -145,6 +145,17 @@ fun ReaderScreen(
     }
     val sessionElapsed       by viewModel.sessionElapsed.collectAsStateWithLifecycle()
     val tapZoneGrid          by viewModel.tapZoneGrid.collectAsStateWithLifecycle()
+    val longTapZoneGrid      by viewModel.longTapZoneGrid.collectAsStateWithLifecycle()
+    val globalColorFilter    by viewModel.globalColorFilter.collectAsStateWithLifecycle()
+    val mangaColorFilterOverride by viewModel.mangaColorFilterOverride.collectAsStateWithLifecycle()
+    val effectiveColorFilter by viewModel.effectiveColorFilter.collectAsStateWithLifecycle()
+    val composeColorFilter   = remember(effectiveColorFilter) { effectiveColorFilter.toComposeColorFilter() }
+    val autoScrollActive     by viewModel.autoScrollActive.collectAsStateWithLifecycle()
+    val autoScrollSpeed      by viewModel.autoScrollSpeed.collectAsStateWithLifecycle()
+    val autoScrollInterval   by viewModel.autoScrollPageIntervalSec.collectAsStateWithLifecycle()
+    val mangaBookmarks       by viewModel.mangaBookmarks.collectAsStateWithLifecycle()
+    val isPageBookmarked     by viewModel.isCurrentPageBookmarked.collectAsStateWithLifecycle()
+    var showBookmarksSheet   by rememberSaveable { mutableStateOf(false) }
     val webtoonScrollSpeed   by viewModel.webtoonScrollSpeed.collectAsStateWithLifecycle()
     val isNovelSource        by viewModel.isNovelSource.collectAsStateWithLifecycle()
     val isApiKeyConfigured = viewModel.isApiKeyConfigured
@@ -529,6 +540,16 @@ fun ReaderScreen(
                 curlStyle = curlStyle,
                 referer = pageReferer,
                 onOpenSettings = { showReaderSettingsSheet = true },
+                longTapZoneGrid = longTapZoneGrid,
+                colorFilter = composeColorFilter,
+                isPageBookmarked = isPageBookmarked,
+                onToggleBookmark = { viewModel.toggleCurrentPageBookmark() },
+                onOpenBookmarks = { showBookmarksSheet = true },
+                autoScrollActive = autoScrollActive,
+                autoScrollSpeed = autoScrollSpeed,
+                autoScrollPageIntervalSec = autoScrollInterval,
+                onToggleAutoScroll = { viewModel.toggleAutoScroll() },
+                onPageDimensions = { w, h -> viewModel.reportPageDimensions(w, h) },
                 onSignInForTranslation = onSignInForTranslation,
                 webtoonEndGap = webtoonEndGap,
                 onSkipWebtoonEndGap = { viewModel.confirmSkipWebtoonEndGap() },
@@ -584,6 +605,20 @@ fun ReaderScreen(
                 onSfxModeChange = { viewModel.setSfxTranslationMode(it) },
                 artTextMode = artTextTranslationMode,
                 onArtTextModeChange = { viewModel.setArtTextTranslationMode(it) },
+                colorFilter = mangaColorFilterOverride ?: globalColorFilter,
+                isColorFilterPerManga = mangaColorFilterOverride != null,
+                onColorFilterScopeChange = { perManga ->
+                    viewModel.setMangaColorFilterOverride(if (perManga) globalColorFilter else null)
+                },
+                onColorFilterChange = { updated ->
+                    if (mangaColorFilterOverride != null) viewModel.setMangaColorFilterOverride(updated)
+                    else viewModel.setGlobalColorFilter(updated)
+                },
+                onResetColorFilterOverride = { viewModel.setMangaColorFilterOverride(null) },
+                autoScrollSpeed = autoScrollSpeed,
+                onAutoScrollSpeedChange = { viewModel.setAutoScrollSpeed(it) },
+                autoScrollPageIntervalSec = autoScrollInterval,
+                onAutoScrollPageIntervalChange = { viewModel.setAutoScrollPageIntervalSec(it) },
                 onDismiss = { showReaderSettingsSheet = false },
             )
         }
@@ -604,6 +639,96 @@ fun ReaderScreen(
                     bubbleEdit = null
                 },
             )
+        }
+
+        // Floating auto-scroll control pill while active
+        if (autoScrollActive) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(bottom = 16.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xEE111B35))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { viewModel.setAutoScrollSpeed((autoScrollSpeed - 0.25f).coerceAtLeast(0.25f)) }) {
+                    Text("-", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                Text(
+                    text = String.format("%.2fx", autoScrollSpeed),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                )
+                TextButton(onClick = { viewModel.setAutoScrollSpeed((autoScrollSpeed + 0.25f).coerceAtMost(3.0f)) }) {
+                    Text("+", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { viewModel.stopAutoScroll() }) {
+                    Text(stringResource(R.string.common_cancel), color = Color(0xFF38BDF8), fontSize = 12.sp)
+                }
+            }
+        }
+
+        if (showBookmarksSheet) {
+            androidx.compose.material3.ModalBottomSheet(
+                onDismissRequest = { showBookmarksSheet = false },
+                containerColor = Color(0xFF111B35),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                    Text(
+                        text = stringResource(R.string.reader_bookmarks_list_title),
+                        color = Color.White,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(bottom = 12.dp),
+                    )
+                    if (mangaBookmarks.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.reader_bookmarks_empty),
+                            color = Color.White.copy(alpha = 0.6f),
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(vertical = 12.dp),
+                        )
+                    } else {
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            modifier = Modifier.fillMaxWidth().height(320.dp),
+                        ) {
+                            items(mangaBookmarks.size, key = { mangaBookmarks[it].id }) { idx ->
+                                val bm = mangaBookmarks[idx]
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showBookmarksSheet = false
+                                            viewModel.jumpToBookmark(bm)
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    coil.compose.AsyncImage(
+                                        model = bm.pageUrl,
+                                        contentDescription = null,
+                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                        modifier = Modifier.size(48.dp, 64.dp).clip(RoundedCornerShape(6.dp)),
+                                    )
+                                    Column(modifier = Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                                        Text(bm.chapterName, color = Color.White, fontSize = 13.sp, maxLines = 1)
+                                        Text(
+                                            stringResource(R.string.reader_bookmark_page_label, bm.pageIndex + 1),
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            fontSize = 11.sp,
+                                        )
+                                    }
+                                    TextButton(onClick = { viewModel.deleteBookmark(bm.id) }) {
+                                        Text(stringResource(R.string.common_delete), color = Color(0xFFF87171), fontSize = 12.sp)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Incognito badge

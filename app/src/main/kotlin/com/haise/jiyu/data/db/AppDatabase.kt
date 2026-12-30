@@ -52,8 +52,9 @@ class Converters {
         com.haise.jiyu.data.db.entity.GlossarySuggestionEntity::class,
         ManualTranslationEntity::class,
         SourceResolutionEntity::class,
+        com.haise.jiyu.data.db.entity.PageBookmarkEntity::class,
     ],
-    version = 61,
+    version = 62,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -72,6 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun glossarySuggestionDao(): GlossarySuggestionDao
     abstract fun manualTranslationDao(): ManualTranslationDao
     abstract fun sourceResolutionDao(): SourceResolutionDao
+    abstract fun pageBookmarkDao(): PageBookmarkDao
 
     companion object {
         val MIGRATION_3_4 = object : Migration(3, 4) {
@@ -705,6 +707,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_61_62 = object : Migration(61, 62) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `page_bookmark` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `mangaId` TEXT NOT NULL,
+                        `chapterId` TEXT NOT NULL,
+                        `chapterName` TEXT NOT NULL,
+                        `pageIndex` INTEGER NOT NULL,
+                        `pageUrl` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL
+                    )"""
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_page_bookmark_mangaId` ON `page_bookmark` (`mangaId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_page_bookmark_chapterId_pageIndex` ON `page_bookmark` (`chapterId`, `pageIndex`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_page_bookmark_createdAt` ON `page_bookmark` (`createdAt`)")
+            }
+        }
+
         /**
          * VŠECHNY migrace v pořadí - jediný zdroj pravdy pro [com.haise.jiyu.di.AppModule] i testy. Dřív je
          * AppModule i migrační test vypisovaly každý zvlášť, takže zapomenutá migrace v jednom místě prošla
@@ -769,6 +791,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_58_59,
             MIGRATION_59_60,
             MIGRATION_60_61,
+            MIGRATION_61_62,
         )
     }
 }

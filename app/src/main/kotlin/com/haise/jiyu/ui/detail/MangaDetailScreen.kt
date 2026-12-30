@@ -150,6 +150,7 @@ fun MangaDetailScreen(
     onBack: () -> Unit = {},
     onOpenChapter: (String) -> Unit,
     onOpenChapterIncognito: (String) -> Unit = {},
+    onOpenBookmark: (chapterId: String, pageIndex: Int) -> Unit = { chId, _ -> onOpenChapter(chId) },
     onOpenQr: (mangaId: String, mangaTitle: String) -> Unit = { _, _ -> },
     onOpenDetails: () -> Unit = {},
     onResolveChapter: (chapterId: String, incognito: Boolean) -> Unit = { _, _ -> },
@@ -187,6 +188,7 @@ fun MangaDetailScreen(
     val selectedScanlator   by viewModel.selectedScanlator.collectAsStateWithLifecycle()
     val availableScanlators by viewModel.availableScanlators.collectAsStateWithLifecycle()
     val sourceName         by viewModel.sourceName.collectAsStateWithLifecycle()
+    val bookmarks          by viewModel.bookmarks.collectAsStateWithLifecycle()
     val isNsfwContent      by viewModel.isNsfwContent.collectAsStateWithLifecycle()
     val privacyTracker     = com.haise.jiyu.ui.security.LocalPrivacySessionTracker.current
     LaunchedEffect(privacyTracker, isNsfwContent) {
@@ -1222,6 +1224,67 @@ fun MangaDetailScreen(
                                     .padding(horizontal = 12.dp, vertical = 5.dp),
                             ) {
                                 Text(label, color = chipText, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                // ── Visual page bookmarks strip (Room v62) ────────────────────
+                if (bookmarks.isNotEmpty()) {
+                    item(key = "bookmarks_strip") {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(
+                                text = stringResource(R.string.detail_bookmarks_title),
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                items(bookmarks, key = { it.id }) { bm ->
+                                    Column(
+                                        modifier = Modifier
+                                            .width(86.dp)
+                                            .clickable { onOpenBookmark(bm.chapterId, bm.pageIndex) },
+                                    ) {
+                                        Box(modifier = Modifier.fillMaxWidth().height(116.dp).clip(RoundedCornerShape(8.dp))) {
+                                            AsyncImage(
+                                                model = bm.pageUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(4.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color.Black.copy(alpha = 0.65f))
+                                                    .clickable { viewModel.deleteBookmark(bm.id) }
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                            ) {
+                                                Text("×", color = Color.White, fontSize = 12.sp)
+                                            }
+                                        }
+                                        Text(
+                                            text = bm.chapterName,
+                                            color = TextPrimary,
+                                            fontSize = 10.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.reader_bookmark_page_label, bm.pageIndex + 1),
+                                            color = TextSecondary,
+                                            fontSize = 9.sp,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

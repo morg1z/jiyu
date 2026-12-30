@@ -66,6 +66,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -241,6 +242,17 @@ class MangaDetailViewModel @Inject constructor(
         }
         .distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val bookmarks: StateFlow<List<com.haise.jiyu.data.db.entity.PageBookmarkEntity>> = manga
+        .map { it?.id }
+        .distinctUntilChanged()
+        .flatMapLatest { id -> if (id.isNullOrBlank()) kotlinx.coroutines.flow.flowOf(emptyList()) else repository.observeBookmarksForManga(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun deleteBookmark(id: Long) {
+        viewModelScope.launch { repository.deleteBookmark(id) }
+    }
 
     /** Čitelný název libovolného zdroje - pro řádky alternativních vydání. */
     /** Umí zdroj aktualni mangy server-side vyhledat tituly autora? Rizid klikatelnost

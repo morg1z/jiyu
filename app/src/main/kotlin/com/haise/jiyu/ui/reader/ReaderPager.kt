@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
@@ -113,10 +114,20 @@ fun MangaReader(
     textScale: Float,
     tapZonesEnabled: Boolean,
     tapZoneGrid: TapZoneGrid = TapZoneGrid(),
+    longTapZoneGrid: TapZoneGrid = TapZoneGrid(TapZoneGrid.DEFAULT_LONG_TAP_GRID),
     onPageChanged: (Int) -> Unit,
     onShowPanel: () -> Unit,
     onNavigatePrevChapter: () -> Unit = {},
     onNavigateNextChapter: () -> Unit = {},
+    onToggleTranslate: () -> Unit = {},
+    onToggleBookmark: () -> Unit = {},
+    onToggleAutoScroll: () -> Unit = {},
+    onToggleIncognito: () -> Unit = {},
+    onPageDimensions: (Int, Int) -> Unit = { _, _ -> },
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    autoScrollActive: Boolean = false,
+    autoScrollPageIntervalSec: Int = 6,
+    controlsVisible: Boolean = false,
     onSharePage: (String) -> Unit = {},
     pageScale: String = "fit_width",
     jumpToPage: Int? = null,
@@ -332,6 +343,25 @@ fun MangaReader(
             try { focusRequester.requestFocus() } catch (_: IllegalStateException) { }
         }
 
+        // Timed auto-advance loop: yields while user drags, zooms, or opens controls.
+        LaunchedEffect(autoScrollActive, autoScrollPageIntervalSec, pagerState, scale, controlsVisible) {
+            if (!autoScrollActive || scale > 1f || controlsVisible) return@LaunchedEffect
+            while (true) {
+                delay(autoScrollPageIntervalSec.coerceIn(2, 30) * 1_000L)
+                if (!pagerState.isScrollInProgress && scale <= 1f && !controlsVisible) {
+                    val next = pagerState.currentPage + 1
+                    if (next <= latestGroups.lastIndex) {
+                        pagerState.animateScrollToPage(next)
+                    } else if (autoNextChapter) {
+                        onAutoNextChapter()
+                        break
+                    } else {
+                        break
+                    }
+                }
+            }
+        }
+
         HorizontalPager(
             state = pagerState,
             // Stranky kolem aktualni se skladaji (a tudiz i stahuji/dekoduji pres Coil)
@@ -346,13 +376,32 @@ fun MangaReader(
                 .focusable()
                 .onKeyEvent { event ->
                     if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
-                    when (event.key) {
-                        Key.DirectionLeft, Key.A -> { navStep(if (reverseLayout) 1 else -1); true }
-                        Key.DirectionRight, Key.D -> { navStep(if (reverseLayout) -1 else 1); true }
-                        Key.VolumeDown -> if (volumeKeysNav) { navStep(if (reverseLayout) -1 else 1); true } else false
-                        Key.VolumeUp -> if (volumeKeysNav) { navStep(if (reverseLayout) 1 else -1); true } else false
-                        else -> false
+                    val action = resolveReaderKeyAction(
+                        key = event.key,
+                        isShiftPressed = event.isShiftPressed,
+                        reverseLayout = reverseLayout,
+                        volumeKeysNav = volumeKeysNav,
+                        isWebtoon = false,
+                    ) ?: return@onKeyEvent false
+                    when (action) {
+                        ReaderKeyAction.PREV_PAGE, ReaderKeyAction.SCROLL_UP -> navStep(-1)
+                        ReaderKeyAction.NEXT_PAGE, ReaderKeyAction.SCROLL_DOWN -> navStep(1)
+                        ReaderKeyAction.PREV_CHAPTER -> onNavigatePrevChapter()
+                        ReaderKeyAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                        ReaderKeyAction.ZOOM_IN -> scale = (scale + 0.5f).coerceIn(1f, 5f)
+                        ReaderKeyAction.ZOOM_OUT -> {
+                            val ns = (scale - 0.5f).coerceIn(1f, 5f)
+                            scale = ns
+                            if (ns <= 1f) panOffset = Offset.Zero
+                        }
+                        ReaderKeyAction.ZOOM_RESET -> { scale = 1f; panOffset = Offset.Zero }
+                        ReaderKeyAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                        ReaderKeyAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                        ReaderKeyAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                        ReaderKeyAction.TOGGLE_INCOGNITO -> onToggleIncognito()
+                        ReaderKeyAction.TOGGLE_PANEL -> onShowPanel()
                     }
+                    true
                 },
             reverseLayout = reverseLayout,
             userScrollEnabled = scale <= 1f,
@@ -408,23 +457,40 @@ fun MangaReader(
                     // `pages`/`groups` se cte pres latest* (rememberUpdatedState) a klíč
                     // `epoch` v key(useSpread, epoch) vysi restart pri skutecne zmene
                     // obsahu zajisti sam.
-                    .pointerInput(tapZonesEnabled, tapZoneGrid, reverseLayout) {
+                    .pointerInput(tapZonesEnabled, tapZoneGrid, longTapZoneGrid, reverseLayout) {
                         detectTapGestures(
-                            onLongPress = {
-                                sharePageUrl = latestPages.getOrElse(indices[0]) { "" }
-                                if (sharePageUrl.isNotEmpty()) showShareSheet = true
+                            onLongPress = { offset ->
+                                val longAction = tapZoneAction(offset, size, true, longTapZoneGrid)
+                                when (longAction) {
+                                    TapZoneAction.SHOW_PANEL -> onShowPanel()
+                                    TapZoneAction.PREV_PAGE -> navStep(if (reverseLayout) 1 else -1)
+                                    TapZoneAction.NEXT_PAGE -> navStep(if (reverseLayout) -1 else 1)
+                                    TapZoneAction.PREV_CHAPTER -> onNavigatePrevChapter()
+                                    TapZoneAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                                    TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                                    TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                                    TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                                    TapZoneAction.NONE -> {
+                                        sharePageUrl = latestPages.getOrElse(indices[0]) { "" }
+                                        if (sharePageUrl.isNotEmpty()) showShareSheet = true
+                                    }
+                                }
                             },
                             onTap = { offset ->
-                            val action = tapZoneAction(offset, size, tapZonesEnabled, tapZoneGrid)
-                            when (action) {
-                                TapZoneAction.SHOW_PANEL -> onShowPanel()
-                                TapZoneAction.PREV_PAGE -> navStep(if (reverseLayout) 1 else -1)
-                                TapZoneAction.NEXT_PAGE -> navStep(if (reverseLayout) -1 else 1)
-                                TapZoneAction.PREV_CHAPTER -> onNavigatePrevChapter()
-                                TapZoneAction.NEXT_CHAPTER -> onNavigateNextChapter()
-                                TapZoneAction.NONE -> {}
-                            }
-                        })
+                                val action = tapZoneAction(offset, size, tapZonesEnabled, tapZoneGrid)
+                                when (action) {
+                                    TapZoneAction.SHOW_PANEL -> onShowPanel()
+                                    TapZoneAction.PREV_PAGE -> navStep(if (reverseLayout) 1 else -1)
+                                    TapZoneAction.NEXT_PAGE -> navStep(if (reverseLayout) -1 else 1)
+                                    TapZoneAction.PREV_CHAPTER -> onNavigatePrevChapter()
+                                    TapZoneAction.NEXT_CHAPTER -> onNavigateNextChapter()
+                                    TapZoneAction.TOGGLE_TRANSLATE -> onToggleTranslate()
+                                    TapZoneAction.TOGGLE_BOOKMARK -> onToggleBookmark()
+                                    TapZoneAction.TOGGLE_AUTO_SCROLL -> onToggleAutoScroll()
+                                    TapZoneAction.NONE -> {}
+                                }
+                            },
+                        )
                     }
                     // Aplikuje pinch transformaci na celou skupinu stránek najednou
                     // (obrázek + překladové bubliny), aby bubliny zůstaly na správném
@@ -462,6 +528,10 @@ fun MangaReader(
                     // otoceni "dolehaly" misto okamziteho zobrazeni jako v Kotatsu.
                     disableCrossfade = true,
                     referer = referer,
+                    colorFilter = colorFilter,
+                    zoomScale = if (groupIdx == pagerState.currentPage) scale else 1f,
+                    zoomPanOffset = if (groupIdx == pagerState.currentPage) panOffset else Offset.Zero,
+                    onPageDimensions = onPageDimensions,
                 )
             }
         }
@@ -500,6 +570,10 @@ fun MangaGroupContent(
     disableCrossfade: Boolean = false,
     // Viz RetryableAsyncImage.referer.
     referer: String? = null,
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    zoomScale: Float = 1f,
+    zoomPanOffset: Offset = Offset.Zero,
+    onPageDimensions: (Int, Int) -> Unit = { _, _ -> },
 ) {
     if (indices.size == 1) {
         var intrinsicSize by remember(pages[indices[0]]) { mutableStateOf<Size?>(null) }
@@ -514,18 +588,35 @@ fun MangaGroupContent(
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val containerWidth = maxWidth
             val containerHeight = maxHeight
+            val containerPx = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
             Box(modifier = Modifier.fillMaxSize()) {
                 RetryableAsyncImage(
                     url = pages[indices[0]],
                     contentDescription = stringResource(R.string.reader_page_content_desc, indices[0] + 1),
                     contentScale = resolvedContentScale,
                     cropBorders = cropBorders,
+                    colorFilter = colorFilter,
                     modifier = Modifier.fillMaxSize(),
-                    onImageSize = { intrinsicSize = it },
+                    onImageSize = {
+                        intrinsicSize = it
+                        onPageDimensions(it.width.toInt(), it.height.toInt())
+                    },
                     onLoadedChange = { imageLoaded = it },
                     disableCrossfade = disableCrossfade,
                     referer = referer,
                     onPermanentFailure = { onPagePermanentlyFailed(indices[0]) },
+                )
+                // 4K region-decode zoom tile: strictly ABOVE base image and BELOW BubbleOverlayLayer.
+                SubsamplingZoomTile(
+                    url = pages[indices[0]],
+                    intrinsicSize = intrinsicSize,
+                    containerSize = containerPx,
+                    contentScale = resolvedContentScale,
+                    scale = zoomScale,
+                    panOffset = zoomPanOffset,
+                    referer = referer,
+                    colorFilter = colorFilter,
+                    enabled = imageLoaded && !cropBorders && zoomScale > 1.5f,
                 )
                 if (translateMode) {
                     val blocks = translatedPages[indices[0]]
@@ -598,8 +689,12 @@ fun MangaGroupContent(
                         url = pages[idx],
                         contentDescription = stringResource(R.string.reader_page_content_desc, idx + 1),
                         contentScale = resolvedContentScale,
+                        colorFilter = colorFilter,
                         modifier = Modifier.fillMaxSize(),
-                        onImageSize = { pageIntrinsicSize = it },
+                        onImageSize = {
+                            pageIntrinsicSize = it
+                            onPageDimensions(it.width.toInt(), it.height.toInt())
+                        },
                         onLoadedChange = { loaded -> loadedFlags[i] = loaded },
                         disableCrossfade = disableCrossfade,
                         referer = referer,

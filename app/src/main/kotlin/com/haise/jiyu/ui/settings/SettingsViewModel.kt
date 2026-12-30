@@ -236,6 +236,32 @@ class SettingsViewModel @Inject constructor(
         .map { com.haise.jiyu.ui.reader.TapZoneGrid.deserialize(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.reader.TapZoneGrid())
 
+    val longTapZoneGrid: StateFlow<com.haise.jiyu.ui.reader.TapZoneGrid> = settings.longTapZoneGrid
+        .map { com.haise.jiyu.ui.reader.TapZoneGrid.deserialize(it, com.haise.jiyu.ui.reader.TapZoneGrid.DEFAULT_LONG_TAP_GRID) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.reader.TapZoneGrid(com.haise.jiyu.ui.reader.TapZoneGrid.DEFAULT_LONG_TAP_GRID))
+
+    fun setLongTapZoneGrid(grid: com.haise.jiyu.ui.reader.TapZoneGrid) =
+        viewModelScope.launch { settings.setLongTapZoneGrid(grid.serialize()) }
+
+    val readerColorFilter: StateFlow<com.haise.jiyu.ui.reader.ReaderColorFilterConfig> = settings.readerColorFilter
+        .map { com.haise.jiyu.ui.reader.ReaderColorFilterConfig.deserialize(it) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.ui.reader.ReaderColorFilterConfig.DEFAULT)
+
+    fun setReaderColorFilter(config: com.haise.jiyu.ui.reader.ReaderColorFilterConfig) =
+        viewModelScope.launch { settings.setReaderColorFilter(config.serialize()) }
+
+    val autoScrollSpeed: StateFlow<Float> = settings.autoScrollSpeed
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 1.0f)
+
+    fun setAutoScrollSpeed(speed: Float) =
+        viewModelScope.launch { settings.setAutoScrollSpeed(speed) }
+
+    val autoScrollPageIntervalSec: StateFlow<Int> = settings.autoScrollPageIntervalSec
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 6)
+
+    fun setAutoScrollPageIntervalSec(seconds: Int) =
+        viewModelScope.launch { settings.setAutoScrollPageIntervalSec(seconds) }
+
     /** Jazyk přeložených kapitol na MangaDexu - viz SettingsRepository.mangadexChapterLanguage. */
     val mangadexChapterLanguage: StateFlow<String> = settings.mangadexChapterLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, "English")

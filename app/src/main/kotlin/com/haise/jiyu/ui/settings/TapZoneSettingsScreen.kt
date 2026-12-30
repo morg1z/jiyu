@@ -69,6 +69,9 @@ private fun TapZoneAction.label() = when (this) {
     TapZoneAction.NEXT_PAGE    -> stringResource(R.string.settings_tapzone_action_next_page)
     TapZoneAction.PREV_CHAPTER -> stringResource(R.string.settings_tapzone_action_prev_chapter)
     TapZoneAction.NEXT_CHAPTER -> stringResource(R.string.settings_tapzone_action_next_chapter)
+    TapZoneAction.TOGGLE_TRANSLATE -> stringResource(R.string.settings_tapzone_action_translate)
+    TapZoneAction.TOGGLE_BOOKMARK -> stringResource(R.string.settings_tapzone_action_bookmark)
+    TapZoneAction.TOGGLE_AUTO_SCROLL -> stringResource(R.string.settings_tapzone_action_autoscroll)
 }
 
 private fun TapZoneAction.shortLabel() = when (this) {
@@ -78,6 +81,9 @@ private fun TapZoneAction.shortLabel() = when (this) {
     TapZoneAction.NEXT_PAGE    -> "▶"
     TapZoneAction.PREV_CHAPTER -> "⏮"
     TapZoneAction.NEXT_CHAPTER -> "⏭"
+    TapZoneAction.TOGGLE_TRANSLATE -> "A文"
+    TapZoneAction.TOGGLE_BOOKMARK -> "★"
+    TapZoneAction.TOGGLE_AUTO_SCROLL -> "⇣"
 }
 
 private fun TapZoneAction.color() = when (this) {
@@ -87,6 +93,9 @@ private fun TapZoneAction.color() = when (this) {
     TapZoneAction.NEXT_PAGE    -> ACTION_CYAN
     TapZoneAction.PREV_CHAPTER -> ACTION_ORANGE
     TapZoneAction.NEXT_CHAPTER -> ACTION_ORANGE
+    TapZoneAction.TOGGLE_TRANSLATE -> Color(0xFF4ADE80)
+    TapZoneAction.TOGGLE_BOOKMARK -> Color(0xFFFACC15)
+    TapZoneAction.TOGGLE_AUTO_SCROLL -> Color(0xFF38BDF8)
 }
 
 @Composable
@@ -97,6 +106,9 @@ private fun TapZoneAction.description() = when (this) {
     TapZoneAction.NEXT_PAGE    -> stringResource(R.string.settings_tapzone_desc_next_page)
     TapZoneAction.PREV_CHAPTER -> stringResource(R.string.settings_tapzone_desc_prev_chapter)
     TapZoneAction.NEXT_CHAPTER -> stringResource(R.string.settings_tapzone_desc_next_chapter)
+    TapZoneAction.TOGGLE_TRANSLATE -> stringResource(R.string.settings_tapzone_desc_translate)
+    TapZoneAction.TOGGLE_BOOKMARK -> stringResource(R.string.settings_tapzone_desc_bookmark)
+    TapZoneAction.TOGGLE_AUTO_SCROLL -> stringResource(R.string.settings_tapzone_desc_autoscroll)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -105,7 +117,10 @@ fun TapZoneSettingsScreen(
     onBack: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
-    val grid by viewModel.tapZoneGrid.collectAsStateWithLifecycle()
+    val tapGrid by viewModel.tapZoneGrid.collectAsStateWithLifecycle()
+    val longTapGrid by viewModel.longTapZoneGrid.collectAsStateWithLifecycle()
+    var editLongTap by remember { mutableStateOf(false) }
+    val grid = if (editLongTap) longTapGrid else tapGrid
 
     // Která buňka je aktuálně otevřena pro editaci (row * 3 + col, nebo null)
     var editingCell by remember { mutableStateOf<Int?>(null) }
@@ -136,8 +151,37 @@ fun TapZoneSettingsScreen(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = { viewModel.setTapZoneGrid(TapZoneGrid()) }) {
+                IconButton(onClick = {
+                    if (editLongTap) viewModel.setLongTapZoneGrid(TapZoneGrid(TapZoneGrid.DEFAULT_LONG_TAP_GRID))
+                    else viewModel.setTapZoneGrid(TapZoneGrid())
+                }) {
                     Icon(TablerIcons.Refresh, stringResource(R.string.settings_tapzone_reset_default), tint = TextSecondary)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(false to R.string.settings_tapzone_mode_tap, true to R.string.settings_tapzone_mode_long_tap).forEach { (isLong, labelRes) ->
+                    val selected = editLongTap == isLong
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) GlowViolet.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, if (selected) GlowViolet else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .clickable { editLongTap = isLong }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            color = if (selected) Color.White else TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        )
+                    }
                 }
             }
 
@@ -334,7 +378,9 @@ fun TapZoneSettingsScreen(
                                 RoundedCornerShape(12.dp),
                             )
                             .clickable {
-                                viewModel.setTapZoneGrid(grid.withAction(cellRow, cellCol, action))
+                                val updated = grid.withAction(cellRow, cellCol, action)
+                                if (editLongTap) viewModel.setLongTapZoneGrid(updated)
+                                else viewModel.setTapZoneGrid(updated)
                                 editingCell = null
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),

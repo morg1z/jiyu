@@ -761,6 +761,7 @@ object AppModule {
     @Provides fun provideSourceResolutionDao(db: AppDatabase): SourceResolutionDao = db.sourceResolutionDao()
     @Provides fun provideMangaNoteDao(db: AppDatabase): MangaNoteDao = db.mangaNoteDao()
     @Provides fun provideMangaTagDao(db: AppDatabase): MangaTagDao = db.mangaTagDao()
+    @Provides fun providePageBookmarkDao(db: AppDatabase): com.haise.jiyu.data.db.PageBookmarkDao = db.pageBookmarkDao()
 
     @Provides
     @Singleton
