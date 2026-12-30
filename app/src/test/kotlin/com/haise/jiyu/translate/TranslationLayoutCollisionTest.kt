@@ -231,4 +231,20 @@ class TranslationLayoutCollisionTest {
         assertEquals(translated.rightF, merged[0].rightF)
         assertEquals(translated.bottomF, merged[0].bottomF)
     }
+
+    @Test
+    fun `clampShapeToRect trims rows strictly inside resolved bounds`() {
+        val shape = rectShape(0.10f, 0.20f, 0.60f, 0.50f)
+        val clamped = clampShapeToRect(shape, leftF = 0.15f, topF = 0.25f, rightF = 0.45f, bottomF = 0.45f)
+
+        assertTrue(clamped.size >= 2)
+        assertTrue(clamped.all { it.leftF >= 0.15f && it.rightF <= 0.45f && it.yF in 0.25f..0.45f })
+    }
+
+    @Test
+    fun `clampShapeToRect falls back to original when clamping leaves fewer than two rows`() {
+        val shape = rectShape(0.10f, 0.20f, 0.30f, 0.30f)
+        val clamped = clampShapeToRect(shape, leftF = 0.50f, topF = 0.50f, rightF = 0.80f, bottomF = 0.80f)
+        assertEquals(shape, clamped)
+    }
 }

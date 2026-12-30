@@ -53,8 +53,8 @@ internal fun suspiciousCzechTokens(
             // odpustit. Ocásek frekvenčního slovníku obsahuje i angličtinu z titulků
             // ("enemy", "line" sedí v cs_common_words.txt), takže "je ve slovníku"
             // nestačí - česká výjimka platí jen pro čisté jádro (top 50k tvarů).
-            if (token in englishWords && token !in czechCore) return@filter true
-            if (token in dictionary) return@filter false
+            if (token in englishWords && token !in czechCore && token !in CZECH_RPG_LOANWORDS) return@filter true
+            if (token in dictionary || token in CZECH_RPG_LOANWORDS) return@filter false
             val plain = normalizeLintToken(token)
             if (originalTokens.any { orig -> levenshteinAtMost(plain, orig, 2) }) return@filter false
             // Transliterace vlastního jména z CJK - viz komentář výš. Title-case je
@@ -112,6 +112,13 @@ internal fun isSuspiciousCzechOutput(
  * malé - a jmenový filtr je pořád aktivní.
  */
 private const val MIN_LINT_TOKEN_LENGTH = 3
+
+/** Common RPG/manga loanwords established in Czech fan & official translations. */
+private val CZECH_RPG_LOANWORDS = setOf(
+    "rank", "ranku", "ranky", "boss", "bosse", "quest", "questy", "buff", "debuff",
+    "skill", "skilly", "dungeon", "dungeony", "mana", "many", "level", "levelu",
+    "party", "loot", "raid", "tank", "healer", "mage", "npc",
+)
 
 private val LETTER_SPLIT = Regex("[^\\p{L}]+")
 

@@ -1,5 +1,7 @@
 package com.haise.jiyu.util
 
+import com.haise.jiyu.source.SManga
+
 /**
  * Normalizuje název mangy pro porovnávání napříč zdroji (case, diakritika, interpunkce).
  * Používá se pro detekci duplicit - stejná manga na dvou různých zdrojích.
@@ -49,3 +51,42 @@ fun titleMatchesQuery(title: String, query: String): Boolean {
 }
 
 private const val MIN_QUERY_TOKEN_LEN = 3
+
+private val EXPLICIT_ADULT_TITLE_MARKER_REGEX = Regex(
+    "(?i)(?:^|\\s)[\\[(]\\s*(?:18\\+|18|r-?18|nsfw|adult|hentai)\\s*[\\])]",
+)
+
+private val EXPLICIT_ADULT_GENRES = setOf(
+    "adult", "hentai", "erotica", "smut", "pornographic", "nsfw", "18+", "r-18", "r18",
+)
+
+/**
+ * Returns true if a catalog entry carries an explicit bracketed 18+/adult marker in its title
+ * (e.g. "[18]", "(18+)", "[R-18]") or an explicit adult genre tag.
+ * Plain numbers like "18 Years Old" or "Chapter 18" never match.
+ */
+fun isExplicitAdultEntry(manga: SManga): Boolean {
+    if (EXPLICIT_ADULT_TITLE_MARKER_REGEX.containsMatchIn(manga.title)) return true
+    return manga.genres.any { it.trim().lowercase() in EXPLICIT_ADULT_GENRES }
+}
+
+private val TRAILING_MEDIA_FORMAT_SUFFIX_REGEX = Regex(
+    "(?i)\\s*[\\[(]\\s*(?:web\\s*novel|webnovel|wn|light\\s*novel|ln|novel|complete|completed|ongoing|raw|official|manga|manhwa|manhua|comics?|18\\+|18|r-?18)\\s*[\\])]\\s*$",
+)
+
+/**
+ * Strips trailing parenthesized/bracketed media-format qualifiers such as "(Web Novel)",
+ * "[LN]", "(Completed)", "(18)" while keeping release years like "(2016)" intact.
+ * Returns the trimmed original title if stripping would leave an empty string.
+ */
+fun stripMediaFormatSuffixes(title: String): String {
+    val trimmed = title.trim()
+    var current = trimmed
+    while (true) {
+        val next = current.replace(TRAILING_MEDIA_FORMAT_SUFFIX_REGEX, "").trim()
+        if (next == current) break
+        if (next.isBlank()) return trimmed
+        current = next
+    }
+    return current
+}

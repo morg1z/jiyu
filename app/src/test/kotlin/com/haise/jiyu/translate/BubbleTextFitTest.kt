@@ -695,4 +695,12 @@ class BubbleTextFitTest {
         )
         assertEquals(36f, result.fontSp, 0.01f)
     }
+
+    @Test
+    fun `effectiveCenteredRenderWidthPx shrinks width symmetrically for horizontal offset`() {
+        assertEquals(100f, com.haise.jiyu.ui.reader.effectiveCenteredRenderWidthPx(100f, 0f), 0.01f)
+        assertEquals(60f, com.haise.jiyu.ui.reader.effectiveCenteredRenderWidthPx(100f, 20f), 0.01f)
+        assertEquals(60f, com.haise.jiyu.ui.reader.effectiveCenteredRenderWidthPx(100f, -20f), 0.01f)
+        assertEquals(1f, com.haise.jiyu.ui.reader.effectiveCenteredRenderWidthPx(100f, 80f), 0.01f)
+    }
 }

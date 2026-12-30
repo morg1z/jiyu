@@ -72,4 +72,18 @@ class ComicHomeMergeTest {
         )
         assertEquals(2, mergeComicEntries(listings).size)
     }
+
+    @Test
+    fun `explicit 18+ entries are hidden by default`() {
+        val listings = listOf(
+            listOf(
+                SManga(sourceId = "a", url = "a/1", title = "Spicy (18+)", coverUrl = "https://x/1.jpg") to 0,
+                SManga(sourceId = "a", url = "a/2", title = "Tag Adult", coverUrl = "https://x/2.jpg", genres = listOf("Erotica")) to 1,
+                sm("a", "Absolute Batman", cover = "https://x/3.jpg") to 2,
+            ),
+        )
+        val merged = mergeComicEntries(listings)
+        assertEquals(listOf("Absolute Batman"), merged.map { it.representative.title })
+        assertEquals(3, mergeComicEntries(listings, hideAdultEntries = false).size)
+    }
 }

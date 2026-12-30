@@ -176,4 +176,25 @@ class ComicResolverTest {
         resolver.findCandidates("Missing Comic")
         assertEquals(2, hub.searchCalls)
     }
+
+    @Test
+    fun `probes origin source directly without searching it`() = runTest {
+        val origin = FakeComicSource(
+            "batcave", "BatCave",
+            chapters = listOf(comicIssue(1f), comicIssue(2f)),
+        )
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(origin)
+
+        val candidates = resolver.findCandidatesFlow(
+            comicTitle = "Invincible (Comic)",
+            originSourceId = "batcave",
+            originUrl = "/invincible",
+            originCoverUrl = "https://img/inv.jpg",
+        ).toList()
+
+        assertEquals(1, candidates.size)
+        assertEquals("batcave", candidates[0].source.id)
+        assertEquals(0, origin.searchCalls)
+        assertEquals(2, candidates[0].matchedChapterCount)
+    }
 }

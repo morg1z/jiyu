@@ -310,6 +310,7 @@ private fun CustomSourceCard(
             .background(glassGradient)
             .border(1.dp, GlowViolet.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -336,6 +337,7 @@ private fun CatalogSourceCard(
             .background(glassGradient)
             .border(1.dp, GlowViolet.copy(alpha = 0.2f), RoundedCornerShape(12.dp))
             .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {

@@ -9,6 +9,7 @@ import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.comic.ComicResolver
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.isExplicitAdultEntry
 import com.haise.jiyu.util.normalizeMangaTitle
 import com.haise.jiyu.util.prioritizePrefixMatches
 import com.haise.jiyu.util.titleMatchesQuery
@@ -51,11 +52,15 @@ data class ComicCatalogEntry(
  * jako mergeNovelEntries (klíč = normalizovaný název, reprezentant = nejlepší
  * rank, kopie bez obálky penalizované).
  */
-internal fun mergeComicEntries(listings: List<List<Pair<SManga, Int>>>): List<ComicCatalogEntry> {
+internal fun mergeComicEntries(
+    listings: List<List<Pair<SManga, Int>>>,
+    hideAdultEntries: Boolean = true,
+): List<ComicCatalogEntry> {
     data class Acc(var best: Pair<SManga, Int>, var count: Int, val names: LinkedHashSet<String>)
     val groups = LinkedHashMap<String, Acc>()
     for (list in listings) {
         for ((manga, rank) in list) {
+            if (hideAdultEntries && isExplicitAdultEntry(manga)) continue
             val key = normalizeMangaTitle(manga.title)
             if (key.isBlank()) continue
             val effectiveRank = rank + if (manga.coverUrl.isNullOrBlank()) NO_COVER_RANK_PENALTY else 0

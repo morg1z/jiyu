@@ -406,7 +406,7 @@ fun TapZoneSettingsScreen(
                             Text(action.description(), color = TextSecondary, fontSize = 12.sp)
                         }
                         if (selected) {
-                            Icon(TablerIcons.Check, null, tint = action.color(), modifier = Modifier.size(20.dp))
+                            Icon(TablerIcons.Check, null, tint = action.color(), modifier = Modifier.padding(start = 12.dp).size(20.dp))
                         }
                     }
                 }

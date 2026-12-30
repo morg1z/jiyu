@@ -384,7 +384,7 @@ private const val SHAPE_COLLISION_PASSES = 3
  * prekryvaji (nepravda skoro nikdy - pak detekce udelala z dvou bublin jednu), dvojici
  * nechame byt: zmensit box pod glyphy by zakrylo puvodni pismo jeste pred vykreslenim.
  */
-private fun resolveShapeOverlaps(
+internal fun resolveShapeOverlaps(
     positioned: List<PositionedTranslationBlock>,
 ): List<PositionedTranslationBlock> {
     val result = positioned.toMutableList()
@@ -406,6 +406,28 @@ private fun resolveShapeOverlaps(
         if (!changed) return result
     }
     return result
+}
+
+/**
+ * Clamps a bubble contour's rows strictly inside `[leftF..rightF] × [topF..bottomF]` so a
+ * recovered or split shape cannot bleed into a neighboring bubble. Falls back to the original
+ * contour if clamping leaves fewer than 2 valid rows.
+ */
+internal fun clampShapeToRect(
+    shape: List<BubbleShapePoint>,
+    leftF: Float,
+    topF: Float,
+    rightF: Float,
+    bottomF: Float,
+): List<BubbleShapePoint> {
+    if (shape.size < 2) return shape
+    val clamped = shape.mapNotNull { p ->
+        if (p.yF < topF || p.yF > bottomF) return@mapNotNull null
+        val l = p.leftF.coerceAtLeast(leftF)
+        val r = p.rightF.coerceAtMost(rightF)
+        if (l >= r) null else p.copy(leftF = l, rightF = r)
+    }
+    return if (clamped.size >= 2) clamped else shape
 }
 
 /** Svisly split preferujeme (bubliny v mange se typicky radeji pod sebe); horizontalni jen jako fallback. */

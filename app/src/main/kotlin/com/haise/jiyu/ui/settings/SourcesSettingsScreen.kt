@@ -53,6 +53,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.AppMode
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.localizedLanguageName
 import com.haise.jiyu.ui.theme.Cyan
 import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
@@ -119,13 +120,14 @@ fun SourcesSettingsScreen(
                             .clickable { showMangadexLangDialog = true }
                             .padding(horizontal = 16.dp, vertical = 10.dp)
                             .padding(bottom = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.settings_sources_mangadex_lang_title), color = TextPrimary, fontSize = 14.sp)
                             Text(stringResource(R.string.settings_sources_mangadex_lang_desc), color = TextSecondary, fontSize = 11.sp)
                         }
-                        Text(mangadexChapterLanguage, color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text(localizedLanguageName(mangadexChapterLanguage), color = Cyan, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
                     }
                 }
 
@@ -216,6 +218,7 @@ fun SourcesSettingsScreen(
                     customSources.forEach { source ->
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -432,7 +435,7 @@ fun SourcesSettingsScreen(
                     // "Auto" tu nedává smysl - jde o jazyk katalogu, ne OCR detekce.
                     com.haise.jiyu.source.LanguageMap.displayNames.filter { it != "Auto" }.forEach { lang ->
                         GlassRadioRow(
-                            label = lang,
+                            label = localizedLanguageName(lang),
                             selected = mangadexChapterLanguage == lang,
                             onClick = {
                                 viewModel.setMangadexChapterLanguage(lang)
@@ -461,6 +464,7 @@ private fun AggregatedModeToggle(
             .fillMaxWidth()
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -499,6 +503,7 @@ private fun BuiltinSourcesSection(
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -549,6 +554,7 @@ private fun BuiltinSourcesSection(
                                 onValueChange = { isEnabled -> onToggleSourceHidden(source.id, !isEnabled) },
                             )
                             .padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {

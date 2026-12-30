@@ -468,19 +468,19 @@ private fun GenreBar(
     onOpenPicker: () -> Unit,
 ) {
     // Keep expensive taxonomies off the initial listing path. The picker shares this result.
-    // Vyjmka: kdyz uz jsou nejake tagy/zanry APLIKOVANE, taxonomii nacteme hned -
-    // horizontalni lista je musi podle auditu zobrazit jako prvni se zaskrtavanim.
-    var requested by remember(source.id) { mutableStateOf(false) }
-    val hasSelection = filter.genres.isNotEmpty() || filter.tags.isNotEmpty()
-    if ((requested || hasSelection) && tags == null) {
+    // Vyjmka: kdyz uz jsou nejake tagy/zanry APLIKOVANE (include i exclude), taxonomii
+    // nacteme hned - horizontalni lista je musi zobrazit jako prvni se zaskrtavanim.
+    val hasSelection = filter.genres.isNotEmpty() || filter.tags.isNotEmpty() ||
+        filter.excludeGenres.isNotEmpty() || filter.excludeTags.isNotEmpty()
+    if (hasSelection && tags == null) {
         LaunchedEffect(source.id) {
             try {
                 val loaded = source.getAvailableTags()
-                if (loaded.isNotEmpty()) onLoaded(loaded) else requested = false
+                if (loaded.isNotEmpty()) onLoaded(loaded)
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (_: Exception) {
-                requested = false
+                // ignore; user can still load via the picker chip
             }
         }
     }
@@ -510,15 +510,7 @@ private fun GenreBar(
                 leadingIcon = { Icon(TablerIcons.Filter, null, modifier = Modifier.size(14.dp)) },
             )
         }
-        if (tags == null) {
-            item(key = "__load") {
-                androidx.compose.material3.FilterChip(
-                    selected = requested, onClick = { requested = true },
-                    label = { Text(stringResource(R.string.source_browse_section_genres)) },
-                    leadingIcon = { if (requested) JiyuLoadingIndicator(size = 16.dp) else Icon(TablerIcons.Plus, null) },
-                )
-            }
-        } else {
+        if (tags != null) {
             // Nejprve vybrane (libovolneho kindu - tagy i zanry) se zaskrtavanim.
             items(selectedTags, key = { "sel:${it.id}" }) { tag ->
                 androidx.compose.material3.FilterChip(

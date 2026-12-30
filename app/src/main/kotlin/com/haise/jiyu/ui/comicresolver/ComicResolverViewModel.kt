@@ -40,6 +40,9 @@ class ComicResolverViewModel @Inject constructor(
 
     /** Název titulu ze sjednoceného katalogu (ComicHomeViewModel merge klíč). */
     val title: String = checkNotNull(savedStateHandle["title"])
+    private val originSourceId: String? = savedStateHandle.get<String>("sourceId")?.takeIf { it.isNotBlank() }
+    private val originUrl: String? = savedStateHandle.get<String>("url")?.takeIf { it.isNotBlank() }
+    private val originCoverUrl: String? = savedStateHandle.get<String>("coverUrl")?.takeIf { it.isNotBlank() }
 
     private var searchJob: Job? = null
     private var hasAutoResolved = false
@@ -68,7 +71,12 @@ class ComicResolverViewModel @Inject constructor(
         searchJob = viewModelScope.launch {
             try {
                 _searchingMore.value = true
-                resolver.findCandidatesFlow(title)
+                resolver.findCandidatesFlow(
+                    comicTitle = title,
+                    originSourceId = originSourceId,
+                    originUrl = originUrl,
+                    originCoverUrl = originCoverUrl,
+                )
                     .onCompletion {
                         _searchingMore.value = false
                         if (hasAutoResolved) return@onCompletion
