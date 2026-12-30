@@ -4,6 +4,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import com.haise.jiyu.settings.SettingsRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -190,5 +191,38 @@ class AppLockManagerTest {
         assertTrue(managerOn.lockStateReady.value)
         assertTrue(managerOn.isLocked.value)
         assertTrue(managerOn.hasPin.value)
+    }
+
+    @Test
+    fun `concurrent initializeIfNeeded calls read hash only once and mark state ready`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val readCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val storedHash = PinHasher.hash("2468".toCharArray())
+        val dataStore = PreferenceDataStoreFactory.create(
+            scope = kotlinx.coroutines.CoroutineScope(dispatcher + kotlinx.coroutines.SupervisorJob()),
+            produceFile = { tempFolder.newFile("app_lock_conc_${System.nanoTime()}.preferences_pb") },
+        )
+        val settings = SettingsRepository(dataStore)
+        settings.setAppLockEnabled(true)
+        val manager = AppLockManager(
+            readHash = {
+                readCount.incrementAndGet()
+                storedHash
+            },
+            writeHash = {},
+            clearHash = {},
+            settings = settings,
+            clock = { 0L },
+            computeDispatcher = dispatcher,
+        )
+
+        val job1 = launch { manager.initializeIfNeeded() }
+        val job2 = launch { manager.initializeIfNeeded() }
+        job1.join()
+        job2.join()
+
+        assertTrue(manager.lockStateReady.value)
+        assertTrue(manager.isLocked.value)
+        assertEquals(1, readCount.get())
     }
 }

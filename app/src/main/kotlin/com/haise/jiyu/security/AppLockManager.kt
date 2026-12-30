@@ -8,6 +8,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -56,6 +58,8 @@ class AppLockManager internal constructor(
     private val _failedAttempts = MutableStateFlow(0)
     val failedAttempts: StateFlow<Int> = _failedAttempts.asStateFlow()
 
+    private val initMutex = Mutex()
+
     @Volatile
     private var initialized = false
 
@@ -67,30 +71,33 @@ class AppLockManager internal constructor(
         (_lockoutUntilMs.value - nowMs).coerceAtLeast(0L)
 
     suspend fun initializeIfNeeded() {
-        if (initialized) return
-        try {
-            val enabled = settings.appLockEnabled.first()
-            if (!enabled) {
-                // Short-circuit before touching EncryptedSharedPreferences / Keystore
-                // when App Lock is off so cold start pays zero crypto overhead.
-                _isLocked.value = false
-                _hasPin.value = false
-                return
+        if (initialized && _lockStateReady.value) return
+        initMutex.withLock {
+            if (initialized) return
+            try {
+                val enabled = settings.appLockEnabled.first()
+                if (!enabled) {
+                    // Short-circuit before touching EncryptedSharedPreferences / Keystore
+                    // when App Lock is off so cold start pays zero crypto overhead.
+                    _isLocked.value = false
+                    _hasPin.value = false
+                    return
+                }
+                val storedHash = withContext(computeDispatcher) { readHash() }
+                val pinPresent = !storedHash.isNullOrBlank()
+                _hasPin.value = pinPresent
+                if (pinPresent) {
+                    _isLocked.value = true
+                } else {
+                    // Fail safe (e.g. Keystore recovery wiped EncryptedSharedPreferences) so the
+                    // user is never permanently locked out of their library.
+                    settings.setAppLockEnabled(false)
+                    _isLocked.value = false
+                }
+            } finally {
+                initialized = true
+                _lockStateReady.value = true
             }
-            val storedHash = readHash()
-            val pinPresent = !storedHash.isNullOrBlank()
-            _hasPin.value = pinPresent
-            if (pinPresent) {
-                _isLocked.value = true
-            } else {
-                // Fail safe (e.g. Keystore recovery wiped EncryptedSharedPreferences) so the
-                // user is never permanently locked out of their library.
-                settings.setAppLockEnabled(false)
-                _isLocked.value = false
-            }
-        } finally {
-            initialized = true
-            _lockStateReady.value = true
         }
     }
 

@@ -99,6 +99,9 @@ class MainActivity : AppCompatActivity() {
         // Edge-to-edge: obsah se kreslí pod status barem i navigační lištou
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Ensures AppLockManager initializes even when running under HiltTestApplication
+        // (where JiyuApp.onCreate() does not execute); Mutex keeps it idempotent with JiyuApp.
+        lifecycleScope.launch { appLockManager.initializeIfNeeded() }
         // POST_NOTIFICATIONS je runtime permission jen od Androidu 13 (API 33) - na starsich
         // verzich by volani bez SDK guardu bylo zbytecne systemove volani pri KAZDEM vytvoreni
         // activity, a puvodne bezelo jeste PRED super.onCreate(), coz pri obnove po process-death
