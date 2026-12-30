@@ -133,6 +133,17 @@ class ComixSourceTest {
     }
 
     @Test
+    fun `supportsExcludeTags emits genres_in and genres_ex parameters`() {
+        assertTrue(source.supportsExcludeTags)
+        val url = source.browseUrl(1, MangaFilter(genres = listOf("6"), excludeGenres = listOf("99")), null)
+        assertTrue(url.contains("genres_in%5B%5D=6"))
+        assertTrue(url.contains("genres_ex%5B%5D=99"))
+        val params = source.mangaParamsFrom(url)
+        assertEquals(listOf("6"), params["genres_in[]"])
+        assertEquals(listOf("99"), params["genres_ex[]"])
+    }
+
+    @Test
     fun `mangaParamsFrom splits content_rating and adds limit`() {
         val params = source.mangaParamsFrom(
             "https://comix.li/browse?order%5Bscore%5D=desc&content_rating=safe%2Csuggestive&page=1",

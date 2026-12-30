@@ -41,9 +41,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -78,6 +83,7 @@ import coil.imageLoader
 import coil.request.Disposable
 import coil.request.ImageRequest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import com.haise.jiyu.R
 import com.haise.jiyu.source.MangaSource
@@ -139,6 +145,10 @@ fun BrowseScreen(
     // bez možnosti zrušení při odchodu ze záložky a bez AlphaTrimTransformation (takže
     // netrefily memory cache samotné ikony).
     val gridState = rememberLazyGridState()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val sourceHiddenMsg = stringResource(R.string.browse_source_hidden_snackbar)
+    val undoLabel = stringResource(R.string.common_undo)
     BrowseFaviconPrefetchEffect(
         sources = sources,
         gridState = gridState,
@@ -152,6 +162,7 @@ fun BrowseScreen(
     //
     // statusBarsPadding je proto tady, na obalu: kdyby zůstalo na hlavičce, odscrolovalo
     // by pryč s ní a obsah by se dostal pod stavovou lištu.
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -184,6 +195,7 @@ fun BrowseScreen(
                     ScreenTitleRow(
                         stringResource(R.string.browse_title),
                     ) {
+                        com.haise.jiyu.ui.navigation.BrowseModePill(Modifier.padding(end = 2.dp))
                         // Prepis rozlozeni list/mrizka - ikona ukazuje AKTUALNI efektivni
                         // rozlozeni, tap prepne na to druhe (zapise explicitni preferenci;
                         // zpet na auto lze ve Vzhledu). Nezavisle na stylu aplikace.
@@ -321,12 +333,33 @@ fun BrowseScreen(
                             onClick = { onOpenSource(source.id) },
                             isFavorite = source.id in favoriteSourceIds,
                             onToggleFavorite = { viewModel.toggleFavoriteSource(source.id) },
+                            onHideSource = {
+                                viewModel.hideSource(source.id)
+                                coroutineScope.launch {
+                                    snackbarHostState.currentSnackbarData?.dismiss()
+                                    val res = snackbarHostState.showSnackbar(
+                                        message = sourceHiddenMsg.format(source.name),
+                                        actionLabel = undoLabel,
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                    if (res == SnackbarResult.ActionPerformed) {
+                                        viewModel.unhideSource(source.id)
+                                    }
+                                }
+                            },
                             wideLayout = effectiveListLayout,
                         )
                     }
                 }
             }
         }
+    }
+    SnackbarHost(
+        hostState = snackbarHostState,
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = dockContentBottomPadding(8.dp)),
+    )
     }
 }
 
@@ -640,6 +673,7 @@ private fun SourceCard(
     onClick: () -> Unit,
     isFavorite: Boolean,
     onToggleFavorite: () -> Unit,
+    onHideSource: () -> Unit = {},
     // wideLayout = siroke radkove bunky (list): nazev/meta INLINE vedle ikony a
     // spodek karty se preskoci. narrow = 3sloupcova mrizka: nazev pod sebe.
     // Oddeleno od visualniho stylu (glassPanel/NightBlue), ktery zustava rizeny
@@ -740,6 +774,11 @@ private fun SourceCard(
                         },
                         leadingIcon = { Icon(TablerIcons.Heart, contentDescription = null, tint = if (isFavorite) Pink else TextSecondary) },
                         onClick = { onToggleFavorite(); showMenu = false },
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.browse_source_hide), color = TextPrimary) },
+                        leadingIcon = { Icon(TablerIcons.EyeOff, contentDescription = null, tint = TextSecondary) },
+                        onClick = { showMenu = false; onHideSource() },
                     )
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.browse_source_report), color = TextPrimary) },

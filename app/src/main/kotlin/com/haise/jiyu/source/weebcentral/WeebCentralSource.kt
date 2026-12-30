@@ -90,7 +90,8 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
         val q = URLEncoder.encode(query, "UTF-8")
         val s = URLEncoder.encode(sort, "UTF-8")
         val order = if (filter.sortAscending) "Ascending" else "Descending"
-        val tags = filter.genres.joinToString("") { "&included_tag=${URLEncoder.encode(it, "UTF-8")}" }
+        val tags = filter.genres.joinToString("") { "&included_tag=${URLEncoder.encode(it, "UTF-8")}" } +
+            (filter.excludeGenres + filter.excludeTags).distinct().joinToString("") { "&excluded_tag=${URLEncoder.encode(it, "UTF-8")}" }
         val status = statusValues[filter.status]?.let { "&included_status=$it" }.orEmpty()
         val type = filter.comicTypes.firstOrNull()?.takeIf { it in siteTypes }
             ?.let { "&included_type=$it" }.orEmpty()
@@ -111,6 +112,7 @@ class WeebCentralSource @Inject constructor(private val client: OkHttpClient) : 
     private val tagListCache = TagListCache()
 
     override val supportsTagFilter: Boolean get() = true
+    override val supportsExcludeTags: Boolean get() = true
 
     // JIYU-64: backend aplikuje vsechny vybrane polozky rozmeru najednou (overeno v sestaveni URL/query)
     override val supportsMultiSelectFilters: Boolean get() = true

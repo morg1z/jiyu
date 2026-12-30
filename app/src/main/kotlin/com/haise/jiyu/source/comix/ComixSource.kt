@@ -54,6 +54,7 @@ class ComixSource @Inject constructor(
     override val homepageUrl get() = BASE
     override val isAggregator get() = true
     override val supportsTagFilter get() = true
+    override val supportsExcludeTags get() = true
     // Web ma jediny "score" sort (Popular = Highest rated) - "rating" by byl jen
     // duplikat "popular" se stejnym vysledkem, proto ho nenabizime.
     override val availableSorts get() = setOf("popular", "latest", "title")
@@ -138,6 +139,7 @@ class ComixSource @Inject constructor(
                     addQueryParameter("keyword", query)
                 }
                 filter.genres.forEach { addQueryParameter("genres_in[]", it) }
+                (filter.excludeGenres + filter.excludeTags).distinct().forEach { addQueryParameter("genres_ex[]", it) }
                 addQueryParameter("content_rating", CONTENT_RATINGS)
                 addQueryParameter("page", page.toString())
             }

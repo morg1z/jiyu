@@ -76,6 +76,8 @@ fun SourcesSettingsScreen(
     val showAdultSources by viewModel.showAdultSources.collectAsStateWithLifecycle()
     val adultSourceMode by viewModel.adultSourceMode.collectAsStateWithLifecycle()
     val aggregatedModes by viewModel.aggregatedModes.collectAsStateWithLifecycle()
+    val hiddenSourceIds by viewModel.hiddenSourceIds.collectAsStateWithLifecycle()
+    val manageableSources by viewModel.allManageableSources.collectAsStateWithLifecycle()
     val mangadexChapterLanguage by viewModel.mangadexChapterLanguage.collectAsStateWithLifecycle()
     var showMangadexLangDialog by remember { mutableStateOf(false) }
 
@@ -395,6 +397,14 @@ fun SourcesSettingsScreen(
                 }
 
                 Spacer(Modifier.height(12.dp))
+                BuiltinSourcesSection(
+                    sources = manageableSources,
+                    hiddenSourceIds = hiddenSourceIds,
+                    onToggleSourceHidden = { id, hidden -> viewModel.setSourceHidden(id, hidden) },
+                    onShowAll = { viewModel.clearHiddenSources() },
+                )
+
+                Spacer(Modifier.height(12.dp))
                 SourceMirrorSection(viewModel)
 
                 Spacer(Modifier.height(12.dp))
@@ -462,5 +472,105 @@ private fun AggregatedModeToggle(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedThumbColor = GlowViolet, checkedTrackColor = GlowViolet.copy(alpha = 0.5f)),
         )
+    }
+}
+
+@Composable
+private fun BuiltinSourcesSection(
+    sources: List<com.haise.jiyu.source.MangaSource>,
+    hiddenSourceIds: Set<String>,
+    onToggleSourceHidden: (String, Boolean) -> Unit,
+    onShowAll: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var search by remember { mutableStateOf("") }
+    val hiddenCount = remember(sources, hiddenSourceIds) {
+        sources.count { it.id in hiddenSourceIds }
+    }
+    val activeCount = (sources.size - hiddenCount).coerceAtLeast(0)
+    val filtered = remember(sources, search) {
+        val q = search.trim()
+        if (q.isEmpty()) sources
+        else sources.filter { it.name.contains(q, ignoreCase = true) || it.id.contains(q, ignoreCase = true) || it.language.contains(q, ignoreCase = true) }
+    }
+    SettingsSection(title = stringResource(R.string.settings_sources_builtin_title)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { expanded = !expanded }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    stringResource(R.string.settings_sources_builtin_summary, activeCount, hiddenCount),
+                    color = TextPrimary,
+                    fontSize = 14.sp,
+                )
+                Text(
+                    stringResource(R.string.settings_sources_builtin_desc),
+                    color = TextSecondary,
+                    fontSize = 11.sp,
+                )
+            }
+            Text(
+                stringResource(if (expanded) R.string.settings_sources_builtin_collapse else R.string.settings_sources_builtin_expand),
+                color = Cyan,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+            )
+        }
+        if (hiddenCount > 0) {
+            TextButton(
+                onClick = onShowAll,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) {
+                Text(stringResource(R.string.settings_sources_builtin_show_all), color = Cyan)
+            }
+        }
+        if (expanded) {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text(stringResource(R.string.settings_sources_builtin_search)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            )
+            val shown = filtered.take(80)
+            Column(modifier = Modifier.padding(bottom = 6.dp)) {
+                shown.forEach { source ->
+                    val enabled = source.id !in hiddenSourceIds
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .toggleable(
+                                value = enabled,
+                                role = Role.Switch,
+                                onValueChange = { isEnabled -> onToggleSourceHidden(source.id, !isEnabled) },
+                            )
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(source.name, color = if (enabled) TextPrimary else TextSecondary, fontSize = 13.sp)
+                            Text("${source.language.uppercase()} · ${source.contentType}", color = TextSecondary, fontSize = 10.sp)
+                        }
+                        Switch(
+                            checked = enabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(checkedThumbColor = GlowViolet, checkedTrackColor = GlowViolet.copy(alpha = 0.5f)),
+                        )
+                    }
+                }
+                if (filtered.size > shown.size) {
+                    Text(
+                        stringResource(R.string.settings_sources_builtin_more, filtered.size - shown.size),
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
     }
 }

@@ -808,8 +808,49 @@ private fun BrowseFilterSheet(
             Text(
                 stringResource(R.string.source_browse_filters),
                 style = MaterialTheme.typography.titleLarge.copy(color = TextPrimary, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold),
-                modifier = Modifier.padding(bottom = 16.dp),
+                modifier = Modifier.padding(bottom = 12.dp),
             )
+
+            if (source != null) {
+                val buildCurrentFilter = {
+                    MangaFilter(
+                        status = selectedStatus,
+                        year = yearText.toIntOrNull(),
+                        sortBy = selectedSort,
+                        genres = selectedGenres,
+                        excludeGenres = excludedGenres,
+                        tags = selectedTags,
+                        excludeTags = excludedTags,
+                        demographic = selectedDemographic,
+                        comicTypes = selectedTypes,
+                        minChapters = minChaptersText.toIntOrNull(),
+                        createdRangeDays = selectedCreatedRange,
+                        sortAscending = sortAscending,
+                    )
+                }
+                SavedFilterPresetsBar(
+                    scopeKey = "source:${source.id}",
+                    canSaveCurrent = buildCurrentFilter() != MangaFilter(),
+                    onBuildFilterJson = { encodeMangaFilter(buildCurrentFilter()) },
+                    onApply = { preset ->
+                        decodeMangaFilter(preset.filterJson)?.let { restored ->
+                            selectedStatus = restored.status
+                            yearText = restored.year?.toString() ?: ""
+                            selectedSort = restored.sortBy
+                            sortAscending = restored.sortAscending
+                            selectedGenres = restored.genres
+                            excludedGenres = restored.excludeGenres
+                            selectedTags = restored.tags
+                            excludedTags = restored.excludeTags
+                            selectedDemographic = restored.demographic
+                            selectedTypes = restored.comicTypes
+                            minChaptersText = restored.minChapters?.toString() ?: ""
+                            selectedCreatedRange = restored.createdRangeDays
+                        }
+                    },
+                    modifier = Modifier.padding(bottom = 12.dp),
+                )
+            }
 
             // Stav vydávání ukazujeme jen u zdroje, co filtr.status skutečně
             // aplikuje (server-side) - jinde by chipy nic nedělaly (hlášený

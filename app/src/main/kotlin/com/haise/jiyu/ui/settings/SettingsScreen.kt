@@ -96,6 +96,7 @@ fun SettingsScreen(
     onOpenDuplicates: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenTapZones: () -> Unit = {},
 ) {
     val categories = listOf(
         SettingsCategory(stringResource(R.string.settings_main_account_title), stringResource(R.string.settings_main_account_subtitle), TablerIcons.User, onOpenAccount),
@@ -111,6 +112,31 @@ fun SettingsScreen(
         SettingsCategory(stringResource(R.string.settings_main_privacy_title), stringResource(R.string.settings_main_privacy_subtitle), TablerIcons.ShieldLock, onOpenPrivacy),
         SettingsCategory(stringResource(R.string.settings_main_about_title), stringResource(R.string.settings_main_about_subtitle), TablerIcons.InfoCircle, onOpenAbout),
     )
+
+    val destinationActions: Map<SettingsDestination, () -> Unit> = mapOf(
+        SettingsDestination.ACCOUNT to onOpenAccount,
+        SettingsDestination.APPEARANCE to onOpenAppearance,
+        SettingsDestination.SOURCES to onOpenSources,
+        SettingsDestination.READER to onOpenReaderSettings,
+        SettingsDestination.TAP_ZONES to onOpenTapZones,
+        SettingsDestination.STORAGE to onOpenStorage,
+        SettingsDestination.DOWNLOADS to onOpenDownloadsSettings,
+        SettingsDestination.UPDATE_CHECK to onOpenUpdateCheck,
+        SettingsDestination.SERVICES to onOpenServices,
+        SettingsDestination.BACKUP to onOpenBackup,
+        SettingsDestination.DUPLICATES to onOpenDuplicates,
+        SettingsDestination.PRIVACY to onOpenPrivacy,
+        SettingsDestination.ABOUT to onOpenAbout,
+    )
+    val searchItems = ALL_SETTINGS_SEARCH_SPECS.map { spec ->
+        ResolvedSettingsSearchItem(
+            title = stringResource(spec.titleRes),
+            subtitle = spec.subtitleRes?.let { stringResource(it) }.orEmpty(),
+            categoryTitle = stringResource(spec.categoryTitleRes),
+            keywords = spec.keywords,
+            destination = spec.destination,
+        )
+    }
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
@@ -128,7 +154,11 @@ fun SettingsScreen(
             ) {
                 // Identické rozložení Nastavení pro Glass i Classic styl - liší se pouze
                 // vizuální chrome (skleněné panely vs klasické karty a barvy).
-                UnifiedSettings(categories)
+                UnifiedSettings(
+                    categories = categories,
+                    searchItems = searchItems,
+                    destinationActions = destinationActions,
+                )
 
                 // Spodní clearance platí pro oba styly i oba docky - "O aplikaci" musí
                 // vždy vyjet celé nad dock.
@@ -167,10 +197,18 @@ private fun partitionSettingsCategories(
 }
 
 @Composable
-private fun UnifiedSettings(categories: List<SettingsCategory>) {
+private fun UnifiedSettings(
+    categories: List<SettingsCategory>,
+    searchItems: List<ResolvedSettingsSearchItem>,
+    destinationActions: Map<SettingsDestination, () -> Unit>,
+) {
     var query by rememberSaveable { mutableStateOf<String?>(null) }
     val term = query.orEmpty().trim()
-    val visible = categories.filter { it.title.contains(term, true) || it.subtitle.contains(term, true) }
+    val normTerm = normalizeSearchText(term)
+    val visible = if (normTerm.isEmpty()) categories else categories.filter {
+        normalizeSearchText(it.title).contains(normTerm) || normalizeSearchText(it.subtitle).contains(normTerm)
+    }
+    val subResults = if (normTerm.isEmpty()) emptyList() else searchSettingsIndex(term, searchItems)
     val partition = partitionSettingsCategories(categories, visible)
     val iconTint = if (useGlassStyle) LibraryGlass.ink else TextSecondary
 
@@ -190,13 +228,55 @@ private fun UnifiedSettings(categories: List<SettingsCategory>) {
                 value = query.orEmpty(),
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text(stringResource(R.string.common_search)) },
+                placeholder = { Text(stringResource(R.string.settings_search_placeholder)) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
             )
         }
-        if (visible.isEmpty()) {
+        if (visible.isEmpty() && subResults.isEmpty()) {
             Text(stringResource(R.string.library_nothing_found), color = TextSecondary, modifier = Modifier.padding(16.dp))
+        }
+        if (normTerm.isNotEmpty() && subResults.isNotEmpty()) {
+            GlassHeading(stringResource(R.string.settings_search_options_heading), Modifier.padding(top = 16.dp, bottom = 10.dp))
+            Column(Modifier.themedSurface(RoundedCornerShape(16.dp))) {
+                subResults.forEachIndexed { index, item ->
+                    if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = CardBorder)
+                    val action = destinationActions[item.destination]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { action?.invoke() }
+                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = com.haise.jiyu.ui.components.buildHighlightedTitle(item.title, term),
+                                color = TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            if (item.subtitle.isNotBlank()) {
+                                Text(
+                                    text = com.haise.jiyu.ui.components.buildHighlightedTitle(item.subtitle, term),
+                                    color = TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = item.categoryTitle,
+                                color = GlowViolet,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(top = 2.dp),
+                            )
+                        }
+                        Icon(TablerIcons.ChevronRight, null, Modifier.size(16.dp), TextSecondary)
+                    }
+                }
+            }
         }
         partition.account?.let { account ->
             Column(Modifier.padding(top = 12.dp).themedAccentSurface(RoundedCornerShape(16.dp), intensity = .48f)) {

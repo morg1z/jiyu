@@ -54,6 +54,7 @@ class MangaDexSource @Inject constructor(
     private val coverBase = "https://uploads.mangadex.org/covers"
 
     override val supportsTagFilter: Boolean get() = true
+    override val supportsExcludeTags: Boolean get() = true
     // API umí &status[]= a &year= - jediný zdroj, kde jsou tyhle filtry ověřené.
     override val supportsStatusFilter: Boolean get() = true
     override val supportsYearFilter: Boolean get() = true
@@ -79,7 +80,10 @@ class MangaDexSource @Inject constructor(
     }
 
     private fun StringBuilder.appendGenreFilter(filter: MangaFilter) {
-        filter.genres.forEach { append("&includedTags[]=$it") }
+        filter.genres.forEach { append("&includedTags[]=${java.net.URLEncoder.encode(it, "UTF-8")}") }
+        (filter.excludeGenres + filter.excludeTags).distinct().forEach {
+            append("&excludedTags[]=${java.net.URLEncoder.encode(it, "UTF-8")}")
+        }
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {

@@ -373,6 +373,11 @@ fun JiyuNavGraph(
                 onOpenManga = { id -> navController.navigate(Routes.detail(id)) },
                 onOpenTag = { sourceId, tag -> navController.navigate(Routes.sourceBrowse(sourceId, tag = tag)) },
                 onOpenAuthor = { sourceId, author -> navController.navigate(Routes.sourceBrowse(sourceId, author = author)) },
+                onMigratedToManga = { newId ->
+                    navController.navigate(Routes.detail(newId)) {
+                        popUpTo(Routes.DETAIL) { inclusive = true }
+                    }
+                },
             )
         }
 
@@ -566,6 +571,7 @@ fun JiyuNavGraph(
                 onOpenDuplicates = { navController.navigate(Routes.DUPLICATES) },
                 onOpenPrivacy = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                 onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
+                onOpenTapZones = { navController.navigate(Routes.TAP_ZONES) },
             )
         }
 

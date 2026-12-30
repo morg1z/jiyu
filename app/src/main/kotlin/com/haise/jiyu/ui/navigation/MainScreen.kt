@@ -63,6 +63,7 @@ import compose.icons.tablericons.Bookmark
 import compose.icons.tablericons.Check
 import compose.icons.tablericons.Flame
 import compose.icons.tablericons.Search
+import compose.icons.tablericons.Settings
 import compose.icons.tablericons.Stack
 import compose.icons.tablericons.World
 
@@ -157,7 +158,17 @@ fun MainScreen(
             val dockClearance = with(LocalDensity.current) {
                 if (showNavBar) dockHeightPx.toDp() else 0.dp
             }
-            CompositionLocalProvider(LocalDockClearance provides dockClearance) {
+            val browseModeSwitcherState = remember(appMode, browseModeRows.size) {
+                BrowseModeSwitcherState(
+                    activeMode = appMode,
+                    enabledCount = browseModeRows.size,
+                    onOpenPicker = { showModeSheet = true },
+                )
+            }
+            CompositionLocalProvider(
+                LocalDockClearance provides dockClearance,
+                LocalBrowseModeSwitcher provides browseModeSwitcherState,
+            ) {
                 JiyuNavGraph(navController = navController, startDestination = startDestination, appMode = appMode)
             }
             // Dock je prekryv nad obsahem - obrazovky sahaji edge-to-edge az ke spodni
@@ -238,6 +249,12 @@ fun MainScreen(
             appMode = appMode,
             rows = browseModeRows,
             onDismiss = { showModeSheet = false },
+            onManageModes = {
+                showModeSheet = false
+                navController.navigate(Routes.SETTINGS_SOURCES) {
+                    launchSingleTop = true
+                }
+            },
             onPick = { mode ->
                 showModeSheet = false
                 if (mode != appMode) {
@@ -261,6 +278,7 @@ private fun BrowseModeSheet(
     appMode: String,
     rows: List<BrowseModeRow>,
     onDismiss: () -> Unit,
+    onManageModes: () -> Unit,
     onPick: (String) -> Unit,
 ) {
     ModalBottomSheet(
@@ -309,6 +327,27 @@ private fun BrowseModeSheet(
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onManageModes)
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = TablerIcons.Settings,
+                    contentDescription = null,
+                    tint = TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.size(14.dp))
+                Text(
+                    text = stringResource(R.string.browse_mode_manage_in_settings),
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                )
             }
             Spacer(Modifier.height(16.dp))
         }

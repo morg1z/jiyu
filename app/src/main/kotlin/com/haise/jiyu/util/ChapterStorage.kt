@@ -290,13 +290,23 @@ object ChapterStorage {
      * `.tmp` (viz [writePage] - dočasný název před dokončením zápisu) se vždy vyřadí, i kdyby
      * nějaký osiřelý zůstal ležet z přerušeného pokusu před touhle opravou. */
     fun listPageUrls(context: Context, dirPath: String): List<String> {
+        // In-place CBZ/ZIP archive referenced via SAF URI (no extraction copy to filesDir/local).
+        if (dirPath.startsWith(com.haise.jiyu.local.InPlaceCbzReader.CBZ_URI_PREFIX)) {
+            val archiveUri = dirPath.removePrefix(com.haise.jiyu.local.InPlaceCbzReader.CBZ_URI_PREFIX)
+            return runCatching {
+                com.haise.jiyu.local.InPlaceCbzReader.listArchiveImageEntries(context, Uri.parse(archiveUri))
+                    .map { entry -> com.haise.jiyu.local.InPlaceCbzReader.buildCbzPageUri(archiveUri, entry) }
+            }.getOrDefault(emptyList())
+        }
         // JIYU-10: natural sort - lokalni importy si drzi puvodni nepadded nazvy z archivu
         // (1.jpg, 10.jpg, 2.jpg by lexikalni sort rozbil). .cbz se vyraďuje v obou rezimech,
         // protoze archiv je od JIYU-08 konzistentne uvnitr slozky kapitoly.
         return if (isSaf(dirPath)) {
             DocumentFile.fromTreeUri(context, Uri.parse(dirPath))
                 ?.listFiles()
-                ?.filter { it.name?.endsWith(".cbz") != true && it.name?.contains(".tmp") != true }
+                ?.filter { doc ->
+                    doc.isFile && doc.name?.let { com.haise.jiyu.local.InPlaceCbzReader.isSupportedImageName(it) } == true
+                }
                 ?.sortedWith(compareBy(NaturalSortComparator) { it.name ?: "" })
                 ?.map { it.uri.toString() }
                 ?: emptyList()

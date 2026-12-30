@@ -286,7 +286,9 @@ class ComicKSourceTest {
             filters = ComicKSearchFilters(
                 query = "solo",
                 genres = listOf("action", "adventure"),
+                excludeGenres = listOf("gore"),
                 tags = listOf("time-travel"),
+                excludeTags = listOf("harem"),
                 demographics = listOf(1, 3),
                 countries = listOf("kr"),
                 status = 2,
@@ -303,7 +305,9 @@ class ComicKSourceTest {
         assertTrue(url.contains("sort=rating"))
         assertTrue(url.contains("q=solo"))
         assertTrue(url.contains("genres=action") && url.contains("genres=adventure"))
+        assertTrue(url.contains("excludes=gore"))
         assertTrue(url.contains("tags=time-travel"))
+        assertTrue(url.contains("excluded_tags=harem"))
         assertTrue(url.contains("demographic=1") && url.contains("demographic=3"))
         assertTrue(url.contains("country=kr"))
         assertTrue(url.contains("status=2"))

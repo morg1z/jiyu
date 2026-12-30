@@ -151,6 +151,8 @@ class JiyuApp : Application(), Configuration.Provider {
             .respectCacheHeaders(false)
             .components {
                 add(coil.decode.ImageDecoderDecoder.Factory())
+                add(com.haise.jiyu.util.CbzPageFetcher.Factory(this@JiyuApp))
+                add(com.haise.jiyu.util.CbzPageFetcher.StringFactory(this@JiyuApp))
                 add(com.haise.jiyu.util.LocalFileMapper())
                 add(MangaPlusImageFetcher.Factory(client))
                 // Stránky zdrojů s líným resolvováním (MangaHome, FanFox...) -

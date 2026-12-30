@@ -474,5 +474,39 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
+    fun linkLocalArchiveInPlace(uri: Uri) {
+        viewModelScope.launch {
+            _localImportState.value = LocalImportState.Importing
+            localMangaImporter.linkArchiveInPlace(uri).fold(
+                onSuccess  = { chapterId -> _localImportState.value = LocalImportState.Done(chapterId) },
+                onFailure  = {
+                    _localImportState.value = LocalImportState.Error(
+                        it.message ?: com.haise.jiyu.util.FriendlyErrorResolver.getString(
+                            context,
+                            R.string.settings_backup_generic_import_error,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
+    fun linkLocalFolderInPlace(treeUri: Uri) {
+        viewModelScope.launch {
+            _localImportState.value = LocalImportState.Importing
+            localMangaImporter.linkFolderInPlace(treeUri).fold(
+                onSuccess  = { chapterId -> _localImportState.value = LocalImportState.Done(chapterId) },
+                onFailure  = {
+                    _localImportState.value = LocalImportState.Error(
+                        it.message ?: com.haise.jiyu.util.FriendlyErrorResolver.getString(
+                            context,
+                            R.string.settings_backup_generic_import_error,
+                        ),
+                    )
+                },
+            )
+        }
+    }
+
     fun clearLocalImportState() { _localImportState.value = LocalImportState.Idle }
 }

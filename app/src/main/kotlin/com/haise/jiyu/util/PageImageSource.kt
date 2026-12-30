@@ -57,6 +57,7 @@ class PageImageSource internal constructor(
     private val diskCacheProvider: () -> DiskCache?,
     private val httpClient: OkHttpClient,
     private val imageProxyConfig: ImageProxyConfig,
+    private val contextProvider: (() -> Context)? = null,
 ) {
 
     @Inject
@@ -69,6 +70,7 @@ class PageImageSource internal constructor(
         diskCacheProvider = { Coil.imageLoader(context).diskCache },
         httpClient = httpClient,
         imageProxyConfig = imageProxyConfig,
+        contextProvider = { context.applicationContext },
     )
 
     private val downloadLocks = Array(LOCK_STRIPES) { Mutex() }
@@ -157,6 +159,10 @@ class PageImageSource internal constructor(
         withContext(Dispatchers.IO) {
             if (pageUrl.startsWith("file://")) return@withContext runCatching { block(File(pageUrl.removePrefix("file://"))) }.getOrNull()
             if (pageUrl.startsWith("/")) return@withContext runCatching { block(File(pageUrl)) }.getOrNull()
+            if (pageUrl.startsWith("${com.haise.jiyu.local.InPlaceCbzReader.CBZ_PAGE_SCHEME}://") || pageUrl.startsWith("content://")) {
+                val cached = materializeLocalUriToCache(pageUrl) ?: return@withContext null
+                return@withContext runCatching { block(cached) }.getOrNull()
+            }
             if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
 
             val diskCache = diskCacheProvider() ?: return@withContext null
@@ -236,6 +242,10 @@ class PageImageSource internal constructor(
             if (pageUrl.startsWith("/")) {
                 val f = File(pageUrl)
                 return@withContext if (f.isFile && f.length() > 0) PinnedPageFile(f, null) else null
+            }
+            if (pageUrl.startsWith("${com.haise.jiyu.local.InPlaceCbzReader.CBZ_PAGE_SCHEME}://") || pageUrl.startsWith("content://")) {
+                val cached = materializeLocalUriToCache(pageUrl) ?: return@withContext null
+                return@withContext PinnedPageFile(cached, null)
             }
             if (!pageUrl.startsWith("http://") && !pageUrl.startsWith("https://")) return@withContext null
             val diskCache = diskCacheProvider() ?: return@withContext null
@@ -342,10 +352,69 @@ class PageImageSource internal constructor(
             .forEach { it.delete() }
     }
 
+    /**
+     * Materializes a single `cbzpage://` or `content://` page URI into a bounded 64 MB
+     * cache directory so OCR, translation, PageSlicer, and 4K subsampling zoom work
+     * identically on in-place CBZ archives and SAF local folders.
+     */
+    private fun materializeLocalUriToCache(pageUrl: String): File? {
+        val ctx = contextProvider?.invoke() ?: return null
+        val dir = File(cacheDirProvider(), CBZ_PAGE_CACHE_DIR).apply { mkdirs() }
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(pageUrl.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val target = File(dir, "$hash.img")
+        if (target.isFile && target.length() > 0L) {
+            target.setLastModified(System.currentTimeMillis())
+            return target
+        }
+        val tmp = File(dir, "$hash.${System.nanoTime()}.tmp")
+        return try {
+            val wrote = if (pageUrl.startsWith("${com.haise.jiyu.local.InPlaceCbzReader.CBZ_PAGE_SCHEME}://")) {
+                val (archiveStr, entryName) = com.haise.jiyu.local.InPlaceCbzReader.parseCbzPageUri(pageUrl) ?: return null
+                val bytes = com.haise.jiyu.local.InPlaceCbzReader.readArchiveEntryBytes(ctx, Uri.parse(archiveStr), entryName) ?: return null
+                tmp.writeBytes(bytes)
+                bytes.isNotEmpty()
+            } else {
+                val input = ctx.contentResolver.openInputStream(Uri.parse(pageUrl)) ?: return null
+                input.use { stream ->
+                    tmp.outputStream().use { out ->
+                        val copied = stream.copyTo(out)
+                        copied > 0L
+                    }
+                }
+            }
+            if (!wrote || !tmp.renameTo(target)) {
+                tmp.delete()
+                null
+            } else {
+                pruneCbzPageCacheDir(dir)
+                target
+            }
+        } catch (_: Exception) {
+            tmp.delete()
+            null
+        }
+    }
+
+    private fun pruneCbzPageCacheDir(dir: File) {
+        val files = dir.listFiles() ?: return
+        val done = files.filter { it.isFile && !it.name.endsWith(".tmp") }
+        var totalBytes = done.sumOf { it.length() }
+        if (totalBytes <= CBZ_PAGE_CACHE_MAX_BYTES) return
+        done.sortedBy { it.lastModified() }.forEach { f ->
+            if (totalBytes <= CBZ_PAGE_CACHE_MAX_BYTES) return
+            val len = f.length()
+            if (f.delete()) totalBytes -= len
+        }
+    }
+
     companion object {
         private const val LOCK_STRIPES = 64
         private const val OWN_SLICE_DIR = "tall_page_src"
         private const val OWN_SLICE_MAX_FILES = 48
+        private const val CBZ_PAGE_CACHE_DIR = "cbz_page_cache"
+        private const val CBZ_PAGE_CACHE_MAX_BYTES = 64L * 1024 * 1024
 
         /**
          * Klíč do Coil disk cache pro zdrojové bajty stránky. Bez proxy je to holá URL

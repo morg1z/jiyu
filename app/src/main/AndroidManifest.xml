@@ -117,6 +117,28 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="jiyu" android:host="email-confirmed" />
             </intent-filter>
+            <!-- Allowlisted https:// deep links to supported manga/comic pages -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="comick.io" android:pathPrefix="/comic/" />
+                <data android:scheme="https" android:host="comick.cc" android:pathPrefix="/comic/" />
+                <data android:scheme="https" android:host="comick.art" android:pathPrefix="/comic/" />
+                <data android:scheme="https" android:host="mangadex.org" android:pathPrefix="/title/" />
+                <data android:scheme="https" android:host="www.mangadex.org" android:pathPrefix="/title/" />
+                <data android:scheme="https" android:host="weebcentral.com" android:pathPrefix="/series/" />
+                <data android:scheme="https" android:host="mangafire.to" android:pathPrefix="/manga/" />
+                <data android:scheme="https" android:host="comix.to" android:pathPrefix="/title/" />
+                <data android:scheme="https" android:host="nhentai.net" android:pathPrefix="/g/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/manga/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/doujinshi/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/cg/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/gamecg/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/imageset/" />
+                <data android:scheme="https" android:host="hitomi.la" android:pathPrefix="/reader/" />
+                <data android:scheme="https" android:host="asuracomic.net" android:pathPrefix="/series/" />
+            </intent-filter>
         </activity>
 
         <activity

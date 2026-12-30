@@ -243,7 +243,9 @@ class ComicKSource @Inject constructor(
                 append("$apiBase/v1.0/search?sort=$sort&limit=20&page=$page")
                 if (trimmedQuery.isNotBlank()) append("&q=${URLEncoder.encode(trimmedQuery, "UTF-8")}")
                 filters.genres.forEach { append("&genres=${URLEncoder.encode(it, "UTF-8")}") }
+                filters.excludeGenres.forEach { append("&excludes=${URLEncoder.encode(it, "UTF-8")}") }
                 filters.tags.forEach { append("&tags=${URLEncoder.encode(it, "UTF-8")}") }
+                filters.excludeTags.forEach { append("&excluded_tags=${URLEncoder.encode(it, "UTF-8")}") }
                 filters.demographics.forEach { append("&demographic=$it") }
                 filters.countries.forEach { append("&country=${URLEncoder.encode(it, "UTF-8")}") }
                 filters.status?.let { append("&status=$it") }
@@ -1447,7 +1449,9 @@ data class ComicKGenreOption(
 data class ComicKSearchFilters(
     val query: String = "",
     val genres: List<String> = emptyList(),
+    val excludeGenres: List<String> = emptyList(),
     val tags: List<String> = emptyList(),
+    val excludeTags: List<String> = emptyList(),
     val demographics: List<Int> = emptyList(),
     val countries: List<String> = emptyList(),
     val status: Int? = null,
@@ -1458,8 +1462,10 @@ data class ComicKSearchFilters(
     val sortBy: String = "follow",
 ) {
     val isActive: Boolean
-        get() = genres.isNotEmpty() || tags.isNotEmpty() || demographics.isNotEmpty() ||
-            countries.isNotEmpty() || status != null || contentRating != null ||
+        get() = genres.isNotEmpty() || excludeGenres.isNotEmpty() ||
+            tags.isNotEmpty() || excludeTags.isNotEmpty() ||
+            demographics.isNotEmpty() || countries.isNotEmpty() ||
+            status != null || contentRating != null ||
             minChapters != null || yearFrom != null || yearTo != null
 }
 

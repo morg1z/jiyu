@@ -140,7 +140,10 @@ fun MyListScreen(
 
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-    ) { uri -> uri?.let { viewModel.importLocalFile(it) } }
+    ) { uri -> uri?.let { viewModel.linkLocalArchiveInPlace(it) } }
+    val folderPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri -> uri?.let { viewModel.linkLocalFolderInPlace(it) } }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope    = rememberCoroutineScope()
@@ -171,6 +174,7 @@ fun MyListScreen(
     var pendingRemoval            by remember { mutableStateOf<MangaEntity?>(null) }
     var showBulkRemoveDialog      by remember { mutableStateOf(false) }
     var showFilterSheet           by remember { mutableStateOf(false) }
+    var showLocalImportDialog     by remember { mutableStateOf(false) }
 
     // Od Material3 1.3 drží nested scroll i indikátor PullToRefreshBox sám a stav se předává
     // rovnou z ViewModelu - dvojice LaunchedEffect, která si stav posílala tam a zpět
@@ -278,7 +282,7 @@ fun MyListScreen(
                                 leadingIcon = { Icon(TablerIcons.Folder, contentDescription = null) },
                                 onClick = {
                                     headerMenuExpanded = false
-                                    filePickerLauncher.launch(arrayOf("application/zip", "application/x-cbz", "application/octet-stream", "*/*"))
+                                    showLocalImportDialog = true
                                 },
                             )
                             DropdownMenuItem(
@@ -600,6 +604,50 @@ fun MyListScreen(
         onDismiss = { showStatsDialog = false },
         onOpenExtended = { showStatsDialog = false; onOpenStats() },
     )
+    if (showLocalImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showLocalImportDialog = false },
+            containerColor = NightBlue,
+            title = { Text(stringResource(R.string.local_import_dialog_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.local_import_dialog_desc), color = TextSecondary, fontSize = 13.sp)
+                    TextButton(
+                        onClick = {
+                            showLocalImportDialog = false
+                            filePickerLauncher.launch(arrayOf("application/zip", "application/x-cbz", "application/octet-stream", "*/*"))
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(TablerIcons.File, contentDescription = null, tint = GlowViolet, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(stringResource(R.string.local_import_pick_archive), color = TextPrimary, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                    TextButton(
+                        onClick = {
+                            showLocalImportDialog = false
+                            folderPickerLauncher.launch(null)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(TablerIcons.Folder, contentDescription = null, tint = GlowViolet, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(10.dp))
+                            Text(stringResource(R.string.local_import_pick_folder), color = TextPrimary, fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLocalImportDialog = false }) {
+                    Text(stringResource(R.string.common_cancel), color = TextSecondary)
+                }
+            },
+        )
+    }
+
     if (showFilterSheet) {
         FilterSortBottomSheet(
             categories = categories,
