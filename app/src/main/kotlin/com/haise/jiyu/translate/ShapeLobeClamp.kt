@@ -95,15 +95,19 @@ internal fun clampShapeToOwnLobe(
 }
 
 /**
- * Leží střed cizího bloku uvnitř tohohle obrysu? Tedy: přemaloval by mu tvar text?
- *
- * Testuje se střed, ne celý box - u kaskádové bubliny cizí lalok z tvaru kouskem vyčnívá, ale
- * jeho text v něm leží celý.
+ * Protíná obrys sousedův OCR box? Kontroluje 5 vzorkovacích řádků přes svislý průnik
+ * obrysu a boxu - chytí i případ, kdy lalok zasahuje do kraje sousední bubliny, aniž by
+ * překryl přímo její střed (např. těsné překrývající se bubliny v manze).
  */
 private fun shapeCovers(shape: List<BubbleShapePoint>, other: RawTextBlock): Boolean {
-    val centerY = (other.topF + other.bottomF) / 2f
-    if (centerY < shape.first().yF || centerY > shape.last().yF) return false
-    val (left, right) = shapeBoundsAtYF(shape, centerY)
-    val centerX = (other.leftF + other.rightF) / 2f
-    return centerX in left..right
+    val yMin = max(shape.first().yF, other.topF)
+    val yMax = min(shape.last().yF, other.bottomF)
+    if (yMax < yMin) return false
+    val samples = 5
+    for (i in 0 until samples) {
+        val y = if (yMax == yMin) yMin else yMin + (yMax - yMin) * i / (samples - 1)
+        val (left, right) = shapeBoundsAtYF(shape, y)
+        if (min(right, other.rightF) > max(left, other.leftF)) return true
+    }
+    return false
 }

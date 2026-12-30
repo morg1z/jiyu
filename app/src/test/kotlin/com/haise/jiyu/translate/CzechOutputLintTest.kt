@@ -219,4 +219,17 @@ class CzechOutputLintTest {
             suspiciousCzechTokens("To je Nie.", "这是聂离。", csDict).isEmpty(),
         )
     }
+
+    @Test
+    fun `established rpg loanwords are exempted while real english leaks remain caught`() {
+        val csDict = dict + setOf("jsem", "lovec")
+        val enDict = setOf("rank", "survivor", "enemy")
+        assertTrue(
+            suspiciousCzechTokens("JSEM LOVEC E-RANK.", "I'M AN E-RANK HUNTER.", csDict, englishWords = enDict).isEmpty(),
+        )
+        assertEquals(
+            listOf("survivor"),
+            suspiciousCzechTokens("JSEM SURVIVOR.", "I'M A SURVIVOR.", csDict, englishWords = enDict),
+        )
+    }
 }

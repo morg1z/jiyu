@@ -922,9 +922,15 @@ private fun AdultCatalogCard(entry: AdultCatalogEntry, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(84.dp)
+                .height(96.dp)
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEA070B14)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to Color(0x99070B14),
+                        1f to Color(0xF2070B14),
+                    ),
+                ),
         )
 
         Column(
@@ -944,9 +950,16 @@ private fun AdultCatalogCard(entry: AdultCatalogEntry, onClick: () -> Unit) {
             if (entry.sourceCount > 1) {
                 Text(
                     text = pluralStringResource(R.plurals.adult_on_n_sources, entry.sourceCount, entry.sourceCount),
-                    color = GlowCyan,
+                    color = Color(0xFFE2E8F0),
                     fontSize = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC070B14))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }

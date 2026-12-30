@@ -75,4 +75,29 @@ class NovelHomeMergeTest {
         )
         assertEquals(2, mergeNovelEntries(listings).size)
     }
+
+    @Test
+    fun `explicit 18+ entries are hidden by default`() {
+        val listings = listOf(
+            listOf(
+                sm("a", "[18] Forbidden Tale", cover = "https://x/1.jpg") to 0,
+                sm("a", "Normal Tale", cover = "https://x/2.jpg") to 1,
+            ),
+        )
+        val merged = mergeNovelEntries(listings)
+        assertEquals(listOf("Normal Tale"), merged.map { it.representative.title })
+        assertEquals(2, mergeNovelEntries(listings, hideAdultEntries = false).size)
+    }
+
+    @Test
+    fun `format suffix variants merge and prefer clean title on rank tie`() {
+        val listings = listOf(
+            listOf(sm("a", "Reincarnation Of The Strongest Sword God (Web Novel)", cover = "https://x/1.jpg") to 0),
+            listOf(sm("b", "Reincarnation Of The Strongest Sword God", cover = "https://x/2.jpg") to 0),
+        )
+        val merged = mergeNovelEntries(listings)
+        assertEquals(1, merged.size)
+        assertEquals(2, merged[0].sourceCount)
+        assertEquals("Reincarnation Of The Strongest Sword God", merged[0].representative.title)
+    }
 }

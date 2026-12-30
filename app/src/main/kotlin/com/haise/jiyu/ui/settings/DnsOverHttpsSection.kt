@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,6 +37,7 @@ fun DnsOverHttpsSection(viewModel: SettingsViewModel) {
                 .fillMaxWidth()
                 .toggleable(value = enabled, role = Role.Switch, onValueChange = { viewModel.setDnsOverHttpsEnabled(it) })
                 .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {

@@ -9,8 +9,10 @@ import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.source.novel.NovelResolver
 import com.haise.jiyu.util.boundedLruMap
+import com.haise.jiyu.util.isExplicitAdultEntry
 import com.haise.jiyu.util.normalizeMangaTitle
 import com.haise.jiyu.util.prioritizePrefixMatches
+import com.haise.jiyu.util.stripMediaFormatSuffixes
 import com.haise.jiyu.util.titleMatchesQuery
 import com.haise.jiyu.util.report
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -57,24 +59,34 @@ data class NovelCatalogEntry(
  * výpisu svého zdroje), u shody ta s obálkou. Řazení: nejlepší rank napříč
  * zdroji, pak počet zdrojů, kde titul existuje (víc kopií = spolehlivější).
  */
-internal fun mergeNovelEntries(listings: List<List<Pair<SManga, Int>>>): List<NovelCatalogEntry> {
+internal fun mergeNovelEntries(
+    listings: List<List<Pair<SManga, Int>>>,
+    hideAdultEntries: Boolean = true,
+): List<NovelCatalogEntry> {
     data class Acc(var best: Pair<SManga, Int>, var count: Int, val names: LinkedHashSet<String>)
     val groups = LinkedHashMap<String, Acc>()
     for (list in listings) {
         for ((manga, rank) in list) {
-            val key = normalizeMangaTitle(manga.title)
+            if (hideAdultEntries && isExplicitAdultEntry(manga)) continue
+            val strippedTitle = stripMediaFormatSuffixes(manga.title)
+            val key = normalizeMangaTitle(strippedTitle)
             if (key.isBlank()) continue
             // Kopie BEZ obalky se chova, jako by mela o [NO_COVER_RANK_PENALTY] horsi rank -
             // jinak reprezentantem skoncila karta, ktera nikdy nenacte cover (source listing
             // coverUrl nenaplňuje / host blokuje hotlink) a grid je plny placeholderu.
             val effectiveRank = rank + if (manga.coverUrl.isNullOrBlank()) NO_COVER_RANK_PENALTY else 0
+            val candidateHasSuffix = strippedTitle != manga.title.trim()
             val acc = groups[key]
             if (acc == null) {
                 groups[key] = Acc(manga to effectiveRank, 1, linkedSetOf(manga.sourceId))
             } else {
                 acc.count++
                 acc.names += manga.sourceId
-                if (effectiveRank < acc.best.second) acc.best = manga to effectiveRank
+                val bestTitle = acc.best.first.title.trim()
+                val bestHasSuffix = stripMediaFormatSuffixes(bestTitle) != bestTitle
+                val betterRank = effectiveRank < acc.best.second
+                val cleanerTie = effectiveRank == acc.best.second && bestHasSuffix && !candidateHasSuffix
+                if (betterRank || cleanerTie) acc.best = manga to effectiveRank
             }
         }
     }

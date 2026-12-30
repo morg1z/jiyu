@@ -1,7 +1,10 @@
 package com.haise.jiyu.util
 
+import com.haise.jiyu.source.SManga
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -79,5 +82,32 @@ class MangaTitleUtilsTest {
         org.junit.Assert.assertTrue(titleMatchesQuery("Batman Beyond", "absolute batman"))
         // Kontainment obema smery porad projde.
         org.junit.Assert.assertTrue(titleMatchesQuery("Solo Leveling", "solo leveling ragnarok"))
+    }
+
+    @Test
+    fun `isExplicitAdultEntry catches bracketed markers and adult genres without false positives`() {
+        fun entry(title: String, genres: List<String> = emptyList()) =
+            SManga(sourceId = "s", url = "u", title = title, coverUrl = null, genres = genres)
+
+        assertTrue(isExplicitAdultEntry(entry("[18] Secret Novel")))
+        assertTrue(isExplicitAdultEntry(entry("Secret Novel (18+)")))
+        assertTrue(isExplicitAdultEntry(entry("Secret Novel [R-18]")))
+        assertTrue(isExplicitAdultEntry(entry("Normal Title", genres = listOf("Fantasy", "Smut"))))
+        assertTrue(isExplicitAdultEntry(entry("Normal Title", genres = listOf("Hentai"))))
+
+        assertFalse(isExplicitAdultEntry(entry("18 Years Old Hero")))
+        assertFalse(isExplicitAdultEntry(entry("Chapter 18 Chronicles")))
+        assertFalse(isExplicitAdultEntry(entry("Nine Star Hegemon Body Art", genres = listOf("Action", "Xianxia"))))
+    }
+
+    @Test
+    fun `stripMediaFormatSuffixes removes format tags but keeps release years`() {
+        assertEquals(
+            "Reincarnation Of The Strongest Sword God",
+            stripMediaFormatSuffixes("Reincarnation Of The Strongest Sword God (Web Novel)"),
+        )
+        assertEquals("Solo Leveling", stripMediaFormatSuffixes("Solo Leveling [LN] (Completed)"))
+        assertEquals("Batman (2016)", stripMediaFormatSuffixes("Batman (2016)"))
+        assertEquals("(Web Novel)", stripMediaFormatSuffixes("(Web Novel)"))
     }
 }

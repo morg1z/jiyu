@@ -22,4 +22,16 @@ class RoutesTest {
         assertEquals(Routes.COMIC_HOME, Routes.browseRoute(AppMode.COMIC))
         assertEquals(Routes.ADULT_HOME, Routes.browseRoute(AppMode.ADULT))
     }
+
+    @Test
+    fun `novel and comic resolver routes support optional origin parameters`() {
+        assertEquals(
+            "novel_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}",
+            Routes.NOVEL_RESOLVER,
+        )
+        assertEquals(
+            "comic_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}",
+            Routes.COMIC_RESOLVER,
+        )
+    }
 }

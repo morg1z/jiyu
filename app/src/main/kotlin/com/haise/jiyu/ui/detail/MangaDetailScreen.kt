@@ -4,7 +4,10 @@ import com.haise.jiyu.ui.components.plainClickable
 import com.haise.jiyu.ui.components.plainCombinedClickable
 import java.util.Locale
 
+import com.haise.jiyu.ui.components.BackdropBlurTransformation
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.util.formatDescriptionMarkdown
+import com.haise.jiyu.ui.theme.AccentLight
 import com.haise.jiyu.util.relativeTimeLabel
 
 
@@ -96,7 +99,6 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -384,13 +386,14 @@ fun MangaDetailScreen(
                     val backdropModel = remember(manga?.coverUrl) {
                         coil.request.ImageRequest.Builder(backdropCtx)
                             .data(manga?.coverUrl)
-                            .size(200)
+                            .size(96)
+                            .transformations(BackdropBlurTransformation(radius = 6, passes = 3))
                             .build()
                     }
                     AsyncImage(
                         model = backdropModel, contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().blur(28.dp),
+                        modifier = Modifier.fillMaxSize(),
                     )
                     Spacer(Modifier.fillMaxSize().background(DeepSpace.copy(alpha = 0.65f)))
                 }
@@ -981,8 +984,15 @@ fun MangaDetailScreen(
                                     letterSpacing = 2.sp,
                                     modifier = Modifier.padding(bottom = 6.dp),
                                 )
+                                val formattedDescription = remember(manga?.description, TextPrimary, AccentLight) {
+                                    formatDescriptionMarkdown(
+                                        raw = manga?.description.orEmpty(),
+                                        boldColor = TextPrimary,
+                                        linkColor = AccentLight,
+                                    )
+                                }
                                 Text(
-                                    text = manga?.description ?: "",
+                                    text = formattedDescription,
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = TextSecondary,
                                     maxLines = if (descriptionExpanded) Int.MAX_VALUE else 3,

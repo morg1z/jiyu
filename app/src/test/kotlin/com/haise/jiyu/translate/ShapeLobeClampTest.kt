@@ -204,4 +204,21 @@ class ShapeLobeClampTest {
         assertTrue("vlastni bublina musi zustat cela zakryta", leftEdge <= right.leftF)
         assertTrue(rightEdge >= right.rightF)
     }
+
+    @Test
+    fun `edge-only intrusion without covering neighbor center is clamped cleanly`() {
+        // Right neighbor center is at x=0.60, outside shape's right edge 0.50,
+        // yet shape intrudes over neighbor's left edge (0.44..0.50).
+        val own = box(topF = 0.30f, bottomF = 0.40f, leftF = 0.10f, rightF = 0.36f)
+        val neighbor = box(topF = 0.30f, bottomF = 0.40f, leftF = 0.44f, rightF = 0.76f)
+        val intruding = wideShape(0.28f, 0.42f, leftF = 0.08f, rightF = 0.50f)
+
+        val clamped = clampShapeToOwnLobe(intruding, own = own, others = listOf(neighbor))
+
+        val (leftEdge, rightEdge) = shapeBoundsAtYF(clamped, 0.35f)
+        assertEquals(0.40f, rightEdge, 0.001f)
+        assertTrue(leftEdge <= own.leftF)
+        assertTrue(rightEdge >= own.rightF)
+        assertTrue(rightEdge < neighbor.leftF)
+    }
 }

@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.haise.jiyu.R
+import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.components.buildHighlightedTitle
 import com.haise.jiyu.ui.components.plainClickable
@@ -123,7 +124,7 @@ import com.haise.jiyu.ui.theme.sectionTitleTextStyle
  */
 @Composable
 fun NovelHomeScreen(
-    onOpenTitle: (title: String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     viewModel: NovelHomeViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -234,7 +235,7 @@ fun NovelHomeScreen(
                                 NovelSearchResultRow(
                                     entry = entry,
                                     highlightQuery = searchText,
-                                    onClick = { onOpenTitle(entry.representative.title) },
+                                    onClick = { onOpenEntry(entry.representative) },
                                 )
                             }
                         }
@@ -267,7 +268,7 @@ fun NovelHomeScreen(
                                 NovelSearchResultRow(
                                     entry = entry,
                                     highlightQuery = searchText,
-                                    onClick = { onOpenTitle(entry.representative.title) },
+                                    onClick = { onOpenEntry(entry.representative) },
                                 )
                             }
                         }
@@ -295,7 +296,7 @@ fun NovelHomeScreen(
                         failedSources = failedSources,
                         filter = catalogFilter,
                         onClearFilter = { catalogFilter = null },
-                        onOpenTitle = onOpenTitle,
+                        onOpenEntry = onOpenEntry,
                         onRetry = { viewModel.loadFeed(force = true) },
                     )
                 } else {
@@ -309,7 +310,7 @@ fun NovelHomeScreen(
                         latestLoading = latestLoading,
                         updates = updates,
                         updatesLoading = updatesLoading,
-                        onOpenTitle = onOpenTitle,
+                        onOpenEntry = onOpenEntry,
                         onShowAll = { section ->
                             catalogFilter = when (section.kind) {
                                 AggregateSection.Kind.COMPLETED -> NovelCatalogFilter.Completed
@@ -445,7 +446,7 @@ private fun NovelHomeFeed(
     latestLoading: Boolean,
     updates: List<NovelChapterUpdate>,
     updatesLoading: Boolean,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     onShowAll: (AggregateSection<NovelCatalogEntry>) -> Unit,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -467,7 +468,7 @@ private fun NovelHomeFeed(
                 onToggle = onShowLatest,
                 entries = (if (showLatest) latest else popular).take(15),
                 loading = if (showLatest) latestLoading else popularLoading,
-                onOpenTitle = onOpenTitle,
+                onOpenEntry = onOpenEntry,
             )
         }
         sections.forEach { section ->
@@ -483,7 +484,7 @@ private fun NovelHomeFeed(
                     // LONGEST nema katalogovy protejsek (katalog neradi podle poctu
                     // kapitol) - "Zobrazit vse" tam schovame.
                     onShowAll = if (section.kind == AggregateSection.Kind.LONGEST) null else ({ onShowAll(section) }),
-                    onOpenTitle = onOpenTitle,
+                    onOpenEntry = onOpenEntry,
                 )
             }
         }
@@ -530,7 +531,7 @@ private fun NovelHomeFeed(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     rowItems.forEach { update ->
-                        NovelUpdateCard(update = update, onClick = { onOpenTitle(update.manga.title) }, modifier = Modifier.weight(1f))
+                        NovelUpdateCard(update = update, onClick = { onOpenEntry(update.manga) }, modifier = Modifier.weight(1f))
                     }
                     if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
@@ -556,7 +557,7 @@ private fun NovelToggleSection(
     onToggle: (Boolean) -> Unit,
     entries: List<NovelCatalogEntry>,
     loading: Boolean,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
 ) {
     Column {
         Row(
@@ -575,7 +576,7 @@ private fun NovelToggleSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(entries, key = { it.key }) { entry ->
-                    NovelSectionCard(entry = entry, onClick = { onOpenTitle(entry.representative.title) })
+                    NovelSectionCard(entry = entry, onClick = { onOpenEntry(entry.representative) })
                 }
             }
         }
@@ -590,7 +591,7 @@ private fun NovelDerivedSection(
     entries: List<NovelCatalogEntry>,
     titleStyle: SectionTitleStyle,
     onShowAll: (() -> Unit)?,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
 ) {
     Column {
         Row(
@@ -625,7 +626,7 @@ private fun NovelDerivedSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(entries, key = { "${title}_${it.key}" }) { entry ->
-                NovelSectionCard(entry = entry, onClick = { onOpenTitle(entry.representative.title) })
+                NovelSectionCard(entry = entry, onClick = { onOpenEntry(entry.representative) })
             }
         }
     }
@@ -643,7 +644,7 @@ private fun NovelCatalog(
     failedSources: Int,
     filter: NovelCatalogFilter?,
     onClearFilter: () -> Unit,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     onRetry: () -> Unit,
 ) {
     val visible = remember(items, filter) {
@@ -746,7 +747,7 @@ private fun NovelCatalog(
             items(visible, key = { it.key }) { entry ->
                 NovelCatalogCard(
                     entry = entry,
-                    onClick = { onOpenTitle(entry.representative.title) },
+                    onClick = { onOpenEntry(entry.representative) },
                 )
             }
         }
@@ -955,9 +956,15 @@ private fun NovelCatalogCard(entry: NovelCatalogEntry, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(84.dp)
+                .height(96.dp)
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEA070B14)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to Color(0x99070B14),
+                        1f to Color(0xF2070B14),
+                    ),
+                ),
         )
 
         Column(
@@ -977,9 +984,16 @@ private fun NovelCatalogCard(entry: NovelCatalogEntry, onClick: () -> Unit) {
             if (entry.sourceCount > 1) {
                 Text(
                     text = pluralStringResource(R.plurals.novel_on_n_sources, entry.sourceCount, entry.sourceCount),
-                    color = GlowCyan,
+                    color = Color(0xFFE2E8F0),
                     fontSize = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC070B14))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }

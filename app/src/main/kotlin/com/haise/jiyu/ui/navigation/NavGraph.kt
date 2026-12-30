@@ -110,9 +110,9 @@ internal object Routes {
     const val COMICK_SECTION = "comick_section/{section}?window={window}&title={title}"
     const val COMICK_BROWSE = "comick_browse"
     const val NOVEL_HOME = "novel_home"
-    const val NOVEL_RESOLVER = "novel_resolver/{title}"
+    const val NOVEL_RESOLVER = "novel_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}"
     const val COMIC_HOME = "comic_home"
-    const val COMIC_RESOLVER = "comic_resolver/{title}"
+    const val COMIC_RESOLVER = "comic_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}"
     const val ADULT_HOME = "adult_home"
     const val ADULT_RESOLVER = "adult_resolver/{title}?sourceId={sourceId}&url={url}&coverUrl={coverUrl}"
 
@@ -167,10 +167,34 @@ internal object Routes {
         "group/${android.net.Uri.encode(slug)}?title=${android.net.Uri.encode(title)}"
     fun comickSection(section: String, window: String?, title: String) =
         "comick_section/${android.net.Uri.encode(section)}?window=${android.net.Uri.encode(window ?: "")}&title=${android.net.Uri.encode(title)}"
-    fun novelResolver(title: String) =
-        "novel_resolver/${android.net.Uri.encode(title)}"
-    fun comicResolver(title: String) =
-        "comic_resolver/${android.net.Uri.encode(title)}"
+    fun novelResolver(
+        title: String,
+        sourceId: String? = null,
+        url: String? = null,
+        coverUrl: String? = null,
+    ): String {
+        val base = "novel_resolver/${android.net.Uri.encode(title)}"
+        val params = buildList {
+            if (!sourceId.isNullOrBlank()) add("sourceId=${android.net.Uri.encode(sourceId)}")
+            if (!url.isNullOrBlank()) add("url=${android.net.Uri.encode(url)}")
+            if (!coverUrl.isNullOrBlank()) add("coverUrl=${android.net.Uri.encode(coverUrl)}")
+        }
+        return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
+    }
+    fun comicResolver(
+        title: String,
+        sourceId: String? = null,
+        url: String? = null,
+        coverUrl: String? = null,
+    ): String {
+        val base = "comic_resolver/${android.net.Uri.encode(title)}"
+        val params = buildList {
+            if (!sourceId.isNullOrBlank()) add("sourceId=${android.net.Uri.encode(sourceId)}")
+            if (!url.isNullOrBlank()) add("url=${android.net.Uri.encode(url)}")
+            if (!coverUrl.isNullOrBlank()) add("coverUrl=${android.net.Uri.encode(coverUrl)}")
+        }
+        return if (params.isEmpty()) base else "$base?${params.joinToString("&")}"
+    }
     fun adultResolver(
         title: String,
         sourceId: String? = null,
@@ -474,20 +498,43 @@ fun JiyuNavGraph(
         // ── Novela: agregovaný režim pro novelové zdroje ────────────────────
         tab(Routes.NOVEL_HOME) {
             NovelHomeScreen(
-                onOpenTitle = { title -> navController.navigate(Routes.novelResolver(title)) },
+                onOpenEntry = { manga ->
+                    navController.navigate(
+                        Routes.novelResolver(
+                            title = manga.title,
+                            sourceId = manga.sourceId,
+                            url = manga.url,
+                            coverUrl = manga.coverUrl,
+                        ),
+                    )
+                },
             )
         }
 
         // ── Komiks: agregovaný režim pro komiksové zdroje ───────────────────
         tab(Routes.COMIC_HOME) {
             ComicHomeScreen(
-                onOpenTitle = { title -> navController.navigate(Routes.comicResolver(title)) },
+                onOpenEntry = { manga ->
+                    navController.navigate(
+                        Routes.comicResolver(
+                            title = manga.title,
+                            sourceId = manga.sourceId,
+                            url = manga.url,
+                            coverUrl = manga.coverUrl,
+                        ),
+                    )
+                },
             )
         }
 
         composable(
             route = Routes.COMIC_RESOLVER,
-            arguments = listOf(navArgument("title") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("title") { type = NavType.StringType },
+                navArgument("sourceId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                navArgument("coverUrl") { type = NavType.StringType; defaultValue = "" },
+            ),
         ) {
             ComicResolverScreen(
                 onBack = { navController.popBackStack() },
@@ -502,7 +549,12 @@ fun JiyuNavGraph(
 
         composable(
             route = Routes.NOVEL_RESOLVER,
-            arguments = listOf(navArgument("title") { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument("title") { type = NavType.StringType },
+                navArgument("sourceId") { type = NavType.StringType; defaultValue = "" },
+                navArgument("url") { type = NavType.StringType; defaultValue = "" },
+                navArgument("coverUrl") { type = NavType.StringType; defaultValue = "" },
+            ),
         ) {
             NovelResolverScreen(
                 onBack = { navController.popBackStack() },

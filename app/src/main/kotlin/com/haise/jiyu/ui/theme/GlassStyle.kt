@@ -9,10 +9,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -129,26 +130,17 @@ fun Modifier.glassBorder(radius: Dp = 16.dp): Modifier = this.border(
 fun Modifier.violetGlow(radius: Float = 24f, alpha: Float = 0.25f): Modifier =
     this.drawWithCache {
         val cornerPx = 16.dp.toPx()
-        val paint = Paint().also { p ->
-            p.asFrameworkPaint().apply {
-                isAntiAlias = true
-                color = android.graphics.Color.TRANSPARENT
-                setShadowLayer(
-                    radius * 0.4f, 0f, 2f,
-                    android.graphics.Color.argb(
-                        (alpha * 60).toInt(), 0, 0, 0,
-                    ),
-                )
-            }
-        }
+        val corner = CornerRadius(cornerPx, cornerPx)
+        val spread = (radius * 0.08f).dp.toPx().coerceIn(0.5.dp.toPx(), 3.dp.toPx())
+        val baseAlpha = (alpha * 0.16f).coerceIn(0f, 0.25f)
+        val nearColor = Color.Black.copy(alpha = baseAlpha)
+        val farColor = Color.Black.copy(alpha = baseAlpha * 0.5f)
+        val nearOffset = Offset(0f, 2.dp.toPx())
+        val farOffset = Offset(-spread, 4.dp.toPx())
+        val nearSize = Size(size.width, size.height)
+        val farSize = Size(size.width + spread * 2f, size.height)
         onDrawBehind {
-            drawIntoCanvas { canvas ->
-                canvas.drawRoundRect(
-                    left = 0f, top = 0f,
-                    right = size.width, bottom = size.height,
-                    radiusX = cornerPx, radiusY = cornerPx,
-                    paint = paint,
-                )
-            }
+            drawRoundRect(color = farColor, topLeft = farOffset, size = farSize, cornerRadius = corner)
+            drawRoundRect(color = nearColor, topLeft = nearOffset, size = nearSize, cornerRadius = corner)
         }
     }

@@ -9,6 +9,7 @@ import com.haise.jiyu.source.SourceManager
 import com.haise.jiyu.source.comick.ResolvedCandidate
 import com.haise.jiyu.source.interceptor.InteractiveChallengePolicy
 import com.haise.jiyu.util.normalizeMangaTitle
+import com.haise.jiyu.util.stripMediaFormatSuffixes
 import com.haise.jiyu.util.report
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -97,9 +98,15 @@ class ComicResolver @Inject constructor(
     fun findCandidatesFlow(
         comicTitle: String,
         requestedChapterNumber: Float? = null,
+        originSourceId: String? = null,
+        originUrl: String? = null,
+        originCoverUrl: String? = null,
     ): Flow<ResolvedCandidate> = channelFlow {
         val favorites = settings.favoriteSourceIds.first()
-        val cacheKey = normalizeMangaTitle(comicTitle)
+        val rawNormalized = normalizeMangaTitle(comicTitle)
+        val cleanQuery = stripMediaFormatSuffixes(comicTitle)
+        val cleanNormalized = normalizeMangaTitle(cleanQuery)
+        val cacheKey = cleanNormalized.ifBlank { rawNormalized }
         validCached(cacheKey, requestedChapterNumber)?.let { cached ->
             cached.candidates.forEach { send(toResolvedCandidate(it, favorites, requestedChapterNumber)) }
             return@channelFlow
@@ -111,7 +118,17 @@ class ComicResolver @Inject constructor(
             }
             val found = java.util.Collections.synchronizedList(mutableListOf<CachedCandidate>())
             val skippedOtherTier = try {
-                searchAndFetchStreaming(comicTitle, favorites, requestedChapterNumber) { candidate ->
+                searchAndFetchStreaming(
+                    comicTitle = comicTitle,
+                    cleanQuery = cleanQuery,
+                    rawNormalized = rawNormalized,
+                    cleanNormalized = cleanNormalized,
+                    favorites = favorites,
+                    requestedChapterNumber = requestedChapterNumber,
+                    originSourceId = originSourceId,
+                    originUrl = originUrl,
+                    originCoverUrl = originCoverUrl,
+                ) { candidate ->
                     val isNew = synchronized(found) {
                         if (found.none { it.source.id == candidate.source.id }) {
                             found.add(candidate)
@@ -154,8 +171,14 @@ class ComicResolver @Inject constructor(
      */
     private suspend fun searchAndFetchStreaming(
         comicTitle: String,
+        cleanQuery: String,
+        rawNormalized: String,
+        cleanNormalized: String,
         favorites: Set<String>,
         requestedChapterNumber: Float?,
+        originSourceId: String?,
+        originUrl: String?,
+        originCoverUrl: String?,
         onFound: suspend (CachedCandidate) -> Unit,
     ): Boolean = InteractiveChallengePolicy.suppressed {
         // Potlaceni interaktivni Cloudflare vyzvy je scope-bound na korutinu sweepu
@@ -163,7 +186,6 @@ class ComicResolver @Inject constructor(
         // suppressed, aby ho zdedily vsechny launch korutiny.
         coroutineScope {
             val semaphore = Semaphore(SWEEP_CONCURRENCY)
-            val normalizedTarget = normalizeMangaTitle(comicTitle)
             // includeInGlobalSearch se záměrně NEfiltruje - dedikovaný comic sweep
             // pokrývá všechny aktivní EN comic zdroje, ale vyřazuje rozbité (`!it.isBroken`).
             val eligible = sourceManager.getAllForCrossSourceSearch()
@@ -173,24 +195,60 @@ class ComicResolver @Inject constructor(
                         it.language.lowercase().startsWith("en") &&
                         !it.isAdult
                 }
-            val (favSources, nonFav) = eligible.partition { it.id in favorites }
+            val originSource = if (!originSourceId.isNullOrBlank() && !originUrl.isNullOrBlank()) {
+                eligible.firstOrNull { it.id == originSourceId }
+            } else null
+            // Zdroj z karty ověříme napřímo přes getChapterList, proto ho už zbytečně nehledáme přes search().
+            val searchPool = if (originSource != null) eligible.filterNot { it.id == originSource.id } else eligible
+            val (favSources, nonFav) = searchPool.partition { it.id in favorites }
             val (primaryHubsRaw, otherSources) = nonFav.partition { it.id in PRIMARY_HUB_RANK }
             val primaryHubs = primaryHubsRaw.sortedBy { PRIMARY_HUB_RANK[it.id] ?: Int.MAX_VALUE }
             val hasPrimaryMatch = AtomicBoolean(false)
+
+            fun recordSufficientMatch(chapters: List<SChapter>, trackSufficientMatch: Boolean) {
+                if (trackSufficientMatch && chapters.isNotEmpty()) {
+                    val satisfiesTarget = requestedChapterNumber == null ||
+                        chapters.any { abs(it.chapterNumber - requestedChapterNumber) < 0.01f }
+                    if (satisfiesTarget) hasPrimaryMatch.set(true)
+                }
+            }
+
+            suspend fun probeOriginDirect(source: MangaSource, url: String) {
+                semaphore.withPermit {
+                    try {
+                        withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
+                            val manga = SManga(
+                                sourceId = source.id,
+                                url = url,
+                                title = comicTitle,
+                                coverUrl = originCoverUrl?.takeIf { it.isNotBlank() },
+                                contentType = source.contentType,
+                            )
+                            val chapters = source.getChapterList(manga)
+                            recordSufficientMatch(chapters, trackSufficientMatch = true)
+                            onFound(CachedCandidate(source, manga, chapters))
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: com.haise.jiyu.source.SourceRateLimitedException) {
+                    } catch (e: Exception) {
+                        e.report("comic:resolver:origin:${source.id}")
+                    }
+                }
+            }
 
             suspend fun searchOne(source: MangaSource, trackSufficientMatch: Boolean) {
                 semaphore.withPermit {
                     try {
                         withTimeoutOrNull(PER_SOURCE_TIMEOUT_MS) {
-                            val results = source.search(comicTitle, 1, MangaFilter())
-                            val match = results.firstOrNull { normalizeMangaTitle(it.title) == normalizedTarget }
+                            val results = source.search(cleanQuery, 1, MangaFilter())
+                            val match = results.firstOrNull {
+                                normalizeMangaTitle(it.title) == rawNormalized ||
+                                    normalizeMangaTitle(stripMediaFormatSuffixes(it.title)) == cleanNormalized
+                            }
                             match?.let { m ->
                                 val chapters = source.getChapterList(m)
-                                if (trackSufficientMatch && chapters.isNotEmpty()) {
-                                    val satisfiesTarget = requestedChapterNumber == null ||
-                                        chapters.any { abs(it.chapterNumber - requestedChapterNumber) < 0.01f }
-                                    if (satisfiesTarget) hasPrimaryMatch.set(true)
-                                }
+                                recordSufficientMatch(chapters, trackSufficientMatch)
                                 onFound(CachedCandidate(source, m, chapters))
                             }
                         }
@@ -203,9 +261,13 @@ class ComicResolver @Inject constructor(
                 }
             }
 
-            if (favSources.isNotEmpty()) {
-                favSources.map { s -> launch { searchOne(s, trackSufficientMatch = true) } }.forEach { it.join() }
+            val phase1Jobs = buildList {
+                if (originSource != null && !originUrl.isNullOrBlank()) {
+                    add(launch { probeOriginDirect(originSource, originUrl) })
+                }
+                favSources.forEach { s -> add(launch { searchOne(s, trackSufficientMatch = true) }) }
             }
+            phase1Jobs.forEach { it.join() }
             if (primaryHubs.isNotEmpty()) {
                 primaryHubs.map { s -> launch { searchOne(s, trackSufficientMatch = true) } }.forEach { it.join() }
             }

@@ -345,4 +345,46 @@ class NovelResolverTest {
         assertEquals(2, fav.searchCalls)
         assertEquals(setOf("fav-novel", "novelfire"), refreshed.map { it.source.id }.toSet())
     }
+
+    @Test
+    fun `matches title despite trailing Web Novel suffix`() = runTest {
+        val cleanResult = SManga(
+            sourceId = "novelfire",
+            url = "/sword-god",
+            title = "Reincarnation Of The Strongest Sword God",
+            coverUrl = null,
+        )
+        val hub = FakeNovelSource(
+            "novelfire", "NovelFire",
+            searchResults = listOf(cleanResult),
+            chapters = listOf(novelChapter(1f), novelChapter(2f)),
+        )
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(hub)
+
+        val candidates = resolver.findCandidates("Reincarnation Of The Strongest Sword God (Web Novel)")
+        assertEquals(1, candidates.size)
+        assertEquals("novelfire", candidates[0].source.id)
+        assertEquals(2, candidates[0].matchedChapterCount)
+    }
+
+    @Test
+    fun `probes origin source directly without searching it`() = runTest {
+        val origin = FakeNovelSource(
+            "novelfull", "NovelFull",
+            chapters = listOf(novelChapter(1f), novelChapter(2f), novelChapter(3f)),
+        )
+        coEvery { sourceManager.getAllForCrossSourceSearch() } returns listOf(origin)
+
+        val candidates = resolver.findCandidatesFlow(
+            novelTitle = "Reincarnation Of The Strongest Sword God (Web Novel)",
+            originSourceId = "novelfull",
+            originUrl = "/origin-slug",
+            originCoverUrl = "https://img/cover.jpg",
+        ).toList()
+
+        assertEquals(1, candidates.size)
+        assertEquals("novelfull", candidates[0].source.id)
+        assertEquals(0, origin.searchCalls)
+        assertEquals(3, candidates[0].matchedChapterCount)
+    }
 }

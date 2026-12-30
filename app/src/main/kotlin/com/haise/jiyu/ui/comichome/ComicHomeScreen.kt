@@ -76,6 +76,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.haise.jiyu.R
+import com.haise.jiyu.source.SManga
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.components.buildHighlightedTitle
 import com.haise.jiyu.ui.components.plainClickable
@@ -122,7 +123,7 @@ import com.haise.jiyu.ui.theme.sectionTitleTextStyle
  */
 @Composable
 fun ComicHomeScreen(
-    onOpenTitle: (title: String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     viewModel: ComicHomeViewModel = hiltViewModel(),
 ) {
     val items by viewModel.items.collectAsStateWithLifecycle()
@@ -231,7 +232,7 @@ fun ComicHomeScreen(
                                 ComicSearchResultRow(
                                     entry = entry,
                                     highlightQuery = searchText,
-                                    onClick = { onOpenTitle(entry.representative.title) },
+                                    onClick = { onOpenEntry(entry.representative) },
                                 )
                             }
                         }
@@ -264,7 +265,7 @@ fun ComicHomeScreen(
                                 ComicSearchResultRow(
                                     entry = entry,
                                     highlightQuery = searchText,
-                                    onClick = { onOpenTitle(entry.representative.title) },
+                                    onClick = { onOpenEntry(entry.representative) },
                                 )
                             }
                         }
@@ -292,7 +293,7 @@ fun ComicHomeScreen(
                         failedSources = failedSources,
                         filter = catalogFilter,
                         onClearFilter = { catalogFilter = null },
-                        onOpenTitle = onOpenTitle,
+                        onOpenEntry = onOpenEntry,
                         onRetry = { viewModel.loadFeed(force = true) },
                     )
                 } else {
@@ -306,7 +307,7 @@ fun ComicHomeScreen(
                         latestLoading = latestLoading,
                         updates = updates,
                         updatesLoading = updatesLoading,
-                        onOpenTitle = onOpenTitle,
+                        onOpenEntry = onOpenEntry,
                         onShowAll = { section ->
                             catalogFilter = when (section.kind) {
                                 AggregateSection.Kind.COMPLETED -> ComicCatalogFilter.Completed
@@ -442,7 +443,7 @@ private fun ComicHomeFeed(
     latestLoading: Boolean,
     updates: List<ComicChapterUpdate>,
     updatesLoading: Boolean,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     onShowAll: (AggregateSection<ComicCatalogEntry>) -> Unit,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -465,7 +466,7 @@ private fun ComicHomeFeed(
                 onToggle = onShowLatest,
                 entries = (if (showLatest) latest else popular).take(15),
                 loading = if (showLatest) latestLoading else popularLoading,
-                onOpenTitle = onOpenTitle,
+                onOpenEntry = onOpenEntry,
             )
         }
         sections.forEach { section ->
@@ -480,7 +481,7 @@ private fun ComicHomeFeed(
                     entries = section.items,
                     // LONGEST nema katalogovy protejsek - "Zobrazit vse" schovame.
                     onShowAll = if (section.kind == AggregateSection.Kind.LONGEST) null else ({ onShowAll(section) }),
-                    onOpenTitle = onOpenTitle,
+                    onOpenEntry = onOpenEntry,
                 )
             }
         }
@@ -527,7 +528,7 @@ private fun ComicHomeFeed(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     rowItems.forEach { update ->
-                        ComicUpdateCard(update = update, onClick = { onOpenTitle(update.manga.title) }, modifier = Modifier.weight(1f))
+                        ComicUpdateCard(update = update, onClick = { onOpenEntry(update.manga) }, modifier = Modifier.weight(1f))
                     }
                     if (rowItems.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
@@ -551,7 +552,7 @@ private fun ComicToggleSection(
     onToggle: (Boolean) -> Unit,
     entries: List<ComicCatalogEntry>,
     loading: Boolean,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
 ) {
     Column {
         Row(
@@ -570,7 +571,7 @@ private fun ComicToggleSection(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 items(entries, key = { it.key }) { entry ->
-                    ComicSectionCard(entry = entry, onClick = { onOpenTitle(entry.representative.title) })
+                    ComicSectionCard(entry = entry, onClick = { onOpenEntry(entry.representative) })
                 }
             }
         }
@@ -585,7 +586,7 @@ private fun ComicDerivedSection(
     entries: List<ComicCatalogEntry>,
     titleStyle: SectionTitleStyle,
     onShowAll: (() -> Unit)?,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
 ) {
     Column {
         Row(
@@ -620,7 +621,7 @@ private fun ComicDerivedSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             items(entries, key = { "${title}_${it.key}" }) { entry ->
-                ComicSectionCard(entry = entry, onClick = { onOpenTitle(entry.representative.title) })
+                ComicSectionCard(entry = entry, onClick = { onOpenEntry(entry.representative) })
             }
         }
     }
@@ -638,7 +639,7 @@ private fun ComicCatalog(
     failedSources: Int,
     filter: ComicCatalogFilter?,
     onClearFilter: () -> Unit,
-    onOpenTitle: (String) -> Unit,
+    onOpenEntry: (SManga) -> Unit,
     onRetry: () -> Unit,
 ) {
     val visible = remember(items, filter) {
@@ -741,7 +742,7 @@ private fun ComicCatalog(
             items(visible, key = { it.key }) { entry ->
                 ComicCatalogCard(
                     entry = entry,
-                    onClick = { onOpenTitle(entry.representative.title) },
+                    onClick = { onOpenEntry(entry.representative) },
                 )
             }
         }
@@ -939,9 +940,15 @@ private fun ComicCatalogCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(84.dp)
+                .height(96.dp)
                 .align(Alignment.BottomCenter)
-                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xEA070B14)))),
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.45f to Color(0x99070B14),
+                        1f to Color(0xF2070B14),
+                    ),
+                ),
         )
 
         Column(
@@ -961,9 +968,16 @@ private fun ComicCatalogCard(entry: ComicCatalogEntry, onClick: () -> Unit) {
             if (entry.sourceCount > 1) {
                 Text(
                     text = pluralStringResource(R.plurals.comic_on_n_sources, entry.sourceCount, entry.sourceCount),
-                    color = GlowCyan,
+                    color = Color(0xFFE2E8F0),
                     fontSize = 9.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .padding(top = 3.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color(0xCC070B14))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp),
                 )
             }
         }

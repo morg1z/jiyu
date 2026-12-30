@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -87,6 +88,7 @@ fun UpdateCheckSettingsScreen(
                             .fillMaxWidth()
                             .toggleable(value = notifyNewChapters, onValueChange = { viewModel.setNotifyNewChapters(it) }, role = Role.Switch)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
@@ -104,6 +106,7 @@ fun UpdateCheckSettingsScreen(
                             .fillMaxWidth()
                             .toggleable(value = notifyDownloads, onValueChange = { viewModel.setNotifyDownloads(it) }, role = Role.Switch)
                             .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {

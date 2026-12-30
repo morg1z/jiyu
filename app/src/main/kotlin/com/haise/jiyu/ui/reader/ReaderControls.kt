@@ -71,6 +71,7 @@ import com.haise.jiyu.ui.theme.glassPanel
 import com.haise.jiyu.ui.theme.useGlassStyle
 import com.haise.jiyu.data.db.entity.ChapterEntity
 import com.haise.jiyu.source.LanguageMap
+import com.haise.jiyu.ui.components.localizedLanguageName
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowLeft
 import compose.icons.tablericons.ArrowRight
@@ -730,7 +731,7 @@ private fun ReaderAdvancedSheetContent(
             Spacer(Modifier.width(6.dp))
             Box {
                 Text(
-                    text = sourceLanguage,
+                    text = localizedLanguageName(sourceLanguage),
                     color = Color(0xFF4FC3F7),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -747,7 +748,7 @@ private fun ReaderAdvancedSheetContent(
                 ) {
                     LanguageMap.displayNames.forEach { lang ->
                         DropdownMenuItem(
-                            text = { Text(lang, color = if (lang == sourceLanguage) Color(0xFF4FC3F7) else Color.White, fontSize = 13.sp) },
+                            text = { Text(localizedLanguageName(lang), color = if (lang == sourceLanguage) Color(0xFF4FC3F7) else Color.White, fontSize = 13.sp) },
                             onClick = { onSourceLanguageChange(lang); showSourceMenu = false },
                         )
                     }
@@ -756,7 +757,7 @@ private fun ReaderAdvancedSheetContent(
             Text(" → ", color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp)
             Box {
                 Text(
-                    text = targetLanguage,
+                    text = localizedLanguageName(targetLanguage),
                     color = Color(0xFF81C784),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -773,7 +774,7 @@ private fun ReaderAdvancedSheetContent(
                 ) {
                     LanguageMap.displayNames.filter { it != "Auto" }.forEach { lang ->
                         DropdownMenuItem(
-                            text = { Text(lang, color = if (lang == targetLanguage) Color(0xFF81C784) else Color.White, fontSize = 13.sp) },
+                            text = { Text(localizedLanguageName(lang), color = if (lang == targetLanguage) Color(0xFF81C784) else Color.White, fontSize = 13.sp) },
                             onClick = { onTargetLanguageChange(lang); showTargetMenu = false },
                         )
                     }

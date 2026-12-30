@@ -56,6 +56,7 @@ import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.GlossaryEntity
 import com.haise.jiyu.source.LanguageMap
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
+import com.haise.jiyu.ui.components.localizedLanguageName
 import compose.icons.TablerIcons
 import compose.icons.tablericons.Language
 import compose.icons.tablericons.Sun
@@ -163,7 +164,7 @@ fun NovelContent(
                         var showTargetMenu by remember { mutableStateOf(false) }
                         Box {
                             Text(
-                                sourceLanguage,
+                                localizedLanguageName(sourceLanguage),
                                 color = Color(0xFF4FC3F7),
                                 fontSize = 13.sp,
                                 modifier = Modifier
@@ -174,14 +175,14 @@ fun NovelContent(
                             )
                             DropdownMenu(expanded = showSourceMenu, onDismissRequest = { showSourceMenu = false }, modifier = Modifier.background(Color(0xFF1A2340))) {
                                 LanguageMap.displayNames.forEach { lang ->
-                                    DropdownMenuItem(text = { Text(lang, color = Color.White, fontSize = 13.sp) }, onClick = { onSourceLanguageChange(lang); showSourceMenu = false })
+                                    DropdownMenuItem(text = { Text(localizedLanguageName(lang), color = Color.White, fontSize = 13.sp) }, onClick = { onSourceLanguageChange(lang); showSourceMenu = false })
                                 }
                             }
                         }
                         Text(" → ", color = Color.White.copy(alpha = 0.5f), fontSize = 13.sp)
                         Box {
                             Text(
-                                targetLanguage,
+                                localizedLanguageName(targetLanguage),
                                 color = Accent,
                                 fontSize = 13.sp,
                                 modifier = Modifier
@@ -192,7 +193,7 @@ fun NovelContent(
                             )
                             DropdownMenu(expanded = showTargetMenu, onDismissRequest = { showTargetMenu = false }, modifier = Modifier.background(Color(0xFF1A2340))) {
                                 LanguageMap.displayNames.filter { it != "Auto" }.forEach { lang ->
-                                    DropdownMenuItem(text = { Text(lang, color = Color.White, fontSize = 13.sp) }, onClick = { onTargetLanguageChange(lang); showTargetMenu = false })
+                                    DropdownMenuItem(text = { Text(localizedLanguageName(lang), color = Color.White, fontSize = 13.sp) }, onClick = { onTargetLanguageChange(lang); showTargetMenu = false })
                                 }
                             }
                         }

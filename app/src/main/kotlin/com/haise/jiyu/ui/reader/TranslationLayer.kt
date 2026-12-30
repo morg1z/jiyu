@@ -84,6 +84,7 @@ import com.haise.jiyu.translate.SfxTranslationMode
 import com.haise.jiyu.translate.TextMeasurement
 import com.haise.jiyu.translate.TranslatedBlock
 import com.haise.jiyu.translate.averageArgb
+import com.haise.jiyu.translate.clampShapeToRect
 import com.haise.jiyu.translate.computeAnnotationPlacement
 import com.haise.jiyu.translate.decideBlockPresentation
 import com.haise.jiyu.translate.estimateNativeFontPx
@@ -98,6 +99,7 @@ import com.haise.jiyu.translate.layoutTranslationBlocks
 import com.haise.jiyu.translate.longestIndivisibleRunWidthPx
 import com.haise.jiyu.translate.matchOriginalCase
 import com.haise.jiyu.translate.readabilityMinFontSp
+import com.haise.jiyu.translate.resolveShapeOverlaps
 import com.haise.jiyu.translate.patchMeanArgb
 import com.haise.jiyu.translate.patchLuminanceSpread
 import com.haise.jiyu.translate.strokeWidthFactorForSpread
@@ -386,7 +388,15 @@ fun BubbleOverlayLayer(
         ).customFontRepository()
     }
     val customFontFile by customFontRepository.activeFontFile.collectAsStateWithLifecycle(initialValue = null)
-    positioned.forEach { pos ->
+    data class PreparedOverlayItem(
+        val pos: PositionedTranslationBlock,
+        val bubbleIndex: Int,
+        val fix: BubbleOverlayFix?,
+        val recoveredShape: List<BubbleShapePoint>?,
+        val decision: BlockRenderDecision,
+        val effPos: PositionedTranslationBlock,
+    )
+    val preparedRaw = positioned.map { pos ->
         // Stabilní identita přes re-layout: pozice v `blocks`, ne v `positioned`
         // (výstup je přerovnaný - shape bloky první - a klíč by se po re-emisi posunul).
         val bubbleIndex = pos.sourceIndex
@@ -410,47 +420,107 @@ fun BubbleOverlayLayer(
             patchAttemptFailed = fix?.patchState?.isFailedPatchAttempt() == true,
             awaitingRecoveryCheck = !fixesLoaded,
         )
-        when (decision) {
+        // Blok s obnoveným obrysem se vykreslí přesně jako bublina s tvarem z OCR:
+        // box = obalový obdélník obrysu (žádná heuristická expanze mimo bublinu),
+        // výplň/záplata se ořízne konturou a text se sází do vepsaného obdélníku.
+        val effPos = if (decision == BlockRenderDecision.RenderInPlace && recoveredShape != null) {
+            pos.copy(
+                leftF = recoveredShape.minOf { it.leftF },
+                topF = recoveredShape.first().yF,
+                rightF = recoveredShape.maxOf { it.rightF },
+                maxBottomF = recoveredShape.last().yF,
+                minTopF = recoveredShape.first().yF,
+            )
+        } else {
+            pos
+        }
+        PreparedOverlayItem(pos, bubbleIndex, fix, recoveredShape, decision, effPos)
+    }
+    // Resolve overlaps across BOTH OCR-shaped and recovered-shape RenderInPlace bubbles,
+    // clamping each bubble's contour strictly inside its resolved bounds so recovered shapes
+    // never bleed into adjacent bubbles.
+    val shapeItemIndices = preparedRaw.withIndex()
+        .filter { (_, item) ->
+            item.decision == BlockRenderDecision.RenderInPlace &&
+                (item.effPos.block.shape != null || item.recoveredShape != null)
+        }
+        .map { it.index }
+    val resolvedByIdx = if (shapeItemIndices.size >= 2) {
+        val resolvedList = resolveShapeOverlaps(shapeItemIndices.map { preparedRaw[it].effPos })
+        shapeItemIndices.zip(resolvedList).toMap()
+    } else {
+        emptyMap()
+    }
+    val prepared = preparedRaw.mapIndexed { idx, item ->
+        val resolved = resolvedByIdx[idx] ?: return@mapIndexed item
+        val clampedOcrShape = resolved.block.shape?.let {
+            clampShapeToRect(it, resolved.leftF, resolved.minTopF, resolved.rightF, resolved.maxBottomF)
+        }
+        val clampedRecovered = item.recoveredShape?.let {
+            clampShapeToRect(it, resolved.leftF, resolved.minTopF, resolved.rightF, resolved.maxBottomF)
+        }
+        val updatedPos = if (clampedOcrShape != null) {
+            resolved.copy(block = resolved.block.copy(shape = clampedOcrShape))
+        } else {
+            resolved
+        }
+        item.copy(effPos = updatedPos, recoveredShape = clampedRecovered)
+    }
+
+    // Pass 1: all SeamCover patches and RenderInPlace bubble backgrounds/patches so a
+    // neighboring bubble's white fill/patch can never paint over another bubble's text.
+    prepared.forEach { item ->
+        when (item.decision) {
             BlockRenderDecision.SeamCover -> {
                 TranslationOverlay(
-                    pos = pos,
+                    pos = item.pos,
                     imageRect = imageRect,
-                    patch = fix?.patch,
-                    recoveredShape = recoveredShape,
-                    recoveredBgArgb = fix?.recovered?.interiorArgb,
+                    patch = item.fix?.patch,
+                    recoveredShape = item.recoveredShape,
+                    recoveredBgArgb = item.fix?.recovered?.interiorArgb,
                     coverOnly = true,
+                    layerMode = OverlayLayerMode.FULL,
                 )
             }
             BlockRenderDecision.RenderInPlace -> {
-                // Blok s obnoveným obrysem se vykreslí přesně jako bublina s tvarem z OCR:
-                // box = obalový obdélník obrysu (žádná heuristická expanze mimo bublinu),
-                // výplň/záplata se ořízne konturou a text se sází do vepsaného obdélníku.
-                val effPos = if (recoveredShape != null) {
-                    pos.copy(
-                        leftF = recoveredShape.minOf { it.leftF },
-                        topF = recoveredShape.first().yF,
-                        rightF = recoveredShape.maxOf { it.rightF },
-                        maxBottomF = recoveredShape.last().yF,
-                        minTopF = recoveredShape.first().yF,
-                    )
-                } else {
-                    pos
-                }
                 TranslationOverlay(
-                    pos = effPos,
+                    pos = item.effPos,
+                    imageRect = imageRect,
+                    textScale = textScale,
+                    isFlipped = "${pageIndex}:${item.bubbleIndex}" in flippedBubbles,
+                    patch = item.fix?.patch,
+                    patchTextArgb = item.fix?.textArgb,
+                    recoveredShape = item.recoveredShape,
+                    recoveredBgArgb = item.fix?.recovered?.interiorArgb,
+                    customFontFile = customFontFile,
+                    layerMode = OverlayLayerMode.BACKGROUND_ONLY,
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    // Pass 2: all RenderInPlace foreground texts (plus tap/long-press handlers) and annotations on top.
+    prepared.forEach { item ->
+        when (val decision = item.decision) {
+            BlockRenderDecision.SeamCover -> Unit
+            BlockRenderDecision.RenderInPlace -> {
+                val pos = item.pos
+                val bubbleIndex = item.bubbleIndex
+                val fix = item.fix
+                TranslationOverlay(
+                    pos = item.effPos,
                     imageRect = imageRect,
                     textScale = textScale,
                     isFlipped = "$pageIndex:$bubbleIndex" in flippedBubbles,
                     // Klíčem je `sourceIndex` = pozice v `blocks` - stejně, jako se klíčuje
-                    // mapa záplat výš. Dřív se dohledávalo přes blocks.indexOf(pos.block),
-                    // jenže dva shodné bloky jsou si podle data class rovny a druhý z nich
-                    // pak dostal cizí záplatu; pozice v `positioned` zase není stabilní vůči
-                    // přerovnání dvou layoutů (original vs crop-remap).
+                    // mapa záplat výš.
                     patch = fix?.patch,
                     patchTextArgb = fix?.textArgb,
-                    recoveredShape = recoveredShape,
+                    recoveredShape = item.recoveredShape,
                     recoveredBgArgb = fix?.recovered?.interiorArgb,
                     customFontFile = customFontFile,
+                    layerMode = OverlayLayerMode.TEXT_ONLY,
                     onTap = { onToggleFlip(pageIndex, bubbleIndex) },
                     onLongPress = {
                         onEditBubble(pageIndex, pos.block.originalText, pos.block.translatedText, pos.block.offsetXDp, pos.block.offsetYDp, (pos.block.leftF + pos.block.rightF) / 2f, (pos.block.topF + pos.block.bottomF) / 2f)
@@ -458,6 +528,8 @@ fun BubbleOverlayLayer(
                 )
             }
             BlockRenderDecision.RenderAnnotation -> {
+                val pos = item.pos
+                val bubbleIndex = item.bubbleIndex
                 AnnotationNoteOverlay(
                     pos = pos,
                     imageRect = imageRect,
@@ -472,8 +544,8 @@ fun BubbleOverlayLayer(
             }
             is BlockRenderDecision.Skip -> {
                 if (BuildConfig.DEBUG) {
-                    LaunchedEffect(pageIndex, pos.block.originalText, decision.reason) {
-                        Log.d("BubbleSkip", "reason=${decision.reason} original=\"${pos.block.originalText}\"")
+                    LaunchedEffect(pageIndex, item.pos.block.originalText, decision.reason) {
+                        Log.d("BubbleSkip", "reason=${decision.reason} original=\"${item.pos.block.originalText}\"")
                     }
                 }
             }
@@ -624,6 +696,11 @@ private class BubbleClipShape(
     }
 }
 
+enum class OverlayLayerMode { FULL, BACKGROUND_ONLY, TEXT_ONLY }
+
+internal fun effectiveCenteredRenderWidthPx(renderableWidthPx: Float, offsetXPx: Float): Float =
+    (renderableWidthPx - 2f * kotlin.math.abs(offsetXPx)).coerceAtLeast(1f)
+
 @Composable
 fun TranslationOverlay(
     pos: PositionedTranslationBlock,
@@ -659,6 +736,7 @@ fun TranslationOverlay(
      * protože tady není co flipovat ani editovat.
      */
     coverOnly: Boolean = false,
+    layerMode: OverlayLayerMode = OverlayLayerMode.FULL,
     onTap: () -> Unit = {},
     /** Dlouhy stisk = rucni oprava prekladu teto bubliny. */
     onLongPress: () -> Unit = {},
@@ -881,11 +959,14 @@ fun TranslationOverlay(
     // Vepsaný obdélník nemusí být uprostřed bubliny (u složeného tvaru bývá posunutý k té
     // prostornější části) - text se musí posunout s ním, jinak by se vysázel doprostřed
     // celého tvaru, tedy mimo tu bezpečnou plochu.
-    val textOffsetX = inscribed?.let {
+    val rawTextOffsetX = inscribed?.let {
         val boxCenterF = (pos.leftF + pos.rightF) / 2f
         val rectCenterF = (it.leftF + it.rightF) / 2f
         (imageRect.width * (rectCenterF - boxCenterF)).dp
     } ?: 0.dp
+    // Clamp horizontal offset so strongly asymmetric shapes (tails) never squeeze centered text into a hairline strip.
+    val maxTextOffsetX = w * 0.30f
+    val textOffsetX = rawTextOffsetX.value.coerceIn(-maxTextOffsetX.value, maxTextOffsetX.value).dp
     val textOffsetY = inscribed?.let {
         val boxCenterF = (pos.minTopF + pos.maxBottomF) / 2f
         val rectCenterF = (it.topF + it.bottomF) / 2f
@@ -910,6 +991,14 @@ fun TranslationOverlay(
         MutableTransitionState(false).apply { targetState = true }
     }
 
+    val drawBackground = layerMode != OverlayLayerMode.TEXT_ONLY
+    val drawForeground = !coverOnly && layerMode != OverlayLayerMode.BACKGROUND_ONLY
+    val heightModifier = if (layerMode == OverlayLayerMode.BACKGROUND_ONLY && shape == null && !pos.block.bgUniform && patch != null && minH < maxH) {
+        Modifier.height(maxH)
+    } else {
+        Modifier.heightIn(min = minH, max = maxH)
+    }
+
     AnimatedVisibility(
         visibleState = entranceState,
         enter = fadeIn(tween(200)) + scaleIn(initialScale = 0.92f, animationSpec = tween(200)),
@@ -920,42 +1009,17 @@ fun TranslationOverlay(
                 // Pevná šířka + heightIn(min = minH, max = maxH): box musí vždy zakrýt aspoň
                 // vlastní OCR rozsah bubliny (jinak prosvítá originál), smí růst výš k maxH, jen
                 // když to text opravdu potřebuje (ne nutit box vyplnit celý, klidně prázdný,
-                // prostor až k dalšímu prvku na stránce) - ale NIKDY přes maxH. Bez horního
-                // stropu tu neexistovala žádná pojistka, kdyby fitter někdy zvolil o chlup
-                // moc velké písmo (zaokrouhlení/rozdíl mezi měřením a skutečným vykreslením) -
-                // box se pak fyzicky natáhl do sousedního panelu s kresbou (viz uživatelská
-                // zpětná vazba - "AHA, PÁNI."/"HORSKÉ BESTIE..." přetékající do obrázku pod
-                // bublinou). Krajní řádek se teď nanejvýš neúhledně ořízne, ale nikdy nezasáhne
-                // cizí kresbu.
+                // prostor až k dalšímu prvku na stránce) - ale NIKDY přes maxH.
                 .width(w)
-                .heightIn(min = minH, max = maxH)
+                .then(heightModifier)
                 .clip(clipShape)
-                // Kde pozadí NENÍ jedné barvy, kreslí se místo výplně ZÁPLATA: zakryté jsou jen
-                // tahy původního písma, zbytek prosvítá (viz TextPatchProvider). Týká se to textu
-                // na kresbě i balónků s vzorovaným vnitřkem - u těch druhých vzorek přežije,
-                // kdežto jednolitá výplň by z nich udělala bílou nálepku (viz [patchPlan]).
-                // Jednolité pozadí kreslí gradient jako dosud, tam je k nerozeznání od originálu.
                 .let { m ->
-                    // coverOnly (poražený řezový fragment): NIKDY záplatu - inpainting
-                    // v tenkém útržku nemá okolní kontext a zanechává rozmazané zbytky
-                    // původních písmen ("s____y" duchové pod překladem - audit RWS
-                    // ch.215 p90). Plná výplň barvou interiéru je uvnitř bubliny čistá.
-                    // Stejný důvod platí pro VÍTĚZNÝ blok přilepený na okraj stránky -
-                    // horní I spodní: jeho záplata vznikla z útržku přes řez sliců,
-                    // bez kontextu za řezem - na p91 zůstaly zbytky "HUMANS, DON'T"
-                    // a na p89 celý neinpaintovaný řádek "CONTAMINATION AND" pod
-                    // češtinou. Výplň barvou interiéru je zakryje čistě.
-                    if (patch != null && !coverOnly && !seamFrag) {
+                    if (!drawBackground) {
+                        m
+                    } else if (patch != null && !coverOnly && !seamFrag) {
                         m.paint(
                             painter = BitmapPainter(patch.asImageBitmap()),
                             sizeToIntrinsics = false,
-                            // FillWidth + TopStart, ne FillBounds: záplata je výřez skutečné
-                            // stránky a musí ležet přesně na svém místě. Šířka boxu je pevná
-                            // a záplata je spočítaná přesně přes ni, takže vodorovně sedí 1:1
-                            // a stejné měřítko vyjde i svisle. Výška boxu se ale řídí textem
-                            // (heightIn min..max), a FillBounds ji dorovnával svislým
-                            // roztažením - zbytky původních tahů se tím zvětšily a posunuly
-                            // doprostřed překladu. Přebytek dole se radši ořízne.
                             alignment = Alignment.TopStart,
                             contentScale = ContentScale.FillWidth,
                             alpha = TRANSLATION_BOX_ALPHA,
@@ -971,32 +1035,17 @@ fun TranslationOverlay(
                         )
                     }
                 }
-                // Tap = "flip" na originál (viz ReaderViewModel.toggleBubbleFlip). Konzumuje tap
-                // dřív, než se dostane k page-level gestům (tap-zóny/long-press
-                // sdílení v MangaReaderu) - vědomý kompromis, přesně nad bublinou chceme flip,
-                // ne navigaci.
-                // Dlouhy stisk NAD BUBLINOU stini sdileni stranky z MangaReaderu - stejny
-                // vedomy kompromis jako u tapu vys: presne nad bublinou chceme jeji akce.
                 .let { m ->
-                    // seamCover nemá co flipovat/editovat - gesta by tu jen stínila
-                    // page-level tap zóny bez jakéhokoliv efektu.
-                    if (coverOnly) m else m.pointerInput(onTap, onLongPress) {
+                    // Pass 1 (BACKGROUND_ONLY) and seamCover never intercept touch events.
+                    if (coverOnly || layerMode == OverlayLayerMode.BACKGROUND_ONLY) m else m.pointerInput(onTap, onLongPress) {
                         detectTapGestures(onTap = { onTap() }, onLongPress = { onLongPress() })
                     }
                 }
-                // Horizontální padding je proporcionální k šířce boxu (2E3): v úzkých
-                // vertikálních sloupcích by fixní 6dp sežral až třetinu šířky a sazba
-                // by se zbytečně natřískala - viz translationHorizontalPaddingDp.
                 .padding(horizontal = translationHorizontalPaddingDp(w.value).dp, vertical = TRANSLATION_TEXT_VERTICAL_PADDING),
-            // U kotveného art-letteringu (viz anchorTextToOcr) vnější box drží
-            // TopCenter - vnitřní podbox se teprve posune na OCR otisk originálu,
-            // jinak by dynamická výška boxu kotvu rozbila.
             contentAlignment = if (anchorTextToOcr) Alignment.TopCenter else Alignment.Center,
         ) {
-            // Krycí režim (seamCover): jen záplata/výplň přes kopii originálního
-            // textu - překlad se vykreslil na sousední stránce, druhý text by tu
-            // vytvořil přesně tu duplicitu, kterou dedup na řezech řeší.
-            if (!coverOnly) AnimatedContent(
+            // Krycí režim (seamCover) a Pass 1 (BACKGROUND_ONLY): nekreslí text.
+            if (drawForeground) AnimatedContent(
                 targetState = isFlipped,
                 transitionSpec = {
                     (scaleIn(initialScale = 0.85f) + fadeIn())
@@ -1249,6 +1298,8 @@ private fun AutoFitTranslatedText(
     val renderableWidthPx = with(density) {
         (renderWidth.value - translationHorizontalPaddingDp(renderWidth.value) * 2).dp.toPx()
     }.coerceAtLeast(1f)
+    val offsetXPx = with(density) { offsetX.toPx() }
+    val effectiveRenderableWidthPx = effectiveCenteredRenderWidthPx(renderableWidthPx, offsetXPx)
     val pageHeightPx = with(density) { imageHeightDp.dp.toPx() }.coerceAtLeast(1f)
     // Tvarovou sazbu zúžíme o svislý padding vnějšího Boxu - jinak fitter myslí, že má k
     // dispozici celou výšku obrysu, ale Text dostane od Compose o padding míň a poslední řádek
@@ -1280,7 +1331,7 @@ private fun AutoFitTranslatedText(
     val shapedLayout = if (shape != null && shapeCenterF != null && imageHeightDp > 0f && fitShapeBottomF > fitShapeTopF) {
         if (isStructuredFieldText) {
             val fixedLines = remember(text) { text.split('\n') }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, effectiveRenderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitFixedLinesToShape(
                     lines = fixedLines,
                     minFontSp = minFontSp,
@@ -1293,7 +1344,7 @@ private fun AutoFitTranslatedText(
                     pageHeightPx = pageHeightPx,
                     measureLine = measureLineWidth,
                     lineHeightPx = lineHeightForFontSp,
-                    maxLineWidthPx = renderableWidthPx,
+                    maxLineWidthPx = effectiveRenderableWidthPx,
                     preferredFontSp = preferredFontSp,
                     centerYF = shapeCenterYF,
                     onCapProbe = ::logNativeFontCap,
@@ -1301,7 +1352,7 @@ private fun AutoFitTranslatedText(
             }
         } else {
             val words = remember(text) { text.split(' ').filter { it.isNotBlank() } }
-            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, renderableWidthPx, preferredFontSp, strokeWidthFactor) {
+            remember(text, shape, shapeCenterF, shapeCenterYF, fitShapeTopF, fitShapeBottomF, imageWidthDp, imageHeightDp, maxFontSp, fontFamily, effectiveRenderableWidthPx, preferredFontSp, strokeWidthFactor) {
                 fitTextToShape(
                     words = words,
                     minFontSp = minFontSp,
@@ -1322,7 +1373,7 @@ private fun AutoFitTranslatedText(
                         (withSpace - without).toFloat().coerceAtLeast(1f)
                     },
                     lineHeightPx = lineHeightForFontSp,
-                    maxLineWidthPx = renderableWidthPx,
+                    maxLineWidthPx = effectiveRenderableWidthPx,
                     preferredFontSp = preferredFontSp,
                     centerYF = shapeCenterYF,
                     onCapProbe = ::logNativeFontCap,
@@ -1366,7 +1417,7 @@ private fun AutoFitTranslatedText(
     // náhrady, je boxWidth odvozené z vepsaného obdélníku a může být užší než vnější box.
     val widthPx = minOf(
         with(density) { boxWidth.roundToPx() },
-        renderableWidthPx.toInt()
+        effectiveRenderableWidthPx.toInt(),
     ).coerceAtLeast(1)
     val maxHeightPx = with(density) { maxHeight.roundToPx() }.coerceAtLeast(1)
 
