@@ -127,6 +127,14 @@ fun SourceBrowseScreen(
     viewModel: SourceBrowseViewModel = hiltViewModel(),
 ) {
     val source            by viewModel.source.collectAsStateWithLifecycle()
+    val privacyTracker    = com.haise.jiyu.ui.security.LocalPrivacySessionTracker.current
+    LaunchedEffect(privacyTracker, source?.isAdult) {
+        if (source?.isAdult == true) privacyTracker?.enterNsfwScope("source_browse_nsfw")
+        else privacyTracker?.exitNsfwScope("source_browse_nsfw")
+    }
+    androidx.compose.runtime.DisposableEffect(privacyTracker) {
+        onDispose { privacyTracker?.exitNsfwScope("source_browse_nsfw") }
+    }
     val results           by viewModel.results.collectAsStateWithLifecycle()
     val loading           by viewModel.loading.collectAsStateWithLifecycle()
     val error             by viewModel.error.collectAsStateWithLifecycle()

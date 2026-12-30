@@ -224,4 +224,81 @@ class ReaderViewModelIncognitoTest {
         // Dřív se při každém návratu na poslední stránku znovu volaly všechny trackery.
         coVerify(exactly = 1) { malRepository.updateMangaStatus(malId = 42, status = "reading", numChaptersRead = 1) }
     }
+
+    @Test
+    fun `global incognito suppresses all writes even when route arg is false`() = runBlocking {
+        every { settings.globalIncognito } returns flowOf(true)
+        val vm = viewModel(incognito = false)
+        vm.onPageChanged(0)
+        vm.onPageChanged(1)
+
+        assertTrue(vm.incognitoMode.value)
+        coVerify(exactly = 0) { repository.recordChapterOpened(any(), any()) }
+        coVerify(exactly = 0) { repository.updateReadProgress(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { repository.updateLastReadChapter(any(), any()) }
+        coVerify(exactly = 0) { historyRepository.record(any()) }
+        coVerify(exactly = 0) { settings.updateReadingStreak() }
+        coVerify(exactly = 0) { settings.addReadingTime(any()) }
+        coVerify(exactly = 0) { repository.addMangaReadingTime(any(), any()) }
+    }
+
+    @Test
+    fun `auto incognito ALWAYS on NSFW manga enables incognito and writes nothing`() = runBlocking {
+        coEvery { repository.getManga("m1") } returns manga.copy(genres = "Drama, Hentai")
+        every { settings.globalIncognito } returns flowOf(false)
+        every { settings.autoIncognitoNsfw } returns flowOf(com.haise.jiyu.settings.AutoIncognitoNsfw.ALWAYS)
+
+        val vm = viewModel(incognito = false)
+        vm.onPageChanged(1)
+
+        assertTrue(vm.isNsfwContent.value)
+        assertTrue(vm.incognitoMode.value)
+        assertFalse(vm.showNsfwIncognitoPrompt.value)
+        coVerify(exactly = 0) { repository.recordChapterOpened(any(), any()) }
+        coVerify(exactly = 0) { repository.updateReadProgress(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { historyRepository.record(any()) }
+        coVerify(exactly = 0) { settings.updateReadingStreak() }
+    }
+
+    @Test
+    fun `auto incognito ASK holds writes while pending and respects confirm true`() = runBlocking {
+        coEvery { repository.getManga("m1") } returns manga.copy(genres = "Adult, Romance")
+        every { settings.globalIncognito } returns flowOf(false)
+        every { settings.autoIncognitoNsfw } returns flowOf(com.haise.jiyu.settings.AutoIncognitoNsfw.ASK)
+
+        val vm = viewModel(incognito = false)
+
+        assertTrue(vm.showNsfwIncognitoPrompt.value)
+        coVerify(exactly = 0) { repository.recordChapterOpened(any(), any()) }
+        coVerify(exactly = 0) { settings.updateReadingStreak() }
+
+        vm.confirmNsfwIncognito(true)
+        assertFalse(vm.showNsfwIncognitoPrompt.value)
+        assertTrue(vm.incognitoMode.value)
+        vm.onPageChanged(1)
+
+        coVerify(exactly = 0) { repository.recordChapterOpened(any(), any()) }
+        coVerify(exactly = 0) { repository.updateReadProgress(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { settings.updateReadingStreak() }
+    }
+
+    @Test
+    fun `auto incognito ASK records opening and streak when user declines incognito`() = runBlocking {
+        coEvery { repository.getManga("m1") } returns manga.copy(genres = "NSFW")
+        every { settings.globalIncognito } returns flowOf(false)
+        every { settings.autoIncognitoNsfw } returns flowOf(com.haise.jiyu.settings.AutoIncognitoNsfw.ASK)
+
+        val vm = viewModel(incognito = false)
+
+        assertTrue(vm.showNsfwIncognitoPrompt.value)
+        coVerify(exactly = 0) { repository.recordChapterOpened(any(), any()) }
+        coVerify(exactly = 0) { settings.updateReadingStreak() }
+
+        vm.confirmNsfwIncognito(false)
+        assertFalse(vm.showNsfwIncognitoPrompt.value)
+        assertFalse(vm.incognitoMode.value)
+
+        coVerify(timeout = 2000L, atLeast = 1) { repository.recordChapterOpened("ch1", "m1") }
+        coVerify(timeout = 2000L, atLeast = 1) { settings.updateReadingStreak() }
+    }
 }

@@ -49,6 +49,7 @@ import com.haise.jiyu.ui.settings.AboutSettingsScreen
 import com.haise.jiyu.ui.settings.AppearanceSettingsScreen
 import com.haise.jiyu.ui.settings.BackupSettingsScreen
 import com.haise.jiyu.ui.settings.DownloadsSettingsScreen
+import com.haise.jiyu.ui.settings.PrivacySettingsScreen
 import com.haise.jiyu.ui.settings.ReaderSettingsScreen
 import com.haise.jiyu.ui.settings.ServicesSettingsScreen
 import com.haise.jiyu.ui.settings.SettingsScreen
@@ -123,6 +124,7 @@ internal object Routes {
     const val SETTINGS_UPDATE_CHECK = "settings_update_check"
     const val SETTINGS_SERVICES     = "settings_services"
     const val SETTINGS_BACKUP       = "settings_backup"
+    const val SETTINGS_PRIVACY      = "settings_privacy"
     const val SETTINGS_ABOUT        = "settings_about"
 
     /** Cesta nese název konstanty [LibrarySection] - proto se ty konstanty nesmí přejmenovat. */
@@ -560,6 +562,7 @@ fun JiyuNavGraph(
                 onOpenServices = { navController.navigate(Routes.SETTINGS_SERVICES) },
                 onOpenBackup = { navController.navigate(Routes.SETTINGS_BACKUP) },
                 onOpenDuplicates = { navController.navigate(Routes.DUPLICATES) },
+                onOpenPrivacy = { navController.navigate(Routes.SETTINGS_PRIVACY) },
                 onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
             )
         }
@@ -604,6 +607,10 @@ fun JiyuNavGraph(
 
         composable(Routes.SETTINGS_BACKUP) {
             BackupSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.SETTINGS_PRIVACY) {
+            PrivacySettingsScreen(onBack = { navController.popBackStack() })
         }
 
         composable(Routes.SETTINGS_ABOUT) {

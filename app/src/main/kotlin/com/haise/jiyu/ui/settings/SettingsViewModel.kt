@@ -96,6 +96,7 @@ class SettingsViewModel @Inject constructor(
     private val customFontRepository: com.haise.jiyu.translate.CustomFontRepository,
     private val byokTranslateClient: com.haise.jiyu.translate.ByokTranslateClient,
     private val proxyRepository: com.haise.jiyu.source.interceptor.ProxyRepository,
+    private val appLockManager: com.haise.jiyu.security.AppLockManager,
 ) : ViewModel() {
 
     val targetLanguage: StateFlow<String> = settings.targetLanguage
@@ -703,6 +704,34 @@ class SettingsViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     fun setCrashReporting(enabled: Boolean) = viewModelScope.launch { settings.setCrashReporting(enabled) }
+
+    val appLockEnabled: StateFlow<Boolean> = settings.appLockEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val appLockBiometric: StateFlow<Boolean> = settings.appLockBiometric
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    val appLockTimeoutSec: StateFlow<Int> = settings.appLockTimeoutSec
+        .stateIn(viewModelScope, SharingStarted.Eagerly, 0)
+
+    val screenshotPolicy: StateFlow<String> = settings.screenshotPolicy
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.ScreenshotPolicy.ALLOW)
+
+    val globalIncognito: StateFlow<Boolean> = settings.globalIncognito
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val autoIncognitoNsfw: StateFlow<String> = settings.autoIncognitoNsfw
+        .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.settings.AutoIncognitoNsfw.OFF)
+
+    fun setAppLockBiometric(enabled: Boolean) = viewModelScope.launch { settings.setAppLockBiometric(enabled) }
+    fun setAppLockTimeoutSec(seconds: Int) = viewModelScope.launch { settings.setAppLockTimeoutSec(seconds) }
+    fun setScreenshotPolicy(policy: String) = viewModelScope.launch { settings.setScreenshotPolicy(policy) }
+    fun setGlobalIncognito(enabled: Boolean) = viewModelScope.launch { settings.setGlobalIncognito(enabled) }
+    fun setAutoIncognitoNsfw(mode: String) = viewModelScope.launch { settings.setAutoIncognitoNsfw(mode) }
+
+    suspend fun enableAppLock(pin: String): Boolean = appLockManager.enableWithPin(pin)
+    suspend fun changeAppLockPin(currentPin: String, newPin: String): Boolean = appLockManager.changePin(currentPin, newPin)
+    suspend fun disableAppLock(currentPin: String): Boolean = appLockManager.disableWithPin(currentPin)
 
     /** Řádek přehledu "zrcadel": zdroj, jeho původní host a případný uživatelem zadaný náhradní host. */
     data class SourceDomainRow(val id: String, val name: String, val originalHost: String?, val override: String?)

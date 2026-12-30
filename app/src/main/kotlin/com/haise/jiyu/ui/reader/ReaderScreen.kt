@@ -127,6 +127,22 @@ fun ReaderScreen(
     val novelAppearance      by viewModel.novelAppearance.collectAsStateWithLifecycle()
     val curlStyle            by viewModel.curlStyle.collectAsStateWithLifecycle()
     val incognitoMode        by viewModel.incognitoMode.collectAsStateWithLifecycle()
+    val isNsfwContent        by viewModel.isNsfwContent.collectAsStateWithLifecycle()
+    val showNsfwIncognitoPrompt by viewModel.showNsfwIncognitoPrompt.collectAsStateWithLifecycle()
+    val privacyTracker       = com.haise.jiyu.ui.security.LocalPrivacySessionTracker.current
+    LaunchedEffect(privacyTracker, incognitoMode) {
+        privacyTracker?.setReaderIncognitoActive(incognitoMode)
+    }
+    LaunchedEffect(privacyTracker, isNsfwContent) {
+        if (isNsfwContent) privacyTracker?.enterNsfwScope("reader_nsfw")
+        else privacyTracker?.exitNsfwScope("reader_nsfw")
+    }
+    DisposableEffect(privacyTracker) {
+        onDispose {
+            privacyTracker?.setReaderIncognitoActive(false)
+            privacyTracker?.exitNsfwScope("reader_nsfw")
+        }
+    }
     val sessionElapsed       by viewModel.sessionElapsed.collectAsStateWithLifecycle()
     val tapZoneGrid          by viewModel.tapZoneGrid.collectAsStateWithLifecycle()
     val webtoonScrollSpeed   by viewModel.webtoonScrollSpeed.collectAsStateWithLifecycle()
@@ -608,6 +624,24 @@ fun ReaderScreen(
                     fontWeight = FontWeight.Medium,
                 )
             }
+        }
+
+        if (showNsfwIncognitoPrompt) {
+            AlertDialog(
+                onDismissRequest = { viewModel.confirmNsfwIncognito(false) },
+                title = { Text(stringResource(R.string.reader_nsfw_incognito_title)) },
+                text = { Text(stringResource(R.string.reader_nsfw_incognito_message)) },
+                confirmButton = {
+                    TextButton(onClick = { viewModel.confirmNsfwIncognito(true) }) {
+                        Text(stringResource(R.string.reader_nsfw_incognito_enable))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { viewModel.confirmNsfwIncognito(false) }) {
+                        Text(stringResource(R.string.reader_nsfw_incognito_continue))
+                    }
+                },
+            )
         }
 
         // Sleep timer badge

@@ -743,29 +743,53 @@ private suspend fun saveBitmapToGalleryImpl(context: android.content.Context, ur
     bitmap ?: return false
     try {
         val filename = "jiyu_${System.currentTimeMillis()}.jpg"
-        val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
-            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-                android.os.Environment.DIRECTORY_PICTURES + "/Jiyu")
-            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, filename)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    android.os.Environment.DIRECTORY_PICTURES + "/Jiyu")
+                put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+            // Navratovou hodnotu compress i null stream kontrolovat - drive se pri selhani zapisu
+            // stejne vratilo true a v galerii zustala prazdna 0B polozka (audit). Pri chybe radek
+            // z MediaStore smazat, at nevisi.
+            val written = resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+            } == true
+            if (!written) {
+                runCatching { resolver.delete(uri, null, null) }
+                return false
+            }
+            val updateValues = android.content.ContentValues()
+            updateValues.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, updateValues, null, null)
+            return true
+        } else {
+            // Android 9 (API 28): RELATIVE_PATH and IS_PENDING do not exist.
+            val picturesDir = context.getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES) ?: return false
+            val targetDir = java.io.File(picturesDir, "Jiyu")
+            if (!targetDir.exists() && !targetDir.mkdirs()) return false
+            val outFile = java.io.File(targetDir, filename)
+            val written = runCatching {
+                java.io.FileOutputStream(outFile).use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
+                }
+            }.getOrDefault(false)
+            if (!written) {
+                runCatching { outFile.delete() }
+                return false
+            }
+            android.media.MediaScannerConnection.scanFile(
+                context,
+                arrayOf(outFile.absolutePath),
+                arrayOf("image/jpeg"),
+                null,
+            )
+            return true
         }
-        val resolver = context.contentResolver
-        val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
-        // Navratovou hodnotu compress i null stream kontrolovat - drive se pri selhani zapisu
-        // stejne vratilo true a v galerii zustala prazdna 0B polozka (audit). Pri chybe radek
-        // z MediaStore smazat, at nevisi.
-        val written = resolver.openOutputStream(uri)?.use { out ->
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, out)
-        } == true
-        if (!written) {
-            runCatching { resolver.delete(uri, null, null) }
-            return false
-        }
-        val updateValues = android.content.ContentValues()
-        updateValues.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-        resolver.update(uri, updateValues, null, null)
-        return true
     } finally {
         if (isLocal) bitmap.recycle()
     }

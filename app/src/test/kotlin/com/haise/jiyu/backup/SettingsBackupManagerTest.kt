@@ -35,6 +35,8 @@ class SettingsBackupManagerTest {
             "proxy_type", "proxy_host", "proxy_port", "proxy_user",
             "source_domain_overrides",
             "custom_css_inject", "custom_font_url",
+            // App Lock (PIN hash lives only in SecureCredentialStore)
+            "app_lock_enabled", "app_lock_biometric", "app_lock_timeout_sec",
             // Stav navazany na lokalni DB / zivy beh
             "pending_removed_manga_ids", "local_data_owner_id",
             "anilist_id_map", "tracker_high_watermarks", "pending_update_download_id",
@@ -59,9 +61,29 @@ class SettingsBackupManagerTest {
             "sfx_translation_mode", "art_text_translation_mode",
             "webtoon_scroll_speed", "reader_text_scale", "tap_zone_grid",
             "favorite_source_ids", "saved_searches",
+            "screenshot_policy", "global_incognito", "auto_incognito_nsfw",
         )
         val wronglyExcluded = mustBeExported.intersect(SettingsBackupManager.EXCLUDED_KEYS)
         assertTrue("These preferences must stay in the backup: $wronglyExcluded", wronglyExcluded.isEmpty())
+    }
+
+    @Test
+    fun `malicious backup cannot inject or disable app lock settings`() {
+        val json = exportJson(
+            Triple("app_lock_enabled", "boolean", false),
+            Triple("app_lock_biometric", "boolean", false),
+            Triple("app_lock_timeout_sec", "int", 99999),
+            Triple("screenshot_policy", "string", "block_all"),
+        )
+
+        val result = parseSettingsEntries(
+            json = json,
+            excludedKeys = SettingsBackupManager.EXCLUDED_KEYS,
+            knownKeys = SettingsBackupManager.KNOWN_KEYS,
+            keyRanges = SettingsBackupManager.KEY_RANGES,
+        )
+
+        assertEquals(listOf("screenshot_policy"), result.map { it.key })
     }
 
     @Test

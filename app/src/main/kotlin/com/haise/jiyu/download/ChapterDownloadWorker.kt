@@ -117,7 +117,11 @@ class ChapterDownloadWorker @AssistedInject constructor(
         // shodí proces s InvalidForegroundServiceTypeException (viz manifest pro service+permission).
         // Zákaz služby na popředí (start z pozadí) stahování neukončí - viz trySetForeground.
         trySetForeground(
-            ForegroundInfo(progressId, progressNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                ForegroundInfo(progressId, progressNotification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                ForegroundInfo(progressId, progressNotification)
+            }
         )
         repository.setDownloadStatus(chapterEntityId, DownloadStatus.DOWNLOADING)
 
@@ -268,7 +272,9 @@ class ChapterDownloadWorker @AssistedInject constructor(
                 // zase ve frontě. Při zrušení appkou stav zapisuje ten, kdo rušil (viz DownloadManagerViewModel);
                 // pozdní zápis odsud by mu ho přepsal. NonCancellable: v už zrušené korutině by zápis do Room
                 // jen znovu vyhodil CancellationException a nic neuložil.
-                if (stopReason != WorkInfo.STOP_REASON_CANCELLED_BY_APP) {
+                val cancelledByApp = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                    stopReason == WorkInfo.STOP_REASON_CANCELLED_BY_APP
+                if (!cancelledByApp) {
                     withContext(NonCancellable) {
                         repository.setDownloadStatus(chapterEntityId, DownloadStatus.QUEUED)
                     }

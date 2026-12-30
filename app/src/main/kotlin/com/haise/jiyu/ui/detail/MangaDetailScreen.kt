@@ -187,6 +187,15 @@ fun MangaDetailScreen(
     val selectedScanlator   by viewModel.selectedScanlator.collectAsStateWithLifecycle()
     val availableScanlators by viewModel.availableScanlators.collectAsStateWithLifecycle()
     val sourceName         by viewModel.sourceName.collectAsStateWithLifecycle()
+    val isNsfwContent      by viewModel.isNsfwContent.collectAsStateWithLifecycle()
+    val privacyTracker     = com.haise.jiyu.ui.security.LocalPrivacySessionTracker.current
+    LaunchedEffect(privacyTracker, isNsfwContent) {
+        if (isNsfwContent) privacyTracker?.enterNsfwScope("detail_nsfw")
+        else privacyTracker?.exitNsfwScope("detail_nsfw")
+    }
+    androidx.compose.runtime.DisposableEffect(privacyTracker) {
+        onDispose { privacyTracker?.exitNsfwScope("detail_nsfw") }
+    }
     val authorBrowseSupported by viewModel.authorBrowseSupported.collectAsStateWithLifecycle()
     val chapterAnalysis    by viewModel.chapterAnalysis.collectAsStateWithLifecycle()
     val otherEditions      by viewModel.otherEditions.collectAsStateWithLifecycle()
