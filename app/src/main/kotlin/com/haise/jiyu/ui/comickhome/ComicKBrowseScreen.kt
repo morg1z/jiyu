@@ -425,7 +425,26 @@ private fun ComicKFilterSheet(
     var yearFrom by remember { mutableStateOf(initial.yearFrom?.toString() ?: "") }
     var yearTo by remember { mutableStateOf(initial.yearTo?.toString() ?: "") }
     var genres by remember { mutableStateOf(initial.genres.toSet()) }
+    var excludeGenres by remember { mutableStateOf(initial.excludeGenres.toSet()) }
     var tags by remember { mutableStateOf(initial.tags.toSet()) }
+    var excludeTags by remember { mutableStateOf(initial.excludeTags.toSet()) }
+
+    val buildCurrentFilters = {
+        ComicKSearchFilters(
+            genres = genres.toList(),
+            excludeGenres = excludeGenres.toList(),
+            tags = tags.toList(),
+            excludeTags = excludeTags.toList(),
+            demographics = demographics.toList(),
+            countries = countries.toList(),
+            status = status,
+            contentRating = contentRating,
+            minChapters = minChapters.toIntOrNull(),
+            yearFrom = yearFrom.toIntOrNull(),
+            yearTo = yearTo.toIntOrNull(),
+            sortBy = sortBy,
+        )
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -458,6 +477,31 @@ private fun ComicKFilterSheet(
                     // a zavrel ho - znamy problem Compose Material3, uzivatelsky report.
                     .nestedScroll(sheetContentNestedScrollConnection),
             ) {
+                item {
+                    com.haise.jiyu.ui.browse.SavedFilterPresetsBar(
+                        scopeKey = "comick",
+                        canSaveCurrent = buildCurrentFilters().isActive,
+                        onBuildFilterJson = { com.haise.jiyu.ui.browse.encodeComicKFilters(buildCurrentFilters()) },
+                        onApply = { preset ->
+                            com.haise.jiyu.ui.browse.decodeComicKFilters(preset.filterJson)?.let { restored ->
+                                sortBy = restored.sortBy
+                                countries = restored.countries.toSet()
+                                demographics = restored.demographics.toSet()
+                                status = restored.status
+                                contentRating = restored.contentRating
+                                minChapters = restored.minChapters?.toString() ?: ""
+                                yearFrom = restored.yearFrom?.toString() ?: ""
+                                yearTo = restored.yearTo?.toString() ?: ""
+                                genres = restored.genres.toSet()
+                                excludeGenres = restored.excludeGenres.toSet()
+                                tags = restored.tags.toSet()
+                                excludeTags = restored.excludeTags.toSet()
+                            }
+                        },
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
+                }
+                item { SheetDivider() }
                 item { SheetSectionLabel(stringResource(R.string.comick_browse_sort)) }
                 item {
                     FlowRow(
@@ -582,26 +626,54 @@ private fun ComicKFilterSheet(
                 }
                 item { SheetDivider() }
                 item {
+                    val counts = buildList {
+                        if (genres.isNotEmpty()) add("+${genres.size}")
+                        if (excludeGenres.isNotEmpty()) add("-${excludeGenres.size}")
+                    }
                     SheetSectionLabel(
-                        "${stringResource(R.string.detail_info_genres)}" + if (genres.isNotEmpty()) " (${genres.size})" else "",
+                        "${stringResource(R.string.detail_info_genres)}" + if (counts.isNotEmpty()) " (${counts.joinToString(" / ")})" else "",
                     )
                 }
                 item {
+                    Text(
+                        text = stringResource(R.string.comick_browse_tristate_hint),
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         genreOptions.filter { it.group == "Genre" }.forEach { g ->
-                            SheetChip(g.name, g.slug in genres) {
-                                genres = if (g.slug in genres) genres - g.slug else genres + g.slug
+                            val triState = when (g.slug) {
+                                in genres -> 1
+                                in excludeGenres -> -1
+                                else -> 0
+                            }
+                            SheetChip(g.name, selected = triState == 1, excluded = triState == -1) {
+                                val (nextInc, nextExc) = com.haise.jiyu.ui.browse.cycleTagSelection(
+                                    selected = genres,
+                                    excluded = excludeGenres,
+                                    id = g.slug,
+                                    dimensionOf = { null },
+                                    canExclude = true,
+                                    multiSelect = true,
+                                )
+                                genres = nextInc
+                                excludeGenres = nextExc
                             }
                         }
                     }
                 }
                 item { SheetDivider() }
                 item {
+                    val counts = buildList {
+                        if (tags.isNotEmpty()) add("+${tags.size}")
+                        if (excludeTags.isNotEmpty()) add("-${excludeTags.size}")
+                    }
                     SheetSectionLabel(
-                        "${stringResource(R.string.comick_browse_tags)}" + if (tags.isNotEmpty()) " (${tags.size})" else "",
+                        "${stringResource(R.string.comick_browse_tags)}" + if (counts.isNotEmpty()) " (${counts.joinToString(" / ")})" else "",
                     )
                 }
                 item {
@@ -611,8 +683,22 @@ private fun ComicKFilterSheet(
                         modifier = Modifier.padding(bottom = 12.dp),
                     ) {
                         genreOptions.filter { it.group != "Genre" }.forEach { g ->
-                            SheetChip(g.name, g.slug in tags) {
-                                tags = if (g.slug in tags) tags - g.slug else tags + g.slug
+                            val triState = when (g.slug) {
+                                in tags -> 1
+                                in excludeTags -> -1
+                                else -> 0
+                            }
+                            SheetChip(g.name, selected = triState == 1, excluded = triState == -1) {
+                                val (nextInc, nextExc) = com.haise.jiyu.ui.browse.cycleTagSelection(
+                                    selected = tags,
+                                    excluded = excludeTags,
+                                    id = g.slug,
+                                    dimensionOf = { null },
+                                    canExclude = true,
+                                    multiSelect = true,
+                                )
+                                tags = nextInc
+                                excludeTags = nextExc
                             }
                         }
                     }
@@ -620,22 +706,7 @@ private fun ComicKFilterSheet(
                 item { Spacer(Modifier.height(72.dp)) }
             }
             Button(
-                onClick = {
-                    onApply(
-                        ComicKSearchFilters(
-                            genres = genres.toList(),
-                            tags = tags.toList(),
-                            demographics = demographics.toList(),
-                            countries = countries.toList(),
-                            status = status,
-                            contentRating = contentRating,
-                            minChapters = minChapters.toIntOrNull(),
-                            yearFrom = yearFrom.toIntOrNull(),
-                            yearTo = yearTo.toIntOrNull(),
-                            sortBy = sortBy,
-                        ),
-                    )
-                },
+                onClick = { onApply(buildCurrentFilters()) },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             ) {
                 Text(stringResource(R.string.comick_browse_apply))
@@ -674,20 +745,36 @@ private fun SheetDivider() {
 }
 
 @Composable
-private fun SheetChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun SheetChip(label: String, selected: Boolean, excluded: Boolean = false, onClick: () -> Unit) {
+    val bg = when {
+        excluded -> com.haise.jiyu.ui.theme.Danger.copy(alpha = 0.22f)
+        selected -> Violet
+        else -> Color.White.copy(alpha = 0.05f)
+    }
+    val borderColor = when {
+        excluded -> com.haise.jiyu.ui.theme.Danger
+        selected -> Violet
+        else -> CardBorder
+    }
+    val textColor = when {
+        excluded -> com.haise.jiyu.ui.theme.Danger
+        selected -> Color.White
+        else -> TextSecondary
+    }
     Box(
         modifier = Modifier
             .clip(choiceShape)
-            .background(if (selected) Violet else Color.White.copy(alpha = 0.05f))
-            .border(1.dp, if (selected) Violet else CardBorder, choiceShape)
+            .background(bg)
+            .border(1.dp, borderColor, choiceShape)
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
         Text(
-            text = label,
-            color = if (selected) Color.White else TextSecondary,
+            text = if (excluded) "− $label" else label,
+            color = textColor,
             fontSize = 13.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (selected || excluded) FontWeight.SemiBold else FontWeight.Normal,
+            textDecoration = if (excluded) androidx.compose.ui.text.style.TextDecoration.LineThrough else androidx.compose.ui.text.style.TextDecoration.None,
         )
     }
 }

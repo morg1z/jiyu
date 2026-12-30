@@ -673,6 +673,26 @@ class SettingsViewModel @Inject constructor(
     // ── Katalog zdrojů ───────────────────────────────────────────────────────
     fun getCatalog(): List<CatalogSource> = catalogManager.catalog
 
+    // ── Skrytí / vypnutí vestavěných zdrojů (Settings > Zdroje) ──────────────
+    val hiddenSourceIds: StateFlow<Set<String>> = settings.hiddenSourceIds
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val allManageableSources: StateFlow<List<com.haise.jiyu.source.MangaSource>> =
+        sourceManager.observeAllRegistered()
+            .map { all ->
+                all.filterNot { it.isBroken || it.id == "comick" }
+                    .sortedBy { it.name.lowercase() }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun setSourceHidden(sourceId: String, hidden: Boolean) {
+        viewModelScope.launch { settings.setSourceHidden(sourceId, hidden) }
+    }
+
+    fun clearHiddenSources() {
+        viewModelScope.launch { settings.clearHiddenSources() }
+    }
+
     // ── Adult zdroje (hromadný přepínač) ──────────────────────────────────────
     // Výchozí hodnota false, ne true - jinak by přepínač po startu na okamžik ukázal "zapnuto",
     // než dorazí skutečná hodnota z DataStore, a u zdrojů pro dospělé je to špatný směr chyby.

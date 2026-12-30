@@ -266,6 +266,27 @@ class SettingsRepositoryRoundTripTest {
     }
 
     @Test
+    fun `hidden sources and saved filter presets round-trip`() = runTest {
+        val s = repository()
+        assertEquals(emptySet<String>(), s.hiddenSourceIds.first())
+        assertEquals("", s.savedFilterPresetsRaw.first())
+
+        s.setSourceHidden("mangadex", true)
+        s.setSourceHidden("comix", true)
+        assertEquals(setOf("mangadex", "comix"), s.hiddenSourceIds.first())
+
+        s.setSourceHidden("mangadex", false)
+        assertEquals(setOf("comix"), s.hiddenSourceIds.first())
+
+        s.clearHiddenSources()
+        assertEquals(emptySet<String>(), s.hiddenSourceIds.first())
+
+        val raw = """[{"id":"1","scopeKey":"comick","name":"Test","filterJson":"{}","createdAt":1}]"""
+        s.setSavedFilterPresetsRaw(raw)
+        assertEquals(raw, s.savedFilterPresetsRaw.first())
+    }
+
+    @Test
     fun `page curl + style round-trip`() = runTest {
         val s = repository()
         assertFalse(s.pageCurlEnabled.first())

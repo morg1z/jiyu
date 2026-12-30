@@ -158,9 +158,12 @@ fun MangaDetailScreen(
     onOpenManga: (String) -> Unit = {},
     onOpenTag: (sourceId: String, tag: String) -> Unit = { _, _ -> },
     onOpenAuthor: (sourceId: String, author: String) -> Unit = { _, _ -> },
+    onMigratedToManga: (String) -> Unit = {},
     viewModel: MangaDetailViewModel = hiltViewModel(),
 ) {
     val manga            by viewModel.manga.collectAsStateWithLifecycle()
+    val migrationState   by viewModel.migrationState.collectAsStateWithLifecycle()
+    var showMigrationSheet by remember { mutableStateOf(false) }
     val coverGallery     by viewModel.coverGallery.collectAsStateWithLifecycle()
     val comments         by viewModel.comments.collectAsStateWithLifecycle()
     val commentsTotal    by viewModel.commentsTotal.collectAsStateWithLifecycle()
@@ -316,6 +319,28 @@ fun MangaDetailScreen(
             snackbarHostState.showSnackbar(text)
             viewModel.consumeRelinkApplied()
         }
+    }
+
+    LaunchedEffect(migrationState) {
+        val done = migrationState as? MangaMigrationState.Done ?: return@LaunchedEffect
+        showMigrationSheet = false
+        viewModel.resetMigrationState()
+        onMigratedToManga(done.result.newMangaId)
+    }
+
+    if (showMigrationSheet) {
+        MangaMigrationSheet(
+            initialQuery = manga?.title.orEmpty(),
+            state = migrationState,
+            onSearch = { q -> viewModel.searchMigrationTargets(q) },
+            onMigrate = { candidate, markBelow, removeOld ->
+                viewModel.executeMigration(candidate, markBelow, removeOld)
+            },
+            onDismiss = {
+                showMigrationSheet = false
+                viewModel.resetMigrationState()
+            },
+        )
     }
 
     Scaffold(
@@ -1111,6 +1136,43 @@ fun MangaDetailScreen(
                                     leadingIcon = { Icon(TablerIcons.Language, contentDescription = null) },
                                     onClick = { showTranslateNDialog = true; showChapterOverflowMenu = false },
                                 )
+                                HorizontalDivider()
+                                val pinShortcutSupported = remember(context) {
+                                    com.haise.jiyu.util.MangaShortcutHelper.isPinShortcutSupported(context)
+                                }
+                                val shortcutPinnedMsg = stringResource(R.string.detail_shortcut_pinned)
+                                val shortcutFailedMsg = stringResource(R.string.detail_shortcut_failed)
+                                if (pinShortcutSupported && manga != null) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.detail_pin_shortcut)) },
+                                        leadingIcon = { Icon(TablerIcons.Pin, contentDescription = null) },
+                                        onClick = {
+                                            showChapterOverflowMenu = false
+                                            val m = manga ?: return@DropdownMenuItem
+                                            coroutineScope.launch {
+                                                val ok = com.haise.jiyu.util.MangaShortcutHelper.pinMangaShortcut(
+                                                    context = context,
+                                                    mangaId = m.id,
+                                                    title = m.title,
+                                                    coverUrl = m.coverUrl,
+                                                    referer = viewModel.refererForSource(m.sourceId),
+                                                )
+                                                snackbarHostState.showSnackbar(if (ok) shortcutPinnedMsg else shortcutFailedMsg)
+                                            }
+                                        },
+                                    )
+                                }
+                                if (manga != null && manga?.sourceId != "local") {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.detail_migrate_title)) },
+                                        leadingIcon = { Icon(TablerIcons.SwitchHorizontal, contentDescription = null) },
+                                        onClick = {
+                                            showChapterOverflowMenu = false
+                                            viewModel.resetMigrationState()
+                                            showMigrationSheet = true
+                                        },
+                                    )
+                                }
                             }
                             if (showDownloadNDialog) {
                                 androidx.compose.material3.AlertDialog(

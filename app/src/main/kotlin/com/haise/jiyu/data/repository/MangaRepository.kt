@@ -100,6 +100,14 @@ data class ComickProgressTarget(
     val chapterHid: String?,
 )
 
+data class MangaMigrationResult(
+    val newMangaId: String,
+    val matchedChapters: Int,
+    val migratedBookmarks: Int,
+    val migratedCategories: Int,
+    val migratedGlossaryCount: Int,
+)
+
 @Singleton
 class MangaRepository @Inject constructor(
     private val sourceManager: SourceManager,
@@ -1678,6 +1686,298 @@ class MangaRepository @Inject constructor(
     }
 
     suspend fun deleteBookmark(id: Long) = db.pageBookmarkDao().deleteById(id)
+
+    // ── Cross-source manga migration ──────────────────────────────────────────
+
+    /**
+     * Migrates a manga from [oldMangaId] to [target] on another source while preserving
+     * full user state inside a single Room transaction: favorites, status, rating, reading
+     * time, trackers, read chapters, `lastPageRead`, `read_history`, categories, Wave 3
+     * `page_bookmarks`, private note, user tags, and translation glossary entries.
+     */
+    suspend fun migrateManga(
+        oldMangaId: String,
+        target: SManga,
+        markBelowMaxRead: Boolean = true,
+        removeOldFromLibrary: Boolean = true,
+        prefetchedChapters: List<SChapter>? = null,
+    ): Result<MangaMigrationResult> = runCatchingCancellable {
+        val oldManga = mangaDao.getById(oldMangaId) ?: error("Original manga not found")
+        val targetSource = sourceManager.getById(target.sourceId) ?: error("Target source unavailable")
+        val detailedTarget = runCatchingCancellable { targetSource.getMangaDetails(target) }.getOrDefault(target)
+        val remoteChapters = prefetchedChapters?.takeIf { it.isNotEmpty() }
+            ?: targetSource.getChapterList(detailedTarget)
+        if (remoteChapters.isEmpty()) error("Target source returned no chapters")
+
+        val newMangaId = mangaId(target.sourceId, detailedTarget.url.ifBlank { target.url })
+        if (newMangaId == oldMangaId) error("Target manga is identical to the current entry")
+        val now = System.currentTimeMillis()
+
+        db.withTransaction {
+            val oldChapters = chapterDao.getAllForManga(oldMangaId)
+            val oldHistory = readHistoryDao.getAll().filter { it.mangaId == oldMangaId }
+            val oldCategoryIds = categoryDao.getCategoryIdsForManga(oldMangaId)
+            val oldBookmarks = db.pageBookmarkDao().observeByManga(oldMangaId).first()
+            val oldNote = db.mangaNoteDao().observeForManga(oldMangaId).first()
+            val oldTags = db.mangaTagDao().observeForManga(oldMangaId).first()
+            val oldGlossary = db.glossaryDao().observeForManga(oldMangaId).first()
+            val existingNewManga = mangaDao.getById(newMangaId)
+            val existingNewChaptersById = chapterDao.getAllForManga(newMangaId).associateBy { it.id }
+
+            val mergedAddedAt = listOfNotNull(
+                oldManga.addedAt.takeIf { it > 0L },
+                existingNewManga?.addedAt?.takeIf { it > 0L },
+            ).minOrNull() ?: now
+
+            val oldByNumber = oldChapters
+                .filter { it.chapterNumber >= 0f }
+                .groupBy { chapterMatchKey(it.chapterNumber) }
+            val oldByTitle = oldChapters.groupBy { it.name.trim().lowercase() }
+            val maxOldReadNumber = oldChapters
+                .filter { it.read && it.chapterNumber >= 0f }
+                .maxOfOrNull { it.chapterNumber }
+
+            var matchedChapters = 0
+            val chapterIdMap = mutableMapOf<String, String>()
+            var lastReadChapterId: String? = existingNewManga?.lastReadChapterId
+            var lastReadAt = maxOf(oldManga.lastReadAt, existingNewManga?.lastReadAt ?: 0L)
+
+            val newChapterEntities = remoteChapters.map { ch ->
+                val chId = chapterId(ch)
+                val existing = existingNewChaptersById[chId]
+                val matchedOld = (if (ch.chapterNumber >= 0f) {
+                    oldByNumber[chapterMatchKey(ch.chapterNumber)]?.maxByOrNull {
+                        (if (it.read) 1000L else 0L) + it.lastReadAt
+                    }
+                } else null) ?: oldByTitle[ch.name.trim().lowercase()]?.maxByOrNull {
+                    (if (it.read) 1000L else 0L) + it.lastReadAt
+                }
+
+                if (matchedOld != null) {
+                    matchedChapters++
+                    chapterIdMap[matchedOld.id] = chId
+                }
+
+                val markReadByRange = markBelowMaxRead &&
+                    maxOldReadNumber != null &&
+                    ch.chapterNumber >= 0f &&
+                    ch.chapterNumber <= maxOldReadNumber
+                val mergedRead = (existing?.read == true) || (matchedOld?.read == true) || markReadByRange
+                val mergedLastPage = maxOf(existing?.lastPageRead ?: 0, matchedOld?.lastPageRead ?: 0)
+                val mergedLastReadAt = maxOf(existing?.lastReadAt ?: 0L, matchedOld?.lastReadAt ?: 0L)
+                val mergedProgressAt = maxOf(
+                    existing?.progressUpdatedAt ?: 0L,
+                    matchedOld?.progressUpdatedAt ?: 0L,
+                    if (markReadByRange) now else 0L,
+                )
+
+                if (oldManga.lastReadChapterId != null && matchedOld?.id == oldManga.lastReadChapterId) {
+                    lastReadChapterId = chId
+                    lastReadAt = maxOf(lastReadAt, matchedOld.lastReadAt)
+                }
+
+                existing?.copy(
+                    name = ch.name,
+                    chapterNumber = ch.chapterNumber,
+                    dateUpload = ch.dateUpload,
+                    read = mergedRead,
+                    lastPageRead = mergedLastPage,
+                    lastReadAt = mergedLastReadAt,
+                    progressUpdatedAt = mergedProgressAt,
+                    scanlationGroup = ch.scanlationGroup ?: existing.scanlationGroup,
+                    volume = ch.volume ?: existing.volume,
+                    language = ch.language ?: existing.language,
+                ) ?: ChapterEntity(
+                    id = chId,
+                    mangaId = newMangaId,
+                    sourceId = ch.sourceId,
+                    url = ch.url,
+                    name = ch.name,
+                    chapterNumber = ch.chapterNumber,
+                    dateUpload = ch.dateUpload,
+                    read = mergedRead,
+                    lastPageRead = mergedLastPage,
+                    lastReadAt = mergedLastReadAt,
+                    progressUpdatedAt = mergedProgressAt,
+                    scanlationGroup = ch.scanlationGroup,
+                    volume = ch.volume,
+                    language = ch.language,
+                    discoveredAt = now,
+                )
+            }
+
+            val baseNewManga = existingNewManga ?: MangaEntity(
+                id = newMangaId,
+                sourceId = target.sourceId,
+                url = detailedTarget.url.ifBlank { target.url },
+                title = detailedTarget.title.ifBlank { oldManga.title },
+                coverUrl = detailedTarget.coverUrl ?: oldManga.coverUrl,
+                description = detailedTarget.description ?: oldManga.description,
+                status = detailedTarget.status ?: oldManga.status,
+                contentType = detailedTarget.contentType.ifBlank { oldManga.contentType },
+                addedAt = mergedAddedAt,
+            )
+
+            mangaDao.upsert(
+                baseNewManga.copy(
+                    title = detailedTarget.title.ifBlank { baseNewManga.title },
+                    coverUrl = detailedTarget.coverUrl ?: baseNewManga.coverUrl ?: oldManga.coverUrl,
+                    description = detailedTarget.description ?: baseNewManga.description ?: oldManga.description,
+                    status = detailedTarget.status ?: baseNewManga.status ?: oldManga.status,
+                    inLibrary = true,
+                    libraryStateChangedAt = now,
+                    libraryStateWriterId = "",
+                    addedAt = mergedAddedAt,
+                    isFavorite = oldManga.isFavorite || baseNewManga.isFavorite,
+                    readingStatus = oldManga.readingStatus ?: baseNewManga.readingStatus,
+                    userRating = oldManga.userRating ?: baseNewManga.userRating,
+                    readingTimeMs = oldManga.readingTimeMs + baseNewManga.readingTimeMs,
+                    readerDirectionOverride = oldManga.readerDirectionOverride ?: baseNewManga.readerDirectionOverride,
+                    malId = oldManga.malId ?: baseNewManga.malId,
+                    malScore = oldManga.malScore ?: baseNewManga.malScore,
+                    malStatus = oldManga.malStatus ?: baseNewManga.malStatus,
+                    kitsuId = oldManga.kitsuId ?: baseNewManga.kitsuId,
+                    kitsuScore = oldManga.kitsuScore ?: baseNewManga.kitsuScore,
+                    comickHid = oldManga.comickHid ?: baseNewManga.comickHid,
+                    mangaUpdatesId = oldManga.mangaUpdatesId ?: baseNewManga.mangaUpdatesId,
+                    translationContextNote = oldManga.translationContextNote ?: baseNewManga.translationContextNote,
+                    lastReadChapterId = lastReadChapterId,
+                    lastReadAt = lastReadAt,
+                    lastUpdated = now,
+                    lastChapterRefreshAt = now,
+                )
+            )
+            chapterDao.upsertAll(newChapterEntities)
+
+            // Copy categories
+            if (oldCategoryIds.isNotEmpty()) {
+                categoryDao.addAllMangaToCategories(
+                    oldCategoryIds.map { catId ->
+                        com.haise.jiyu.data.db.entity.MangaCategoryEntity(
+                            mangaId = newMangaId,
+                            categoryId = catId,
+                        )
+                    }
+                )
+            }
+
+            // Copy read history (remapped to matched target chapter IDs where possible)
+            val existingNewHistoryKeys = readHistoryDao.getAll()
+                .filter { it.mangaId == newMangaId }
+                .mapTo(HashSet()) { "${it.chapterId}|${it.readAt}" }
+            oldHistory.forEach { entry ->
+                val mappedChapterId = chapterIdMap[entry.chapterId] ?: entry.chapterId
+                if (existingNewHistoryKeys.add("$mappedChapterId|${entry.readAt}")) {
+                    readHistoryDao.record(
+                        entry.copy(
+                            id = 0L,
+                            mangaId = newMangaId,
+                            chapterId = mappedChapterId,
+                            mangaTitle = detailedTarget.title.ifBlank { entry.mangaTitle },
+                            coverUrl = detailedTarget.coverUrl ?: entry.coverUrl,
+                        )
+                    )
+                }
+            }
+
+            // Copy Wave 3 visual page bookmarks
+            val bookmarkDao = db.pageBookmarkDao()
+            var migratedBookmarks = 0
+            oldBookmarks.forEach { bm ->
+                val mappedChapterId = chapterIdMap[bm.chapterId] ?: return@forEach
+                if (bookmarkDao.getForChapterPage(mappedChapterId, bm.pageIndex) == null) {
+                    bookmarkDao.upsert(
+                        bm.copy(
+                            id = 0L,
+                            mangaId = newMangaId,
+                            chapterId = mappedChapterId,
+                        )
+                    )
+                    migratedBookmarks++
+                }
+            }
+
+            // Copy private manga note if target doesn't already have one
+            if (oldNote != null && oldNote.content.isNotBlank()) {
+                val existingNote = db.mangaNoteDao().observeForManga(newMangaId).first()
+                if (existingNote == null || existingNote.content.isBlank()) {
+                    db.mangaNoteDao().upsert(oldNote.copy(mangaId = newMangaId))
+                }
+            }
+
+            // Copy user tags
+            if (oldTags.isNotEmpty()) {
+                db.mangaTagDao().insertAll(oldTags.map { it.copy(mangaId = newMangaId) })
+            }
+
+            // Copy translation glossary entries
+            val existingGlossaryTerms = db.glossaryDao().observeForManga(newMangaId).first()
+                .mapTo(HashSet()) { "${it.targetLanguage}|${it.sourceTerm.lowercase()}" }
+            var migratedGlossaryCount = 0
+            val newGlossary = oldGlossary.filter { entry ->
+                existingGlossaryTerms.add("${entry.targetLanguage}|${entry.sourceTerm.lowercase()}")
+            }.map { entry ->
+                migratedGlossaryCount++
+                entry.copy(
+                    id = "$newMangaId::${entry.targetLanguage}::${entry.sourceTerm.lowercase()}",
+                    mangaId = newMangaId,
+                )
+            }
+            if (newGlossary.isNotEmpty()) {
+                db.glossaryDao().upsertAll(newGlossary)
+            }
+
+            if (removeOldFromLibrary) {
+                mangaDao.upsert(
+                    oldManga.copy(
+                        inLibrary = false,
+                        libraryStateChangedAt = now,
+                        libraryStateWriterId = "",
+                    )
+                )
+            }
+
+            MangaMigrationResult(
+                newMangaId = newMangaId,
+                matchedChapters = matchedChapters,
+                migratedBookmarks = migratedBookmarks,
+                migratedCategories = oldCategoryIds.size,
+                migratedGlossaryCount = migratedGlossaryCount,
+            )
+        }
+    }
+
+    /**
+     * Resolves an allowlisted `https://` deep link target into a Room `mangaId`,
+     * reusing any existing row or creating a minimal stub populated from the source.
+     */
+    suspend fun ensureMangaFromWebLink(target: com.haise.jiyu.ui.navigation.WebDeepLinkTarget): String? {
+        val id = mangaId(target.sourceId, target.canonicalUrl)
+        mangaDao.getById(id)?.let { return it.id }
+        val source = sourceManager.getById(target.sourceId) ?: return null
+        val stub = SManga(
+            sourceId = target.sourceId,
+            url = target.canonicalUrl,
+            title = target.fallbackTitle,
+            coverUrl = null,
+        )
+        val details = runCatchingCancellable { source.getMangaDetails(stub) }.getOrDefault(stub)
+        mangaDao.upsert(
+            MangaEntity(
+                id = id,
+                sourceId = target.sourceId,
+                url = target.canonicalUrl,
+                title = details.title.ifBlank { target.fallbackTitle },
+                coverUrl = details.coverUrl,
+                description = details.description,
+                status = details.status,
+                contentType = details.contentType,
+                inLibrary = false,
+                addedAt = System.currentTimeMillis(),
+            )
+        )
+        return id
+    }
 
     // ── Related manga (MangaDex) ──────────────────────────────────────────────
 

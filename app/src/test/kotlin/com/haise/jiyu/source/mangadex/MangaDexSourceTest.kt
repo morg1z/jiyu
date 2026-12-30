@@ -24,6 +24,7 @@ class MangaDexSourceTest {
     private lateinit var source: MangaDexSource
     private lateinit var settings: SettingsRepository
     @Volatile private var lastFeedPath: String? = null
+    @Volatile private var lastMangaListPath: String? = null
 
     private val mangaListJson = """
         {
@@ -76,7 +77,10 @@ class MangaDexSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/manga?title=") || path.startsWith("/manga?limit=") -> MockResponse().setBody(mangaListJson)
+                    path.startsWith("/manga?title=") || path.startsWith("/manga?limit=") -> {
+                        lastMangaListPath = path
+                        MockResponse().setBody(mangaListJson)
+                    }
                     path.contains("/feed") -> {
                         lastFeedPath = path
                         MockResponse().setBody(chapterFeedJson)
@@ -151,6 +155,15 @@ class MangaDexSourceTest {
 
         assertTrue(lastFeedPath.orEmpty().contains("includeEmptyPages=0"))
         assertTrue(lastFeedPath.orEmpty().contains("includeExternalUrl=0"))
+    }
+
+    @Test
+    fun `supportsExcludeTags sends includedTags and excludedTags query parameters`() = runTest {
+        assertTrue(source.supportsExcludeTags)
+        source.getPopular(1, com.haise.jiyu.source.MangaFilter(genres = listOf("tag-in"), excludeGenres = listOf("tag-ex")))
+        val path = lastMangaListPath.orEmpty()
+        assertTrue("Expected includedTags[]=tag-in in $path", path.contains("includedTags[]=tag-in"))
+        assertTrue("Expected excludedTags[]=tag-ex in $path", path.contains("excludedTags[]=tag-ex"))
     }
 
     @Test

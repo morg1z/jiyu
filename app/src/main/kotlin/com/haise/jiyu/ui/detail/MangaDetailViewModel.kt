@@ -1418,6 +1418,81 @@ class MangaDetailViewModel @Inject constructor(
         }
     }
 
+    // ── Cross-source migration preserving full user state ─────────────────────
+    private val _migrationState = MutableStateFlow<MangaMigrationState>(MangaMigrationState.Idle)
+    val migrationState: StateFlow<MangaMigrationState> = _migrationState.asStateFlow()
+    private var migrationJob: Job? = null
+
+    fun resetMigrationState() {
+        migrationJob?.cancel()
+        _migrationState.value = MangaMigrationState.Idle
+    }
+
+    fun refererForSource(sourceId: String): String? = sourceManager.getByIdSync(sourceId)?.homepageUrl
+
+    fun searchMigrationTargets(rawQuery: String) {
+        val m = manga.value ?: return
+        val q = rawQuery.trim()
+        if (q.isEmpty()) return
+        migrationJob?.cancel()
+        _migrationState.value = MangaMigrationState.Searching
+        migrationJob = viewModelScope.launch {
+            val origin = sourceManager.getByIdSync(m.sourceId)
+            val favorites = settings.favoriteSourceIds.first()
+            val knownNumbers = _rawChapters.first()
+                .filter { !it.isFallbackSource }
+                .mapTo(HashSet()) { chapterMatchKey(it.chapterNumber) }
+            val queryEntity = m.copy(title = q)
+            val collected = mutableListOf<RelinkCandidate>()
+            try {
+                crossSourceSearch.seeds(queryEntity, origin, relaxedTitleMatch = true).collect { seed ->
+                    if (seed.source.id == m.sourceId) return@collect
+                    val matched = seed.chapters.count { chapterMatchKey(it.chapterNumber) in knownNumbers }
+                    val candidate = RelinkCandidate(
+                        source = seed.source,
+                        manga = seed.manga,
+                        chapters = seed.chapters,
+                        matchedChapterCount = matched,
+                        isFavorite = seed.source.id in favorites,
+                        alreadyInLibrary = false,
+                    )
+                    collected.add(candidate)
+                    val sorted = collected.sortedWith(compareBy({ -it.matchedChapterCount }, { !it.isFavorite }, { it.source.name }))
+                    _migrationState.value = MangaMigrationState.Results(sorted)
+                }
+                if (collected.isEmpty()) {
+                    _migrationState.value = MangaMigrationState.Results(emptyList())
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _migrationState.value = MangaMigrationState.Error(e.toFriendlyMessage())
+            }
+        }
+    }
+
+    fun executeMigration(
+        candidate: RelinkCandidate,
+        markBelowMaxRead: Boolean,
+        removeOldFromLibrary: Boolean,
+    ) {
+        migrationJob?.cancel()
+        _migrationState.value = MangaMigrationState.Migrating
+        migrationJob = viewModelScope.launch {
+            val result = repository.migrateManga(
+                oldMangaId = mangaId,
+                target = candidate.manga,
+                markBelowMaxRead = markBelowMaxRead,
+                removeOldFromLibrary = removeOldFromLibrary,
+                prefetchedChapters = candidate.chapters,
+            )
+            _migrationState.value = result.fold(
+                onSuccess = { MangaMigrationState.Done(it) },
+                onFailure = { MangaMigrationState.Error(it.toFriendlyMessage()) },
+            )
+        }
+    }
+
     fun consumeRelinkApplied() { _relinkApplied.value = null }
 
     fun setReaderDirection(direction: String?) {

@@ -75,6 +75,14 @@ class BrowseViewModel @Inject constructor(
         viewModelScope.launch { settings.toggleFavoriteSource(sourceId) }
     }
 
+    fun hideSource(sourceId: String) {
+        viewModelScope.launch { settings.setSourceHidden(sourceId, true) }
+    }
+
+    fun unhideSource(sourceId: String) {
+        viewModelScope.launch { settings.setSourceHidden(sourceId, false) }
+    }
+
     // ── Rozložení mřížky zdrojů (list/mřížka/auto) ────────────────────────────
     val browseSourcesLayout: StateFlow<String> = settings.browseSourcesLayout
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.haise.jiyu.settings.BrowseSourcesLayout.AUTO)

@@ -54,6 +54,206 @@ class LocalMangaImporter @Inject constructor(
     }
 
     /**
+     * Links a CBZ/ZIP archive in place via persistable SAF URI without copying its bytes
+     * into `filesDir/local/`. Falls back seamlessly to copy-import [import] when the
+     * provider does not grant persistable read permission.
+     */
+    suspend fun linkArchiveInPlace(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        val persisted = runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+            )
+            true
+        }.getOrDefault(false)
+        if (!persisted) {
+            return@withContext import(uri)
+        }
+        runCatching {
+            val entries = InPlaceCbzReader.listArchiveImageEntries(context, uri)
+            if (entries.isEmpty()) error("Archiv neobsahuje žádné obrázky")
+            val displayName = resolveFilename(uri) ?: "lokalni_${System.currentTimeMillis()}"
+            val mangaTitle = displayName.substringBeforeLast(".")
+            val sanitized = sanitizeLocalKey(mangaTitle)
+            val mangaId = "local::$sanitized"
+            val chapterId = "local_ch::$sanitized"
+            val coverUri = InPlaceCbzReader.buildCbzPageUri(uri.toString(), entries.first())
+            val localPath = "${InPlaceCbzReader.CBZ_URI_PREFIX}$uri"
+            db.withTransaction {
+                val existingManga = mangaDao.getById(mangaId)
+                mangaDao.upsert(
+                    existingManga?.copy(
+                        title = mangaTitle,
+                        coverUrl = coverUri,
+                        inLibrary = true,
+                    ) ?: MangaEntity(
+                        id = mangaId,
+                        sourceId = "local",
+                        url = localPath,
+                        title = mangaTitle,
+                        coverUrl = coverUri,
+                        description = null,
+                        status = null,
+                        inLibrary = true,
+                        addedAt = System.currentTimeMillis(),
+                    )
+                )
+                val existingChapter = chapterDao.getById(chapterId)
+                chapterDao.upsertAll(
+                    listOf(
+                        existingChapter?.copy(
+                            dateUpload = System.currentTimeMillis(),
+                            downloadStatus = DownloadStatus.DOWNLOADED,
+                            localPath = localPath,
+                            pageCount = entries.size,
+                        ) ?: ChapterEntity(
+                            id = chapterId,
+                            mangaId = mangaId,
+                            sourceId = "local",
+                            url = "",
+                            name = mangaTitle,
+                            chapterNumber = InPlaceCbzReader.extractChapterNumberFromName(displayName, 0),
+                            dateUpload = System.currentTimeMillis(),
+                            downloadStatus = DownloadStatus.DOWNLOADED,
+                            localPath = localPath,
+                            pageCount = entries.size,
+                        )
+                    )
+                )
+            }
+            chapterId
+        }.recoverCatching {
+            // If descriptor/zip reading failed for a non-standard provider, try copy import.
+            import(uri).getOrThrow()
+        }
+    }
+
+    /**
+     * Links a user-selected SAF directory in place as a single- or multi-chapter local manga:
+     * discovers child `.cbz`/`.zip` archives and image subdirectories sorted naturally, or
+     * treats flat images inside [treeUri] as a single chapter. Returns the first chapter ID.
+     */
+    suspend fun linkFolderInPlace(treeUri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            val root = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, treeUri)
+                ?: error("Složku nelze otevřít")
+            val mangaTitle = root.name?.takeIf { it.isNotBlank() } ?: "Lokální složka"
+            val sanitized = sanitizeLocalKey(mangaTitle)
+            val mangaId = "local::$sanitized"
+
+            val children = root.listFiles().sortedWith(compareBy(com.haise.jiyu.util.NaturalSortComparator) { it.name ?: "" })
+            data class FoundChapter(val name: String, val localPath: String, val pageCount: Int, val coverUrl: String?)
+            val found = mutableListOf<FoundChapter>()
+
+            for (child in children) {
+                val childName = child.name ?: continue
+                if (childName.startsWith(".")) continue
+                if (child.isDirectory) {
+                    val imgs = child.listFiles()
+                        .filter { it.isFile && it.name?.let(InPlaceCbzReader::isSupportedImageName) == true }
+                        .sortedWith(compareBy(com.haise.jiyu.util.NaturalSortComparator) { it.name ?: "" })
+                    if (imgs.isNotEmpty()) {
+                        found += FoundChapter(
+                            name = childName,
+                            localPath = child.uri.toString(),
+                            pageCount = imgs.size,
+                            coverUrl = imgs.first().uri.toString(),
+                        )
+                    }
+                } else {
+                    val ext = childName.substringAfterLast('.', "").lowercase()
+                    if (ext == "cbz" || ext == "zip") {
+                        val entries = runCatching { InPlaceCbzReader.listArchiveImageEntries(context, child.uri) }.getOrDefault(emptyList())
+                        if (entries.isNotEmpty()) {
+                            found += FoundChapter(
+                                name = childName.substringBeforeLast('.'),
+                                localPath = "${InPlaceCbzReader.CBZ_URI_PREFIX}${child.uri}",
+                                pageCount = entries.size,
+                                coverUrl = InPlaceCbzReader.buildCbzPageUri(child.uri.toString(), entries.first()),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (found.isEmpty()) {
+                val flatImgs = children
+                    .filter { it.isFile && it.name?.let(InPlaceCbzReader::isSupportedImageName) == true }
+                if (flatImgs.isEmpty()) error("Složka neobsahuje žádné kapitoly ani obrázky")
+                found += FoundChapter(
+                    name = mangaTitle,
+                    localPath = treeUri.toString(),
+                    pageCount = flatImgs.size,
+                    coverUrl = flatImgs.first().uri.toString(),
+                )
+            }
+
+            val now = System.currentTimeMillis()
+            val chapters = found.mapIndexed { idx, ch ->
+                val chSanitized = sanitizeLocalKey(ch.name)
+                ChapterEntity(
+                    id = "local_ch::$sanitized::$idx::$chSanitized",
+                    mangaId = mangaId,
+                    sourceId = "local",
+                    url = "",
+                    name = ch.name,
+                    chapterNumber = InPlaceCbzReader.extractChapterNumberFromName(ch.name, idx),
+                    dateUpload = now,
+                    downloadStatus = DownloadStatus.DOWNLOADED,
+                    localPath = ch.localPath,
+                    pageCount = ch.pageCount,
+                )
+            }
+
+            db.withTransaction {
+                val existingManga = mangaDao.getById(mangaId)
+                mangaDao.upsert(
+                    existingManga?.copy(
+                        title = mangaTitle,
+                        coverUrl = found.firstNotNullOfOrNull { it.coverUrl } ?: existingManga.coverUrl,
+                        inLibrary = true,
+                    ) ?: MangaEntity(
+                        id = mangaId,
+                        sourceId = "local",
+                        url = treeUri.toString(),
+                        title = mangaTitle,
+                        coverUrl = found.firstNotNullOfOrNull { it.coverUrl },
+                        description = null,
+                        status = null,
+                        inLibrary = true,
+                        addedAt = now,
+                    )
+                )
+                val mergedChapters = chapters.map { ch ->
+                    val existing = chapterDao.getById(ch.id)
+                    existing?.copy(
+                        name = ch.name,
+                        chapterNumber = ch.chapterNumber,
+                        localPath = ch.localPath,
+                        pageCount = ch.pageCount,
+                        downloadStatus = DownloadStatus.DOWNLOADED,
+                        dateUpload = now,
+                    ) ?: ch
+                }
+                chapterDao.upsertAll(mergedChapters)
+            }
+            chapters.first().id
+        }
+    }
+
+    private fun sanitizeLocalKey(title: String): String = title
+        .replace(Regex("[^a-zA-Z0-9._\\- ]"), "_")
+        .take(80)
+        .trimEnd('_', ' ')
+        .ifBlank { "local_${System.currentTimeMillis()}" }
+
+    /**
      * Oddělené od SAF `Uri`, aby šel celý bezpečný import otestovat přímo proti Room/Robolectric.
      * Vlastník vstupního streamu zůstává volající.
      */

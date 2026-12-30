@@ -65,8 +65,10 @@ class MainActivity : AppCompatActivity() {
     @Inject lateinit var supabase: dagger.Lazy<io.github.jan.supabase.SupabaseClient>
     @Inject lateinit var appLockManager: AppLockManager
     @Inject lateinit var privacySessionTracker: PrivacySessionTracker
+    @Inject lateinit var mangaRepository: dagger.Lazy<com.haise.jiyu.data.repository.MangaRepository>
 
     private val _pendingDeepLink = MutableStateFlow<Intent?>(null)
+    private val _pendingWebDeepLink = MutableStateFlow<com.haise.jiyu.ui.navigation.WebDeepLinkTarget?>(null)
     /** jiyu://auth?… / #access_token=… - recovery odkaz z e-mailu (reset hesla). Jde mimo
      *  navDeepLink cesty: session se musí importovat přes Supabase, ne přes mapování route. */
     private val _pendingAuthLink = MutableStateFlow<Intent?>(null)
@@ -84,6 +86,11 @@ class MainActivity : AppCompatActivity() {
         setIntent(intent)
         val uri: Uri = intent.data ?: return
         when {
+            uri.scheme.equals("https", ignoreCase = true) -> {
+                com.haise.jiyu.ui.navigation.WebDeepLinkResolver.parse(uri.toString())?.let {
+                    _pendingWebDeepLink.value = it
+                }
+            }
             uri.scheme != "jiyu" -> Unit
             // SEC-1: auth link pustime dal jen s dukazem, ze je to recovery odkaz -
             // cizi intent bez type=recovery/code by jinak mohl importovat SESSION
@@ -132,6 +139,11 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             intent?.data?.let { uri ->
                 when {
+                    uri.scheme.equals("https", ignoreCase = true) -> {
+                        com.haise.jiyu.ui.navigation.WebDeepLinkResolver.parse(uri.toString())?.let {
+                            _pendingWebDeepLink.value = it
+                        }
+                    }
                     uri.scheme != "jiyu" -> Unit
                     uri.host == "email-confirmed" -> _emailConfirmation.value = isConfirmedEmailLink(uri.toString())
                     uri.host == "auth" -> if (isRecoveryAuthLink(uri.toString())) _pendingAuthLink.value = intent
@@ -270,6 +282,15 @@ class MainActivity : AppCompatActivity() {
                                         val i = pendingDeepLink ?: return@LaunchedEffect
                                         navController.handleDeepLink(i)
                                         _pendingDeepLink.value = null
+                                    }
+                                    val pendingWebDeepLink by _pendingWebDeepLink.collectAsStateWithLifecycle()
+                                    LaunchedEffect(pendingWebDeepLink) {
+                                        val target = pendingWebDeepLink ?: return@LaunchedEffect
+                                        _pendingWebDeepLink.value = null
+                                        val resolvedId = mangaRepository.get().ensureMangaFromWebLink(target)
+                                        if (resolvedId != null) {
+                                            navController.navigate(Routes.detail(resolvedId))
+                                        }
                                     }
                                     val pendingAuthLink by _pendingAuthLink.collectAsStateWithLifecycle()
                                     pendingAuthLink?.let { authIntent ->

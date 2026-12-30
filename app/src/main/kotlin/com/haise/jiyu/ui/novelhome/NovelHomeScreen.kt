@@ -340,6 +340,7 @@ private fun NovelHomeHeader(
             title = stringResource(R.string.novel_home_title),
             modifier = Modifier.padding(horizontal = horizontalPadding),
         ) {
+            com.haise.jiyu.ui.navigation.BrowseModePill(Modifier.padding(end = 2.dp), compactWhenNarrow = true)
             StyleTogglePencil(StylePages.BROWSE, tint = TextSecondary)
             IconButton(onClick = onRefresh) {
                 Icon(TablerIcons.Refresh, contentDescription = stringResource(R.string.novel_home_retry), tint = TextSecondary)

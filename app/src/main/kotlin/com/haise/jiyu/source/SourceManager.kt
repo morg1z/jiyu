@@ -1146,27 +1146,19 @@ class SourceManager @Inject constructor(
      * jen ji skryje z NOVÉHO objevování.
      */
     fun observeAll(): Flow<List<MangaSource>> =
-        combine(_cache, settings.adultSourceMode, settings.appMode) { all, adultMode, appMode ->
-            all
-                .filterNot { s -> s.isBroken }
-                .let { list ->
-                    when (adultMode) {
-                        com.haise.jiyu.settings.AdultSourceMode.ONLY -> list.filter { s -> s.isAdult }
-                        com.haise.jiyu.settings.AdultSourceMode.MIX -> list
-                        else -> list.filterNot { s -> s.isAdult }
-                    }
-                }
-                .let { if (appMode == com.haise.jiyu.settings.AppMode.COMICK) it else it.filterNot { s -> s.id == "comick" } }
+        combine(
+            _cache,
+            settings.adultSourceMode,
+            settings.appMode,
+            runCatching { settings.hiddenSourceIds }.getOrElse { kotlinx.coroutines.flow.flowOf(emptySet()) },
+        ) { all, adultMode, appMode, hiddenIds ->
+            filterVisibleSources(all, adultMode, appMode, hiddenIds)
         }
 
     suspend fun getAll(): List<MangaSource> {
         val all = rawSources()
-        val adultFiltered = when (settings.adultSourceMode.first()) {
-            com.haise.jiyu.settings.AdultSourceMode.ONLY -> all.filter { it.isAdult }
-            com.haise.jiyu.settings.AdultSourceMode.MIX -> all
-            else -> all.filterNot { it.isAdult }
-        }
-        return if (settings.appMode.first() == com.haise.jiyu.settings.AppMode.COMICK) adultFiltered else adultFiltered.filterNot { it.id == "comick" }
+        val hiddenIds = runCatching { settings.hiddenSourceIds.first() }.getOrDefault(emptySet())
+        return filterVisibleSources(all, settings.adultSourceMode.first(), settings.appMode.first(), hiddenIds)
     }
 
     /** Nefiltrované podle isAdult - viz komentář u [observeAll]. */
@@ -1190,3 +1182,19 @@ class SourceManager @Inject constructor(
      */
     suspend fun getAllForCrossSourceSearch(): List<MangaSource> = rawSources()
 }
+
+internal fun filterVisibleSources(
+    all: List<MangaSource>,
+    adultMode: String,
+    appMode: String,
+    hiddenIds: Set<String>,
+): List<MangaSource> = all
+    .filterNot { s -> s.isBroken || s.id in hiddenIds }
+    .let { list ->
+        when (adultMode) {
+            com.haise.jiyu.settings.AdultSourceMode.ONLY -> list.filter { s -> s.isAdult }
+            com.haise.jiyu.settings.AdultSourceMode.MIX -> list
+            else -> list.filterNot { s -> s.isAdult }
+        }
+    }
+    .let { if (appMode == com.haise.jiyu.settings.AppMode.COMICK) it else it.filterNot { s -> s.id == "comick" } }

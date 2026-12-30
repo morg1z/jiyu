@@ -16,6 +16,7 @@ class WeebCentralSourceTest {
 
     private lateinit var server: MockWebServer
     private lateinit var source: WeebCentralSource
+    @Volatile private var lastSearchPath: String? = null
 
     private val listHtml = """
         <html><body>
@@ -63,8 +64,14 @@ class WeebCentralSourceTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
                 return when {
-                    path.startsWith("/search/data") && path.contains("offset=32") -> MockResponse().setBody(listPage2Html)
-                    path.startsWith("/search/data") -> MockResponse().setBody(listHtml)
+                    path.startsWith("/search/data") && path.contains("offset=32") -> {
+                        lastSearchPath = path
+                        MockResponse().setBody(listPage2Html)
+                    }
+                    path.startsWith("/search/data") -> {
+                        lastSearchPath = path
+                        MockResponse().setBody(listHtml)
+                    }
                     path == "/series/ABC123/Test-Series" -> MockResponse().setBody(detailHtml)
                     path == "/series/ABC123/full-chapter-list" -> MockResponse().setBody(chaptersHtml)
                     path.startsWith("/chapters/CH1/images") -> MockResponse().setBody(pagesHtml)
@@ -114,6 +121,15 @@ class WeebCentralSourceTest {
         assertEquals("Test Series", p1[0].title)
         assertEquals(1, p2.size)
         assertEquals("Page Two Series", p2[0].title)
+    }
+
+    @Test
+    fun `supportsExcludeTags sends included_tag and excluded_tag query parameters`() = runTest {
+        assertTrue(source.supportsExcludeTags)
+        source.getPopular(1, com.haise.jiyu.source.MangaFilter(genres = listOf("Action"), excludeGenres = listOf("Horror")))
+        val path = lastSearchPath.orEmpty()
+        assertTrue("Expected included_tag=Action in $path", path.contains("included_tag=Action"))
+        assertTrue("Expected excluded_tag=Horror in $path", path.contains("excluded_tag=Horror"))
     }
 
     @Test

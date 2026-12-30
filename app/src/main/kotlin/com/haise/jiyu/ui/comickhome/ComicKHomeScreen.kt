@@ -625,6 +625,7 @@ private fun ComicKHomeHeader(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 titleModifier = Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onTitleLongPress() }) },
             ) {
+                com.haise.jiyu.ui.navigation.BrowseModePill(Modifier.padding(end = 2.dp))
                 StyleTogglePencil(StylePages.BROWSE, tint = TextSecondary)
                 IconButton(onClick = onSearchIconClick) {
                     Icon(TablerIcons.Search, contentDescription = stringResource(R.string.common_search), tint = TextSecondary)

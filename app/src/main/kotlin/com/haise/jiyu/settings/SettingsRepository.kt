@@ -75,6 +75,8 @@ object SettingsKeys {
     val PAGE_CURL_ENABLED      = booleanPreferencesKey("page_curl_enabled")
     val CURL_STYLE             = stringPreferencesKey("curl_style")
     val FAVORITE_SOURCE_IDS    = stringSetPreferencesKey("favorite_source_ids")
+    val HIDDEN_SOURCE_IDS      = stringSetPreferencesKey("hidden_source_ids")
+    val SAVED_FILTER_PRESETS   = stringPreferencesKey("saved_filter_presets")
     val PENDING_REMOVED_MANGA_IDS = stringSetPreferencesKey("pending_removed_manga_ids")
     val SYNC_LAST_CHAPTER_PUSH_AT = longPreferencesKey("sync_last_chapter_push_at")
     val SYNC_LAST_MANGA_PULL_SEQ = longPreferencesKey("sync_last_manga_pull_seq")
@@ -866,6 +868,29 @@ class SettingsRepository @Inject constructor(
     // "oblíbenost" žije jen jako množina ID v DataStore, ne jako pole na samotném zdroji.
     val favoriteSourceIds: Flow<Set<String>> =
         pref { it[SettingsKeys.FAVORITE_SOURCE_IDS] ?: emptySet() }
+
+    val hiddenSourceIds: Flow<Set<String>> =
+        pref { it[SettingsKeys.HIDDEN_SOURCE_IDS] ?: emptySet() }
+
+    suspend fun setSourceHidden(sourceId: String, hidden: Boolean) = dataStore.edit { prefs ->
+        val current = prefs[SettingsKeys.HIDDEN_SOURCE_IDS] ?: emptySet()
+        prefs[SettingsKeys.HIDDEN_SOURCE_IDS] = if (hidden) current + sourceId else current - sourceId
+    }
+
+    suspend fun setHiddenSourceIds(ids: Set<String>) = dataStore.edit { prefs ->
+        prefs[SettingsKeys.HIDDEN_SOURCE_IDS] = ids
+    }
+
+    suspend fun clearHiddenSources() = dataStore.edit { prefs ->
+        prefs[SettingsKeys.HIDDEN_SOURCE_IDS] = emptySet()
+    }
+
+    val savedFilterPresetsRaw: Flow<String> =
+        pref { it[SettingsKeys.SAVED_FILTER_PRESETS] ?: "" }
+
+    suspend fun setSavedFilterPresetsRaw(json: String) = dataStore.edit { prefs ->
+        prefs[SettingsKeys.SAVED_FILTER_PRESETS] = json
+    }
 
     /**
      * ID titulů odebraných z knihovny na tomhle zařízení, o kterých cloud zatím neví - sync z nich
