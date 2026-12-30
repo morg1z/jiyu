@@ -641,6 +641,34 @@ fun ReaderScreen(
             )
         }
 
+        // Floating ONNX model download banner when first translation downloads pinned models
+        val onnxDownloadState by com.haise.jiyu.translate.OnnxModelManager.downloadState.collectAsStateWithLifecycle()
+        val activeOnnxDownload = onnxDownloadState as? com.haise.jiyu.translate.OnnxDownloadState.Downloading
+        if (activeOnnxDownload != null) {
+            val fraction = (activeOnnxDownload.downloadedBytes.toFloat() / activeOnnxDownload.totalBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+            val pct = (fraction * 100f).toInt()
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(top = 12.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xEE111B35))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.onnx_download_banner, activeOnnxDownload.fileIndex, activeOnnxDownload.totalFiles, pct),
+                    color = Color.White,
+                    fontSize = 12.sp,
+                )
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.material3.LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+
         // Floating auto-scroll control pill while active
         if (autoScrollActive) {
             Row(

@@ -1665,4 +1665,11 @@
         <item quantity="many">%1$d kapitoly</item>
         <item quantity="other">%1$d kapitol</item>
     </plurals>
+    <!-- Wave 5: On-demand ONNX models -->
+    <string name="onnx_download_banner">Stahuji AI modely překladu (%1$d/%2$d · %3$d %%)</string>
+    <string name="settings_storage_onnx_models_title">AI modely překladu (ONNX)</string>
+    <string name="settings_storage_onnx_models_status">Připraveno %1$d / %2$d modelů · %3$s</string>
+    <string name="settings_storage_onnx_models_desc" formatted="false">Stahují se jednorázově on-demand se SHA-256 ověřením (100% identická kvalita jako dřív).</string>
+    <string name="settings_storage_onnx_download_button">Stáhnout modely předem</string>
+    <string name="settings_storage_onnx_delete_button">Smazat stažené modely</string>
 </resources>

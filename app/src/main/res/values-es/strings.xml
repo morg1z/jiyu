@@ -1674,4 +1674,11 @@
         <item quantity="one">%1$d capítulo</item>
         <item quantity="other">%1$d capítulos</item>
     </plurals>
+    <!-- Wave 5: On-demand ONNX models -->
+    <string name="onnx_download_banner">Descargando modelos IA de traducción (%1$d/%2$d · %3$d%%)</string>
+    <string name="settings_storage_onnx_models_title">Modelos IA de traducción (ONNX)</string>
+    <string name="settings_storage_onnx_models_status">%1$d / %2$d modelos listos · %3$s</string>
+    <string name="settings_storage_onnx_models_desc" formatted="false">Descargados una vez bajo demanda con verificación SHA-256 (calidad 100 % idéntica).</string>
+    <string name="settings_storage_onnx_download_button">Descargar modelos ahora</string>
+    <string name="settings_storage_onnx_delete_button">Eliminar modelos descargados</string>
 </resources>

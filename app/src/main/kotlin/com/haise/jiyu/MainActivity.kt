@@ -269,7 +269,11 @@ class MainActivity : AppCompatActivity() {
                     // uplne celou fyzickou plochu (pod status barem, u cutoutu), prosvital by
                     // spatny root color jako viditelny pruh jine barvy (nahlaseno uzivatelem).
                     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                        CompositionLocalProvider(LocalPrivacySessionTracker provides privacySessionTracker) {
+                        val adaptiveLayout = com.haise.jiyu.ui.theme.rememberAdaptiveLayoutState()
+                        CompositionLocalProvider(
+                            LocalPrivacySessionTracker provides privacySessionTracker,
+                            com.haise.jiyu.ui.theme.LocalAdaptiveLayout provides adaptiveLayout,
+                        ) {
                             Box(modifier = Modifier.fillMaxSize()) {
                                 val contentModifier = if (isAppLocked) {
                                     Modifier.fillMaxSize().alpha(0f).clearAndSetSemantics {}

@@ -102,6 +102,21 @@ class SettingsViewModel @Inject constructor(
     val targetLanguage: StateFlow<String> = settings.targetLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, "Czech")
 
+    val onnxDownloadState: StateFlow<com.haise.jiyu.translate.OnnxDownloadState> =
+        com.haise.jiyu.translate.OnnxModelManager.downloadState
+
+    fun onnxReadyCount(): Int = com.haise.jiyu.translate.OnnxModelManager.readyCount(context)
+    fun onnxTotalCount(): Int = com.haise.jiyu.translate.OnnxModelManager.ALL_SPECS.size
+    fun onnxDownloadedBytes(): Long = com.haise.jiyu.translate.OnnxModelManager.downloadedBytes(context)
+
+    fun downloadAllOnnxModels() {
+        viewModelScope.launch { translateRepository.downloadAllOnnxModels() }
+    }
+
+    fun deleteAllOnnxModels() {
+        translateRepository.deleteAllOnnxModels()
+    }
+
     /** JIYU-94: nezávislá uživatelská volba chování SFX při AI překladu. */
     val sfxTranslationMode: StateFlow<com.haise.jiyu.translate.SfxTranslationMode> = settings.sfxTranslationMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, com.haise.jiyu.translate.SfxTranslationMode.DEFAULT)

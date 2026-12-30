@@ -165,7 +165,13 @@ fun MangaPageCurlReader(
     }
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val useSpread = doublePageSpread && isLandscape
+    val adaptiveLayout = com.haise.jiyu.ui.theme.LocalAdaptiveLayout.current
+    val useSpread = com.haise.jiyu.ui.theme.shouldUseAutoDoublePage(
+        userDoublePageSetting = doublePageSpread,
+        isLandscape = isLandscape,
+        foldPosture = adaptiveLayout.foldPosture,
+        widthClass = adaptiveLayout.widthClass,
+    )
 
     var showShareSheet by remember { mutableStateOf(false) }
     var sharePageUrl by remember { mutableStateOf("") }

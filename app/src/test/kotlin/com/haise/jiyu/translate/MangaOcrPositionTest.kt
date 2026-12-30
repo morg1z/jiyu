@@ -20,10 +20,14 @@ class MangaOcrPositionTest {
     private val env = OrtEnvironment.getEnvironment()
 
     private fun session(name: String): OrtSession {
-        val file = listOf("src/main/assets/models", "app/src/main/assets/models").map { File(it, name) }.first { it.exists() }
-        // Bez Git LFS je místo modelu jen textový odkaz o pár stech bajtech.
-        assumeTrue("$name is a Git LFS pointer", file.length() > 1_000_000)
-        return env.createSession(file.absolutePath, OrtSession.SessionOptions())
+        val candidates = listOf(
+            File("src/main/assets/models", name),
+            File("app/src/main/assets/models", name),
+            File(System.getProperty("user.home"), ".cache/jiyu-test-models/$name"),
+        )
+        val file = candidates.firstOrNull { it.isFile && it.length() > 1_000_000 }
+        assumeTrue("$name not found locally (neither assets nor ~/.cache/jiyu-test-models)", file != null)
+        return env.createSession(file!!.absolutePath, OrtSession.SessionOptions())
     }
 
     private fun floats(data: FloatArray, vararg shape: Long) = OnnxTensor.createTensor(env, FloatBuffer.wrap(data), shape)

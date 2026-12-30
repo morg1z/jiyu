@@ -68,7 +68,7 @@ class NoTextSurfacingTest {
             manualDao = mockk(relaxed = true),
             byokClient = mockk(relaxed = true),
             googleWebClient = mockk(relaxed = true),
-        ).apply { rapidOcrDownloadEnabled = false }
+        ).apply { rapidOcrDownloadEnabled = false; coreOnnxDownloadEnabled = false }
     }
 
     @Test

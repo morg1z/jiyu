@@ -115,9 +115,85 @@ fun StorageSettingsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
+
+                OnnxModelsStorageSection(viewModel)
+
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Spacer(Modifier.height(dockContentBottomPadding()))
             }
+        }
+    }
+}
+
+@Composable
+private fun OnnxModelsStorageSection(viewModel: SettingsViewModel) {
+    val downloadState by viewModel.onnxDownloadState.collectAsStateWithLifecycle()
+    var refreshTick by remember { mutableStateOf(0) }
+    val readyCount = remember(downloadState, refreshTick) { viewModel.onnxReadyCount() }
+    val totalCount = remember { viewModel.onnxTotalCount() }
+    val totalBytes = remember(downloadState, refreshTick) { viewModel.onnxDownloadedBytes() }
+    val sizeMb = remember(totalBytes) { "%.1f MB".format(totalBytes / 1_048_576.0) }
+
+    SettingsSection(title = stringResource(R.string.settings_storage_onnx_models_title)) {
+        Text(
+            text = stringResource(R.string.settings_storage_onnx_models_status, readyCount, totalCount, sizeMb),
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        )
+        Text(
+            text = stringResource(R.string.settings_storage_onnx_models_desc),
+            color = TextSecondary,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+        when (val st = downloadState) {
+            is com.haise.jiyu.translate.OnnxDownloadState.Downloading -> {
+                val fraction = (st.downloadedBytes.toFloat() / st.totalBytes.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+                val pct = (fraction * 100f).toInt()
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        text = stringResource(R.string.onnx_download_banner, st.fileIndex, st.totalFiles, pct),
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    androidx.compose.material3.LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            is com.haise.jiyu.translate.OnnxDownloadState.Error -> {
+                Text(
+                    text = st.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            else -> Unit
+        }
+        val isDownloading = downloadState is com.haise.jiyu.translate.OnnxDownloadState.Downloading
+        OutlinedButton(
+            onClick = { viewModel.downloadAllOnnxModels() },
+            enabled = !isDownloading && readyCount < totalCount,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Text(stringResource(R.string.settings_storage_onnx_download_button))
+        }
+        OutlinedButton(
+            onClick = {
+                viewModel.deleteAllOnnxModels()
+                refreshTick++
+            },
+            enabled = !isDownloading && totalBytes > 0L,
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            Icon(TablerIcons.Trash, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
+            Text(stringResource(R.string.settings_storage_onnx_delete_button))
         }
     }
 }
