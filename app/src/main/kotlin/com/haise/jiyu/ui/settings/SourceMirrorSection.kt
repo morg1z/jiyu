@@ -26,7 +26,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -45,11 +44,11 @@ import kotlinx.coroutines.launch
  * verze appky (viz `DomainOverrideInterceptor`).
  */
 @Composable
-fun SourceMirrorSection(viewModel: SettingsViewModel) {
+fun SourceMirrorSection(viewModel: SettingsViewModel, embedded: Boolean = false) {
     val rows by viewModel.sourceDomainRows.collectAsStateWithLifecycle()
     var showDialog by remember { mutableStateOf(false) }
 
-    SettingsSection(title = stringResource(R.string.settings_sources_mirror_section_title)) {
+    val content: @Composable () -> Unit = {
         Text(
             text = stringResource(R.string.settings_sources_mirror_description),
             color = TextSecondary,
@@ -80,6 +79,13 @@ fun SourceMirrorSection(viewModel: SettingsViewModel) {
             Text(stringResource(R.string.settings_sources_mirror_add_button))
         }
     }
+    if (embedded) {
+        content()
+    } else {
+        SettingsSection(title = stringResource(R.string.settings_sources_mirror_section_title)) {
+            content()
+        }
+    }
 
     if (showDialog) {
         var filter by remember { mutableStateOf("") }
@@ -92,7 +98,7 @@ fun SourceMirrorSection(viewModel: SettingsViewModel) {
 
         AlertDialog(
             onDismissRequest = { showDialog = false },
-            title = { Text(stringResource(R.string.settings_sources_mirror_dialog_title), color = Color.White, fontWeight = FontWeight.Bold) },
+            title = { Text(stringResource(R.string.settings_sources_mirror_dialog_title), color = TextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 420.dp)) {
                     if (selected == null) {
@@ -141,7 +147,7 @@ fun SourceMirrorSection(viewModel: SettingsViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { showDialog = false }) {
-                    Text(stringResource(R.string.common_cancel), color = Color(0xFFB0BEC5))
+                    Text(stringResource(R.string.common_cancel), color = TextSecondary)
                 }
             },
         )

@@ -48,6 +48,9 @@ fun StorageSettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val cacheCount by viewModel.cacheCount.collectAsStateWithLifecycle()
+    val imageProxyEnabled by viewModel.imageProxyEnabled.collectAsStateWithLifecycle()
+    val dnsOverHttpsEnabled by viewModel.dnsOverHttpsEnabled.collectAsStateWithLifecycle()
+    val proxy by viewModel.proxy.collectAsStateWithLifecycle()
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
@@ -118,6 +121,18 @@ fun StorageSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 OnnxModelsStorageSection(viewModel)
+
+                Spacer(Modifier.height(12.dp))
+
+                ExpandableSettingsCard(
+                    title = stringResource(R.string.settings_storage_network_advanced_title),
+                    description = stringResource(R.string.settings_storage_network_advanced_desc),
+                    initiallyExpanded = imageProxyEnabled || proxy != null || !dnsOverHttpsEnabled,
+                ) {
+                    ImageProxySection(viewModel, embedded = true)
+                    DnsOverHttpsSection(viewModel, embedded = true)
+                    NetworkProxySection(viewModel, embedded = true)
+                }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Spacer(Modifier.height(dockContentBottomPadding()))

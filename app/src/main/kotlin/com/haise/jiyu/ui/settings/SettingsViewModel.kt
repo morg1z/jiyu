@@ -1,5 +1,6 @@
 package com.haise.jiyu.ui.settings
 
+import com.haise.jiyu.anilist.AniListRepository
 import com.haise.jiyu.source.madara.CustomSourceTester
 import android.content.Context
 import android.net.Uri
@@ -34,6 +35,7 @@ import com.haise.jiyu.source.madara.MadaraSelectors
 import com.haise.jiyu.source.catalog.CatalogSource
 import com.haise.jiyu.source.catalog.SourceCatalogManager
 import com.haise.jiyu.source.SourceManager
+import com.haise.jiyu.util.report
 import com.haise.jiyu.util.toFriendlyMessage
 import com.haise.jiyu.work.ChapterUpdateScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -90,6 +92,7 @@ class SettingsViewModel @Inject constructor(
     private val kitsuAuthManager: KitsuAuthManager,
     private val kitsuRepository: KitsuRepository,
     private val muRepository: MangaUpdatesRepository,
+    private val aniListRepository: AniListRepository,
     private val comickAuthManager: com.haise.jiyu.data.tracking.ComickAuthManager,
     private val comickRepository: com.haise.jiyu.data.tracking.ComickRepository,
     private val comickImportManager: com.haise.jiyu.data.tracking.ComickImportManager,
@@ -315,6 +318,32 @@ class SettingsViewModel @Inject constructor(
 
     private val _sourceTestState = MutableStateFlow<SourceTestState>(SourceTestState.Idle)
     val sourceTestState: StateFlow<SourceTestState> = _sourceTestState.asStateFlow()
+
+    val isAniListAuthenticated: StateFlow<Boolean> = aniListRepository.isAuthenticated
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    private val _aniListLoginError = MutableStateFlow<String?>(null)
+    val aniListLoginError: StateFlow<String?> = _aniListLoginError.asStateFlow()
+
+    val aniListHasClientId: Boolean get() = aniListRepository.hasClientId
+    val aniListAuthUrl: String get() = aniListRepository.authUrl
+
+    fun aniListSignOut() = viewModelScope.launch {
+        try { aniListRepository.signOut() } catch (e: Exception) { e.report("settings:anilist:signOut") }
+    }
+
+    fun handleAniListCallback(token: String, state: String?) = viewModelScope.launch {
+        _aniListLoginError.value = null
+        try {
+            val success = aniListRepository.handleCallback(token, state)
+            if (!success) _aniListLoginError.value = context.getString(R.string.account_anilist_login_failed)
+        } catch (e: Exception) {
+            e.report("settings:anilist:handleCallback")
+            _aniListLoginError.value = context.getString(R.string.account_anilist_login_failed)
+        }
+    }
+
+    fun clearAniListLoginError() { _aniListLoginError.value = null }
 
     // ── MAL OAuth ────────────────────────────────────────────────────────────
     val malIsLoggedIn: StateFlow<Boolean> = malAuthManager.isLoggedIn
@@ -542,6 +571,8 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun clearSourceTestState() { _sourceTestState.value = SourceTestState.Idle }
+
+    val malHasClientId: Boolean get() = BuildConfig.MAL_CLIENT_ID.isNotBlank()
 
     fun startMalOAuth(openBrowser: (Uri) -> Unit) = viewModelScope.launch {
         val clientId = BuildConfig.MAL_CLIENT_ID.takeIf { it.isNotBlank() } ?: return@launch
@@ -973,6 +1004,7 @@ class SettingsViewModel @Inject constructor(
 
     fun setFullscreenEnabled(enabled: Boolean) = viewModelScope.launch { settings.setFullscreenEnabled(enabled) }
     fun setReaderTheme(theme: String)           = viewModelScope.launch { settings.setReaderTheme(theme) }
+    fun setReaderThemeWithOled(theme: String, oled: Boolean) = viewModelScope.launch { settings.setReaderThemeWithOled(theme, oled) }
     fun setOledMode(enabled: Boolean)           = viewModelScope.launch { settings.setOledMode(enabled) }
 
     // ── Přiblížení stránek ────────────────────────────────────────────────────

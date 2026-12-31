@@ -47,7 +47,7 @@ class AniListRepository @Inject constructor(
      * jako [com.haise.jiyu.data.tracking.MalAuthManager.randomUrlSafeToken].
      *
      * `secureStore.set` je synchronní (EncryptedSharedPreferences) - proto může zůstat obyčejná
-     * `val` s vedlejším efektem, beze změny na volajícím místě (AccountViewModel/AccountScreen).
+     * `val` s vedlejším efektem, beze změny na volajícím místě (AccountViewModel/ServicesSettingsScreen).
      */
     val authUrl: String get() {
         val state = randomUrlSafeToken()

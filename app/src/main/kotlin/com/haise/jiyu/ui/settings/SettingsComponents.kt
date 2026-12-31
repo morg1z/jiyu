@@ -1,14 +1,20 @@
 package com.haise.jiyu.ui.settings
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.RadioButton
@@ -16,20 +22,26 @@ import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haise.jiyu.R
-import com.haise.jiyu.ui.reader.TapZoneAction
-import com.haise.jiyu.ui.reader.TapZoneGrid
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -38,7 +50,12 @@ import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.themedSurface
 import compose.icons.TablerIcons
 import compose.icons.tablericons.ArrowBack
+import compose.icons.tablericons.ChevronDown
+import compose.icons.tablericons.ChevronRight
+import compose.icons.tablericons.ChevronUp
 import com.haise.jiyu.ui.theme.screenTitleStyle
+
+internal val LocalSettingsEmbeddedPane = compositionLocalOf { false }
 
 /** Sdílená hlavička podstránek Nastavení - zpět + gradientní titulek, stejný styl jako hlavní obrazovka. */
 @Composable
@@ -49,16 +66,20 @@ internal fun SettingsSubScreenHeader(
     // hlavicku vklada DOVNITR scrollu - tam by odsazeni odscrolovalo pryc s hlavickou
     // a obsah by vjel pod listu (viz SettingsScreen).
     applyStatusBarPadding: Boolean = true,
+    showBackButton: Boolean? = null,
 ) {
+    val effectiveShowBackButton = showBackButton ?: !LocalSettingsEmbeddedPane.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (applyStatusBarPadding) Modifier.statusBarsPadding() else Modifier)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
+            .padding(horizontal = if (effectiveShowBackButton) 4.dp else 16.dp, vertical = 8.dp),
     ) {
-        IconButton(onClick = onBack) {
-            Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
+        if (effectiveShowBackButton) {
+            IconButton(onClick = onBack) {
+                Icon(TablerIcons.ArrowBack, contentDescription = stringResource(R.string.common_back), tint = TextSecondary)
+            }
         }
         Text(
             text = title,
@@ -123,22 +144,119 @@ internal fun SettingsToggleRow(
     }
 }
 
-internal fun buildZoneGridSummary(grid: TapZoneGrid): String {
-    fun short(a: TapZoneAction) = when (a) {
-        TapZoneAction.NONE         -> "—"
-        TapZoneAction.SHOW_PANEL   -> "Panel"
-        TapZoneAction.PREV_PAGE    -> "◀"
-        TapZoneAction.NEXT_PAGE    -> "▶"
-        TapZoneAction.PREV_CHAPTER -> "⏮Kap"
-        TapZoneAction.NEXT_CHAPTER -> "Kap⏭"
-        TapZoneAction.TOGGLE_TRANSLATE -> "Překl"
-        TapZoneAction.TOGGLE_BOOKMARK -> "Zál"
-        TapZoneAction.TOGGLE_AUTO_SCROLL -> "Auto"
+@Composable
+internal fun ExpandableSettingsCard(
+    title: String,
+    description: String? = null,
+    initiallyExpanded: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    var userToggled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(initiallyExpanded) {
+        if (initiallyExpanded && !userToggled) expanded = true
     }
-    return (0..2).joinToString("  ") { col ->
-        (0..2).joinToString("/") { row -> short(grid[row, col]) }
+
+    Column(Modifier.fillMaxWidth().themedSurface(RoundedCornerShape(16.dp))) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    expanded = !expanded
+                    userToggled = true
+                }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                if (!description.isNullOrBlank()) {
+                    Text(description, color = TextSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            Icon(
+                imageVector = if (expanded) TablerIcons.ChevronUp else TablerIcons.ChevronDown,
+                contentDescription = null,
+                tint = TextSecondary,
+            )
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column(Modifier.fillMaxWidth()) {
+                content()
+            }
+        }
     }
 }
+
+@Composable
+internal fun SettingsValueRow(
+    title: String,
+    value: String,
+    onClick: () -> Unit,
+    description: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, color = TextPrimary, fontSize = 14.sp)
+            if (!description.isNullOrBlank()) {
+                Text(description, color = TextSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Text(
+                text = value,
+                color = GlowViolet,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(TablerIcons.ChevronRight, contentDescription = null, tint = TextSecondary)
+    }
+}
+
+@Composable
+internal fun <T> SettingsRadioDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selectedValue: T,
+    onSelect: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                options.forEach { (value, label) ->
+                    GlassRadioRow(
+                        label = label,
+                        selected = selectedValue == value,
+                        onClick = {
+                            onSelect(value)
+                            onDismiss()
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel), color = TextSecondary)
+            }
+        },
+    )
+}
+
 
 @Composable
 internal fun GlassRadioRow(label: String, selected: Boolean, onClick: () -> Unit) {

@@ -105,6 +105,12 @@ fun SourcesSettingsScreen(
                     ) {
                         Text(stringResource(R.string.settings_sources_catalog_button, viewModel.getCatalog().size))
                     }
+                    Text(
+                        text = stringResource(R.string.settings_sources_catalog_explanation),
+                        color = TextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp),
+                    )
                     OutlinedButton(
                         onClick = onOpenCustomCss,
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -205,9 +211,19 @@ fun SourcesSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 // ── Vlastní zdroje (Madara) ───────────────────────────────────
-                SettingsSection(title = stringResource(R.string.settings_sources_madara_section_title)) {
+                ExpandableSettingsCard(
+                    title = stringResource(R.string.settings_sources_advanced_card_title),
+                    description = stringResource(R.string.settings_sources_advanced_card_desc),
+                ) {
                     var showAddDialog by remember { mutableStateOf(false) }
 
+                    Text(
+                        text = stringResource(R.string.settings_sources_madara_section_title),
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 2.dp),
+                    )
                     Text(
                         text = stringResource(R.string.settings_sources_madara_description),
                         color = TextSecondary,
@@ -397,6 +413,16 @@ fun SourcesSettingsScreen(
                             dismissButton = { TextButton(onClick = { showAddDialog = false }) { Text(stringResource(R.string.common_cancel), color = TextSecondary) } },
                         )
                     }
+
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_sources_mirror_section_title),
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 4.dp),
+                    )
+                    SourceMirrorSection(viewModel, embedded = true)
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -406,18 +432,6 @@ fun SourcesSettingsScreen(
                     onToggleSourceHidden = { id, hidden -> viewModel.setSourceHidden(id, hidden) },
                     onShowAll = { viewModel.clearHiddenSources() },
                 )
-
-                Spacer(Modifier.height(12.dp))
-                SourceMirrorSection(viewModel)
-
-                Spacer(Modifier.height(12.dp))
-                ImageProxySection(viewModel)
-
-                Spacer(Modifier.height(12.dp))
-                DnsOverHttpsSection(viewModel)
-
-                Spacer(Modifier.height(12.dp))
-                NetworkProxySection(viewModel)
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Spacer(Modifier.height(dockContentBottomPadding()))
@@ -459,24 +473,12 @@ private fun AggregatedModeToggle(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(title, color = TextPrimary, fontSize = 14.sp)
-            Text(description, color = TextSecondary, fontSize = 11.sp)
-        }
-        Switch(
-            checked = checked,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedThumbColor = GlowViolet, checkedTrackColor = GlowViolet.copy(alpha = 0.5f)),
-        )
-    }
+    SettingsToggleRow(
+        title = title,
+        description = description,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+    )
 }
 
 @Composable

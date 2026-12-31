@@ -35,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.haise.jiyu.BuildConfig
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.components.JiyuLoadingIndicator
 import com.haise.jiyu.ui.theme.NightBlue
@@ -378,7 +379,7 @@ internal fun MalSearchSheet(
             Text(stringResource(R.string.detail_info_search_mal_title), color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp)
             if (!viewModel.malHasClientId) {
                 Text(
-                    stringResource(R.string.detail_info_mal_no_client_id),
+                    if (BuildConfig.DEBUG) stringResource(R.string.detail_info_mal_no_client_id) else stringResource(R.string.settings_services_login_unavailable),
                     color = Color(0xFFF59E0B),
                     fontSize = 13.sp,
                 )

@@ -194,6 +194,8 @@ fun AboutSettingsScreen(
                     }
                 }
 
+                Spacer(Modifier.height(12.dp))
+
                 SettingsSection(title = stringResource(R.string.settings_report_section_title)) {
                     OutlinedButton(
                         onClick = { showReportDialog = true },

@@ -118,10 +118,11 @@ fun MainScreen(
         if (!browseModeTipShown && currentRoute == browseRoute) showBrowseTip = true
     }
 
-    // Sheet nabizi jen režimy POVOLENE v Nastaveni > Zdroje (toggly se tam
-    // uz vzajemne nevylucuji - viz SettingsKeys.AGGREGATED_MODES). Radek
-    // "Zdroje jednotlive" je vzdy dostupny jako navrat ke klasickemu rezimu.
+    // Ne-18+ režimy jsou v sheetu viditelné hned - tap je zároveň aktivuje přes
+    // setAppMode, takže nový uživatel nemusí nejdřív do Nastavení. 18+ zůstává
+    // gated přes ověření věku i explicitní povolení v Nastavení.
     val aggregatedModes by viewModel.aggregatedModes.collectAsStateWithLifecycle()
+    val isAdult by viewModel.isAdult.collectAsStateWithLifecycle()
     // Styl docku: auto sleduje GLOBALNI vizualni styl (ne per-page prepisy - dock je
     // sdileny chrome napric zalozkami a jeho morfovani pri prepinani tabu uzivatel
     // vnimaval jako bug). classic/pill vynucuje variantu nezavisle na stylu.
@@ -129,12 +130,12 @@ fun MainScreen(
     val glassStyleGlobal by viewModel.glassStyleGlobal.collectAsStateWithLifecycle()
     val browseModeRows = listOf(
         BrowseModeRow(AppMode.SOURCES, R.string.settings_sources_mode_sources_title, TablerIcons.World),
-    ) + listOf(
         BrowseModeRow(AppMode.COMICK,  R.string.settings_sources_mode_comick_title,  TablerIcons.Book),
         BrowseModeRow(AppMode.NOVEL,   R.string.settings_sources_mode_novel_title,   TablerIcons.Bookmark),
         BrowseModeRow(AppMode.COMIC,   R.string.settings_sources_mode_comic_title,   TablerIcons.Stack),
+    ) + listOf(
         BrowseModeRow(AppMode.ADULT,   R.string.settings_sources_mode_adult_title,   TablerIcons.Flame),
-    ).filter { it.mode in aggregatedModes }
+    ).filter { it.mode in aggregatedModes && isAdult }
 
     val showNavBar = currentRoute != null &&
         !currentRoute.startsWith(Routes.READER.substringBefore("{")) &&

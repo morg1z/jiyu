@@ -37,9 +37,12 @@ class MainViewModel @Inject constructor(
     val glassStyleGlobal: StateFlow<Boolean> = settings.glassStyle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), true)
 
-    /** Povolene agregovane rezimy - long-press sheet nabizi jen z nich (+ Zdroje). */
+    /** Povolene agregovane rezimy - 18+ rezim se v sheetu ukazuje jen po explicitnim povoleni. */
     val aggregatedModes: StateFlow<Set<String>> = settings.aggregatedModes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    val isAdult: StateFlow<Boolean> = settings.isAdult
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     /** Prepina agregovane rezimy z long-press sheetu na zalozce Prochazet. */
     fun setAppMode(mode: String) = viewModelScope.launch { settings.setAppMode(mode) }

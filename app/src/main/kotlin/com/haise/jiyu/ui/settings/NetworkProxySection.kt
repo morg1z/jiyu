@@ -33,8 +33,9 @@ import kotlinx.coroutines.launch
  * ze zdrojů i obrázků. Heslo se ukládá šifrovaně. Prázdné/vypnuté = appka nepoužívá žádnou vlastní proxy.
  */
 @Composable
-fun NetworkProxySection(viewModel: SettingsViewModel) {
+fun NetworkProxySection(viewModel: SettingsViewModel, embedded: Boolean = false) {
     val stored by viewModel.proxy.collectAsStateWithLifecycle()
+    var editorEnabled by remember { mutableStateOf(false) }
     var type by remember { mutableStateOf(ProxyType.HTTP) }
     var host by remember { mutableStateOf("") }
     var port by remember { mutableStateOf("") }
@@ -42,6 +43,7 @@ fun NetworkProxySection(viewModel: SettingsViewModel) {
     var password by remember { mutableStateOf("") }
     var invalid by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val inputsVisible = stored != null || editorEnabled
 
     // Předvyplnění z uložených hodnot (heslo se z úložiště nikdy nevrací do formuláře).
     LaunchedEffect(stored) {
@@ -51,54 +53,77 @@ fun NetworkProxySection(viewModel: SettingsViewModel) {
         }
     }
 
-    SettingsSection(title = stringResource(R.string.settings_proxy_section_title)) {
-        Text(
-            text = stringResource(R.string.settings_proxy_description),
-            color = TextSecondary,
-            style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    val content: @Composable () -> Unit = {
+        SettingsToggleRow(
+            title = stringResource(R.string.settings_proxy_enable_title),
+            description = stringResource(R.string.settings_proxy_enable_desc),
+            checked = inputsVisible,
+            onCheckedChange = { enabled ->
+                editorEnabled = enabled
+                if (!enabled) {
+                    viewModel.clearProxy()
+                    host = ""; port = ""; user = ""; password = ""
+                }
+            },
         )
-        Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ProxyType.entries.forEach { t ->
-                    OutlinedButton(onClick = { type = t }, modifier = Modifier.weight(1f)) {
-                        Text(t.name, color = if (type == t) GlowViolet else TextSecondary)
+        if (inputsVisible) {
+            Text(
+                text = stringResource(R.string.settings_proxy_description),
+                color = TextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+            Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ProxyType.entries.forEach { t ->
+                        OutlinedButton(onClick = { type = t }, modifier = Modifier.weight(1f)) {
+                            Text(t.name, color = if (type == t) GlowViolet else TextSecondary)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = host, onValueChange = { host = it; invalid = false }, singleLine = true,
+                    label = { Text(stringResource(R.string.settings_proxy_host)) }, isError = invalid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = port, onValueChange = { port = it; invalid = false }, singleLine = true,
+                    label = { Text(stringResource(R.string.settings_proxy_port)) }, isError = invalid,
+                    supportingText = if (invalid) ({ Text(stringResource(R.string.settings_proxy_invalid)) }) else null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = user, onValueChange = { user = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.settings_proxy_user)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password, onValueChange = { password = it }, singleLine = true,
+                    label = { Text(stringResource(R.string.settings_proxy_password)) },
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
+                    TextButton(onClick = {
+                        scope.launch { invalid = !viewModel.saveProxy(type, host, port, user, password) }
+                    }) { Text(stringResource(R.string.common_save), color = GlowViolet) }
+                    if (stored != null) {
+                        TextButton(onClick = {
+                            viewModel.clearProxy()
+                            editorEnabled = false
+                            host = ""; port = ""; user = ""; password = ""
+                        }) { Text(stringResource(R.string.settings_proxy_disable), color = TextSecondary) }
                     }
                 }
             }
-            OutlinedTextField(
-                value = host, onValueChange = { host = it; invalid = false }, singleLine = true,
-                label = { Text(stringResource(R.string.settings_proxy_host)) }, isError = invalid,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = port, onValueChange = { port = it; invalid = false }, singleLine = true,
-                label = { Text(stringResource(R.string.settings_proxy_port)) }, isError = invalid,
-                supportingText = if (invalid) ({ Text(stringResource(R.string.settings_proxy_invalid)) }) else null,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = user, onValueChange = { user = it }, singleLine = true,
-                label = { Text(stringResource(R.string.settings_proxy_user)) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            OutlinedTextField(
-                value = password, onValueChange = { password = it }, singleLine = true,
-                label = { Text(stringResource(R.string.settings_proxy_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 8.dp)) {
-                TextButton(onClick = {
-                    scope.launch { invalid = !viewModel.saveProxy(type, host, port, user, password) }
-                }) { Text(stringResource(R.string.common_save), color = GlowViolet) }
-                if (stored != null) {
-                    TextButton(onClick = {
-                        viewModel.clearProxy()
-                        host = ""; port = ""; user = ""; password = ""
-                    }) { Text(stringResource(R.string.settings_proxy_disable), color = TextSecondary) }
-                }
-            }
+        }
+    }
+
+    if (embedded) {
+        content()
+    } else {
+        SettingsSection(title = stringResource(R.string.settings_proxy_section_title)) {
+            content()
         }
     }
 }

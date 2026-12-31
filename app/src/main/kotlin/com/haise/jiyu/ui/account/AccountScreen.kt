@@ -8,14 +8,6 @@ import compose.icons.TablerIcons
 import compose.icons.tablericons.*
 
 
-import android.annotation.SuppressLint
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SnackbarHost
@@ -47,9 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,7 +54,6 @@ import coil.compose.AsyncImage
 import com.haise.jiyu.R
 import com.haise.jiyu.auth.JiyuUser
 import com.haise.jiyu.ui.theme.Cyan
-import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
 import com.haise.jiyu.ui.theme.Violet
@@ -82,18 +70,8 @@ fun AccountScreen(
     val authState             by viewModel.authState.collectAsStateWithLifecycle()
     val syncState             by viewModel.syncState.collectAsStateWithLifecycle()
     val ownerConflict         by viewModel.ownerConflict.collectAsStateWithLifecycle()
-    val isAniListConnected    by viewModel.isAniListAuthenticated.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val snackbarHost = remember { SnackbarHostState() }
-    // authUrl se generuje AŽ při kliknutí na "Připojit" a drží se beze změny, dokud je
-    // dialog otevřený - AniListRepository.authUrl je getter s vedlejším efektem (generuje a
-    // uloží nové CSRF `state` při KAŽDÉM čtení), takže číst ho přímo v těle composable by
-    // při každé rekompozici AccountScreen (syncState/authState se mění nezávisle na loginu)
-    // přepsalo uložený `state` pod už otevřeným WebView - stará URL by pak proti novému
-    // uloženému state nikdy neprošla a přihlášení by tiše selhalo pokaždé, kdy rekompozice
-    // stihne proběhnout dřív, než uživatel dokončí přihlášení.
-    var showAniListWebView by remember { mutableStateOf(false) }
-    var aniListAuthUrl by remember { mutableStateOf<String?>(null) }
     val errorPrefix = stringResource(R.string.account_error_prefix)
     val confirmEmailText = stringResource(R.string.account_confirm_email_sent)
     val passwordResetSentText = stringResource(R.string.account_password_reset_sent)
@@ -184,29 +162,6 @@ fun AccountScreen(
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
-            AniListSection(
-                isConnected = isAniListConnected,
-                hasClientId = viewModel.aniListHasClientId,
-                onConnect = {
-                    aniListAuthUrl = viewModel.aniListAuthUrl
-                    showAniListWebView = true
-                },
-                onDisconnect = { viewModel.aniListSignOut() },
-            )
-
-            val currentAniListAuthUrl = aniListAuthUrl
-            if (showAniListWebView && currentAniListAuthUrl != null) {
-                AniListLoginDialog(
-                    authUrl = currentAniListAuthUrl,
-                    onTokenReceived = { token, state ->
-                        showAniListWebView = false
-                        viewModel.handleAniListCallback(token, state)
-                    },
-                    onDismiss = { showAniListWebView = false },
-                )
-            }
-
             Spacer(Modifier.height(dockContentBottomPadding(16.dp)))
         }
 
@@ -214,67 +169,6 @@ fun AccountScreen(
             hostState = snackbarHost,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = dockContentBottomPadding(8.dp)),
         )
-    }
-}
-
-@Composable
-private fun AniListSection(
-    isConnected: Boolean,
-    hasClientId: Boolean,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(glassGradient)
-            .padding(20.dp),
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    stringResource(R.string.account_anilist_tracking_title),
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                )
-                if (isConnected) {
-                    Spacer(Modifier.size(8.dp))
-                    Icon(TablerIcons.CircleCheck, contentDescription = null, tint = GlowViolet, modifier = Modifier.size(16.dp))
-                }
-            }
-            Text(
-                if (isConnected) stringResource(R.string.account_anilist_connected_desc)
-                else stringResource(R.string.account_anilist_disconnected_desc),
-                color = TextSecondary,
-                fontSize = 13.sp,
-                lineHeight = 18.sp,
-            )
-            HorizontalDivider(color = GlowViolet.copy(alpha = 0.1f))
-            if (isConnected) {
-                TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
-                    Icon(TablerIcons.Logout, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(16.dp))
-                    Text("  " + stringResource(R.string.account_anilist_disconnect), color = TextSecondary, fontSize = 13.sp)
-                }
-            } else if (!hasClientId) {
-                Text(
-                    stringResource(R.string.account_anilist_missing_client_id),
-                    color = Color(0xFFF59E0B),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
-                )
-            } else {
-                Button(
-                    onClick = onConnect,
-                    colors = ButtonDefaults.buttonColors(containerColor = Violet.copy(alpha = 0.85f)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(stringResource(R.string.account_anilist_connect), color = Color.White, fontWeight = FontWeight.SemiBold)
-                }
-            }
-        }
     }
 }
 
@@ -401,57 +295,5 @@ private fun SignedInContent(
             Icon(TablerIcons.Logout, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
             Text("  " + stringResource(R.string.account_sign_out), color = TextSecondary)
         }
-    }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-@Composable
-private fun AniListLoginDialog(
-    authUrl: String,
-    onTokenReceived: (token: String, state: String?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        AndroidView(
-            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
-                    com.haise.jiyu.util.WebViewHardening.blockThirdPartyCookies(this)
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    webViewClient = object : WebViewClient() {
-                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                            val url = request.url
-                            if (url.scheme == "jiyu" && url.host == "anilist") {
-                                val fragment = url.fragment ?: ""
-                                val params = fragment.split('&')
-                                val token = params
-                                    .firstOrNull { it.startsWith("access_token=") }
-                                    ?.substringAfter('=')
-                                val state = params
-                                    .firstOrNull { it.startsWith("state=") }
-                                    ?.substringAfter('=')
-                                if (!token.isNullOrBlank()) onTokenReceived(token, state)
-                                return true
-                            }
-                            val target = url?.toString()
-                            if (request.isForMainFrame) {
-                                return !com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(target)
-                            }
-                            if (target == "about:blank") return false
-                            return !com.haise.jiyu.util.WebViewHardening.isSafeWebViewHttpsUrl(target)
-                        }
-                    }
-                    if (com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(authUrl)) {
-                        loadUrl(authUrl)
-                    }
-                }
-            },
-            onRelease = { it.destroy() },
-        )
     }
 }

@@ -87,21 +87,21 @@
 
     <!-- Settings: hlavní obrazovka -->
     <string name="settings_main_account_title">Účet</string>
-    <string name="settings_main_account_subtitle">Přihlášení, Cloud sync napříč zařízeními, AniList</string>
+    <string name="settings_main_account_subtitle">Přihlášení a Cloud sync napříč zařízeními</string>
     <string name="settings_main_appearance_title">Vzhled</string>
-    <string name="settings_main_appearance_subtitle">Jazyk, Téma, Knihovna</string>
+    <string name="settings_main_appearance_subtitle">Téma, barva, jazyk, písma a rozložení</string>
     <string name="settings_main_sources_title">Zdroje mang</string>
-    <string name="settings_main_sources_subtitle">Katalog zdrojů, Vlastní CSS, Madara zdroje</string>
+    <string name="settings_main_sources_subtitle">Katalog zdrojů, režimy appky, 18+</string>
     <string name="settings_main_reader_title">Nastavení čtečky</string>
-    <string name="settings_main_reader_subtitle">Směr čtení, Režim čtení, Téma čtečky</string>
+    <string name="settings_main_reader_subtitle">Směr čtení, překlad, téma čtečky</string>
     <string name="settings_main_storage_title">Úložiště a síť</string>
-    <string name="settings_main_storage_subtitle">Cache překladů, Cache obrázků</string>
+    <string name="settings_main_storage_subtitle">Cache překladů a obrázků, AI modely, síť</string>
     <string name="settings_main_downloads_title">Stažené</string>
     <string name="settings_main_downloads_subtitle">Složka stahování, Wi-Fi, Správa</string>
     <string name="settings_main_update_check_title">Aktualizace kapitol</string>
     <string name="settings_main_update_check_subtitle">Interval kontroly nových kapitol, Notifikace</string>
     <string name="settings_main_services_title">Trackery</string>
-    <string name="settings_main_services_subtitle">MyAnimeList, Kitsu, MangaUpdates</string>
+    <string name="settings_main_services_subtitle">AniList, MyAnimeList, Kitsu, MangaUpdates, Comick</string>
     <string name="settings_main_backup_title">Zálohovat a obnovit</string>
     <string name="settings_main_backup_subtitle">Záloha knihovny, Záloha nastavení, Import Mihon</string>
     <string name="settings_main_duplicates_title">Detektor duplicit</string>
@@ -190,7 +190,7 @@
     <string name="settings_sources_custom_css_button">Vlastní CSS pro web zdroje</string>
     <string name="settings_sources_mangadex_lang_title">MangaDex – jazyk kapitol</string>
     <string name="settings_sources_mangadex_lang_desc">Ve kterém jazyce MangaDex vypisuje přeložené kapitoly. Nesouvisí se zdrojovým jazykem OCR překladu.</string>
-    <string name="settings_sources_adult_section_title">Zdroje 18+</string>
+    <string name="settings_sources_adult_section_title">Zdroje 18+ v běžných režimech</string>
     <string name="settings_sources_adult_mode_hide">Skrýt 18+ zdroje</string>
     <string name="settings_sources_adult_mode_hide_desc">Zdroje s 18+ obsahem zmizí z Procházet a hledání (už přidaná manga zůstane čitelná)</string>
     <string name="settings_sources_adult_mode_mix">Zobrazovat i 18+ zdroje</string>
@@ -248,7 +248,7 @@
     <string name="settings_reader_double_page_desc">Dvě stránky vedle sebe při otočení na šířku (manga mód)</string>
     <string name="settings_reader_fullscreen_title">Celá obrazovka</string>
     <string name="settings_reader_fullscreen_desc">Skryje systémové lišty při čtení</string>
-    <string name="settings_reader_oled_title">OLED Black Mode</string>
+    <string name="settings_reader_oled_title">Čistě černé (OLED)</string>
     <string name="settings_reader_oled_desc">Čistě černé pozadí mezi stránkami — šetří baterii OLED displejů</string>
     <string name="settings_reader_auto_next_title">Po dočtení přejít na další kapitolu</string>
     <string name="settings_reader_auto_next_desc">Po dosažení poslední stránky se automaticky přejde na další kapitolu</string>
@@ -267,7 +267,7 @@
     <string name="settings_reader_prefetch_pages_wifi_desc">Na mobilních datech se předstahuje jen další stránka místo celé kapitoly — šetří to 5–15 MB na kapitolu</string>
     <string name="settings_doh_section_title">Překlad adres (DNS)</string>
     <string name="settings_doh_title">DNS přes HTTPS (Cloudflare)</string>
-    <string name="settings_doh_desc">Pomáhá, když ISP nebo router DNS zdroje blokuje či zpomaluje. Vypni, pokud je 1.1.1.1 na tvé síti zablokovaná, nebo při diagnoze DNS problémů.</string>
+    <string name="settings_doh_desc">Pomáhá, když ISP nebo router DNS zdroje blokuje či zpomaluje. Vypni, pokud je 1.1.1.1 na tvé síti zablokovaná, nebo při diagnóze DNS problémů.</string>
     <string name="settings_reader_crop_borders_title">Ořez bílých okrajů</string>
     <string name="settings_reader_crop_borders_desc">Automaticky odstraní prázdné okraje stránek</string>
     <string name="settings_reader_keep_screen_on_title">Udržet obrazovku zapnutou</string>
@@ -344,7 +344,7 @@
     <string name="settings_downloads_delete_all_dialog_title">Smazat vše?</string>
 
     <!-- Settings: Aktualizace -->
-    <string name="settings_update_title">Zkontrolovat nové kapitoly</string>
+    <string name="settings_update_title">Aktualizace kapitol</string>
     <string name="settings_update_interval_section">Interval aktualizací</string>
     <string name="settings_update_interval_6h">6 hodin</string>
     <string name="settings_update_interval_12h">12 hodin</string>
@@ -611,7 +611,7 @@
     <string name="settings_sources_mode_comic_title">Komiks</string>
     <string name="settings_sources_mode_comic_desc">Sjednocený katalog všech komiksových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
     <string name="settings_sources_mode_adult_title">18+</string>
-    <string name="settings_sources_mode_adult_desc">Sjednocený katalog výhradně pro 18+ zdroje - oddělený od běžného katalogu, otevře nejlepší dostupnou kopii.</string>
+    <string name="settings_sources_mode_adult_desc">Samostatný sjednocený režim jen pro 18+ zdroje. V Procházet se zobrazí až po potvrzení věku v Soukromí.</string>
     <string name="onb_mode_novel_title">Agregovaný styl (Novela)</string>
     <string name="onb_mode_novel_desc">Sjednocený katalog všech novelových zdrojů - titul se otevře na zdroji s nejlepší dostupnou kopií.</string>
     <string name="onb_mode_comic_title">Agregovaný styl (Komiks)</string>
@@ -745,7 +745,7 @@
     <string name="detail_info_link_mal">Propojit s MyAnimeList</string>
     <string name="detail_info_mal_no_client_id">Pro vyhledávání nastav MAL_CLIENT_ID v local.properties (myanimelist.net/apiconfig)</string>
     <string name="detail_info_sync_from_mal">Stáhnout status z MAL</string>
-    <string name="detail_info_anilist_login_hint">Přihlas se k AniListu v Účtu pro párování.</string>
+    <string name="detail_info_anilist_login_hint">Přihlas se k AniListu v Nastavení → Trackery pro párování.</string>
     <string name="detail_info_anilist_id">AniList ID: %1$s</string>
     <string name="detail_info_link_anilist">Propojit s AniList</string>
     <string name="detail_info_kitsu_login_hint">Přihlas se ke Kitsu v Nastavení pro párování.</string>
@@ -756,7 +756,7 @@
     <string name="detail_info_mu_id">MU Series ID: %1$s</string>
     <string name="detail_info_sync_from_mu">Stáhnout status z MangaUpdates</string>
     <string name="detail_info_link_mu">Propojit s MangaUpdates</string>
-    <string name="detail_info_comick_login_hint">Comick připoj v Nastavení → Služby pro párování.</string>
+    <string name="detail_info_comick_login_hint">Comick připoj v Nastavení → Trackery pro párování.</string>
     <string name="detail_info_comick_id">Comick: %1$s</string>
     <string name="detail_info_sync_from_comick">Stáhnout status z Comick</string>
     <string name="detail_info_link_comick">Propojit s Comick</string>
@@ -1103,8 +1103,8 @@
     <string name="account_sign_out">Odhlásit se</string>
     <string name="account_error_unsupported_credential">Nepodporovaný typ přihlášení</string>
     <string name="account_error_login_generic">Chyba přihlášení</string>
-    <string name="account_error_google_timeout">Google přihlášení nereaguje - zkus to znovu za chvíli, nebo se přihlas přes e-mail.</string>
-    <string name="account_error_no_google_account">Na telefonu nebyl nalezen žádný Google účet, nebo k němu appka nemá povolení. Zkontroluj v nastavení telefonu, že jsi přihlášený/á k Google účtu, nebo se přihlas přes e-mail.</string>
+    <string name="account_error_google_timeout">Google přihlášení nereaguje - zkus to znovu za chvíli.</string>
+    <string name="account_error_no_google_account">Na telefonu nebyl nalezen žádný Google účet, nebo k němu appka nemá povolení. Zkontroluj v nastavení telefonu, že jsi přihlášený/á k Google účtu.</string>
     <string name="account_sync_done">Synchronizace dokončena</string>
     <string name="account_owner_conflict_title">Knihovna patří jinému účtu</string>
     <string name="account_owner_conflict_message">Lokální knihovna v tomto telefonu byla synchronizována s jiným účtem. Můžeš ji nahrát pod právě přihlášený účet, nebo ji smazat (včetně stažených kapitol a postupu čtení) a stáhnout knihovnu z cloudu.</string>
@@ -1387,7 +1387,7 @@
     <string name="onb_privacy_changeable">Obojí se dá kdykoli změnit v Nastavení.</string>
     <string name="settings_privacy_title">Soukromí</string>
     <string name="settings_privacy_adult">Je mi 18 a více</string>
-    <string name="settings_privacy_adult_desc">Odemyká zdroje s obsahem pro dospělé.</string>
+    <string name="settings_privacy_adult_desc">Potvrdí věk a odemkne 18+ režim i zdroje. Jejich viditelnost v běžných režimech nastavíš ve Zdrojích mang.</string>
     <string name="settings_privacy_crash">Posílat hlášení pádů</string>
     <string name="settings_privacy_crash_desc">Anonymní hlášení o pádech appky.</string>
 
@@ -1619,7 +1619,7 @@
     <string name="browse_mode_short_novel">Novely</string>
     <string name="browse_mode_short_comic">Komiksy</string>
     <string name="browse_mode_short_adult">18+</string>
-    <string name="browse_mode_pill_cd">Režim procházení: %1$s. Klepnutím přepnete</string>
+    <string name="browse_mode_pill_cd">Režim procházení: %1$s. Klepnutím přepneš</string>
     <string name="browse_mode_manage_in_settings">Spravovat režimy v Nastavení</string>
     <string name="browse_source_hide">Skrýt zdroj</string>
     <string name="browse_source_hidden_snackbar">Zdroj %1$s byl skryt</string>
@@ -1631,7 +1631,7 @@
     <string name="settings_sources_builtin_collapse">Sbalit</string>
     <string name="settings_sources_builtin_show_all">Zobrazit všechny skryté zdroje</string>
     <string name="settings_sources_builtin_search">Hledat zdroj podle názvu nebo jazyka</string>
-    <string name="settings_sources_builtin_more">Dalších %1$d zdrojů — upřesněte hledání.</string>
+    <string name="settings_sources_builtin_more">Dalších %1$d zdrojů — upřesni hledání.</string>
     <string name="comick_browse_tristate_hint">Klepnutí: zahrnout → vyloučit (−) → vypnout</string>
     <string name="filter_presets_title">Uložené filtry</string>
     <string name="filter_presets_save">Uložit</string>
@@ -1640,7 +1640,7 @@
     <string name="settings_search_placeholder">Hledat nastavení, přepínače, možnosti…</string>
     <string name="settings_search_options_heading">Jednotlivá nastavení</string>
     <string name="local_import_dialog_title">Otevřít lokální soubory</string>
-    <string name="local_import_dialog_desc">Vyberte CBZ/ZIP archiv (otevře se přímo bez kopírování) nebo složku s kapitolami.</string>
+    <string name="local_import_dialog_desc">Vyber CBZ/ZIP archiv (otevře se přímo bez kopírování) nebo složku s kapitolami.</string>
     <string name="local_import_pick_archive">Otevřít CBZ / ZIP bez kopírování</string>
     <string name="local_import_pick_folder">Přidat lokální složku (více kapitol)</string>
     <string name="detail_pin_shortcut">Připnout na plochu</string>
@@ -1648,7 +1648,7 @@
     <string name="detail_shortcut_failed">Zástupce se nepodařilo připnout</string>
     <string name="detail_migrate_title">Migrovat na jiný zdroj</string>
     <string name="detail_migrate_subtitle">Přenese historii, přečtené kapitoly, kategorie, záložky, poznámky i slovník.</string>
-    <string name="detail_migrate_hint">Zadejte název a vyhledejte titul na ostatních zdrojích.</string>
+    <string name="detail_migrate_hint">Zadej název a vyhledej titul na ostatních zdrojích.</string>
     <string name="detail_migrate_searching">Hledám na ostatních zdrojích…</string>
     <string name="detail_migrate_in_progress">Migruji titul a přenáším data…</string>
     <string name="detail_migrate_no_results">Na ostatních zdrojích se nic nenašlo.</string>
@@ -1690,4 +1690,24 @@
     <string name="lang_name_german">Němčina</string>
     <string name="lang_name_russian">Ruština</string>
     <string name="lang_name_polish">Polština</string>
+    <string name="settings_reader_target_language_title">Jazyk překladu</string>
+    <!-- Settings declutter: advanced/network picker copy -->
+    <string name="settings_storage_network_advanced_title">Pokročilé nastavení sítě</string>
+    <string name="settings_storage_network_advanced_desc">Proxy, úsporný režim obrázků a DNS over HTTPS</string>
+    <string name="settings_proxy_enable_title">Použít vlastní proxy</string>
+    <string name="settings_proxy_enable_desc">Zapnutím zobrazíš konfiguraci. Proxy se aktivuje až po uložení.</string>
+    <string name="settings_sources_catalog_explanation">Katalog je přehled evidovaných webů. Vestavěné zdroje níže počítají i jejich technické a jazykové varianty, proto se obě čísla liší.</string>
+    <string name="settings_sources_advanced_card_title">Pokročilé</string>
+    <string name="settings_sources_advanced_card_desc">Vlastní zdroje a náhradní domény</string>
+    <string name="settings_services_login_unavailable">Přihlášení není v této verzi dostupné.</string>
+    <string name="settings_services_comick_client_id_hint">Comick Client ID: přidej do local.properties jako COMICK_CLIENT_ID=xxx</string>
+    <string name="settings_reader_theme_true_black">Čistě černé (OLED)</string>
+    <string name="settings_tapzone_summary_default">Výchozí (okraje listují)</string>
+    <string name="settings_tapzone_summary_custom">Vlastní</string>
+    <string name="settings_reader_advanced_title">Pokročilé</string>
+    <string name="settings_reader_advanced_desc">Vlastní font a vlastní AI klíč</string>
+    <string name="settings_font_selected_title">Vybrané písmo</string>
+    <string name="settings_ui_font_system">Systémové písmo</string>
+    <string name="settings_appearance_advanced_title">Pokročilé přizpůsobení</string>
+    <string name="settings_appearance_advanced_desc">Styl jednotlivých stránek, docku a rozložení zdrojů</string>
 </resources>

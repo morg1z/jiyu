@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -65,7 +64,6 @@ import com.haise.jiyu.ui.theme.ACCENT_HUE_PREFIX
 import com.haise.jiyu.ui.theme.ACCENT_OPTIONS
 import com.haise.jiyu.ui.theme.CardBorder
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
-import com.haise.jiyu.ui.theme.GlassHeading
 import com.haise.jiyu.ui.theme.GlassSegments
 import com.haise.jiyu.ui.theme.LibraryGlass
 import com.haise.jiyu.ui.theme.themedSurface
@@ -76,8 +74,6 @@ import com.haise.jiyu.ui.theme.accentSpecFor
 import com.haise.jiyu.ui.theme.screenCanvas
 import kotlin.math.roundToInt
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontWeight
 import com.haise.jiyu.ui.theme.TextSecondary
@@ -125,6 +121,13 @@ fun AppearanceSettingsScreen(
     val libraryGridColumns by viewModel.libraryGridColumns.collectAsStateWithLifecycle()
     val defaultCategoryId  by viewModel.defaultCategoryId.collectAsStateWithLifecycle()
     val allCategories      by viewModel.categories.collectAsStateWithLifecycle()
+    val pageOverrides      by viewModel.glassPageOverrides.collectAsStateWithLifecycle()
+    val glassGlobal        by viewModel.glassStyleGlobal.collectAsStateWithLifecycle()
+    val dockStyle          by viewModel.dockStyle.collectAsStateWithLifecycle()
+    val browseSourcesLayout by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
+    var showUiFontDialog by remember { mutableStateOf(false) }
+    var showNovelFontDialog by remember { mutableStateOf(false) }
+    var showHeadingFontDialog by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0), snackbarHost = { androidx.compose.material3.SnackbarHost(fontImportSnack, Modifier.padding(bottom = dockContentBottomPadding(8.dp))) }) { innerPadding ->
         Column(
@@ -141,150 +144,6 @@ fun AppearanceSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
-                GlassHeading(stringResource(R.string.app_style_title), Modifier.padding(bottom = 8.dp))
-                GlassSegments(
-                    stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
-                    useGlassStyle, viewModel::setGlassStyle,
-                    // testTag: per-page stylove radky nize pouzivaji stejne stringy
-                    // (Puvodni/Skleneny), takze instrumented testy musi cilit na
-                    // globalni prepinac pres tag, ne pres text. compact/stretchCompact
-                    // parametry ve unified komponente zanikly.
-                    Modifier.fillMaxWidth().testTag("global_style_picker"),
-                )
-                Text(
-                    stringResource(R.string.app_style_per_page_hint),
-                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-
-                // ── Styl jednotlivých stránek (per-page přepisy) ────────────────
-                // Prominentni varianta tuzky v hlavicce - kazda stranka zvlast
-                // Auto (dedi globalni) / Původní / Skleněný. Zapisuje do stejnych
-                // klicu jako tuzka, takze se obe UI vzajemne doplnuji.
-                val pageOverrides by viewModel.glassPageOverrides.collectAsStateWithLifecycle()
-                val glassGlobal by viewModel.glassStyleGlobal.collectAsStateWithLifecycle()
-                GlassHeading(stringResource(R.string.app_style_pages_title), Modifier.padding(bottom = 8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(
-                        com.haise.jiyu.settings.StylePages.LIBRARY to R.string.app_style_page_library,
-                        com.haise.jiyu.settings.StylePages.MY_LIST to R.string.app_style_page_mylist,
-                        com.haise.jiyu.settings.StylePages.UPDATES to R.string.app_style_page_updates,
-                        com.haise.jiyu.settings.StylePages.BROWSE to R.string.app_style_page_browse,
-                        com.haise.jiyu.settings.StylePages.CATALOG to R.string.app_style_page_catalog,
-                    ).forEach { (page, labelRes) ->
-                        PageStyleRow(
-                            label = stringResource(labelRes),
-                            styleOverride = pageOverrides[page],
-                            globalGlass = glassGlobal,
-                            onSelect = { glass -> viewModel.setGlassPageOverride(page, glass) },
-                            onAuto = { viewModel.clearGlassPageOverride(page) },
-                        )
-                    }
-                }
-                Text(
-                    stringResource(R.string.app_style_pages_hint),
-                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-
-                // ── Styl spodniho docku (auto/classic/pill, nezavisle na stylu aplikace) ──
-                val dockStyle by viewModel.dockStyle.collectAsStateWithLifecycle()
-                GlassHeading(stringResource(R.string.dock_style_title), Modifier.padding(bottom = 8.dp))
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    listOf(
-                        com.haise.jiyu.settings.DockStyle.AUTO to R.string.dock_style_auto,
-                        com.haise.jiyu.settings.DockStyle.CLASSIC to R.string.dock_style_classic,
-                        com.haise.jiyu.settings.DockStyle.PILL to R.string.dock_style_pill,
-                    ).forEach { (mode, labelRes) ->
-                        val selected = dockStyle == mode
-                        val shape = RoundedCornerShape(12.dp)
-                        val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
-                                .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
-                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setDockStyle(mode) })
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(labelRes), color = TextPrimary,
-                                style = MaterialTheme.typography.bodySmall,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    stringResource(R.string.dock_style_hint),
-                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-
-                // ── Rozložení zdrojů v Procházet (list/mřížka nezávisle na stylu) ──
-                val browseSourcesLayout by viewModel.browseSourcesLayout.collectAsStateWithLifecycle()
-                GlassHeading(stringResource(R.string.browse_layout_title), Modifier.padding(bottom = 8.dp))
-                Row(
-                    Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    listOf(
-                        com.haise.jiyu.settings.BrowseSourcesLayout.AUTO to R.string.browse_layout_auto,
-                        com.haise.jiyu.settings.BrowseSourcesLayout.LIST to R.string.browse_layout_list,
-                        com.haise.jiyu.settings.BrowseSourcesLayout.GRID to R.string.browse_layout_grid,
-                    ).forEach { (mode, labelRes) ->
-                        val selected = browseSourcesLayout == mode
-                        val shape = RoundedCornerShape(12.dp)
-                        val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
-                        Box(
-                            Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
-                                .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
-                                .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setBrowseSourcesLayout(mode) })
-                                .padding(horizontal = 6.dp, vertical = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                stringResource(labelRes),
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.bodySmall,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
-                        }
-                    }
-                }
-                Text(
-                    stringResource(R.string.browse_layout_hint),
-                    color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
-                Spacer(Modifier.height(16.dp))
-
-                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_language)) {
-                    val appLanguages = listOf(
-                        "cs" to "🇨🇿  Čeština",
-                        "en" to "🇬🇧  English",
-                        "fr" to "🇫🇷  Français",
-                        "es" to "🇪🇸  Español",
-                    )
-                    appLanguages.forEach { (tag, label) ->
-                        val currentTag = androidx.appcompat.app.AppCompatDelegate
-                            .getApplicationLocales().toLanguageTags()
-                            .split(",").firstOrNull()?.take(2) ?: "cs"
-                        GlassRadioRow(
-                            label = label,
-                            selected = currentTag == tag,
-                            onClick = { viewModel.setLanguage(tag) },
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_theme_title)) {
                     listOf(
                         ThemeOption.SYSTEM to stringResource(com.haise.jiyu.R.string.settings_appearance_theme_system),
@@ -298,196 +157,7 @@ fun AppearanceSettingsScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_font_title)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(
-                            text = stringResource(com.haise.jiyu.R.string.settings_appearance_font_desc),
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        // JIYU-119/120: ziva ukazka primo v radku - kazdy radek renderuje
-                        // svuj nazev i cesky pangram vlastnim fontem; zmena se aplikuje
-                        // okamzite na cele UI skrze flow v MainActivity (bez restartu).
-                        UiFont.entries.forEach { font ->
-                            FontPickerRow(
-                                font = font,
-                                selected = uiFont == font.key,
-                                onClick = { viewModel.setUiFont(font.key) },
-                            )
-                        }
-                        // JIYU-122: importovane fonty jako plnopravne radky pickeru + import tlacitko.
-                        importedFonts.forEach { meta ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .selectable(
-                                        selected = uiFont == meta.key,
-                                        onClick = { viewModel.setUiFont(meta.key) },
-                                        role = Role.RadioButton,
-                                    )
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                            ) {
-                                androidx.compose.material3.RadioButton(selected = uiFont == meta.key, onClick = null)
-                                Spacer(Modifier.size(8.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        text = meta.displayName,
-                                        color = TextPrimary,
-                                        fontFamily = fontFamilyForKey(context, meta.key),
-                                    )
-                                    Text(
-                                        text = "Příliš žluťoučký kůň 0123",
-                                        color = TextSecondary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = fontFamilyForKey(context, meta.key),
-                                    )
-                                }
-                                // smazat import - long-press alternative by objevovalo malo uzivatelu
-                                androidx.compose.material3.TextButton(onClick = { viewModel.deleteImportedFont(meta.id) }) {
-                                    Text(
-                                        text = stringResource(com.haise.jiyu.R.string.settings_font_import_delete),
-                                        color = TextMuted,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
-                        }
-                        androidx.compose.material3.TextButton(
-                            onClick = { fontImportLauncher.launch(arrayOf("*/*")) },
-                        ) {
-                            Text(
-                                text = stringResource(com.haise.jiyu.R.string.settings_font_import_button),
-                                color = Violet,
-                            )
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        // JIYU-121: pristupnostni presety velikosti - nasobi systemovy
-                        // fontScale, hit targets v dp zustavaji. Vyber "Vychozi" je
-                        // zaroven reset. Kompaktini chips radek s nazevnou ukazkou.
-                        Text(
-                            text = stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_title),
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(
-                                0.85f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_small),
-                                1.0f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_default),
-                                1.15f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_large),
-                                1.3f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_xl),
-                            ).forEach { (value, label) ->
-                                val selected = kotlin.math.abs(uiFontScale - value) < 0.01f
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (selected) Violet.copy(alpha = 0.25f) else Color.Transparent)
-                                        .border(1.dp, if (selected) Violet else CardBorder, RoundedCornerShape(10.dp))
-                                        .selectable(selected = selected, onClick = { viewModel.setUiFontScale(value) }, role = Role.RadioButton)
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                ) {
-                                    Text(
-                                        text = label,
-                                        color = if (selected) TextPrimary else TextSecondary,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                // JIYU-123: nezavisle pismo noveloveho cteni - kompaktni radek + dialog
-                // (druhych 14 radku pickeru by sekci zdvojilo); zmena UI pisma ho nikdy
-                // neprepisuje, klice jsou oddelene v DataStore.
-                var showNovelFontDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_novel_font_title)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(
-                            text = stringResource(com.haise.jiyu.R.string.settings_novel_font_desc),
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        val novelFontObj = UiFont.fromKey(novelFont)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .selectable(selected = false, onClick = { showNovelFontDialog = true }, role = Role.Button)
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            val currentLabel = if (novelFontObj == UiFont.SYSTEM) {
-                                stringResource(com.haise.jiyu.R.string.settings_novel_font_inherit)
-                            } else novelFontObj.displayName
-                            Text(
-                                text = currentLabel,
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = fontFamilyFor(novelFontObj),
-                            )
-                        }
-                    }
-                }
-                if (showNovelFontDialog) {
-                    FontPickerDialog(
-                        titleRes = com.haise.jiyu.R.string.settings_novel_font_title,
-                        systemLabelRes = com.haise.jiyu.R.string.settings_novel_font_inherit,
-                        currentKey = novelFont,
-                        importedFonts = importedFonts,
-                        onSelect = { viewModel.setNovelFont(it); showNovelFontDialog = false },
-                        onDismiss = { showNovelFontDialog = false },
-                    )
-                }
-                // JIYU-123: nezavisly font nadpisu - display font (Doto) pro titulky,
-                // citelny font pro telo. Stejny kompaktni radek + dialog jako novel font.
-                var showHeadingFontDialog by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_heading_font_title)) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                        Text(
-                            text = stringResource(com.haise.jiyu.R.string.settings_heading_font_desc),
-                            color = TextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        val headingFontObj = UiFont.fromKey(headingFont)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .selectable(selected = false, onClick = { showHeadingFontDialog = true }, role = Role.Button)
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            val currentLabel = if (headingFontObj == UiFont.SYSTEM) {
-                                stringResource(com.haise.jiyu.R.string.settings_heading_font_shared)
-                            } else headingFontObj.displayName
-                            Text(
-                                text = currentLabel,
-                                color = TextPrimary,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = fontFamilyFor(headingFontObj),
-                            )
-                        }
-                    }
-                }
-                if (showHeadingFontDialog) {
-                    FontPickerDialog(
-                        titleRes = com.haise.jiyu.R.string.settings_heading_font_title,
-                        systemLabelRes = com.haise.jiyu.R.string.settings_heading_font_shared,
-                        currentKey = headingFont,
-                        importedFonts = importedFonts,
-                        onSelect = { viewModel.setHeadingFont(it); showHeadingFontDialog = false },
-                        onDismiss = { showHeadingFontDialog = false },
-                    )
-                }
-                Spacer(Modifier.height(12.dp))
                 SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_accent_title)) {
-                    // SettingsSection nemá vnitřní padding - obsah by přesahoval na hranu karty.
                     Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
                         AccentHuePicker(
                             themeAccent = themeAccent,
@@ -524,6 +194,173 @@ fun AppearanceSettingsScreen(
                             }
                         }
                     }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_language)) {
+                    val appLanguages = listOf(
+                        "cs" to "🇨🇿  Čeština",
+                        "en" to "🇬🇧  English",
+                        "fr" to "🇫🇷  Français",
+                        "es" to "🇪🇸  Español",
+                    )
+                    appLanguages.forEach { (tag, label) ->
+                        val currentTag = androidx.appcompat.app.AppCompatDelegate
+                            .getApplicationLocales().toLanguageTags()
+                            .split(",").firstOrNull()?.take(2) ?: "cs"
+                        GlassRadioRow(
+                            label = label,
+                            selected = currentTag == tag,
+                            onClick = { viewModel.setLanguage(tag) },
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                SettingsSection(title = stringResource(R.string.app_style_title)) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        GlassSegments(
+                            stringResource(R.string.app_style_original), stringResource(R.string.app_style_glass),
+                            useGlassStyle, viewModel::setGlassStyle,
+                            // testTag: per-page stylove radky nize pouzivaji stejne stringy
+                            // (Puvodni/Skleneny), takze instrumented testy musi cilit na
+                            // globalni prepinac pres tag, ne pres text. compact/stretchCompact
+                            // parametry ve unified komponente zanikly.
+                            Modifier.fillMaxWidth().testTag("global_style_picker"),
+                        )
+                        Text(
+                            stringResource(R.string.app_style_per_page_hint),
+                            color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_appearance_font_title)) {
+                    val uiFontObj = UiFont.fromKey(uiFont)
+                    val uiFontLabel = importedFonts.firstOrNull { it.key == uiFont }?.displayName
+                        ?: if (uiFontObj == UiFont.SYSTEM) stringResource(com.haise.jiyu.R.string.settings_ui_font_system) else uiFontObj.displayName
+                    SettingsValueRow(
+                        title = stringResource(com.haise.jiyu.R.string.settings_font_selected_title),
+                        description = stringResource(com.haise.jiyu.R.string.settings_appearance_font_desc),
+                        value = uiFontLabel,
+                        onClick = { showUiFontDialog = true },
+                    )
+                    androidx.compose.material3.TextButton(
+                        onClick = { fontImportLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_font_import_button),
+                            color = Violet,
+                        )
+                    }
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        // JIYU-121: pristupnostni presety velikosti - nasobi systemovy
+                        // fontScale, hit targets v dp zustavaji. Vyber "Vychozi" je
+                        // zaroven reset. Kompaktini chips radek s nazevnou ukazkou.
+                        Text(
+                            text = stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_title),
+                            color = TextMuted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                0.85f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_small),
+                                1.0f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_default),
+                                1.15f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_large),
+                                1.3f to stringResource(com.haise.jiyu.R.string.settings_appearance_font_scale_xl),
+                            ).forEach { (value, label) ->
+                                val selected = kotlin.math.abs(uiFontScale - value) < 0.01f
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) Violet.copy(alpha = 0.25f) else Color.Transparent)
+                                        .border(1.dp, if (selected) Violet else CardBorder, RoundedCornerShape(10.dp))
+                                        .selectable(selected = selected, onClick = { viewModel.setUiFontScale(value) }, role = Role.RadioButton)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                ) {
+                                    Text(
+                                        text = label,
+                                        color = if (selected) TextPrimary else TextSecondary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (showUiFontDialog) {
+                    FontPickerDialog(
+                        titleRes = com.haise.jiyu.R.string.settings_appearance_font_title,
+                        systemLabelRes = com.haise.jiyu.R.string.settings_ui_font_system,
+                        currentKey = uiFont,
+                        importedFonts = importedFonts,
+                        onSelect = { viewModel.setUiFont(it); showUiFontDialog = false },
+                        onDismiss = { showUiFontDialog = false },
+                        onDeleteImported = { viewModel.deleteImportedFont(it) },
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // JIYU-123: nezavisle pismo noveloveho cteni - kompaktni radek + dialog
+                // (druhych 14 radku pickeru by sekci zdvojilo); zmena UI pisma ho nikdy
+                // neprepisuje, klice jsou oddelene v DataStore.
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_novel_font_title)) {
+                    val novelFontObj = UiFont.fromKey(novelFont)
+                    val currentLabel = importedFonts.firstOrNull { it.key == novelFont }?.displayName
+                        ?: if (novelFontObj == UiFont.SYSTEM) stringResource(com.haise.jiyu.R.string.settings_novel_font_inherit) else novelFontObj.displayName
+                    SettingsValueRow(
+                        title = stringResource(com.haise.jiyu.R.string.settings_font_selected_title),
+                        description = stringResource(com.haise.jiyu.R.string.settings_novel_font_desc),
+                        value = currentLabel,
+                        onClick = { showNovelFontDialog = true },
+                    )
+                }
+                if (showNovelFontDialog) {
+                    FontPickerDialog(
+                        titleRes = com.haise.jiyu.R.string.settings_novel_font_title,
+                        systemLabelRes = com.haise.jiyu.R.string.settings_novel_font_inherit,
+                        currentKey = novelFont,
+                        importedFonts = importedFonts,
+                        onSelect = { viewModel.setNovelFont(it); showNovelFontDialog = false },
+                        onDismiss = { showNovelFontDialog = false },
+                        onDeleteImported = { viewModel.deleteImportedFont(it) },
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                // JIYU-123: nezavisly font nadpisu - display font (Doto) pro titulky,
+                // citelny font pro telo. Stejny kompaktni radek + dialog jako novel font.
+                SettingsSection(title = stringResource(com.haise.jiyu.R.string.settings_heading_font_title)) {
+                    val headingFontObj = UiFont.fromKey(headingFont)
+                    val currentLabel = importedFonts.firstOrNull { it.key == headingFont }?.displayName
+                        ?: if (headingFontObj == UiFont.SYSTEM) stringResource(com.haise.jiyu.R.string.settings_heading_font_shared) else headingFontObj.displayName
+                    SettingsValueRow(
+                        title = stringResource(com.haise.jiyu.R.string.settings_font_selected_title),
+                        description = stringResource(com.haise.jiyu.R.string.settings_heading_font_desc),
+                        value = currentLabel,
+                        onClick = { showHeadingFontDialog = true },
+                    )
+                }
+                if (showHeadingFontDialog) {
+                    FontPickerDialog(
+                        titleRes = com.haise.jiyu.R.string.settings_heading_font_title,
+                        systemLabelRes = com.haise.jiyu.R.string.settings_heading_font_shared,
+                        currentKey = headingFont,
+                        importedFonts = importedFonts,
+                        onSelect = { viewModel.setHeadingFont(it); showHeadingFontDialog = false },
+                        onDismiss = { showHeadingFontDialog = false },
+                        onDeleteImported = { viewModel.deleteImportedFont(it) },
+                    )
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -604,6 +441,136 @@ fun AppearanceSettingsScreen(
                         }
                     }
                     Spacer(Modifier.height(4.dp))
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                ExpandableSettingsCard(
+                    title = stringResource(R.string.settings_appearance_advanced_title),
+                    description = stringResource(R.string.settings_appearance_advanced_desc),
+                ) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        // ── Styl jednotlivých stránek (per-page přepisy) ────────────────
+                        // Prominentni varianta tuzky v hlavicce - kazda stranka zvlast
+                        // Auto (dedi globalni) / Původní / Skleněný. Zapisuje do stejnych
+                        // klicu jako tuzka, takze se obe UI vzajemne doplnuji.
+                        Text(
+                            stringResource(R.string.app_style_pages_title),
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(
+                                com.haise.jiyu.settings.StylePages.LIBRARY to R.string.app_style_page_library,
+                                com.haise.jiyu.settings.StylePages.MY_LIST to R.string.app_style_page_mylist,
+                                com.haise.jiyu.settings.StylePages.UPDATES to R.string.app_style_page_updates,
+                                com.haise.jiyu.settings.StylePages.BROWSE to R.string.app_style_page_browse,
+                                com.haise.jiyu.settings.StylePages.CATALOG to R.string.app_style_page_catalog,
+                            ).forEach { (page, labelRes) ->
+                                PageStyleRow(
+                                    label = stringResource(labelRes),
+                                    styleOverride = pageOverrides[page],
+                                    globalGlass = glassGlobal,
+                                    onSelect = { glass -> viewModel.setGlassPageOverride(page, glass) },
+                                    onAuto = { viewModel.clearGlassPageOverride(page) },
+                                )
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.app_style_pages_hint),
+                            color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // ── Styl spodniho docku (auto/classic/pill, nezavisle na stylu aplikace) ──
+                        Text(
+                            stringResource(R.string.dock_style_title),
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            listOf(
+                                com.haise.jiyu.settings.DockStyle.AUTO to R.string.dock_style_auto,
+                                com.haise.jiyu.settings.DockStyle.CLASSIC to R.string.dock_style_classic,
+                                com.haise.jiyu.settings.DockStyle.PILL to R.string.dock_style_pill,
+                            ).forEach { (mode, labelRes) ->
+                                val selected = dockStyle == mode
+                                val shape = RoundedCornerShape(12.dp)
+                                val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
+                                Box(
+                                    Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
+                                        .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
+                                        .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setDockStyle(mode) })
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        stringResource(labelRes), color = TextPrimary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.dock_style_hint),
+                            color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+
+                        Spacer(Modifier.height(14.dp))
+
+                        // ── Rozložení zdrojů v Procházet (list/mřížka nezávisle na stylu) ──
+                        Text(
+                            stringResource(R.string.browse_layout_title),
+                            color = TextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min).selectableGroup(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            listOf(
+                                com.haise.jiyu.settings.BrowseSourcesLayout.AUTO to R.string.browse_layout_auto,
+                                com.haise.jiyu.settings.BrowseSourcesLayout.LIST to R.string.browse_layout_list,
+                                com.haise.jiyu.settings.BrowseSourcesLayout.GRID to R.string.browse_layout_grid,
+                            ).forEach { (mode, labelRes) ->
+                                val selected = browseSourcesLayout == mode
+                                val shape = RoundedCornerShape(12.dp)
+                                val selectedBorder = if (useGlassStyle) LibraryGlass.tint else Violet
+                                Box(
+                                    Modifier.weight(1f).fillMaxHeight().themedSurface(shape)
+                                        .then(if (selected) Modifier.border(1.5.dp, selectedBorder, shape) else Modifier)
+                                        .selectable(selected, role = Role.RadioButton, onClick = { viewModel.setBrowseSourcesLayout(mode) })
+                                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        stringResource(labelRes),
+                                        color = TextPrimary,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            stringResource(R.string.browse_layout_hint),
+                            color = TextSecondary, fontSize = 11.5.sp, lineHeight = 15.sp,
+                            modifier = Modifier.padding(top = 6.dp),
+                        )
+                    }
                 }
 
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -719,43 +686,6 @@ private fun LayoutPreview(modern: Boolean) {
 }
 
 /**
- * Radio radek s nazvem fontu renderovanym v tom fontu + ukazkove vety s ceskou
- * diakritikou a cisly (JIYU-120). SYSTEM nema vlastni family - renderuje se vychozi.
- */
-@Composable
-private fun FontPickerRow(font: UiFont, selected: Boolean, onClick: () -> Unit) {
-    val family = fontFamilyFor(font)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = Violet, unselectedColor = TextSecondary),
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = font.displayName,
-                color = if (selected) TextPrimary else TextSecondary,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                fontFamily = family,
-            )
-            Text(
-                text = font.sampleText,
-                color = TextMuted,
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = family,
-            )
-        }
-    }
-}
-
-/**
  * Sdilený picker dialog pro fontové oblasti (JIYU-123) - katalog + importované fonty
  * (JIYU-122). [systemLabelRes] popisuje význam SYSTEM volby, která se pro každou
  * oblast chová jinak (novela dědí theme, nadpisy sdílí UI font).
@@ -768,6 +698,7 @@ private fun FontPickerDialog(
     importedFonts: List<com.haise.jiyu.ui.theme.ImportedFontMeta>,
     onSelect: (String) -> Unit,
     onDismiss: () -> Unit,
+    onDeleteImported: ((String) -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.material3.AlertDialog(
@@ -795,12 +726,16 @@ private fun FontPickerDialog(
                 }
                 // JIYU-122: importovane fonty jsou plnopravne volby i pro novelu/nadpisy
                 importedFonts.forEach { meta ->
+                    val deleteAction: (() -> Unit)? = onDeleteImported?.let { delete ->
+                        { delete(meta.id) }
+                    }
                     FontDialogRow(
                         label = meta.displayName,
                         sampleText = "Příliš žluťoučký kůň 0123",
                         fontFamily = fontFamilyForKey(context, meta.key),
                         selected = currentKey == meta.key,
                         onClick = { onSelect(meta.key) },
+                        onDelete = deleteAction,
                     )
                 }
             }
@@ -887,6 +822,7 @@ private fun FontDialogRow(
     fontFamily: androidx.compose.ui.text.font.FontFamily?,
     selected: Boolean,
     onClick: () -> Unit,
+    onDelete: (() -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -897,7 +833,7 @@ private fun FontDialogRow(
     ) {
         androidx.compose.material3.RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.size(8.dp))
-        Column {
+        Column(Modifier.weight(1f)) {
             Text(text = label, fontFamily = fontFamily, color = TextPrimary)
             Text(
                 text = sampleText,
@@ -905,6 +841,15 @@ private fun FontDialogRow(
                 color = TextSecondary,
                 style = MaterialTheme.typography.bodySmall,
             )
+        }
+        if (onDelete != null) {
+            androidx.compose.material3.TextButton(onClick = onDelete) {
+                Text(
+                    text = stringResource(com.haise.jiyu.R.string.settings_font_import_delete),
+                    color = TextMuted,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
         }
     }
 }

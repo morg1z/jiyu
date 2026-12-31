@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -51,12 +52,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.haise.jiyu.R
 import com.haise.jiyu.ui.reader.TapZoneAction
 import com.haise.jiyu.ui.reader.TapZoneGrid
-import com.haise.jiyu.ui.theme.DeepSpace
 import com.haise.jiyu.ui.theme.dockContentBottomPadding
-import com.haise.jiyu.ui.theme.NightBlue
 import com.haise.jiyu.ui.theme.GlowViolet
 import com.haise.jiyu.ui.theme.TextPrimary
 import com.haise.jiyu.ui.theme.TextSecondary
+import com.haise.jiyu.ui.theme.screenCanvas
 
 private val ACTION_ORANGE = Color(0xFFFFB74D)
 private val ACTION_CYAN   = Color(0xFF4FC3F7)
@@ -87,7 +87,7 @@ private fun TapZoneAction.shortLabel() = when (this) {
 }
 
 private fun TapZoneAction.color() = when (this) {
-    TapZoneAction.NONE         -> Color.White.copy(alpha = 0.15f)
+    TapZoneAction.NONE         -> TextSecondary.copy(alpha = 0.35f)
     TapZoneAction.SHOW_PANEL   -> GlowViolet
     TapZoneAction.PREV_PAGE    -> ACTION_CYAN
     TapZoneAction.NEXT_PAGE    -> ACTION_CYAN
@@ -129,7 +129,7 @@ fun TapZoneSettingsScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(DeepSpace)
+            .screenCanvas()
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
@@ -169,15 +169,15 @@ fun TapZoneSettingsScreen(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) GlowViolet.copy(alpha = 0.25f) else Color.White.copy(alpha = 0.06f))
-                            .border(1.dp, if (selected) GlowViolet else Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                            .background(if (selected) GlowViolet.copy(alpha = 0.25f) else TextPrimary.copy(alpha = 0.06f))
+                            .border(1.dp, if (selected) GlowViolet else TextPrimary.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
                             .clickable { editLongTap = isLong }
                             .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = stringResource(labelRes),
-                            color = if (selected) Color.White else TextSecondary,
+                            color = if (selected) TextPrimary else TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                         )
@@ -205,7 +205,7 @@ fun TapZoneSettingsScreen(
                     .aspectRatio(9f / 16f)
                     .clip(RoundedCornerShape(20.dp))
                     .border(2.dp, GlowViolet.copy(alpha = 0.6f), RoundedCornerShape(20.dp))
-                    .background(Color(0xFF0D1226)),
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
             ) {
                 Column(
                     modifier = Modifier.fillMaxSize(),
@@ -291,7 +291,7 @@ fun TapZoneSettingsScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(Color.White.copy(alpha = 0.04f))
+                    .background(TextPrimary.copy(alpha = 0.04f))
                     .border(1.dp, GlowViolet.copy(alpha = 0.15f), RoundedCornerShape(16.dp)),
             ) {
                 TapZoneAction.values().forEach { action ->
@@ -343,7 +343,7 @@ fun TapZoneSettingsScreen(
         ModalBottomSheet(
             onDismissRequest = { editingCell = null },
             sheetState = sheetState,
-            containerColor = NightBlue,
+            containerColor = MaterialTheme.colorScheme.surface,
         ) {
             Column(modifier = Modifier.padding(horizontal = 20.dp).padding(bottom = 32.dp)) {
                 Text(
@@ -369,12 +369,12 @@ fun TapZoneSettingsScreen(
                             .clip(RoundedCornerShape(12.dp))
                             .background(
                                 if (selected) action.color().copy(alpha = 0.15f)
-                                else Color.White.copy(alpha = 0.04f)
+                                else TextPrimary.copy(alpha = 0.04f)
                             )
                             .border(
                                 1.dp,
                                 if (selected) action.color().copy(alpha = 0.6f)
-                                else Color.White.copy(alpha = 0.08f),
+                                else TextPrimary.copy(alpha = 0.08f),
                                 RoundedCornerShape(12.dp),
                             )
                             .clickable {
@@ -399,7 +399,7 @@ fun TapZoneSettingsScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 action.label().replace("\n", " "),
-                                color = if (selected) Color.White else TextSecondary,
+                                color = if (selected) TextPrimary else TextSecondary,
                                 fontSize = 14.sp,
                                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
                             )

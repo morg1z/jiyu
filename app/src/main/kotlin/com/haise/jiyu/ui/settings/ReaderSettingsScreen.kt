@@ -99,6 +99,10 @@ fun ReaderSettingsScreen(
     var byokBaseUrlDraft by androidx.compose.runtime.saveable.rememberSaveable(byokBaseUrl) { androidx.compose.runtime.mutableStateOf(byokBaseUrl) }
     var byokModelDraft by androidx.compose.runtime.saveable.rememberSaveable(byokModel) { androidx.compose.runtime.mutableStateOf(byokModel) }
     var byokApiKeyDraft by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf("") }
+    var showLanguageDialog by remember { mutableStateOf(false) }
+    var showPageScaleDialog by remember { mutableStateOf(false) }
+    var showSfxModeDialog by remember { mutableStateOf(false) }
+    var showArtTextModeDialog by remember { mutableStateOf(false) }
 
     Scaffold(containerColor = Color.Transparent, contentWindowInsets = WindowInsets(0, 0, 0, 0)) { innerPadding ->
         Column(
@@ -140,19 +144,25 @@ fun ReaderSettingsScreen(
 
                 // ── Zobrazení stránky ───────────────────────────────────────
                 SettingsSection(title = stringResource(R.string.settings_reader_page_display_section_title)) {
-                    Text(
-                        stringResource(R.string.settings_reader_page_scale_title),
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp),
-                    )
-                    listOf(
+                    val pageScaleOptions = listOf(
                         "fit_width"  to stringResource(R.string.settings_reader_page_scale_fit_width),
                         "fit_height" to stringResource(R.string.settings_reader_page_scale_fit_height),
                         "fit_screen" to stringResource(R.string.settings_reader_page_scale_fit_screen),
                         "stretch"    to stringResource(R.string.settings_reader_page_scale_stretch),
-                    ).forEach { (value, label) ->
-                        GlassRadioRow(label = label, selected = pageScale == value, onClick = { viewModel.setPageScale(value) })
+                    )
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_reader_page_scale_title),
+                        value = pageScaleOptions.firstOrNull { it.first == pageScale }?.second ?: pageScaleOptions.first().second,
+                        onClick = { showPageScaleDialog = true },
+                    )
+                    if (showPageScaleDialog) {
+                        SettingsRadioDialog(
+                            title = stringResource(R.string.settings_reader_page_scale_title),
+                            options = pageScaleOptions,
+                            selectedValue = pageScale,
+                            onSelect = { viewModel.setPageScale(it) },
+                            onDismiss = { showPageScaleDialog = false },
+                        )
                     }
 
                     SettingsToggleRow(
@@ -167,13 +177,6 @@ fun ReaderSettingsScreen(
                         description = stringResource(R.string.settings_reader_crop_borders_desc),
                         checked = cropBorders,
                         onCheckedChange = { viewModel.setCropBorders(it) },
-                    )
-
-                    SettingsToggleRow(
-                        title = stringResource(R.string.settings_reader_oled_title),
-                        description = stringResource(R.string.settings_reader_oled_desc),
-                        checked = oledMode,
-                        onCheckedChange = { viewModel.setOledMode(it) },
                     )
 
                     SettingsToggleRow(
@@ -226,7 +229,10 @@ fun ReaderSettingsScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(stringResource(R.string.settings_reader_tap_zones_config), color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                                 Text(
-                                    buildZoneGridSummary(tapZoneGrid),
+                                    stringResource(
+                                        if (tapZoneGrid.grid == com.haise.jiyu.ui.reader.TapZoneGrid.DEFAULT_GRID) R.string.settings_tapzone_summary_default
+                                        else R.string.settings_tapzone_summary_custom,
+                                    ),
                                     color = TextSecondary,
                                     fontSize = 11.sp,
                                 )
@@ -329,12 +335,21 @@ fun ReaderSettingsScreen(
                 Spacer(Modifier.height(12.dp))
 
                 SettingsSection(title = stringResource(R.string.settings_reader_theme_title)) {
+                    val selectedTheme = if (oledMode) "true_black" else readerTheme
                     listOf(
-                        "dark"  to stringResource(R.string.settings_reader_theme_dark_default),
-                        "sepia" to stringResource(R.string.settings_reader_theme_sepia),
-                        "paper" to stringResource(R.string.settings_reader_theme_paper),
+                        "dark"       to stringResource(R.string.settings_reader_theme_dark_default),
+                        "sepia"      to stringResource(R.string.settings_reader_theme_sepia),
+                        "paper"      to stringResource(R.string.settings_reader_theme_paper),
+                        "true_black" to stringResource(R.string.settings_reader_theme_true_black),
                     ).forEach { (value, label) ->
-                        GlassRadioRow(label = label, selected = readerTheme == value, onClick = { viewModel.setReaderTheme(value) })
+                        GlassRadioRow(
+                            label = label,
+                            selected = selectedTheme == value,
+                            onClick = {
+                                if (value == "true_black") viewModel.setReaderThemeWithOled("dark", true)
+                                else viewModel.setReaderThemeWithOled(value, false)
+                            },
+                        )
                     }
                 }
 
@@ -357,39 +372,80 @@ fun ReaderSettingsScreen(
                             colors = SliderDefaults.colors(thumbColor = GlowViolet, activeTrackColor = GlowViolet, inactiveTrackColor = GlowViolet.copy(alpha = 0.2f)),
                         )
                     }
-                    TRANSLATE_LANGUAGES.forEach { (value, label) ->
-                        GlassRadioRow(label = label, selected = language == value, onClick = { viewModel.setTargetLanguage(value) })
+                    val languageOptions = TRANSLATE_LANGUAGES
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_reader_target_language_title),
+                        value = languageOptions.firstOrNull { it.first == language }?.second ?: languageOptions.first().second,
+                        onClick = { showLanguageDialog = true },
+                    )
+                    if (showLanguageDialog) {
+                        SettingsRadioDialog(
+                            title = stringResource(R.string.settings_reader_target_language_title),
+                            options = languageOptions,
+                            selectedValue = language,
+                            onSelect = { viewModel.setTargetLanguage(it) },
+                            onDismiss = { showLanguageDialog = false },
+                        )
                     }
 
                     // JIYU-94: samostatné uživatelské volby pro SFX a text přímo v kresbě/nápisy.
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(stringResource(R.string.settings_reader_sfx_mode_title), color = TextPrimary, fontSize = 14.sp)
-                        Text(stringResource(R.string.settings_reader_sfx_mode_desc), color = TextSecondary, fontSize = 12.sp)
-                    }
-                    listOf(
+                    val sfxOptions = listOf(
                         SfxTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_sfx_mode_keep),
                         SfxTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_sfx_mode_annotate),
                         SfxTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_sfx_mode_translate),
-                    ).forEach { (mode, label) ->
-                        GlassRadioRow(label = label, selected = sfxMode == mode, onClick = { viewModel.setSfxTranslationMode(mode) })
+                    )
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_reader_sfx_mode_title),
+                        description = stringResource(R.string.settings_reader_sfx_mode_desc),
+                        value = sfxOptions.firstOrNull { it.first == sfxMode }?.second ?: sfxOptions.first().second,
+                        onClick = { showSfxModeDialog = true },
+                    )
+                    if (showSfxModeDialog) {
+                        SettingsRadioDialog(
+                            title = stringResource(R.string.settings_reader_sfx_mode_title),
+                            options = sfxOptions,
+                            selectedValue = sfxMode,
+                            onSelect = { viewModel.setSfxTranslationMode(it) },
+                            onDismiss = { showSfxModeDialog = false },
+                        )
                     }
 
-                    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                        Text(stringResource(R.string.settings_reader_art_text_mode_title), color = TextPrimary, fontSize = 14.sp)
-                        Text(stringResource(R.string.settings_reader_art_text_mode_desc), color = TextSecondary, fontSize = 12.sp)
-                    }
-                    listOf(
+                    val artTextOptions = listOf(
                         ArtTextTranslationMode.KEEP_ORIGINAL to stringResource(R.string.settings_reader_art_text_mode_keep),
                         ArtTextTranslationMode.ANNOTATE      to stringResource(R.string.settings_reader_art_text_mode_annotate),
                         ArtTextTranslationMode.TRANSLATE     to stringResource(R.string.settings_reader_art_text_mode_translate),
-                    ).forEach { (mode, label) ->
-                        GlassRadioRow(label = label, selected = artTextMode == mode, onClick = { viewModel.setArtTextTranslationMode(mode) })
+                    )
+                    SettingsValueRow(
+                        title = stringResource(R.string.settings_reader_art_text_mode_title),
+                        description = stringResource(R.string.settings_reader_art_text_mode_desc),
+                        value = artTextOptions.firstOrNull { it.first == artTextMode }?.second ?: artTextOptions.first().second,
+                        onClick = { showArtTextModeDialog = true },
+                    )
+                    if (showArtTextModeDialog) {
+                        SettingsRadioDialog(
+                            title = stringResource(R.string.settings_reader_art_text_mode_title),
+                            options = artTextOptions,
+                            selectedValue = artTextMode,
+                            onSelect = { viewModel.setArtTextTranslationMode(it) },
+                            onDismiss = { showArtTextModeDialog = false },
+                        )
                     }
                 }
 
                 Spacer(Modifier.height(12.dp))
 
-                SettingsSection(title = stringResource(R.string.settings_reader_custom_font_title)) {
+                ExpandableSettingsCard(
+                    title = stringResource(R.string.settings_reader_advanced_title),
+                    description = stringResource(R.string.settings_reader_advanced_desc),
+                    initiallyExpanded = customFontUrl.isNotBlank() || byokEnabled || byokHasApiKey,
+                ) {
+                    Text(
+                        stringResource(R.string.settings_reader_custom_font_title),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(stringResource(R.string.settings_reader_custom_font_desc), color = TextSecondary, fontSize = 12.sp)
                         Spacer(Modifier.height(8.dp))
@@ -425,11 +481,14 @@ fun ReaderSettingsScreen(
                             }
                         }
                     }
-                }
-
-                Spacer(Modifier.height(12.dp))
-
-                SettingsSection(title = stringResource(R.string.settings_reader_byok_title)) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.settings_reader_byok_title),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text(stringResource(R.string.settings_reader_byok_desc), color = TextSecondary, fontSize = 12.sp)
                         Spacer(Modifier.height(8.dp))

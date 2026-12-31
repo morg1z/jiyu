@@ -80,21 +80,21 @@
 
     <!-- Settings: main screen -->
     <string name="settings_main_account_title">Account</string>
-    <string name="settings_main_account_subtitle">Sign in, cross-device cloud sync, AniList</string>
+    <string name="settings_main_account_subtitle">Sign-in and cross-device cloud sync</string>
     <string name="settings_main_appearance_title">Appearance</string>
-    <string name="settings_main_appearance_subtitle">Language, Theme, Library</string>
+    <string name="settings_main_appearance_subtitle">Theme, color, language, fonts, and layout</string>
     <string name="settings_main_sources_title">Manga sources</string>
-    <string name="settings_main_sources_subtitle">Source catalog, Custom CSS, Madara sources</string>
+    <string name="settings_main_sources_subtitle">Source catalog, app modes, 18+</string>
     <string name="settings_main_reader_title">Reader settings</string>
-    <string name="settings_main_reader_subtitle">Reading direction, Reading mode, Reader theme</string>
+    <string name="settings_main_reader_subtitle">Reading direction, translation, reader theme</string>
     <string name="settings_main_storage_title">Storage &amp; network</string>
-    <string name="settings_main_storage_subtitle">Translation cache, Image cache</string>
+    <string name="settings_main_storage_subtitle">Translation and image caches, AI models, network</string>
     <string name="settings_main_downloads_title">Downloads</string>
     <string name="settings_main_downloads_subtitle">Download folder, Wi-Fi, Manage</string>
     <string name="settings_main_update_check_title">Chapter updates</string>
     <string name="settings_main_update_check_subtitle">New-chapter check interval, Notifications</string>
     <string name="settings_main_services_title">Trackers</string>
-    <string name="settings_main_services_subtitle">MyAnimeList, Kitsu, MangaUpdates</string>
+    <string name="settings_main_services_subtitle">AniList, MyAnimeList, Kitsu, MangaUpdates, Comick</string>
     <string name="settings_main_backup_title">Backup &amp; restore</string>
     <string name="settings_main_backup_subtitle">Library backup, Settings backup, Mihon import</string>
     <string name="settings_main_duplicates_title">Duplicate detector</string>
@@ -233,7 +233,7 @@
     <string name="settings_reader_double_page_desc">Two pages side by side in landscape (manga mode)</string>
     <string name="settings_reader_fullscreen_title">Fullscreen</string>
     <string name="settings_reader_fullscreen_desc">Hides system bars while reading</string>
-    <string name="settings_reader_oled_title">OLED black mode</string>
+    <string name="settings_reader_oled_title">Pure black (OLED)</string>
     <string name="settings_reader_oled_desc">Pure black background between pages — saves battery on OLED screens</string>
     <string name="settings_reader_auto_next_title">Auto-advance to next chapter</string>
     <string name="settings_reader_auto_next_desc">Automatically moves to the next chapter after the last page</string>
@@ -311,7 +311,7 @@
     <string name="settings_downloads_delete_all_dialog_title">Delete all?</string>
 
     <!-- Settings: Update check -->
-    <string name="settings_update_title">Check for new chapters</string>
+    <string name="settings_update_title">Chapter updates</string>
     <string name="settings_update_interval_section">Update interval</string>
     <string name="settings_update_interval_6h">6 hours</string>
     <string name="settings_update_interval_12h">12 hours</string>
@@ -571,7 +571,7 @@
     <string name="settings_sources_mode_comic_title">Comics</string>
     <string name="settings_sources_mode_comic_desc">Unified catalog across all comic sources - a title opens on the source with the best available copy.</string>
     <string name="settings_sources_mode_adult_title">18+</string>
-    <string name="settings_sources_mode_adult_desc">Unified catalog exclusively for 18+ sources - kept separate from regular browsing and opens the best available copy.</string>
+    <string name="settings_sources_mode_adult_desc">A separate unified mode only for 18+ sources. It appears in Browse after age confirmation in Privacy.</string>
     <string name="onb_mode_novel_title">Aggregated style (Novela)</string>
     <string name="onb_mode_novel_desc">Unified catalog across all novel sources - a title opens on the source with the best available copy.</string>
     <string name="onb_mode_comic_title">Aggregated style (Komiks)</string>
@@ -705,7 +705,7 @@
     <string name="detail_info_link_mal">Link with MyAnimeList</string>
     <string name="detail_info_mal_no_client_id">Set MAL_CLIENT_ID in local.properties to enable search (myanimelist.net/apiconfig)</string>
     <string name="detail_info_sync_from_mal">Pull status from MAL</string>
-    <string name="detail_info_anilist_login_hint">Sign in to AniList in Account to link.</string>
+    <string name="detail_info_anilist_login_hint">Sign in to AniList in Settings → Trackers to link.</string>
     <string name="detail_info_anilist_id">AniList ID: %1$s</string>
     <string name="detail_info_link_anilist">Link with AniList</string>
     <string name="detail_info_kitsu_login_hint">Sign in to Kitsu in Settings to link.</string>
@@ -716,7 +716,7 @@
     <string name="detail_info_mu_id">MU Series ID: %1$s</string>
     <string name="detail_info_sync_from_mu">Pull status from MangaUpdates</string>
     <string name="detail_info_link_mu">Link with MangaUpdates</string>
-    <string name="detail_info_comick_login_hint">Connect Comick in Settings → Services to link.</string>
+    <string name="detail_info_comick_login_hint">Connect Comick in Settings → Trackers to link.</string>
     <string name="detail_info_comick_id">Comick: %1$s</string>
     <string name="detail_info_sync_from_comick">Pull status from Comick</string>
     <string name="detail_info_link_comick">Link with Comick</string>
@@ -1019,8 +1019,8 @@
     <string name="account_sign_out">Sign out</string>
     <string name="account_error_unsupported_credential">Unsupported sign-in type</string>
     <string name="account_error_login_generic">Sign-in error</string>
-    <string name="account_error_google_timeout">Google sign-in is not responding - try again in a moment, or sign in with email.</string>
-    <string name="account_error_no_google_account">No Google account was found on this phone, or the app isn\'t authorized for it. Check that you\'re signed into a Google account in your phone\'s settings, or sign in with email instead.</string>
+    <string name="account_error_google_timeout">Google sign-in is not responding - try again in a moment.</string>
+    <string name="account_error_no_google_account">No Google account was found on this phone, or the app isn\'t authorized for it. Check that you\'re signed into a Google account in your phone\'s settings.</string>
     <string name="account_sync_done">Sync complete</string>
     <string name="account_owner_conflict_title">Library belongs to another account</string>
     <string name="account_owner_conflict_message">The local library on this phone was synced with a different account. You can upload it under the account you just signed in to, or delete it (including downloaded chapters and reading progress) and download the library from the cloud.</string>
@@ -1150,7 +1150,7 @@
     <!-- Doplněno 2026-07-31: řetězce, které vznikly česky a chyběly v překladech -->
     <string name="common_send">Send</string>
 
-    <string name="settings_sources_adult_section_title">18+ sources</string>
+    <string name="settings_sources_adult_section_title">18+ sources in regular modes</string>
     <string name="settings_sources_adult_mode_hide">Hide 18+ sources</string>
     <string name="settings_sources_adult_mode_hide_desc">Sources with 18+ content disappear from Browse and search (already added manga stays readable)</string>
     <string name="settings_sources_adult_mode_mix">Show 18+ sources too</string>
@@ -1351,7 +1351,7 @@
     <string name="onb_privacy_changeable">Both can be changed anytime in Settings.</string>
     <string name="settings_privacy_title">Privacy</string>
     <string name="settings_privacy_adult">I am 18 or older</string>
-    <string name="settings_privacy_adult_desc">Unlocks sources with adult content.</string>
+    <string name="settings_privacy_adult_desc">Confirms your age and unlocks the 18+ mode and sources. Control their visibility in regular modes under Manga Sources.</string>
     <string name="settings_privacy_crash">Send crash reports</string>
     <string name="settings_privacy_crash_desc">Anonymous reports about app crashes.</string>
 
@@ -1671,4 +1671,24 @@
     <string name="lang_name_german">German</string>
     <string name="lang_name_russian">Russian</string>
     <string name="lang_name_polish">Polish</string>
+    <string name="settings_reader_target_language_title">Translation language</string>
+    <!-- Settings declutter: advanced/network picker copy -->
+    <string name="settings_storage_network_advanced_title">Advanced network settings</string>
+    <string name="settings_storage_network_advanced_desc">Proxy, image-saving mode, and DNS over HTTPS</string>
+    <string name="settings_proxy_enable_title">Use custom proxy</string>
+    <string name="settings_proxy_enable_desc">Turn it on to show the configuration. The proxy becomes active after you save it.</string>
+    <string name="settings_sources_catalog_explanation">The catalog lists documented source sites. The built-in sources below also count their technical and language variants, so the two numbers differ.</string>
+    <string name="settings_sources_advanced_card_title">Advanced</string>
+    <string name="settings_sources_advanced_card_desc">Custom sources and mirror domains</string>
+    <string name="settings_services_login_unavailable">Sign-in is not available in this version.</string>
+    <string name="settings_services_comick_client_id_hint">Comick client ID: add COMICK_CLIENT_ID=xxx to local.properties</string>
+    <string name="settings_reader_theme_true_black">Pure black (OLED)</string>
+    <string name="settings_tapzone_summary_default">Default (edges turn pages)</string>
+    <string name="settings_tapzone_summary_custom">Custom</string>
+    <string name="settings_reader_advanced_title">Advanced</string>
+    <string name="settings_reader_advanced_desc">Custom font and custom AI key</string>
+    <string name="settings_font_selected_title">Selected font</string>
+    <string name="settings_ui_font_system">System font</string>
+    <string name="settings_appearance_advanced_title">Advanced customization</string>
+    <string name="settings_appearance_advanced_desc">Per-page, dock, and source layout styles</string>
 </resources>
