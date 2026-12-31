@@ -259,7 +259,7 @@ dependencies {
     implementation("androidx.window:window:1.3.0")
 
     // BiometricPrompt — odemykání zámku aplikace (otisk prstu / obličej)
-    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.biometric:biometric:1.4.0")
 
     // ML Kit on-device language identification + translation (záloha bez API klíče)
     implementation("com.google.mlkit:language-id:17.0.6")
