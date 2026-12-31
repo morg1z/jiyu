@@ -112,6 +112,7 @@ internal object NeuralInpaint {
                     out[i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
                 result.close() // zavre i outTensor - samostatne close by byl double-close
+                enforceGrayscaleIfMonochromeCrop(pixels, mask, out)
                 if (BuildConfig.DEBUG) Log.d("NeuralInpaint", "${w}x${h} ${dtMs}ms")
                 out
             }
@@ -120,5 +121,35 @@ internal object NeuralInpaint {
             if (it !is OutOfMemoryError) disabled = true
             it.report("translate:neuralInpaint")
         }.getOrNull()
+    }
+
+    /**
+     * Prevents MI-GAN from injecting chromatic (e.g., orange/yellow) hallucinations
+     * inside strictly grayscale manga panels. If >= 95% of unmasked reference pixels
+     * are near-achromatic (channel spread <= 12), desaturate masked outputs to BT.601 luma.
+     */
+    internal fun enforceGrayscaleIfMonochromeCrop(sourcePixels: IntArray, mask: BooleanArray, outPixels: IntArray) {
+        val len = minOf(sourcePixels.size, mask.size, outPixels.size)
+        var unmasked = 0
+        var nearGray = 0
+        for (i in 0 until len) {
+            if (mask[i]) continue
+            unmasked++
+            val c = sourcePixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            if (maxOf(r, g, b) - minOf(r, g, b) <= 12) nearGray++
+        }
+        if (unmasked < 16 || nearGray * 100 < unmasked * 95) return
+        for (i in 0 until len) {
+            if (!mask[i]) continue
+            val c = outPixels[i]
+            val r = (c shr 16) and 0xFF
+            val g = (c shr 8) and 0xFF
+            val b = c and 0xFF
+            val y = (77 * r + 150 * g + 29 * b) shr 8
+            outPixels[i] = (c and (0xFF shl 24)) or (y shl 16) or (y shl 8) or y
+        }
     }
 }

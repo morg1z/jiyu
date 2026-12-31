@@ -1136,7 +1136,7 @@
     <string name="feature_tip_got_it">Entendido</string>
     <string name="feature_tip_once_note">Este consejo solo se muestra una vez.</string>
     <string name="tip_browse_title">CAMBIAR MODO DE EXPLORACIÓN</string>
-    <string name="tip_browse_body">Mantén pulsada la pestaña Explorar en la barra inferior para abrir el selector de modo — puedes explorar fuentes individuales, ComicK, Novela o Komiks.</string>
+    <string name="tip_browse_body">Toca el selector de modo en la barra superior (o mantén pulsada la pestaña Explorar) para cambiar entre fuentes individuales, ComicK, Novela, Cómic y 18+.</string>
     <string name="tip_comick_title">FILTROS DE COMICK</string>
     <string name="tip_comick_body">Mantén pulsado el título ComicK en la barra superior para abrir los filtros de contenido — elige lo que quieres y no quieres ver.</string>
     <string name="main_screen_tab_history">Historial</string>
@@ -1676,10 +1676,12 @@
     </plurals>
     <!-- Wave 5: On-demand ONNX models -->
     <string name="onnx_download_banner">Descargando modelos IA de traducción (%1$d/%2$d · %3$d%%)</string>
+    <string name="onnx_download_error">No se pudo descargar el modelo %1$s. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="settings_storage_onnx_models_title">Modelos IA de traducción (ONNX)</string>
     <string name="settings_storage_onnx_models_status">%1$d / %2$d modelos listos · %3$s</string>
-    <string name="settings_storage_onnx_models_desc" formatted="false">Descargados una vez bajo demanda con verificación SHA-256 (calidad 100 % idéntica).</string>
+    <string name="settings_storage_onnx_models_desc">Se descargan una sola vez en la primera traducción con verificación SHA-256.</string>
     <string name="settings_storage_onnx_download_button">Descargar modelos ahora</string>
+    <string name="settings_storage_onnx_models_ready_button">Todos los modelos listos</string>
     <string name="settings_storage_onnx_delete_button">Eliminar modelos descargados</string>
     <!-- Localized language display names -->
     <string name="lang_name_auto">Auto</string>

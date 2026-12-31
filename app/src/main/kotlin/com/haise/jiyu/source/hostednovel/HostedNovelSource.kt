@@ -188,7 +188,7 @@ class HostedNovelSource @Inject constructor(private val client: OkHttpClient) : 
                 sourceId = id,
                 mangaUrl = mangaUrl,
                 url = href,
-                name = c.optString("title").ifBlank { "Chapter ${num.toInt()}" },
+                name = (if (c.isNull("title")) "" else c.optString("title").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()).ifBlank { "Chapter ${num.toInt()}" },
                 chapterNumber = num.toFloat(),
                 dateUpload = date,
             )

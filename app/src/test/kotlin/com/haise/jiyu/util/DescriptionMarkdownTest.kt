@@ -61,4 +61,15 @@ class DescriptionMarkdownTest {
         assertEquals(raw, styled.text)
         assertTrue(styled.spanStyles.isEmpty())
     }
+
+    @Test
+    fun `markdown links with balanced parentheses in url strip cleanly`() {
+        val raw = "Official: [Webnovel](https://www.webnovel.com/comic/only-i-level-up-(solo-leveling)_15227640605485101), [Pixiv](https://example.com/a(b))"
+        val styled = formatDescriptionMarkdown(raw, boldColor = Color.White, linkColor = Color.Cyan)
+        assertEquals("Official: Webnovel, Pixiv", styled.text)
+        val links = styled.spanStyles
+            .filter { it.item.color == Color.Cyan }
+            .map { styled.text.substring(it.start, it.end) }
+        assertEquals(listOf("Webnovel", "Pixiv"), links)
+    }
 }

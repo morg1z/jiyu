@@ -269,7 +269,7 @@ class LikeMangaSource @Inject constructor(private val client: OkHttpClient) : Ma
                 val slug = c.optString("slug").trim().ifBlank { return@mapNotNull null }
                 val numRaw = c.opt("number")?.toString()?.trim().orEmpty()
                 val num = numRaw.toFloatOrNull() ?: parseChapterNumber(slug) ?: 0f
-                val extraTitle = c.optString("title").trim()
+                val extraTitle = if (c.isNull("title")) "" else c.optString("title").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
                 val displayName = buildString {
                     append("Chapter ")
                     append(if (numRaw.isNotBlank()) numRaw else num.toString())

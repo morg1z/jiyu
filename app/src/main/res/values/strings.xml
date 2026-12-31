@@ -826,7 +826,7 @@
     <string name="mylist_manage_categories">Spravovat kategorie</string>
     <string name="mylist_content_manhwa">Manhwa</string>
     <string name="mylist_content_manhua">Manhua</string>
-    <string name="mylist_content_novel">Novel</string>
+    <string name="mylist_content_novel">Novela</string>
     <string name="mylist_content_comic">Komiks</string>
     <string name="mylist_filter_on_hold">Odloženo</string>
     <string name="mylist_filter_plan_to_read">Plánuji číst</string>
@@ -1223,7 +1223,7 @@
     <string name="feature_tip_got_it">Rozumím</string>
     <string name="feature_tip_once_note">Tahle nápověda se zobrazí jen jednou.</string>
     <string name="tip_browse_title">PŘEPÍNÁNÍ REŽIMŮ PROCHÁZENÍ</string>
-    <string name="tip_browse_body">Dlouhým podržením záložky Procházet v dolní liště otevřeš přepínač režimů — můžeš procházet jednotlivé zdroje, ComicK, Novelu nebo Komiks.</string>
+    <string name="tip_browse_body">Klepnutím na přepínač režimu v horní liště (nebo dlouhým podržením záložky Procházet) přepneš mezi jednotlivými zdroji, ComicK, Novelou, Komiksem a 18+.</string>
     <string name="tip_comick_title">FILTRY COMICK</string>
     <string name="tip_comick_body">Dlouhým podržením názvu ComicK v horní liště otevřeš filtry obsahu — vybereš, co se ti má a nemá zobrazovat.</string>
     <string name="main_screen_tab_history">Historie</string>
@@ -1667,10 +1667,12 @@
     </plurals>
     <!-- Wave 5: On-demand ONNX models -->
     <string name="onnx_download_banner">Stahuji AI modely překladu (%1$d/%2$d · %3$d %%)</string>
+    <string name="onnx_download_error">Nepodařilo se stáhnout model %1$s. Zkontroluj připojení a zkus to znovu.</string>
     <string name="settings_storage_onnx_models_title">AI modely překladu (ONNX)</string>
     <string name="settings_storage_onnx_models_status">Připraveno %1$d / %2$d modelů · %3$s</string>
-    <string name="settings_storage_onnx_models_desc" formatted="false">Stahují se jednorázově on-demand se SHA-256 ověřením (100% identická kvalita jako dřív).</string>
+    <string name="settings_storage_onnx_models_desc">Stahují se jednorázově při prvním překladu se SHA-256 ověřením integrity.</string>
     <string name="settings_storage_onnx_download_button">Stáhnout modely předem</string>
+    <string name="settings_storage_onnx_models_ready_button">Všechny modely připraveny</string>
     <string name="settings_storage_onnx_delete_button">Smazat stažené modely</string>
     <!-- Localized language display names -->
     <string name="lang_name_auto">Auto</string>

@@ -6,6 +6,7 @@ import com.haise.jiyu.BuildConfig
 import com.haise.jiyu.util.executeCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,7 +16,10 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.concurrent.TimeUnit
 
 enum class OnnxModelGroup { CORE_BUBBLE_INPAINT, MANGA_OCR_JA }
 
@@ -37,7 +41,7 @@ sealed interface OnnxDownloadState {
         val totalFiles: Int,
     ) : OnnxDownloadState
     data object Ready : OnnxDownloadState
-    data class Error(val message: String) : OnnxDownloadState
+    data class Error(val fileName: String) : OnnxDownloadState
 }
 
 /**
@@ -55,6 +59,27 @@ internal object OnnxModelManager {
     private const val TAG = "OnnxModelManager"
     private const val BASE_URL = "https://github.com/morg1z/jiyu/releases/download/onnx-models-v1"
     private const val PROGRESS_EMIT_INTERVAL_MS = 150L
+    private const val MAX_DOWNLOAD_ATTEMPTS = 3
+    private const val RETRY_BACKOFF_MS = 1_500L
+
+    /**
+     * Builds a dedicated streaming client for multi-megabyte ONNX downloads:
+     * removes the source client's 150s callTimeout, 50 MB HTTP cache, and
+     * scraping/rate-limit interceptors while retaining DNS, proxy, TLS specs,
+     * and the shared connection pool. Stalled connections still time out via
+     * readTimeout(60s).
+     */
+    internal fun streamingClient(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .cache(null)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
+        .apply {
+            interceptors().clear()
+            networkInterceptors().clear()
+        }
+        .build()
 
     val ALL_SPECS: List<OnnxModelSpec> = listOf(
         OnnxModelSpec(
@@ -165,10 +190,11 @@ internal object OnnxModelManager {
             }
             val totalMissingBytes = missing.sumOf { it.expectedSizeBytes }.coerceAtLeast(1L)
             var bytesDoneBeforeCurrent = 0L
+            val client = streamingClient(httpClient)
             for ((index, spec) in missing.withIndex()) {
                 val ok = downloadSingleModel(
                     context = context,
-                    httpClient = httpClient,
+                    httpClient = client,
                     spec = spec,
                     bytesDoneBeforeCurrent = bytesDoneBeforeCurrent,
                     totalBytes = totalMissingBytes,
@@ -176,7 +202,7 @@ internal object OnnxModelManager {
                     totalFiles = missing.size,
                 )
                 if (!ok) {
-                    _downloadState.value = OnnxDownloadState.Error("Failed to download ${spec.fileName}")
+                    _downloadState.value = OnnxDownloadState.Error(spec.fileName)
                     return@withLock false
                 }
                 bytesDoneBeforeCurrent += spec.expectedSizeBytes
@@ -199,74 +225,116 @@ internal object OnnxModelManager {
         val outFile = modelFile(context, spec.fileName)
         if (outFile.isFile && outFile.length() == spec.expectedSizeBytes) return true
         val tmpFile = File(outFile.parentFile, "${spec.fileName}.tmp")
-        return try {
-            _downloadState.value = OnnxDownloadState.Downloading(
-                currentFile = spec.fileName,
-                downloadedBytes = bytesDoneBeforeCurrent,
-                totalBytes = totalBytes,
-                fileIndex = fileIndex,
-                totalFiles = totalFiles,
-            )
-            val request = Request.Builder().url(spec.url).build()
-            val ok = httpClient.newCall(request).executeCancellable { resp ->
-                if (!resp.isSuccessful) {
-                    if (BuildConfig.DEBUG) Log.d(TAG, "download HTTP ${resp.code} for ${spec.fileName}")
-                    return@executeCancellable false
+        if (tmpFile.isFile && tmpFile.length() > spec.expectedSizeBytes) {
+            tmpFile.delete()
+        }
+        for (attempt in 1..MAX_DOWNLOAD_ATTEMPTS) {
+            var keepPartialOnIoError = false
+            try {
+                val resumeFrom = if (tmpFile.isFile && tmpFile.length() in 1 until spec.expectedSizeBytes) {
+                    tmpFile.length()
+                } else {
+                    0L
                 }
-                val body = resp.body ?: return@executeCancellable false
-                val digest = MessageDigest.getInstance("SHA-256")
-                var fileTotal = 0L
-                var lastEmitMs = System.currentTimeMillis()
-                body.byteStream().use { input ->
-                    tmpFile.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            digest.update(buffer, 0, read)
-                            fileTotal += read
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS) {
-                                lastEmitMs = now
-                                _downloadState.value = OnnxDownloadState.Downloading(
-                                    currentFile = spec.fileName,
-                                    downloadedBytes = (bytesDoneBeforeCurrent + fileTotal).coerceAtMost(totalBytes),
-                                    totalBytes = totalBytes,
-                                    fileIndex = fileIndex,
-                                    totalFiles = totalFiles,
-                                )
+                _downloadState.value = OnnxDownloadState.Downloading(
+                    currentFile = spec.fileName,
+                    downloadedBytes = (bytesDoneBeforeCurrent + resumeFrom).coerceAtMost(totalBytes),
+                    totalBytes = totalBytes,
+                    fileIndex = fileIndex,
+                    totalFiles = totalFiles,
+                )
+                val reqBuilder = Request.Builder().url(spec.url)
+                if (resumeFrom > 0L) {
+                    reqBuilder.header("Range", "bytes=$resumeFrom-")
+                }
+                val streamResult = httpClient.newCall(reqBuilder.build()).executeCancellable { resp ->
+                    if (resp.code == 416) {
+                        tmpFile.delete()
+                        return@executeCancellable StreamOutcome.RETRY
+                    }
+                    if (!resp.isSuccessful) {
+                        if (BuildConfig.DEBUG) Log.d(TAG, "download HTTP ${resp.code} for ${spec.fileName} (attempt $attempt)")
+                        return@executeCancellable StreamOutcome.RETRY
+                    }
+                    val body = resp.body ?: return@executeCancellable StreamOutcome.RETRY
+                    val appending = resp.code == 206 && resumeFrom > 0L
+                    var fileTotal = if (appending) resumeFrom else 0L
+                    var lastEmitMs = System.currentTimeMillis()
+                    keepPartialOnIoError = true
+                    body.byteStream().use { input ->
+                        FileOutputStream(tmpFile, appending).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                fileTotal += read
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS) {
+                                    lastEmitMs = now
+                                    _downloadState.value = OnnxDownloadState.Downloading(
+                                        currentFile = spec.fileName,
+                                        downloadedBytes = (bytesDoneBeforeCurrent + fileTotal).coerceAtMost(totalBytes),
+                                        totalBytes = totalBytes,
+                                        fileIndex = fileIndex,
+                                        totalFiles = totalFiles,
+                                    )
+                                }
                             }
                         }
                     }
+                    StreamOutcome.STREAMED
                 }
-                val hex = digest.digest().joinToString("") { "%02x".format(it) }
-                if (fileTotal != spec.expectedSizeBytes || !hex.equals(spec.expectedSha256, ignoreCase = true)) {
-                    if (BuildConfig.DEBUG) {
-                        Log.d(TAG, "integrity mismatch for ${spec.fileName}: size=$fileTotal (want ${spec.expectedSizeBytes}) sha=$hex")
+                if (streamResult == StreamOutcome.STREAMED && tmpFile.isFile) {
+                    val actualSize = tmpFile.length()
+                    val hex = sha256OfFile(tmpFile)
+                    if (actualSize == spec.expectedSizeBytes && hex.equals(spec.expectedSha256, ignoreCase = true)) {
+                        if (!tmpFile.renameTo(outFile)) {
+                            tmpFile.copyTo(outFile, overwrite = true)
+                            tmpFile.delete()
+                        }
+                        return true
                     }
-                    return@executeCancellable false
+                    if (BuildConfig.DEBUG) {
+                        Log.d(TAG, "integrity mismatch for ${spec.fileName}: size=$actualSize (want ${spec.expectedSizeBytes}) sha=$hex")
+                    }
+                    tmpFile.delete()
+                    keepPartialOnIoError = false
                 }
-                true
-            }
-            if (ok == true && tmpFile.isFile) {
-                if (!tmpFile.renameTo(outFile)) {
-                    tmpFile.copyTo(outFile, overwrite = true)
+            } catch (e: CancellationException) {
+                tmpFile.delete()
+                throw e
+            } catch (e: IOException) {
+                if (BuildConfig.DEBUG) Log.d(TAG, "download IO error for ${spec.fileName} (attempt $attempt): ${e.message}")
+                if (!keepPartialOnIoError || (tmpFile.isFile && tmpFile.length() > spec.expectedSizeBytes)) {
                     tmpFile.delete()
                 }
-                true
-            } else {
+            } catch (e: Exception) {
+                if (BuildConfig.DEBUG) Log.d(TAG, "download failed for ${spec.fileName} (attempt $attempt): ${e.message}")
                 tmpFile.delete()
-                false
+                return false
             }
-        } catch (e: CancellationException) {
-            tmpFile.delete()
-            throw e
-        } catch (e: Exception) {
-            if (BuildConfig.DEBUG) Log.d(TAG, "download failed for ${spec.fileName}: ${e.message}")
-            tmpFile.delete()
-            false
+            if (attempt < MAX_DOWNLOAD_ATTEMPTS) {
+                delay(RETRY_BACKOFF_MS)
+            }
         }
+        tmpFile.delete()
+        return false
+    }
+
+    private enum class StreamOutcome { STREAMED, RETRY }
+
+    private fun sha256OfFile(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
     fun deleteAllDownloadedModels(context: Context) {

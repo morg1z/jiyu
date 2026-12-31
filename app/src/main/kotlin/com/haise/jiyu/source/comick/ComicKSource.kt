@@ -1327,8 +1327,8 @@ class ComicKSource @Inject constructor(
         // ComicK API vraci "vol"/"title" jako JSON null (ne jako chybejici klic) -
         // org.json.optString() na JSONObject.NULL vraci doslovny retezec "null",
         // proto je nutne nejdriv zkontrolovat isNull(), ne az .ifBlank {}.
-        val vol   = if (json.isNull("vol")) null else json.optString("vol").ifBlank { null }
-        val title = if (json.isNull("title")) null else json.optString("title").ifBlank { null }
+        val vol   = if (json.isNull("vol")) null else json.optString("vol").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        val title = if (json.isNull("title")) null else json.optString("title").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
 
         val chapterNum = chap.toFloatOrNull() ?: 0f
         val name = buildString {

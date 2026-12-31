@@ -1139,7 +1139,7 @@
     <string name="feature_tip_got_it">Got it</string>
     <string name="feature_tip_once_note">This tip is only shown once.</string>
     <string name="tip_browse_title">SWITCHING BROWSE MODES</string>
-    <string name="tip_browse_body">Long-press the Browse tab in the bottom bar to open the mode switcher — browse individual sources, ComicK, Novela or Komiks.</string>
+    <string name="tip_browse_body">Tap the mode switcher pill in the top bar (or long-press the Browse tab) to switch between individual sources, ComicK, Novel, Comics, and 18+.</string>
     <string name="tip_comick_title">COMICK FILTERS</string>
     <string name="tip_comick_body">Long-press the ComicK title in the top bar to open content filters — choose what you do and don\'t want to see.</string>
     <string name="main_screen_tab_history">History</string>
@@ -1648,10 +1648,12 @@
     </plurals>
     <!-- Wave 5: On-demand ONNX models -->
     <string name="onnx_download_banner">Downloading AI translation models (%1$d/%2$d · %3$d%%)</string>
+    <string name="onnx_download_error">Failed to download model %1$s. Check your connection and try again.</string>
     <string name="settings_storage_onnx_models_title">AI translation models (ONNX)</string>
     <string name="settings_storage_onnx_models_status">%1$d / %2$d models ready · %3$s</string>
-    <string name="settings_storage_onnx_models_desc" formatted="false">Downloaded once on demand with SHA-256 verification (100% byte-for-byte identical quality).</string>
+    <string name="settings_storage_onnx_models_desc">Downloaded once on first translation with SHA-256 integrity verification.</string>
     <string name="settings_storage_onnx_download_button">Pre-download all models</string>
+    <string name="settings_storage_onnx_models_ready_button">All models ready</string>
     <string name="settings_storage_onnx_delete_button">Delete downloaded models</string>
     <!-- Localized language display names -->
     <string name="lang_name_auto">Auto</string>
