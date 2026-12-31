@@ -239,7 +239,7 @@ dependencies {
     // end-to-end otestování login/OAuth/sync na zařízení - viz Jiyu_FULL_AUDIT.md sekce 14.
     implementation("io.github.jan-tennert.supabase:postgrest-kt:2.0.3")
     implementation("io.github.jan-tennert.supabase:gotrue-kt:2.0.3")
-    implementation("io.ktor:ktor-client-okhttp:2.3.9")
+    implementation("io.ktor:ktor-client-okhttp:3.6.3")
 
     // Google Sign-In via Credential Manager
     implementation("androidx.credentials:credentials:1.3.0")
