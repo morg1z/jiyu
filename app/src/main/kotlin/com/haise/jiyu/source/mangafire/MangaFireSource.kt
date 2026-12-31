@@ -12,6 +12,8 @@ import com.haise.jiyu.source.fetchPagesParallel
 import com.haise.jiyu.util.absoluteMediaUrl
 import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -39,11 +41,17 @@ import javax.inject.Singleton
 @Singleton
 class MangaFireSource @Inject constructor(
     private val client: OkHttpClient,
+    private val keyHarvester: MangaFireKeyHarvester,
 ) : MangaSource {
 
-    private var vrfSigner: MangaFireVrfSigner = MangaFireVrfSigner()
+    @Volatile private var vrfSigner: MangaFireVrfSigner = MangaFireVrfSigner()
+    private val keyRefreshMutex = Mutex()
 
-    internal constructor(client: OkHttpClient, vrfSigner: MangaFireVrfSigner) : this(client) {
+    internal constructor(
+        client: OkHttpClient,
+        vrfSigner: MangaFireVrfSigner,
+        keyHarvester: MangaFireKeyHarvester = MangaFireKeyHarvester.UNAVAILABLE,
+    ) : this(client, keyHarvester) {
         this.vrfSigner = vrfSigner
     }
 
@@ -256,8 +264,13 @@ class MangaFireSource @Inject constructor(
 
     // ─── HTTP & V2 signing / decryption ──────────────────────────────────────
 
-    private fun getApi(unsignedUrl: HttpUrl, retrying: Boolean = false): String {
-        val signedUrl = vrfSigner.sign(unsignedUrl)
+    private suspend fun getApi(
+        unsignedUrl: HttpUrl,
+        tokenRetried: Boolean = false,
+        retiredKeyRetried: Boolean = false,
+    ): String {
+        val signer = vrfSigner
+        val signedUrl = signer.sign(unsignedUrl)
         val request = Request.Builder()
             .url(signedUrl)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
@@ -268,23 +281,61 @@ class MangaFireSource @Inject constructor(
         client.newCall(request).execute().use { response ->
             val bytes = response.body?.bytes() ?: ByteArray(0)
             if (response.isSuccessful) {
-                return vrfSigner.decodeResponse(bytes, response.header("X-Enc"))
+                return signer.decodeResponse(bytes, response.header("X-Enc"))
             }
 
             val errText = bytes.toString(Charsets.UTF_8)
             if (response.code == 403) {
                 val code = runCatching { JSONObject(errText).optString("code") }.getOrDefault("")
-                if (code == "token_expired" && !retrying) {
-                    vrfSigner.updateClockOffsetFromDateHeader(response.header("Date"))
-                    return getApi(unsignedUrl, retrying = true)
+                if (code == "token_expired" && !tokenRetried) {
+                    signer.updateClockOffsetFromDateHeader(response.header("Date"))
+                    return getApi(unsignedUrl, tokenRetried = true, retiredKeyRetried = retiredKeyRetried)
+                }
+                if (code == "key_retired" && !retiredKeyRetried) {
+                    try {
+                        refreshKeysAfterRetired(signer.kid)
+                    } catch (e: Exception) {
+                        e.rethrowIfControl()
+                        throw IOException(
+                            "MangaFire API v2 klíč '${signer.kid}' vypršel (HTTP 403 key_retired) a jeho obnova selhala",
+                            e,
+                        )
+                    }
+                    return getApi(unsignedUrl, tokenRetried = tokenRetried, retiredKeyRetried = true)
                 }
                 if (code == "key_retired") {
                     throw IOException(
-                        "MangaFire API v2 klíč '${vrfSigner.kid}' vypršel (HTTP 403 key_retired) pro $unsignedUrl",
+                        "MangaFire API v2 klíč '${signer.kid}' vypršel (HTTP 403 key_retired) pro $unsignedUrl",
                     )
                 }
             }
             throw IOException("HTTP ${response.code} při načítání $unsignedUrl")
+        }
+    }
+
+    /**
+     * Rotující klíče se sklízejí jen jednou na várku. Souběžné requesty, které ještě
+     * odeslaly starý podpis, po uvolnění mutexu poznají novější `kid` a nepoučí se znovu.
+     */
+    private suspend fun refreshKeysAfterRetired(failedKid: String) {
+        if (vrfSigner.kid != failedKid) return
+        keyRefreshMutex.withLock {
+            if (vrfSigner.kid != failedKid) return
+            val material = try {
+                keyHarvester.harvest()
+            } catch (e: Exception) {
+                e.rethrowIfControl()
+                throw IOException("Nepodařilo se obnovit rotující MangaFire v2 klíče", e)
+            }
+            val refreshed = try {
+                MangaFireVrfSigner(material.toKeyBundle())
+            } catch (e: Exception) {
+                throw IOException("MangaFire sklížečka vrátila neplatné v2 klíče", e)
+            }
+            if (refreshed.kid == failedKid) {
+                throw IOException("MangaFire sklížečka vrátila stále stejný retired klíč '$failedKid'")
+            }
+            vrfSigner = refreshed
         }
     }
 

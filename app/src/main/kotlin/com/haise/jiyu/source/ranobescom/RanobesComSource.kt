@@ -16,7 +16,6 @@ import com.haise.jiyu.util.rethrowIfControl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
@@ -29,7 +28,7 @@ import java.util.Locale
  * Zdroj pro ranobes.com (DLE engine, jiný markup než ranobes.net - žádný `__DATA__`).
  * Archiv `/ranobe/page/{N}/` s kartami `article.story`, kapitoly na `/chapters/{slug}/`
  * (slug = slug novely bez číselného id prefixu), text kapitoly `#arrticle`.
- * Žánry `/cloud/genre/{název}/` (cyrilice), search POST `index.php?do=search`.
+ * Žánry `/cloud/genre/{název}/` (cyrilice), search GET `/search/{dotaz}/[page/N/]`.
  */
 class RanobesComSource(
     override val id: String = "ext:ranobescom",
@@ -87,17 +86,22 @@ class RanobesComSource(
         if (filter.genres.isNotEmpty()) {
             return@withContext parseListing(Jsoup.parse(get(genreUrl(filter.genres.first(), page))))
         }
-        // DLE fulltext search - POST index.php?do=search
-        val body = FormBody.Builder()
-            .add("do", "search").add("subaction", "search")
-            .add("story", query)
-            .add("search_start", ((page - 1).coerceAtLeast(0)).toString())
-            .add("full_search", "0").add("result_from", "1")
-            .build()
-        val req = Request.Builder().url("$root/index.php?do=search").post(body)
+        // Aktuální ranobes.com používá path-based fulltext `/search/{dotaz}/`;
+        // POST `index.php?do=search` už je legacy DLE formulář, který stránkuje
+        // nesprávně/opakuje první dávku. Ověřeno živě: druhá stránka je
+        // `/search/{dotaz}/page/2/` (užší dotazy bez druhé stránky web sami přesměrují zpět).
+        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8").replace("+", "%20")
+        val url = "$root/search/$encodedQuery/" + if (page > 1) "page/$page/" else ""
+        val req = Request.Builder().url(url)
             .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .build()
-        val html = client.newCall(req).execute().use { it.bodyOrThrow("$root/index.php?do=search") }
+        val (html, finalPath) = client.newCall(req).execute().use { response ->
+            response.bodyOrThrow(url) to response.request.url.encodedPath
+        }
+        // U dotazu bez další stránky web `/page/N/` přesměruje zpět na první výsledek.
+        // Bez kontroly finální cesty by se první dávka v nekonečném scrollu opakovala.
+        if (page > 1 && !finalPath.contains("/page/$page/")) return@withContext emptyList()
         parseListing(Jsoup.parse(html))
     }
 

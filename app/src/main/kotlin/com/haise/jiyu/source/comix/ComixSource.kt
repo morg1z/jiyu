@@ -1,4 +1,4 @@
-﻿package com.haise.jiyu.source.comix
+package com.haise.jiyu.source.comix
 
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.MangaFilter
@@ -237,15 +237,45 @@ class ComixSource @Inject constructor(
 
     // ---------- mapping ----------
 
+    /**
+     * Obálky jsou od prosincového redesignu často site-relative (`/images/covers/x.webp`
+     * nebo `images/covers/x.webp`), zatímco starší payloady měly plnou CDN adresu.
+     * Coil by holou relativní cestu nenačetl vůbec - prohlížeč ji řeší proti originu,
+     * takže zde děláme totéž vůči [BASE].
+     */
+    internal fun resolveMediaUrl(raw: String?): String? {
+        val value = raw?.trim().orEmpty()
+        return when {
+            value.isEmpty() || value.startsWith("data:", ignoreCase = true) -> null
+            value.startsWith("http://", ignoreCase = true) || value.startsWith("https://", ignoreCase = true) -> value
+            value.startsWith("//") -> "https:$value"
+            value.startsWith("/") -> "$BASE$value"
+            else -> "$BASE/$value"
+        }
+    }
+
+    /** Poster bývá objekt `{small,medium,large}`, ale starší/alternativní payloady umí i string. */
+    internal fun posterCover(o: JSONObject): String? {
+        val poster = o.optJSONObject("poster")
+        val raw = if (poster != null) {
+            poster.optString("large").takeIf { it.isNotBlank() }
+                ?: poster.optString("medium").takeIf { it.isNotBlank() }
+                ?: poster.optString("small").takeIf { it.isNotBlank() }
+                ?: poster.optString("url").takeIf { it.isNotBlank() }
+        } else {
+            o.optString("poster").takeIf { it.isNotBlank() && !it.startsWith("{") }
+                ?: o.optString("cover").takeIf { it.isNotBlank() }
+                ?: o.optString("thumbnail").takeIf { it.isNotBlank() }
+        }
+        return resolveMediaUrl(raw)
+    }
+
     internal fun JSONArray.toMangaList(): List<SManga> =
         (0 until length()).mapNotNull { i -> optJSONObject(i)?.let(::itemToManga) }
 
     internal fun itemToManga(o: JSONObject): SManga {
         val hid = o.optString("hid").ifBlank { o.optString("hash_id") }
-        val poster = o.optJSONObject("poster")
-        val cover = poster?.optString("large")?.takeIf { it.isNotBlank() }
-            ?: poster?.optString("medium")?.takeIf { it.isNotBlank() }
-            ?: poster?.optString("small")?.takeIf { it.isNotBlank() }
+        val cover = posterCover(o)
         return SManga(
             sourceId = id,
             url = "/title/$hid",
@@ -298,10 +328,7 @@ class ComixSource @Inject constructor(
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
         val html = get("$BASE/title/${hidOf(manga)}")
         val detail = extractInitialDataDetail(Jsoup.parse(html, BASE)) ?: return@withContext manga
-        val poster = detail.optJSONObject("poster")
-        val cover = poster?.optString("large")?.takeIf { it.isNotBlank() }
-            ?: poster?.optString("medium")?.takeIf { it.isNotBlank() }
-            ?: manga.coverUrl
+        val cover = posterCover(detail) ?: manga.coverUrl
         val synopsis = detail.optString("synopsis").takeIf { it.isNotBlank() }
             ?.let { if ('<' in it) Jsoup.parse(it).text() else it }
         val alternateTitles = detail.optJSONArray("altTitles")?.let { arr ->
@@ -436,12 +463,23 @@ class ComixSource @Inject constructor(
             sourceId = id,
             mangaUrl = mangaUrl,
             url = "$BASE$path",
-            name = if (name != null) "Chapter ${formatNumber(number)}: $name" else "Chapter ${formatNumber(number)}",
+            name = if (name != null && !isChapterNumberOnlyTitle(name, number)) {
+                "Chapter ${formatNumber(number)}: $name"
+            } else {
+                "Chapter ${formatNumber(number)}"
+            },
             chapterNumber = number,
             dateUpload = date,
             scanlationGroup = group,
             volume = o.optString("volume").takeIf { it.isNotBlank() },
         )
+    }
+
+    /** API občas vrátí jako `name` jen přepsané číslo kapitoly (`Ch.24`, `Chapter 24`, `#24`). */
+    internal fun isChapterNumberOnlyTitle(name: String, number: Float): Boolean {
+        val value = chapterNumberOnlyRegex.matchEntire(name.trim())
+            ?.groupValues?.get(1)?.toFloatOrNull() ?: return false
+        return value == number
     }
 
     // ---------- pages ----------
@@ -517,6 +555,10 @@ class ComixSource @Inject constructor(
         if (n == n.toInt().toFloat()) n.toInt().toString() else n.toString()
 
     companion object {
+        private val chapterNumberOnlyRegex = Regex(
+            """^(?:ch(?:apter)?\s*\.?\s*)?#?\s*(\d+(?:\.\d+)?)\s*$""",
+            RegexOption.IGNORE_CASE,
+        )
         private const val BASE = "https://comix.li"
 
         /** Bezpecne + sugestivni (appka zadny per-source rating filtr neresiduuje). */

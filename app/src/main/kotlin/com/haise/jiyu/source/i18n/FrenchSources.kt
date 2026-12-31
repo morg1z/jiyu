@@ -18,8 +18,10 @@ import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.jsoup.Jsoup
 import java.net.URLEncoder
 import javax.inject.Inject
@@ -53,13 +55,33 @@ class JapscanSource @Inject constructor(private val client: OkHttpClient) : Mang
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        val doc = Jsoup.parse(get("$base/search/"))
-        // Japscan search is JS-driven; fallback to popular
-        doc.select(".card .card-body a").mapNotNull { a ->
-            val href = a.attr("href").ifBlank { return@mapNotNull null }
-            SManga(sourceId = id, url = href, title = a.text().trim(), coverUrl = null)
-        }.filter { it.title.contains(query, ignoreCase = true) }
-            .ifEmpty { getPopular(page, filter) }
+        // `/search/` je jen prázdný JS shell (GET vrací 404/ničím nefiltrovaný dokument).
+        // Skutečný backend autocomplete formuláře je POST /ls/ s form polem `search`;
+        // odpověď je jediná nestránkovaná JSON dávka, proto page > 1 musí skončit,
+        // jinak by se první dávka v nekonečném scrollu opakovala.
+        if (page > 1) return@withContext emptyList()
+        val body = FormBody.Builder().add("search", query.trim()).build()
+        val request = Request.Builder()
+            .url("$base/ls/")
+            .post(body)
+            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .header("Referer", "$base/")
+            .header("Accept", "application/json")
+            .header("X-Requested-With", "XMLHttpRequest")
+            .build()
+        val json = client.newCall(request).execute().use { it.bodyOrThrow("$base/ls/") }
+        val results = JSONArray(json)
+        (0 until results.length()).mapNotNull { i ->
+            val item = results.optJSONObject(i) ?: return@mapNotNull null
+            val href = item.optString("url").ifBlank { return@mapNotNull null }
+            val title = item.optString("name").trim().ifBlank { return@mapNotNull null }
+            SManga(
+                sourceId = id,
+                url = href,
+                title = title,
+                coverUrl = absoluteMediaUrl(base, item.optString("image")),
+            )
+        }
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {

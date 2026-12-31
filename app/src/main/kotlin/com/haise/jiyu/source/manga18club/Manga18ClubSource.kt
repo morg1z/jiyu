@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
+import com.haise.jiyu.source.decodeBase64PageUrls
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -20,7 +21,6 @@ import org.json.JSONObject
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import java.net.URLEncoder
-import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -175,15 +175,11 @@ class Manga18ClubSource @Inject constructor(private val client: OkHttpClient) : 
         val arrayBody = Regex("""var slides_p_path\s*=\s*\[(.*?)]\s*;""", RegexOption.DOT_MATCHES_ALL)
             .find(html)?.groupValues?.get(1)
             ?: return@withContext emptyList()
-        Regex("\"([^\"]*)\"").findAll(arrayBody)
+        val encodedEntries = Regex("\"([^\"]*)\"").findAll(arrayBody)
             .map { it.groupValues[1] }
             .filter { it.isNotBlank() }
-            .mapIndexedNotNull { i, b64 ->
-                val decoded = try {
-                    String(Base64.getDecoder().decode(b64))
-                } catch (e: Exception) { e.rethrowIfControl(); null }
-                decoded?.let { absoluteMediaUrl(base, it) }?.let { Page(i, it, it) }
-            }
             .toList()
+        decodeBase64PageUrls(encodedEntries, name) { absoluteMediaUrl(base, it) }
+            .mapIndexed { i, url -> Page(i, url, url) }
     }
 }

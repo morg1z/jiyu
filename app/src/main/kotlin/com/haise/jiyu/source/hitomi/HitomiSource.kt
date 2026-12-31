@@ -206,9 +206,40 @@ class HitomiSource @Inject constructor(
         fetchGalleryBlocks(ids)
     }
 
+    private data class SearchCursor(var nextSlice: Int)
+
+    // Nozomi index nemá fulltextové stránkování. Kurzor proto pamatuje, které
+    // fyzické slices už logické search stránky spotřebovaly - bez něj by scan-forward
+    // při řídkých shodách vracel na page 2 znovu stejnou shodu z page 1.
+    private val searchCursorLock = Any()
+    private val searchCursors = boundedLruMap<String, SearchCursor>(32)
+
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (query.isBlank()) return@withContext getPopular(page, filter)
-        getPopular(page, filter).filter { it.title.contains(query, ignoreCase = true) }
+        val key = query.trim().lowercase() + "|" + filter.toString()
+        val cursor = synchronized(searchCursorLock) {
+            if (page == 1) {
+                SearchCursor(1).also { searchCursors[key] = it }
+            } else {
+                searchCursors[key] ?: SearchCursor(page).also { searchCursors[key] = it }
+            }
+        }
+
+        // Jedna prázdná filtrovaná slice nesmí ukončit hledání - shody jsou v globálním
+        // indexu řídké. Scanujeme vpřed maximálně SEARCH_SLICE_WINDOW slicí; chyba sítě
+        // slice nespotřebuje, takže retry zkusí stejnou znovu.
+        var slice = synchronized(searchCursorLock) { cursor.nextSlice }
+        repeat(SEARCH_SLICE_WINDOW) {
+            val sliceResults = getPopular(slice, filter)
+            synchronized(searchCursorLock) {
+                if (cursor.nextSlice == slice) cursor.nextSlice = slice + 1
+            }
+            val matches = sliceResults.filter { it.title.contains(query, ignoreCase = true) }
+            if (matches.isNotEmpty()) return@withContext matches
+            if (sliceResults.isEmpty()) return@withContext emptyList()
+            slice++
+        }
+        emptyList()
     }
 
     /** Cisla galerie je vzdy posledni "-oddeleny" segment nazvu souboru pred priponou. */
@@ -217,14 +248,19 @@ class HitomiSource @Inject constructor(
     private val galleryCacheLock = Any()
     private val galleryCache = boundedLruMap<String, Pair<Long, JSONObject>>(GALLERY_CACHE_MAX)
 
-    private suspend fun galleryInfo(galleryId: String): JSONObject? {
+    private suspend fun galleryInfo(galleryId: String): JSONObject {
         val now = System.currentTimeMillis()
         synchronized(galleryCacheLock) {
             galleryCache[galleryId]?.takeIf { now - it.first < GALLERY_CACHE_TTL_MS }?.let { return it.second }
         }
         val js = get("$ltnUrl/galleries/$galleryId.js")
         val jsonStr = js.substringAfter("=").trimEnd(';', '\n', '\r', ' ').trim()
-        val parsed = try { JSONObject(jsonStr) } catch (e: Exception) { e.rethrowIfControl(); null } ?: return null
+        val parsed = try {
+            JSONObject(jsonStr)
+        } catch (e: Exception) {
+            e.rethrowIfControl()
+            throw java.io.IOException("Hitomi gallery $galleryId má poškozený JSON payload", e)
+        }
         if (parsed.has("id") || parsed.optJSONArray("files") != null) {
             synchronized(galleryCacheLock) { galleryCache[galleryId] = System.currentTimeMillis() to parsed }
         }
@@ -232,7 +268,7 @@ class HitomiSource @Inject constructor(
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
-        val json = galleryInfo(galleryIdOf(manga.url)) ?: return@withContext manga
+        val json = galleryInfo(galleryIdOf(manga.url))
         val tags = json.optJSONArray("tags")?.let { arr ->
             (0 until arr.length()).map { arr.getJSONObject(it).optString("tag") }.filter { it.isNotBlank() }
         } ?: emptyList()
@@ -292,8 +328,9 @@ class HitomiSource @Inject constructor(
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         val galleryId = chapter.url.substringAfterLast("/")
-        val json = galleryInfo(galleryId) ?: return@withContext emptyList()
-        val files = json.optJSONArray("files") ?: return@withContext emptyList()
+        val json = galleryInfo(galleryId)
+        val files = json.optJSONArray("files")
+            ?: throw java.io.IOException("Hitomi gallery $galleryId JSON neobsahuje pole files")
         val gg = fetchGg()
         (0 until files.length()).map { i ->
             val hash = files.getJSONObject(i).optString("hash")
@@ -307,6 +344,7 @@ class HitomiSource @Inject constructor(
         const val MIN_TAG_COUNT = 10
         const val GALLERY_CACHE_MAX = 16
         const val GALLERY_CACHE_TTL_MS = 5L * 60 * 1000
+        const val SEARCH_SLICE_WINDOW = 5
         val TAG_COUNT_REGEX = Regex("""\((\d[\d,]*)\)\s*$""")
     }
 }

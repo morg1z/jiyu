@@ -1,5 +1,6 @@
 package com.haise.jiyu.source.wuxiabox
 
+import com.haise.jiyu.util.boundedLruMap
 import com.haise.jiyu.util.lazySrc
 import com.haise.jiyu.util.resolveSourceUrl
 import com.haise.jiyu.source.SourceHttp
@@ -18,6 +19,7 @@ import com.haise.jiyu.source.SManga
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -97,22 +99,76 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         parseList(get("$base/list/$genre/all-$sort-${page - 1}.html"))
     }
 
-    // Vyhledavani jde pres POST na EmpireCMS endpoint, ktery presmeruje
-    // na vysledkovou stranku s vygenerovanym searchid. Pri vybranem zanru se misto
-    // toho pouzije zanrovy archiv (stejny vzor jako u Madara-style zdroju).
-    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        if (filter.genres.isNotEmpty()) {
-            return@withContext getPopular(page, filter)
+    private data class SearchSession(
+        val searchId: String?,
+        val hasNextPage: Boolean,
+        val createdAtMs: Long,
+    )
+
+    // EmpireCMS generuje při POSTu serverové `searchid`. Výsledkové stránky jsou
+    // nulově indexované: implicitní výsledková stránka = logická 1, `page=1` = logická 2.
+    private val searchSessions = boundedLruMap<String, SearchSession>(32)
+
+    private fun validSearchSession(query: String): SearchSession? {
+        val session = searchSessions[query] ?: return null
+        if (System.currentTimeMillis() - session.createdAtMs > SEARCH_SESSION_TTL_MS) {
+            searchSessions.remove(query)
+            return null
         }
+        return session
+    }
+
+    private fun extractSearchSession(html: String, finalUrl: String): SearchSession {
+        val searchId = finalUrl.toHttpUrlOrNull()?.queryParameter("searchid")
+        val hasNextPage = searchId != null && Regex(
+            """/e/search/result/index\.php\?page=\d+(?:&amp;|&)searchid=${Regex.escape(searchId)}""",
+        ).containsMatchIn(html)
+        return SearchSession(searchId, hasNextPage, System.currentTimeMillis())
+    }
+
+    private fun searchResultPageUrl(searchId: String, page: Int): String =
+        "$base/e/search/result/index.php?page=${page - 1}&searchid=$searchId"
+
+    private suspend fun postSearch(query: String): Pair<String, SearchSession> {
         val body = FormBody.Builder()
             .add("show", "title")
             .add("tempid", "1")
             .add("tbname", "news")
             .add("keyboard", query)
             .build()
-        val request = Request.Builder().url("$base/e/search/index.php").post(body).build()
-        val html = client.newCall(request).execute().use { it.bodyOrThrow("$base/e/search/index.php") }
-        parseList(html)
+        val request = Request.Builder().url("$base/e/search/index.php").post(body)
+            .header("User-Agent", SourceHttp.USER_AGENT_DESKTOP)
+            .build()
+        return client.newCall(request).execute().use { response ->
+            val html = response.bodyOrThrow("$base/e/search/index.php")
+            html to extractSearchSession(html, response.request.url.toString())
+        }
+    }
+
+    // Vyhledavani jde pres POST na EmpireCMS endpoint, ktery presmeruje
+    // na vysledkovou stranku s vygenerovanym searchid. Bez znovupouziti tohoto
+    // searchid se page > 1 POSTovala znovu a vracela porad prvni stranku.
+    // Pri vybranem zanru se misto toho pouzije zanrovy archiv.
+    override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
+        if (filter.genres.isNotEmpty()) {
+            return@withContext getPopular(page, filter)
+        }
+        val normalizedQuery = query.trim()
+        if (page == 1) {
+            val (html, freshSession) = postSearch(normalizedQuery)
+            searchSessions[normalizedQuery] = freshSession
+            return@withContext parseList(html)
+        }
+        val session = validSearchSession(normalizedQuery) ?: run {
+            // In-flight obnova nekonečného scrollu po restartu procesu: nejdřív je nutné
+            // získat čerstvé searchid POSTem, teprve potom jde načíst požadovanou stránku.
+            val (_, freshSession) = postSearch(normalizedQuery)
+            searchSessions[normalizedQuery] = freshSession
+            freshSession
+        }
+        val searchId = session.searchId ?: return@withContext emptyList()
+        if (!session.hasNextPage) return@withContext emptyList()
+        parseList(get(searchResultPageUrl(searchId, page)))
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga = withContext(Dispatchers.IO) {
@@ -167,5 +223,9 @@ class WuxiaBoxSource @Inject constructor(private val client: OkHttpClient) : Man
         val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
         val text = doc.select("div.chapter-content p").joinToString("\n\n") { it.text().trim() }
         if (text.isBlank()) emptyList() else listOf(Page(0, text, "novel://text"))
+    }
+
+    private companion object {
+        private const val SEARCH_SESSION_TTL_MS = 10 * 60 * 1000L
     }
 }

@@ -106,6 +106,13 @@ class SourceBrowseViewModel @Inject constructor(
     private var currentPage = 1
     private var lastQuery: String? = null
 
+    /**
+     * Generace aktuálního výpisu. Rozjeté stránkování staré generace se po zrušení
+     * nesmí vůbec vracet do čítače stránek - jinak by po resetu na stránku 1 odečetlo
+     * svou inkrementaci znovu a nechalo `currentPage == 0`.
+     */
+    private var listingEpoch = 0
+
     /** Dotaz predvyplneny deeplinkem (autor/tag fallback) - obrazovka ho prevezme do
      * search boxu, at je videt, PROC je vypis filtrovany (a jde jednoduse smazat).
      * StateFlow, protoze se plni az v korutine po synchronni prvni kompozici. */
@@ -191,6 +198,8 @@ class SourceBrowseViewModel @Inject constructor(
             return
         }
         currentPage++
+        val epoch = listingEpoch
+        val requestedPage = currentPage
         val q = lastQuery
         val filter = _activeFilter.value
         loadMoreJob = viewModelScope.launch {
@@ -199,9 +208,10 @@ class SourceBrowseViewModel @Inject constructor(
             _loadMoreErrorAction.value = null
             try {
                 val page = if (q == null)
-                    repository.getPopular(sourceId, currentPage, filter)
+                    repository.getPopular(sourceId, requestedPage, filter)
                 else
-                    repository.search(sourceId, q, currentPage, filter)
+                    repository.search(sourceId, q, requestedPage, filter)
+                if (epoch != listingEpoch) return@launch
                 if (page.isEmpty()) {
                     _hasMore.value = false
                 } else {
@@ -217,22 +227,25 @@ class SourceBrowseViewModel @Inject constructor(
                     _results.value = merged
                 }
             } catch (e: CancellationException) {
-                // Zruseni (nova prvni stranka) neni chyba - jen vrat citac a prepust dal.
-                currentPage--
+                // Zruseni generace, ktera uz je nahrazena novym listingem, nesmi sahat
+                // na citac - ten mezitim resetovala nova prvni strana na 1.
+                if (epoch == listingEpoch) currentPage--
                 throw e
             } catch (e: Exception) {
-                if (e.isHttpNotFound()) {
-                    // HTTP 404/410 za koncem strankovani (page > 1) je bezny konec katalogu -
-                    // bez tohoto by loadMore pri kazdem scrollu dokola zkousel tu samou 404 stranku.
-                    _hasMore.value = false
-                    currentPage--
-                } else {
-                    // Načtení stránky selhalo - vracíme čítač a vystavíme chybu v patičce,
-                    // aby se nezasekl nekonečný spinner a uživatel mohl dát „Zkusit znovu“.
-                    e.report("source:$sourceId:${if (q == null) "popular" else "search"}")
-                    currentPage--
-                    _loadMoreError.value = e.toFriendlyMessage()
-                    _loadMoreErrorAction.value = e.toErrorAction()
+                if (epoch == listingEpoch) {
+                    if (e.isHttpNotFound()) {
+                        // HTTP 404/410 za koncem strankovani (page > 1) je bezny konec katalogu -
+                        // bez tohoto by loadMore pri kazdem scrollu dokola zkousel tu samou 404 stranku.
+                        _hasMore.value = false
+                        currentPage--
+                    } else {
+                        // Načtení stránky selhalo - vracíme čítač a vystavíme chybu v patičce,
+                        // aby se nezasekl nekonečný spinner a uživatel mohl dát „Zkusit znovu“.
+                        e.report("source:$sourceId:${if (q == null) "popular" else "search"}")
+                        currentPage--
+                        _loadMoreError.value = e.toFriendlyMessage()
+                        _loadMoreErrorAction.value = e.toErrorAction()
+                    }
                 }
             } finally {
                 // Zruseny STARY job nesmi vynulovat loading NOVEHO listovani.
@@ -322,6 +335,7 @@ class SourceBrowseViewModel @Inject constructor(
     }
 
     fun loadPopular(filter: MangaFilter = _activeFilter.value) {
+        listingEpoch++
         lastQuery = null
         currentPage = 1
         // Zrus vsechny rozbehnute listovani - bez toho by vysledek stareho popular/search
@@ -368,6 +382,7 @@ class SourceBrowseViewModel @Inject constructor(
     // se pak search field z kompozice ztratil a klavesnice zavrela; submit-only
     // je stejny vzor jako ComicK browse). Debounce tu proto neni potreba.
     fun search(query: String, filter: MangaFilter = _activeFilter.value) {
+        listingEpoch++
         if (query.isBlank()) { searchJob?.cancel(); loadPopular(filter); return }
         lastQuery = query
         currentPage = 1

@@ -109,7 +109,9 @@ class ReadFreeComicsOnlineSource @Inject constructor(client: OkHttpClient) : Com
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
         if (filter.genres.isNotEmpty()) return@withContext getPopular(page, filter)
-        val url = "$base$searchPath${java.net.URLEncoder.encode(query.trim(), "UTF-8")}"
+        // Sdílený ComicSiteSource už ví, že WordPress stránkuje `/page/N/?s=...`;
+        // tady zůstává jen vlastní `article.post` parsing téhle šablony.
+        val url = searchRequestUrl(query, page)
         Jsoup.parse(get(url)).select(searchResultSelector).mapNotNull { el ->
             val linkEl = el.selectFirst(comicLinkSelector) ?: return@mapNotNull null
             val href = linkEl.attr("href").ifBlank { return@mapNotNull null }

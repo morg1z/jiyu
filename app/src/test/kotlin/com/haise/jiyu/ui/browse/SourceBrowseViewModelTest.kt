@@ -11,6 +11,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -25,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Testy stránkování a chybových stavů [SourceBrowseViewModel].
@@ -239,6 +241,59 @@ class SourceBrowseViewModelTest {
 
         coVerify(exactly = 2) { repository.getPopular("src", 2, any()) }
         assertEquals(null, vm.loadMoreError.value)
+        assertEquals(21, vm.results.value.size)
+    }
+
+    @Test
+    fun `cancelling an in-flight popular loadMore does not rewind the reset page counter`() = runTest(dispatcher) {
+        // Race z live auditů: loadMore už zvýšilo čítač na 2, uživatel přepnul
+        // Populární/Nejnovější a reset ho vrátil na 1 - catch zrušeného jobu ho pak
+        // nesmí odečíst podruhé na 0. Jinak další scroll znovu tahal stránku 1.
+        val neverCompletes = CompletableDeferred<List<SManga>>()
+        val page2Calls = AtomicInteger(0)
+        coEvery { repository.getPopular("src", 1, any(), any()) } returns fullPage()
+        coEvery { repository.getPopular("src", 2, any()) } coAnswers {
+            if (page2Calls.incrementAndGet() == 1) neverCompletes.await() else listOf(manga(21))
+        }
+
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(1, page2Calls.get())
+
+        vm.setShowLatest(true)
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { repository.getPopular("src", 2, any()) }
+        assertEquals("po novem listingu se ma pokracovat strankou 2, ne znovu strankou 1", 21, vm.results.value.size)
+    }
+
+    @Test
+    fun `starting a new search does not rewind the page counter through a cancelled search loadMore`() = runTest(dispatcher) {
+        val neverCompletes = CompletableDeferred<List<SManga>>()
+        val page2Calls = AtomicInteger(0)
+        coEvery { repository.search("src", any(), 1, any()) } returns fullPage()
+        coEvery { repository.search("src", any(), 2, any()) } coAnswers {
+            if (page2Calls.incrementAndGet() == 1) neverCompletes.await() else listOf(manga(21))
+        }
+
+        val vm = viewModel()
+        advanceUntilIdle()
+        vm.search("naruto")
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+        assertEquals(1, page2Calls.get())
+
+        vm.search("bleach")
+        advanceUntilIdle()
+        vm.loadMore()
+        advanceUntilIdle()
+
+        coVerify(exactly = 2) { repository.search("src", any(), 2, any()) }
         assertEquals(21, vm.results.value.size)
     }
 

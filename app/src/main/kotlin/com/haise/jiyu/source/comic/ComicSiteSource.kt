@@ -48,8 +48,27 @@ abstract class ComicSiteSource(
     open val paginatedPopular: Boolean = false
     open val popularPageParam: String = "?page="
     // "&", ne "?" - searchPath uz obvykle nese vlastni query string ("/?s=..."), takze dalsi
-    // "?" by vyrobil neplatnou URL se dvema otazniky (nahlaseno v auditu).
+    // "?" by vyrobil neplatnou URL se dvema otazniky (nahlaseno v auditu). Tento suffix
+    // je ale jen legacy varianta pro nestandardni endpointy; standardni WordPress `/?s=`
+    // stránkuje path prefixem `/page/N/` před query (viz searchRequestUrl).
     open val searchPageParam: String = "&page="
+
+    /** Standardní WP šablona používá `/page/N/?s=...`; `/?s=...&page=N` ignoruje. */
+    protected open val usesWordPressSearchPagination: Boolean
+        get() = searchPath == "/?s=" && searchPageParam == "&page="
+
+    /** URL fulltextu. Zůstává zpětně kompatibilní pro weby s vlastním query endpointem. */
+    protected fun searchRequestUrl(query: String, page: Int): String {
+        val encodedQuery = URLEncoder.encode(query.trim(), "UTF-8")
+        return if (page > 1 && usesWordPressSearchPagination) {
+            "$base/page/$page$searchPath$encodedQuery"
+        } else {
+            buildString {
+                append(base).append(searchPath).append(encodedQuery)
+                if (page > 1) append(searchPageParam).append(page)
+            }
+        }
+    }
 
     protected suspend fun get(url: String): String = withContext(Dispatchers.IO) {
         // Cizi host ze scrapeovane stranky nepoustime klientem zdroje - isSourceHost bere
@@ -102,10 +121,7 @@ abstract class ComicSiteSource(
     }
 
     override suspend fun search(query: String, page: Int, filter: MangaFilter): List<SManga> = withContext(Dispatchers.IO) {
-        val url = buildString {
-            append(base).append(searchPath).append(URLEncoder.encode(query.trim(), "UTF-8"))
-            if (page > 1) append(searchPageParam).append(page)
-        }
+        val url = searchRequestUrl(query, page)
         val doc = Jsoup.parse(get(url), url)
         doc.select(searchResultSelector).mapNotNull { el ->
             val linkEl = el.selectFirst(comicLinkSelector) ?: return@mapNotNull null

@@ -102,6 +102,28 @@ class ComixSourceTest {
         assertEquals(2021, m.year)
     }
 
+    @Test
+    fun `itemToManga resolves site relative poster urls against comix origin`() {
+        val item = JSONObject(
+            """{"hid":"abc12","title":"Relative","poster":{"large":"/images/covers/abc@280.webp","medium":"images/covers/abc.webp"}}""",
+        )
+        assertEquals("https://comix.li/images/covers/abc@280.webp", source.itemToManga(item).coverUrl)
+
+        val bareRelative = JSONObject(
+            """{"hid":"abc12","title":"Relative","poster":{"medium":"images/covers/abc.webp"}}""",
+        )
+        assertEquals("https://comix.li/images/covers/abc.webp", source.itemToManga(bareRelative).coverUrl)
+    }
+
+    @Test
+    fun `posterCover accepts protocol relative and string posters`() {
+        assertEquals(
+            "https://static.comix.li/images/covers/a.webp",
+            source.posterCover(JSONObject("""{"poster":"//static.comix.li/images/covers/a.webp"}""")),
+        )
+        assertEquals(null, source.posterCover(JSONObject("""{"poster":"data:image/webp;base64,x"}""")))
+    }
+
     // ---------- browseUrl / mangaParamsFrom / canonicalEntries ----------
 
     @Test
@@ -177,6 +199,24 @@ class ComixSourceTest {
         assertEquals("Chapter 12.5: x", s.name)
         assertEquals("G", s.scanlationGroup)
         assertEquals(1700000000000L, s.dateUpload)
+    }
+
+    @Test
+    fun `chapterToSChapter does not duplicate a title that only restates the chapter number`() {
+        val ch = JSONObject("""{"id":24,"number":24,"name":"Ch.24","createdAt":1700000000}""")
+        assertEquals("Chapter 24", source.chapterToSChapter(ch, "abc", "/title/abc")!!.name)
+
+        val prefixed = JSONObject("""{"id":25,"number":24,"name":"Chapter 24"}""")
+        assertEquals("Chapter 24", source.chapterToSChapter(prefixed, "abc", "/title/abc")!!.name)
+
+        val decimal = JSONObject("""{"id":26,"number":24.5,"name":"ch. 24.5"}""")
+        assertEquals("Chapter 24.5", source.chapterToSChapter(decimal, "abc", "/title/abc")!!.name)
+    }
+
+    @Test
+    fun `chapterToSChapter keeps a real chapter title after the generated prefix`() {
+        val ch = JSONObject("""{"id":27,"number":24,"name":"Awakening"}""")
+        assertEquals("Chapter 24: Awakening", source.chapterToSChapter(ch, "abc", "/title/abc")!!.name)
     }
 
     // ---------- pages ----------
