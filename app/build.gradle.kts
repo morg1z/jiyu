@@ -212,7 +212,7 @@ dependencies {
     implementation("com.airbnb.android:lottie-compose:6.6.2")
 
     // Stahování na pozadí (offline kapitoly)
-    implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.hilt:hilt-work:1.2.0")
     ksp("androidx.hilt:hilt-compiler:1.2.0")
 
