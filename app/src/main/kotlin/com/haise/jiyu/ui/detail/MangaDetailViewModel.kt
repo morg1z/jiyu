@@ -1584,7 +1584,7 @@ internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String
     // Jen EN-oteviratelne radky (resolver na ne-EN odpovi errorem); fallback na plny
     // seznam u titulu, co EN radky nema vubec.
     val chs = rawChs.englishOnlyChapters().ifEmpty { rawChs }
-    if (lastReadId == null) return chs.minByOrNull { it.chapterNumber }
+    if (lastReadId == null) return chs.firstStoryChapter()
     var last = chs.find { it.id == lastReadId }
     if (last == null) {
         // lastReadId ukazuje na radek, ktery zobrazovany seznam nema - typicky stary
@@ -1597,7 +1597,7 @@ internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String
             last = chs.firstOrNull { it.chapterNumber == stored.chapterNumber }
         }
     }
-    if (last == null) return chs.minByOrNull { it.chapterNumber }
+    if (last == null) return chs.firstStoryChapter()
     if (!last.read) return last
     val candidates = chs.filter { !it.read && it.chapterNumber > last.chapterNumber }
     val nextNum = candidates.minOfOrNull { it.chapterNumber } ?: return last
@@ -1609,6 +1609,26 @@ internal fun pickContinueChapter(rawChs: List<ChapterEntity>, lastReadId: String
     return block.firstOrNull {
         lastGroup != null && it.scanlationGroup?.trim()?.lowercase() == lastGroup
     } ?: block.first()
+}
+
+private fun isStoryZeroChapter(name: String): Boolean {
+    val low = name.trim().lowercase()
+    if (low.startsWith("ex:") || low.startsWith("ex ") || low.startsWith("extra")) return false
+    return low.contains("prologue") || low.contains("prolog") ||
+        low.contains("oneshot") || low.contains("one-shot")
+}
+
+private fun List<ChapterEntity>.firstStoryChapter(): ChapterEntity? {
+    if (isEmpty()) return null
+    if (any { it.chapterNumber >= 1f }) {
+        val main = filter { ch ->
+            ch.chapterNumber >= 1f || (ch.chapterNumber == 0f && isStoryZeroChapter(ch.name))
+        }
+        if (main.isNotEmpty()) {
+            return main.minByOrNull { it.chapterNumber }
+        }
+    }
+    return minByOrNull { it.chapterNumber }
 }
 
 /** Prázdný seznam kapitol je potvrzený stav, ne načítání ani chyba. ComicK nemá vlastní kapitoly nikdy - je to

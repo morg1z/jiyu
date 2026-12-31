@@ -100,7 +100,9 @@ class OnnxModelManagerTest {
             expectedSha256 = sha256(valid),
             group = OnnxModelGroup.CORE_BUBBLE_INPAINT,
         )
-        server.enqueue(MockResponse().setBody(Buffer().write(tampered)))
+        repeat(3) {
+            server.enqueue(MockResponse().setBody(Buffer().write(tampered)))
+        }
 
         val ok = OnnxModelManager.ensureModelsDownloaded(
             context = context,
@@ -112,5 +114,56 @@ class OnnxModelManagerTest {
         val out = OnnxModelManager.modelFile(context, spec.fileName)
         assertFalse(out.exists())
         assertFalse(java.io.File(out.parentFile, "${spec.fileName}.tmp").exists())
+        val err = OnnxModelManager.downloadState.value
+        assertTrue("Expected Error state, got $err", err is OnnxDownloadState.Error)
+        assertEquals(spec.fileName, (err as OnnxDownloadState.Error).fileName)
+    }
+
+    @Test
+    fun `resumes partial download using HTTP Range 206 and verifies full SHA-256`() = runTest {
+        val payload = "0123456789abcdefghijklmnopqrstuvwxyz-onnx-range".toByteArray()
+        val split = 12
+        val spec = OnnxModelSpec(
+            fileName = "range_model.onnx",
+            url = server.url("/range_model.onnx").toString(),
+            expectedSizeBytes = payload.size.toLong(),
+            expectedSha256 = sha256(payload),
+            group = OnnxModelGroup.CORE_BUBBLE_INPAINT,
+        )
+        val tmp = java.io.File(OnnxModelManager.modelFile(context, spec.fileName).parentFile, "${spec.fileName}.tmp")
+        tmp.writeBytes(payload.copyOfRange(0, split))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(206)
+                .addHeader("Content-Range", "bytes $split-${payload.size - 1}/${payload.size}")
+                .setBody(Buffer().write(payload.copyOfRange(split, payload.size))),
+        )
+
+        val ok = OnnxModelManager.ensureModelsDownloaded(
+            context = context,
+            httpClient = OkHttpClient(),
+            includeJapaneseOcr = false,
+            specsOverride = listOf(spec),
+        )
+        assertTrue(ok)
+        val req = server.takeRequest()
+        assertEquals("bytes=$split-", req.getHeader("Range"))
+        assertTrue(OnnxModelManager.isModelReady(context, spec))
+        assertEquals(payload.toList(), OnnxModelManager.modelFile(context, spec.fileName).readBytes().toList())
+        assertFalse(tmp.exists())
+    }
+
+    @Test
+    fun `streamingClient clears short callTimeout and interceptors`() {
+        val base = OkHttpClient.Builder()
+            .callTimeout(100, java.util.concurrent.TimeUnit.MILLISECONDS)
+            .addInterceptor { chain -> chain.proceed(chain.request()) }
+            .build()
+        val derived = OnnxModelManager.streamingClient(base)
+        assertEquals(0, derived.callTimeoutMillis)
+        assertEquals(60_000, derived.readTimeoutMillis)
+        assertTrue(derived.interceptors.isEmpty())
+        assertTrue(derived.networkInterceptors.isEmpty())
     }
 }

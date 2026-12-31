@@ -59,8 +59,9 @@ internal object RapidOcrModelManager {
         if (outFile.exists() && outFile.length() == EXPECTED_SIZE_BYTES) return@withContext true
         val tmpFile = File(outFile.parentFile, "$MODEL_FILE_NAME.tmp")
         try {
+            val client = OnnxModelManager.streamingClient(httpClient)
             val request = Request.Builder().url(MODEL_URL).build()
-            val success = httpClient.newCall(request).executeCancellable { resp ->
+            val success = client.newCall(request).executeCancellable { resp ->
                 if (!resp.isSuccessful) {
                     if (BuildConfig.DEBUG) Log.d(TAG, "download HTTP ${resp.code}")
                     return@executeCancellable false

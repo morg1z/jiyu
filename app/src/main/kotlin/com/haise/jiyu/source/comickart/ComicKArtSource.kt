@@ -420,8 +420,8 @@ class ComicKArtSource(
         val lang = json.optString("lang", "en").ifBlank { "en" }
         // isNull() guardy - stejný zavedený org.json bug jako v ComicKSource
         // (optString() na JSONObject.NULL vrací doslovný "null", ne "").
-        val vol = if (json.isNull("vol")) null else json.optString("vol").ifBlank { null }
-        val title = if (json.isNull("title")) null else json.optString("title").ifBlank { null }
+        val vol = if (json.isNull("vol")) null else json.optString("vol").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+        val title = if (json.isNull("title")) null else json.optString("title").trim().takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
         val name = buildString {
             if (vol != null) append("Vol.$vol ")
             append("Ch.$chap")

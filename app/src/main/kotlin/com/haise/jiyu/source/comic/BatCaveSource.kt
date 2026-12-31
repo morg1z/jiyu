@@ -247,7 +247,7 @@ class BatCaveSource @Inject constructor(private val client: OkHttpClient) : Mang
                 sourceId = id,
                 mangaUrl = manga.url,
                 url = "$comicId/$chapterId/$xhash",
-                name = chap.optString("title").ifBlank { "Ch.${chap.optDouble("posi", 0.0)}" },
+                name = (if (chap.isNull("title")) "" else chap.optString("title").trim().takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()).ifBlank { "Ch.${chap.optDouble("posi", 0.0)}" },
                 chapterNumber = chap.optDouble("posi", 0.0).toFloat(),
                 dateUpload = chapterDateFormat.parse(chap.optString("date"))?.time ?: 0L,
             )

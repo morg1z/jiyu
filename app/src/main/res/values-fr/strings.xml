@@ -1136,7 +1136,7 @@
     <string name="feature_tip_got_it">Compris</string>
     <string name="feature_tip_once_note">Cette astuce ne s\'affiche qu\'une seule fois.</string>
     <string name="tip_browse_title">CHANGER DE MODE DE NAVIGATION</string>
-    <string name="tip_browse_body">Un appui long sur l\'onglet Parcourir dans la barre du bas ouvre le sélecteur de mode — parcourez des sources individuelles, ComicK, Novela ou Komiks.</string>
+    <string name="tip_browse_body">Appuyez sur le sélecteur de mode dans la barre supérieure (ou faites un appui long sur Parcourir) pour passer des sources individuelles à ComicK, Roman, BD ou 18+.</string>
     <string name="tip_comick_title">FILTRES COMICK</string>
     <string name="tip_comick_body">Un appui long sur le titre ComicK dans la barre du haut ouvre les filtres de contenu — choisissez ce que vous voulez ou ne voulez pas voir.</string>
     <string name="main_screen_tab_history">Historique</string>
@@ -1676,10 +1676,12 @@
     </plurals>
     <!-- Wave 5: On-demand ONNX models -->
     <string name="onnx_download_banner">Téléchargement des modèles IA (%1$d/%2$d · %3$d %%)</string>
+    <string name="onnx_download_error">Échec du téléchargement du modèle %1$s. Vérifiez votre connexion et réessayez.</string>
     <string name="settings_storage_onnx_models_title">Modèles IA de traduction (ONNX)</string>
     <string name="settings_storage_onnx_models_status">%1$d / %2$d modèles prêts · %3$s</string>
-    <string name="settings_storage_onnx_models_desc" formatted="false">Téléchargés une fois à la demande avec vérification SHA-256 (qualité 100 % identique).</string>
+    <string name="settings_storage_onnx_models_desc">Téléchargés une seule fois lors de la première traduction avec vérification SHA-256.</string>
     <string name="settings_storage_onnx_download_button">Télécharger les modèles</string>
+    <string name="settings_storage_onnx_models_ready_button">Tous les modèles sont prêts</string>
     <string name="settings_storage_onnx_delete_button">Supprimer les modèles</string>
     <!-- Localized language display names -->
     <string name="lang_name_auto">Auto</string>

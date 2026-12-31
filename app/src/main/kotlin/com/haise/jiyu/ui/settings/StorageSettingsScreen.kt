@@ -167,7 +167,7 @@ private fun OnnxModelsStorageSection(viewModel: SettingsViewModel) {
             }
             is com.haise.jiyu.translate.OnnxDownloadState.Error -> {
                 Text(
-                    text = st.message,
+                    text = stringResource(R.string.onnx_download_error, st.fileName),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -176,12 +176,21 @@ private fun OnnxModelsStorageSection(viewModel: SettingsViewModel) {
             else -> Unit
         }
         val isDownloading = downloadState is com.haise.jiyu.translate.OnnxDownloadState.Downloading
+        val allReady = readyCount >= totalCount
         OutlinedButton(
             onClick = { viewModel.downloadAllOnnxModels() },
-            enabled = !isDownloading && readyCount < totalCount,
+            enabled = !isDownloading && !allReady,
+            colors = ButtonDefaults.outlinedButtonColors(
+                disabledContentColor = TextSecondary.copy(alpha = 0.85f),
+            ),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         ) {
-            Text(stringResource(R.string.settings_storage_onnx_download_button))
+            Text(
+                stringResource(
+                    if (allReady) R.string.settings_storage_onnx_models_ready_button
+                    else R.string.settings_storage_onnx_download_button,
+                ),
+            )
         }
         OutlinedButton(
             onClick = {

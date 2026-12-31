@@ -78,4 +78,50 @@ class NovelGoogleWebFallbackTest {
 
         assertEquals("LLM překlad.", result)
     }
+
+    @Test
+    fun `novel falls back to offline ml kit when llm and google web fail`() = runTest {
+        val groqClient = mockk<GroqTranslateClient>()
+        coEvery { groqClient.isConfigured } returns true
+        coEvery {
+            groqClient.translateNovelBatch(any(), any(), any(), any(), any(), any(), any(), any())
+        } returns emptyList()
+
+        val googleWebClient = mockk<GoogleWebTranslateClient>()
+        coEvery { googleWebClient.translate(any(), any(), any(), any()) } returns null
+
+        val repo = repository(groqClient, googleWebClient).apply {
+            novelOnDeviceTranslate = { texts, _, _, _ -> texts.map { "Offline český překlad." } }
+        }
+
+        val result = repo.translateNovelChapter(
+            chapterId = "ch-mlkit", mangaId = "m1", text = "English sentence.",
+            targetLanguage = "Czech", sourceLanguage = "English", forceRefresh = true,
+        )
+
+        assertEquals("Offline český překlad.", result)
+    }
+
+    @Test
+    fun `novel returns null instead of untranslated english when every tier fails`() = runTest {
+        val groqClient = mockk<GroqTranslateClient>()
+        coEvery { groqClient.isConfigured } returns true
+        coEvery {
+            groqClient.translateNovelBatch(any(), any(), any(), any(), any(), any(), any(), any())
+        } returns emptyList()
+
+        val googleWebClient = mockk<GoogleWebTranslateClient>()
+        coEvery { googleWebClient.translate(any(), any(), any(), any()) } returns null
+
+        val repo = repository(groqClient, googleWebClient).apply {
+            novelOnDeviceTranslate = { texts, _, _, _ -> texts.map { null } }
+        }
+
+        val result = repo.translateNovelChapter(
+            chapterId = "ch-fail", mangaId = "m1", text = "Original English sentence.",
+            targetLanguage = "Czech", sourceLanguage = "English", forceRefresh = true,
+        )
+
+        org.junit.Assert.assertNull(result)
+    }
 }

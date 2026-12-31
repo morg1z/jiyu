@@ -18,7 +18,7 @@ private val ESCAPED_PUNCT_REGEX = Regex("\\\\([*_\\[\\]()\\-])")
 private val MULTI_NEWLINE_REGEX = Regex("\\n{3,}")
 
 private val INLINE_MARKDOWN_REGEX = Regex(
-    "\\[([^\\]]+)]\\((https?://[^)\\s]+)\\)" +
+    "\\[([^\\]]+)]\\((https?://(?:[^()\\s]|\\([^()\\s]*\\))+)\\)" +
         "|\\*\\*([^*\\n]+?)\\*\\*" +
         "|__([^_\\n]+?)__" +
         "|\\*([^\\s*](?:[^*\\n]*?[^\\s*])?)\\*" +

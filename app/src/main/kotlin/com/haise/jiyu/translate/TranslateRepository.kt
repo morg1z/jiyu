@@ -236,6 +236,9 @@ class TranslateRepository @Inject constructor(
     // ML Kit translator is created lazily; in unit tests it cannot be instantiated
     // because it needs Android Google Play Services.
     private val onDeviceTranslator by lazy { OnDeviceTranslator() }
+    internal var novelOnDeviceTranslate: suspend (List<String>, String, String, Map<String, String>) -> List<String?> = { texts, src, tgt, gl ->
+        onDeviceTranslator.translate(texts, src, tgt, gl)
+    }
 
     // Stejný duvod jako [onDeviceTranslator] - lazy, aby unit testy (viz NovelCacheKeyTest),
     // které TranslateRepository konstruují napřímo bez Hiltu, nepotřebovaly Play Services.
@@ -3559,6 +3562,7 @@ class TranslateRepository @Inject constructor(
         // cache - jinak by jednou vadná odpověď zůstala navždy zamrzlá i pro příští,
         // nevynucené otevření téže kapitoly, bez šance na samoopravu.
         var cacheable = true
+        var anyChunkTranslated = false
         for (chunk in chunks) {
             val texts = chunk.map { it.text }
             // Na rozdíl od manga cesty tu dřív nebyl ŽÁDNÝ fallback - vyčerpaná denní kvóta
@@ -3607,6 +3611,21 @@ class TranslateRepository @Inject constructor(
                     translated = gtResult.filterNotNull()
                 }
             }
+            // Offline ML Kit záloha pro novely (shodná se stránkovou cestou): když selžou LLM
+            // i GoogleWeb (429 / bez přihlášení), novela nezůstane potichu v angličtině.
+            if (isBadBatch(translated)) {
+                val mlResult = try {
+                    novelOnDeviceTranslate(texts, sourceLanguage, targetLanguage, glossary)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    e.report("translate:novel:ondevice")
+                    null
+                }
+                if (mlResult != null && mlResult.size == chunk.size && mlResult.all { !it.isNullOrBlank() }) {
+                    translated = mlResult.filterNotNull()
+                }
+            }
             // Strukturalni selhani na VSECH providerech (spatny pocet odstavcu v odpovedi) -
             // drive `return null` zahodilo i vsechny uz uspesne prelozene predchozi chunky
             // cele kapitoly (nahlaseno v auditu). Misto toho se pro tenhle kus pouzije puvodni
@@ -3615,6 +3634,11 @@ class TranslateRepository @Inject constructor(
             // dostalo novou sanci na plny preklad. Stejna filozofie jako manga cesta
             // (accept-best-available/necachovat vadny vysledek), jen tady navic nikdy
             // nezahodi UZ hotovou praci.
+            val chunkActuallyTranslated = translated.size == chunk.size &&
+                translated.indices.any { i -> translated[i].trim() != texts[i].trim() }
+            if (chunkActuallyTranslated) {
+                anyChunkTranslated = true
+            }
             val effectiveTranslated = if (translated.size == chunk.size) {
                 translated
             } else {
@@ -3632,6 +3656,10 @@ class TranslateRepository @Inject constructor(
             }
             translatedUnits += effectiveTranslated
             previousLines = GeminiUltraPrompt.recentContextLines(effectiveTranslated)
+        }
+
+        if (!anyChunkTranslated) {
+            return null
         }
 
         // Rekonstrukce odstavců: "continuation" kousky (části jednoho moc dlouhého odstavce

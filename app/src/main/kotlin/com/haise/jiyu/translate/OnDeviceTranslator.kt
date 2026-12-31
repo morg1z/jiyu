@@ -76,14 +76,55 @@ class OnDeviceTranslator {
                 result += translateChunk(translator, chunk, glossaryEntries)
             }
 
-            // Pokud by se náhodou výstupní počet neshodoval (model nespočítal řádky),
-            // vrátíme se k překladu jednotlivých bublin.
-            if (result.size != texts.size) {
-                return prepared.map { safeTranslateOne(translator, it, glossaryEntries) }
+            val finalResult = if (result.size != texts.size) {
+                prepared.map { safeTranslateOne(translator, it, glossaryEntries) }.toMutableList()
+            } else {
+                result
             }
-            result
+            if (targetCode != TranslateLanguage.ENGLISH && sourceCode != TranslateLanguage.ENGLISH) {
+                repairUnpivotedEnglishLeaks(finalResult, targetCode, glossaryEntries)
+            }
+            finalResult
         } finally {
             translator.close()
+        }
+    }
+
+    /**
+     * Offline ML Kit translates non-English pairs (e.g. ja -> cs) via an internal
+     * English pivot; occasionally a bubble stops at English. Detect those leaked
+     * English outputs and run one direct en -> targetCode pass.
+     */
+    private suspend fun repairUnpivotedEnglishLeaks(
+        items: MutableList<String?>,
+        targetCode: String,
+        glossaryEntries: List<MtGlossaryPlaceholders.Entry>,
+    ) {
+        val leakIndices = mutableListOf<Int>()
+        for (i in items.indices) {
+            val txt = items[i] ?: continue
+            if (looksLikeUnpivotedEnglish(txt, targetCode) && identifyLanguage(txt) == TranslateLanguage.ENGLISH) {
+                leakIndices += i
+            }
+        }
+        if (leakIndices.isEmpty()) return
+        val enOptions = TranslatorOptions.Builder()
+            .setSourceLanguage(TranslateLanguage.ENGLISH)
+            .setTargetLanguage(targetCode)
+            .build()
+        val enTranslator = Translation.getClient(enOptions)
+        try {
+            val downloaded = runCatching { downloadModel(enTranslator) }.isSuccess
+            if (!downloaded) return
+            for (idx in leakIndices) {
+                val src = items[idx] ?: continue
+                val fixed = safeTranslateOne(enTranslator, src, glossaryEntries)
+                if (!fixed.isNullOrBlank()) {
+                    items[idx] = fixed
+                }
+            }
+        } finally {
+            enTranslator.close()
         }
     }
 
@@ -233,5 +274,17 @@ class OnDeviceTranslator {
         private const val ITEM_SEPARATOR = "\n"
         private const val NEWLINE = "\n"
         private const val CR = "\r"
+        private val ASCII_WORD_REGEX = Regex("[A-Za-z]{2,}")
+        private val NON_LATIN_SCRIPT_REGEX = Regex("[\\p{InHiragana}\\p{InKatakana}\\p{InCJKUnifiedIdeographs}\\p{InHangulSyllables}\\p{InCyrillic}\\p{InArabic}\\p{InThai}]")
+        private val CZECH_DIACRITICS_REGEX = Regex("[áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ]")
+
+        internal fun looksLikeUnpivotedEnglish(text: String, targetCode: String): Boolean {
+            val trimmed = text.trim()
+            if (trimmed.length < 10) return false
+            if (NON_LATIN_SCRIPT_REGEX.containsMatchIn(trimmed)) return false
+            if (targetCode == TranslateLanguage.CZECH && CZECH_DIACRITICS_REGEX.containsMatchIn(trimmed)) return false
+            if (ASCII_WORD_REGEX.findAll(trimmed).count() < 2) return false
+            return true
+        }
     }
 }

@@ -74,11 +74,30 @@ class FlameComicsSourceTest {
         val chapters = source.getChapterList(manga)
         assertEquals(1, chapters.size)
         assertEquals(1f, chapters[0].chapterNumber)
+        assertEquals("Ch.1 – Beginning", chapters[0].name)
         assertEquals("/series/165/abc123", chapters[0].url)
 
         val pages = source.getPageList(chapters[0])
         assertEquals(2, pages.size)
         assertTrue(pages[0].imageUrl!!.endsWith("/165/abc123/page-00.jpg"))
+    }
+
+    @Test
+    fun `chapter with JSON null title omits literal null and strips trailing zeros`() = runTest {
+        server.shutdown()
+        server = MockWebServer()
+        val nullTitleDetail = nextDataHtml(
+            """{"series":{"series_id":1,"title":"Solo Leveling"},"chapters":[{"chapter_id":1,"series_id":1,"chapter":"1.00","title":null,"token":"tok1","release_date":1700000000},{"chapter_id":2,"series_id":1,"chapter":"1.50","title":"null","token":"tok2","release_date":1700000100}]}"""
+        )
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest) = MockResponse().setBody(nullTitleDetail)
+        }
+        server.start()
+        val s = FlameComicsSource(redirectingClient(server))
+        val chs = s.getChapterList(com.haise.jiyu.source.SManga("flamecomics", "/series/1", "Solo Leveling", coverUrl = null))
+        assertEquals(2, chs.size)
+        assertEquals("Ch.1", chs[0].name)
+        assertEquals("Ch.1.5", chs[1].name)
     }
 
     @Test

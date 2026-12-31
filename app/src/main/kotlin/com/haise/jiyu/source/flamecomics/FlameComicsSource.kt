@@ -148,13 +148,19 @@ class FlameComicsSource @Inject constructor(private val client: OkHttpClient) : 
         (0 until chapters.length()).mapNotNull { i ->
             val c = chapters.optJSONObject(i) ?: return@mapNotNull null
             val token = c.optString("token").ifBlank { return@mapNotNull null }
-            val num = c.optString("chapter").toFloatOrNull() ?: 0f
-            val title = c.optString("title").ifBlank { null }
+            val rawChap = if (c.isNull("chapter")) "" else c.optString("chapter").trim()
+            val num = rawChap.toFloatOrNull() ?: 0f
+            val chapLabel = rawChap.toFloatOrNull()?.let { n ->
+                if (n == n.toInt().toFloat()) n.toInt().toString()
+                else n.toBigDecimal().stripTrailingZeros().toPlainString()
+            } ?: rawChap
+            val title = if (c.isNull("title")) null else c.optString("title").trim()
+                .takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
             SChapter(
                 sourceId = id,
                 mangaUrl = manga.url,
                 url = "/series/$seriesId/$token",
-                name = buildString { append("Ch.").append(c.optString("chapter")); if (title != null) append(" – ").append(title) },
+                name = buildString { append("Ch.").append(chapLabel); if (title != null) append(" – ").append(title) },
                 chapterNumber = num,
                 dateUpload = c.optLong("release_date", 0L) * 1000L,
             )

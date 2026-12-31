@@ -11,6 +11,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicLong
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -72,6 +73,15 @@ class GoogleWebTranslateClient @Inject constructor(
         .callTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
         .build()
 
+    internal var clockMs: () -> Long = { System.currentTimeMillis() }
+    private val rateLimitedUntilMs = AtomicLong(0L)
+
+    internal fun resetRateLimitForTest() {
+        rateLimitedUntilMs.set(0L)
+    }
+
+    private fun isRateLimited(): Boolean = clockMs() < rateLimitedUntilMs.get()
+
     /**
      * Přeloží sadu textů. Vrací seznam stejné délky jako vstup (null = konkrétní řetězec
      * se nepřeložil), nebo null celé při globálním selhání (síť, opakované 429) - aby
@@ -84,6 +94,7 @@ class GoogleWebTranslateClient @Inject constructor(
         glossary: Map<String, String> = emptyMap(),
     ): List<String?>? = withContext(Dispatchers.IO) {
         if (texts.isEmpty()) return@withContext emptyList()
+        if (isRateLimited()) return@withContext null
         val targetCode = toGoogleCode(targetLanguage) ?: return@withContext null
         val sourceCode = if (sourceLanguage.isBlank() || sourceLanguage == "Auto") {
             "auto"
@@ -154,10 +165,12 @@ class GoogleWebTranslateClient @Inject constructor(
     ): List<String?>? {
         val joined = chunk.joinToString(ITEM_SEPARATOR)
         for (attempt in 0..1) {
+            if (isRateLimited()) return null
             val translated = requestPermits.withPermit {
                 requestTranslate(joined, sourceCode, targetCode)
             }
             if (translated == null) {
+                if (isRateLimited()) return null
                 if (attempt == 0) delay(RETRY_DELAY_MS) else return null
                 continue
             }
@@ -165,6 +178,7 @@ class GoogleWebTranslateClient @Inject constructor(
             if (parts.size == chunk.size) {
                 return parts.map { restoreGlossary(it, entries) }
             }
+            if (isRateLimited()) return null
             // GT nespočítal oddělovače - přeložit znovu po jednom (v rámci stejné dávky).
             // Per-item fallback paralelně (semaforem omezeno) - seriová varianta
             // stála na dávce 25 bublin ~8s wall time (produkce v68), paralelní
@@ -173,6 +187,7 @@ class GoogleWebTranslateClient @Inject constructor(
             val perItemResults = coroutineScope {
                 chunk.map { item ->
                     async {
+                        if (isRateLimited()) return@async null
                         requestPermits.withPermit {
                             requestTranslate(item, sourceCode, targetCode)
                         }?.let { restoreGlossary(it.trim(), entries) }
@@ -191,7 +206,7 @@ class GoogleWebTranslateClient @Inject constructor(
      * segmentů [přeloženýText, zdrojovýText, ...], které se spojí. null při chybě.
      */
     private fun requestTranslate(text: String, sourceCode: String, targetCode: String): String? {
-        if (text.isBlank()) return null
+        if (text.isBlank() || isRateLimited()) return null
         val url = buildString {
             append("https://translate.googleapis.com/translate_a/single?client=gtx&sl=")
             append(sourceCode)
@@ -209,7 +224,15 @@ class GoogleWebTranslateClient @Inject constructor(
                 .build()
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    Log.w(TAG, "gtx HTTP ${response.code}")
+                    if (response.code == 429) {
+                        val retrySec = response.header("Retry-After")?.trim()?.toLongOrNull()
+                            ?.coerceIn(MIN_RATE_LIMIT_COOLDOWN_SEC, MAX_RATE_LIMIT_COOLDOWN_SEC)
+                            ?: DEFAULT_RATE_LIMIT_COOLDOWN_SEC
+                        rateLimitedUntilMs.set(clockMs() + retrySec * 1000L)
+                        Log.w(TAG, "gtx HTTP 429 (cooldown ${retrySec}s)")
+                    } else {
+                        Log.w(TAG, "gtx HTTP ${response.code}")
+                    }
                     return null
                 }
                 val body = response.body?.string() ?: return null
@@ -265,6 +288,9 @@ class GoogleWebTranslateClient @Inject constructor(
         private const val BATCH_CHAR_LIMIT = 1500
         private const val BATCH_MAX_ITEMS = 8
         private const val RETRY_DELAY_MS = 1200L
+        private const val MIN_RATE_LIMIT_COOLDOWN_SEC = 60L
+        private const val DEFAULT_RATE_LIMIT_COOLDOWN_SEC = 120L
+        private const val MAX_RATE_LIMIT_COOLDOWN_SEC = 300L
 
         /**
          * Semafor skutečných GT requestů v rámci jedné dávky (chunky + per-item

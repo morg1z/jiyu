@@ -68,4 +68,39 @@ class PickContinueChapterTest {
         val chs = listOf(ch(1f), ch(2f))
         assertEquals(1f, pickContinueChapter(chs, "ghost")?.chapterNumber)
     }
+
+    private fun named(num: Float, name: String, id: String = "ch_${num}_$name") =
+        ChapterEntity(
+            id = id, mangaId = "m1", sourceId = "comick", url = "u$id",
+            name = name, chapterNumber = num, dateUpload = 0L, read = false,
+        )
+
+    @Test
+    fun `no history skips ex special illustration and non-prologue zero chapter`() {
+        val chs = listOf(
+            named(0f, "ex: Special Illustration"),
+            named(0f, "Vol.1 Ch.0"),
+            named(1f, "Vol.1 Ch.1 – That's How Love Starts, Ya Know!"),
+            named(2f, "Vol.1 Ch.2"),
+        )
+        assertEquals(1f, pickContinueChapter(chs, null)?.chapterNumber)
+    }
+
+    @Test
+    fun `no history still starts at prologue when present`() {
+        val chs = listOf(
+            named(0f, "ex: Bonus"),
+            named(0f, "Vol.1 Ch.0 – Prologue"),
+            named(1f, "Vol.1 Ch.1"),
+        )
+        val picked = pickContinueChapter(chs, null)
+        assertEquals(0f, picked?.chapterNumber)
+        assertEquals("Vol.1 Ch.0 – Prologue", picked?.name)
+    }
+
+    @Test
+    fun `only zero chapter series still returns it`() {
+        val chs = listOf(named(0f, "One-shot extra"))
+        assertEquals(0f, pickContinueChapter(chs, null)?.chapterNumber)
+    }
 }
