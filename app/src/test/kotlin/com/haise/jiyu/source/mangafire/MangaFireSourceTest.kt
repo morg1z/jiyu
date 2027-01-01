@@ -97,7 +97,7 @@ class MangaFireSourceTest {
             }
         }
         server.start()
-        source = MangaFireSource(redirectingClient(server))
+        source = MangaFireSource(redirectingClient(server), MangaFireKeyHarvester.UNAVAILABLE)
     }
 
     @After
@@ -149,7 +149,7 @@ class MangaFireSourceTest {
             override fun dispatch(request: RecordedRequest) = MockResponse().setBody("<html></html>")
         }
         server.start()
-        val emptySource = MangaFireSource(redirectingClient(server))
+        val emptySource = MangaFireSource(redirectingClient(server), MangaFireKeyHarvester.UNAVAILABLE)
         assertThrows(org.json.JSONException::class.java) {
             runBlocking { emptySource.getPopular(1) }
         }
