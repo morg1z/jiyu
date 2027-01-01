@@ -56,7 +56,8 @@ class WebViewHardeningTest {
         assertTrue(sourceWeb.contains("shouldOverrideUrlLoading"))
         assertTrue(sourceWeb.contains("isSafeWebViewHttpsUrl"))
 
-        val accountScreen = readSource("com/haise/jiyu/ui/account/AccountScreen.kt")
-        assertTrue(accountScreen.contains("isAllowedAniListAuthUrl"))
+        val servicesScreen = readSource("com/haise/jiyu/ui/settings/ServicesSettingsScreen.kt")
+        assertTrue(servicesScreen.contains("shouldOverrideUrlLoading"))
+        assertTrue(servicesScreen.contains("isAllowedAniListAuthUrl"))
     }
 }
