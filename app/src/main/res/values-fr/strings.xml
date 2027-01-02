@@ -77,21 +77,21 @@
 
     <!-- Paramètres : écran principal -->
     <string name="settings_main_account_title">Compte</string>
-    <string name="settings_main_account_subtitle">Connexion, synchronisation cloud entre appareils, AniList</string>
+    <string name="settings_main_account_subtitle">Connexion et synchronisation cloud entre appareils</string>
     <string name="settings_main_appearance_title">Apparence</string>
-    <string name="settings_main_appearance_subtitle">Langue, Thème, Bibliothèque</string>
+    <string name="settings_main_appearance_subtitle">Thème, couleur, langue, polices et mise en page</string>
     <string name="settings_main_sources_title">Sources de manga</string>
-    <string name="settings_main_sources_subtitle">Catalogue de sources, CSS personnalisé, Sources Madara</string>
+    <string name="settings_main_sources_subtitle">Catalogue de sources, modes d’app, 18+</string>
     <string name="settings_main_reader_title">Paramètres du lecteur</string>
-    <string name="settings_main_reader_subtitle">Sens de lecture, Mode de lecture, Thème du lecteur</string>
+    <string name="settings_main_reader_subtitle">Sens de lecture, traduction, thème du lecteur</string>
     <string name="settings_main_storage_title">Stockage et réseau</string>
-    <string name="settings_main_storage_subtitle">Cache de traduction, Cache d\'images</string>
+    <string name="settings_main_storage_subtitle">Caches de traduction et d’images, modèles d’IA, réseau</string>
     <string name="settings_main_downloads_title">Téléchargements</string>
     <string name="settings_main_downloads_subtitle">Dossier de téléchargement, Wi-Fi, Gestion</string>
     <string name="settings_main_update_check_title">Mises à jour des chapitres</string>
     <string name="settings_main_update_check_subtitle">Intervalle de vérification des nouveaux chapitres, Notifications</string>
     <string name="settings_main_services_title">Trackers</string>
-    <string name="settings_main_services_subtitle">MyAnimeList, Kitsu, MangaUpdates</string>
+    <string name="settings_main_services_subtitle">AniList, MyAnimeList, Kitsu, MangaUpdates, Comick</string>
     <string name="settings_main_backup_title">Sauvegarder et restaurer</string>
     <string name="settings_main_backup_subtitle">Sauvegarde bibliothèque, Sauvegarde paramètres, Import Mihon</string>
     <string name="settings_main_duplicates_title">Détecteur de doublons</string>
@@ -230,7 +230,7 @@
     <string name="settings_reader_double_page_desc">Deux pages côte à côte en mode paysage (mode manga)</string>
     <string name="settings_reader_fullscreen_title">Plein écran</string>
     <string name="settings_reader_fullscreen_desc">Masque les barres système pendant la lecture</string>
-    <string name="settings_reader_oled_title">Mode noir OLED</string>
+    <string name="settings_reader_oled_title">Noir pur (OLED)</string>
     <string name="settings_reader_oled_desc">Fond noir pur entre les pages — économise la batterie sur les écrans OLED</string>
     <string name="settings_reader_auto_next_title">Passer au chapitre suivant après lecture</string>
     <string name="settings_reader_auto_next_desc">Passe automatiquement au chapitre suivant après la dernière page</string>
@@ -308,7 +308,7 @@
     <string name="settings_downloads_delete_all_dialog_title">Tout supprimer ?</string>
 
     <!-- Paramètres : Vérification des mises à jour -->
-    <string name="settings_update_title">Vérifier les nouveaux chapitres</string>
+    <string name="settings_update_title">Mises à jour des chapitres</string>
     <string name="settings_update_interval_section">Intervalle de mise à jour</string>
     <string name="settings_update_interval_6h">6 heures</string>
     <string name="settings_update_interval_12h">12 heures</string>
@@ -568,7 +568,7 @@
     <string name="settings_sources_mode_comic_title">Comics</string>
     <string name="settings_sources_mode_comic_desc">Catalogue unifié de toutes les sources de comics - le titre s\'ouvre sur la source avec la meilleure copie disponible.</string>
     <string name="settings_sources_mode_adult_title">18+</string>
-    <string name="settings_sources_mode_adult_desc">Catalogue unifié exclusivement pour les sources 18+ - séparé de la navigation classique et ouvre la meilleure copie disponible.</string>
+    <string name="settings_sources_mode_adult_desc">Un mode unifié séparé uniquement pour les sources 18+. Il apparaît dans Parcourir après confirmation de l’âge dans Confidentialité.</string>
     <string name="onb_mode_novel_title">Style agrégé (Novela)</string>
     <string name="onb_mode_novel_desc">Catalogue unifié de toutes les sources de romans - le titre s\'ouvre sur la source avec la meilleure copie disponible.</string>
     <string name="onb_mode_comic_title">Style agrégé (Komiks)</string>
@@ -702,7 +702,7 @@
     <string name="detail_info_link_mal">Associer à MyAnimeList</string>
     <string name="detail_info_mal_no_client_id">Définissez MAL_CLIENT_ID dans local.properties pour activer la recherche (myanimelist.net/apiconfig)</string>
     <string name="detail_info_sync_from_mal">Récupérer le statut depuis MAL</string>
-    <string name="detail_info_anilist_login_hint">Connectez-vous à AniList dans Compte pour l\'associer.</string>
+    <string name="detail_info_anilist_login_hint">Connectez-vous à AniList dans Paramètres → Trackers pour l’associer.</string>
     <string name="detail_info_anilist_id">ID AniList : %1$s</string>
     <string name="detail_info_link_anilist">Associer à AniList</string>
     <string name="detail_info_kitsu_login_hint">Connectez-vous à Kitsu dans Paramètres pour l\'associer.</string>
@@ -713,7 +713,7 @@
     <string name="detail_info_mu_id">ID MU Series : %1$s</string>
     <string name="detail_info_sync_from_mu">Récupérer le statut depuis MangaUpdates</string>
     <string name="detail_info_link_mu">Associer à MangaUpdates</string>
-    <string name="detail_info_comick_login_hint">Connectez Comick dans Paramètres → Services pour l\'associer.</string>
+    <string name="detail_info_comick_login_hint">Connectez Comick dans Paramètres → Trackers pour l’associer.</string>
     <string name="detail_info_comick_id">Comick : %1$s</string>
     <string name="detail_info_sync_from_comick">Récupérer le statut depuis Comick</string>
     <string name="detail_info_link_comick">Associer à Comick</string>
@@ -1016,8 +1016,8 @@
     <string name="account_sign_out">Se déconnecter</string>
     <string name="account_error_unsupported_credential">Type de connexion non pris en charge</string>
     <string name="account_error_login_generic">Erreur de connexion</string>
-    <string name="account_error_google_timeout">La connexion Google ne répond pas - réessaie dans un moment, ou connecte-toi par e-mail.</string>
-    <string name="account_error_no_google_account">Aucun compte Google n\'a été trouvé sur ce téléphone, ou l\'appli n\'y a pas accès. Vérifie dans les réglages du téléphone que tu es connecté à un compte Google, ou connecte-toi par e-mail.</string>
+    <string name="account_error_google_timeout">La connexion Google ne répond pas - réessaie dans un moment.</string>
+    <string name="account_error_no_google_account">Aucun compte Google n\'a été trouvé sur ce téléphone, ou l\'appli n\'y a pas accès. Vérifie dans les réglages du téléphone que tu es connecté à un compte Google.</string>
     <string name="account_sync_done">Synchronisation terminée</string>
     <string name="account_owner_conflict_title">La bibliothèque appartient à un autre compte</string>
     <string name="account_owner_conflict_message">La bibliothèque locale de ce téléphone a été synchronisée avec un autre compte. Vous pouvez l\'envoyer vers le compte connecté, ou la supprimer (y compris les chapitres téléchargés et la progression de lecture) et télécharger la bibliothèque depuis le cloud.</string>
@@ -1147,7 +1147,7 @@
     <!-- Doplněno 2026-07-31: řetězce, které vznikly česky a chyběly v překladech -->
     <string name="common_send">Envoyer</string>
 
-    <string name="settings_sources_adult_section_title">Sources 18+</string>
+    <string name="settings_sources_adult_section_title">Sources 18+ dans les modes classiques</string>
     <string name="settings_sources_adult_mode_hide">Masquer les sources 18+</string>
     <string name="settings_sources_adult_mode_hide_desc">Les sources avec contenu 18+ disparaissent de Parcourir et de la recherche (les mangas déjà ajoutés restent lisibles)</string>
     <string name="settings_sources_adult_mode_mix">Afficher aussi les sources 18+</string>
@@ -1379,7 +1379,7 @@
     <string name="onb_privacy_changeable">Les deux se modifient à tout moment dans les Réglages.</string>
     <string name="settings_privacy_title">Confidentialité</string>
     <string name="settings_privacy_adult">J\'ai 18 ans ou plus</string>
-    <string name="settings_privacy_adult_desc">Débloque les sources au contenu adulte.</string>
+    <string name="settings_privacy_adult_desc">Confirme votre âge et débloque le mode et les sources 18+. Contrôlez leur visibilité dans les modes classiques depuis Sources de manga.</string>
     <string name="settings_privacy_crash">Envoyer les rapports de plantage</string>
     <string name="settings_privacy_crash_desc">Rapports anonymes sur les plantages de l\'application.</string>
 
@@ -1699,4 +1699,24 @@
     <string name="lang_name_german">Allemand</string>
     <string name="lang_name_russian">Russe</string>
     <string name="lang_name_polish">Polonais</string>
+    <string name="settings_reader_target_language_title">Langue de traduction</string>
+    <!-- Settings declutter: advanced/network picker copy -->
+    <string name="settings_storage_network_advanced_title">Paramètres réseau avancés</string>
+    <string name="settings_storage_network_advanced_desc">Proxy, mode d’économie d’images et DNS over HTTPS</string>
+    <string name="settings_proxy_enable_title">Utiliser un proxy personnalisé</string>
+    <string name="settings_proxy_enable_desc">Activez-le pour afficher la configuration. Le proxy sera actif après l’enregistrement.</string>
+    <string name="settings_sources_catalog_explanation">Le catalogue liste les sites sources documentés. Les sources intégrées ci-dessous comptent également leurs variantes techniques et linguistiques ; les deux chiffres diffèrent donc.</string>
+    <string name="settings_sources_advanced_card_title">Avancé</string>
+    <string name="settings_sources_advanced_card_desc">Sources personnalisées et domaines miroirs</string>
+    <string name="settings_services_login_unavailable">La connexion n’est pas disponible dans cette version.</string>
+    <string name="settings_services_comick_client_id_hint">Comick Client ID : ajoutez COMICK_CLIENT_ID=xxx à local.properties</string>
+    <string name="settings_reader_theme_true_black">Noir pur (OLED)</string>
+    <string name="settings_tapzone_summary_default">Par défaut (les bords tournent les pages)</string>
+    <string name="settings_tapzone_summary_custom">Personnalisé</string>
+    <string name="settings_reader_advanced_title">Avancé</string>
+    <string name="settings_reader_advanced_desc">Police personnalisée et clé d’IA personnelle</string>
+    <string name="settings_font_selected_title">Police sélectionnée</string>
+    <string name="settings_ui_font_system">Police système</string>
+    <string name="settings_appearance_advanced_title">Personnalisation avancée</string>
+    <string name="settings_appearance_advanced_desc">Styles des pages, du dock et de la disposition des sources</string>
 </resources>

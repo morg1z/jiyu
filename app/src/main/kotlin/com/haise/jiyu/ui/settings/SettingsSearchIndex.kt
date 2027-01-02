@@ -38,7 +38,7 @@ data class ResolvedSettingsSearchItem(
 
 val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     // Account
-    SettingsSearchSpec(R.string.settings_main_account_title, R.string.settings_main_account_subtitle, "login sync cloud email password ucet prihlaseni", SettingsDestination.ACCOUNT, R.string.settings_main_account_title),
+    SettingsSearchSpec(R.string.settings_main_account_title, R.string.settings_main_account_subtitle, "login sync cloud ucet prihlaseni", SettingsDestination.ACCOUNT, R.string.settings_main_account_title),
 
     // Appearance
     SettingsSearchSpec(R.string.settings_appearance_theme_title, null, "dark light black theme motiv tmavy svetly oled", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
@@ -52,6 +52,10 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     SettingsSearchSpec(R.string.settings_novel_font_title, R.string.settings_novel_font_desc, "novel font pismo knihy", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
     SettingsSearchSpec(R.string.settings_font_import_button, null, "ttf otf custom font vlastni pismo", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
     SettingsSearchSpec(R.string.settings_language, null, "locale jazyk cestina english espanol francais", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
+    SettingsSearchSpec(R.string.app_style_title, R.string.app_style_per_page_hint, "style styl original glass puvodni skleneny", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
+    SettingsSearchSpec(R.string.app_style_pages_title, R.string.app_style_pages_hint, "per-page stranky styl auto original glass", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
+    SettingsSearchSpec(R.string.dock_style_title, R.string.dock_style_hint, "dock navbar bottom bar classic pill", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
+    SettingsSearchSpec(R.string.browse_layout_title, R.string.browse_layout_hint, "browse layout grid list mrizka seznam zdroje", SettingsDestination.APPEARANCE, R.string.settings_main_appearance_title),
 
     // Sources
     SettingsSearchSpec(R.string.settings_sources_mode_section_title, null, "aggregated mode rezim comick novel comic adult 18+", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
@@ -65,9 +69,6 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     SettingsSearchSpec(R.string.settings_sources_madara_section_title, R.string.settings_sources_madara_description, "custom source madara vlastni zdroj", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
     SettingsSearchSpec(R.string.settings_sources_mirror_section_title, R.string.settings_sources_mirror_description, "mirror domain domena zrcadlo", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
     SettingsSearchSpec(R.string.settings_sources_custom_css_button, null, "css style web", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
-    SettingsSearchSpec(R.string.settings_image_proxy_title, R.string.settings_image_proxy_desc, "wsrv data saver proxy obrazky", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
-    SettingsSearchSpec(R.string.settings_doh_title, null, "dns https cloudflare doh", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
-    SettingsSearchSpec(R.string.settings_proxy_section_title, null, "socks http proxy", SettingsDestination.SOURCES, R.string.settings_main_sources_title),
 
     // Reader
     SettingsSearchSpec(R.string.settings_reader_mode_title, null, "webtoon paged auto reading mode rezim cteni", SettingsDestination.READER, R.string.settings_main_reader_title),
@@ -78,15 +79,18 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     SettingsSearchSpec(R.string.settings_reader_crop_borders_title, R.string.settings_reader_crop_borders_desc, "crop trim margins orez okraju", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_double_page_title, R.string.settings_reader_double_page_desc, "spread double page dvoustranka landscape", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_fullscreen_title, R.string.settings_reader_fullscreen_desc, "fullscreen cela obrazovka", SettingsDestination.READER, R.string.settings_main_reader_title),
-    SettingsSearchSpec(R.string.settings_reader_keep_screen_on_title, R.string.settings_reader_keep_screen_on_desc, "awake screen displej nezhasinat", SettingsDestination.READER, R.string.settings_main_reader_title),
+    SettingsSearchSpec(R.string.settings_reader_keep_screen_on_title, R.string.settings_reader_keep_screen_on_desc, "awake screen displej nezhasinat ochrana obrazovky screen timeout", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_volume_keys_title, R.string.settings_reader_volume_keys_desc, "volume buttons hlasitost tlacitka", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_skip_read_title, R.string.settings_reader_skip_read_desc, "skip read preskocit prectene", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_auto_next_title, R.string.settings_reader_auto_next_desc, "auto next dalsi kapitola", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_infinite_scroll_title, R.string.settings_reader_infinite_scroll_desc, "infinite scroll nekonecne cteni", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_page_curl_title, R.string.settings_reader_page_curl_desc, "curl roll ohybani stranky", SettingsDestination.READER, R.string.settings_main_reader_title),
-    SettingsSearchSpec(R.string.settings_reader_preload_manga_title, R.string.settings_reader_preload_manga_desc, "prefetch preload prednacitani", SettingsDestination.READER, R.string.settings_main_reader_title),
+    SettingsSearchSpec(R.string.settings_reader_preload_novel_title, R.string.settings_reader_preload_novel_desc, "novel preload prefetch prednacitani preklad", SettingsDestination.READER, R.string.settings_main_reader_title),
+    SettingsSearchSpec(R.string.settings_reader_preload_manga_title, R.string.settings_reader_preload_manga_desc, "prefetch preload prednacitani manga", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_prefetch_pages_wifi_title, R.string.settings_reader_prefetch_pages_wifi_desc, "wifi prefetch data", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_text_scale_desc, null, "bubble text scale velikost bublin", SettingsDestination.READER, R.string.settings_main_reader_title),
+    SettingsSearchSpec(R.string.settings_reader_target_language_title, null, "translation language cilovy jazyk preklad", SettingsDestination.READER, R.string.settings_main_reader_title),
+    SettingsSearchSpec(R.string.settings_reader_scroll_speed_desc, null, "scroll speed rychlost scrollovani webtoon", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_sfx_mode_title, R.string.settings_reader_sfx_mode_desc, "sfx sound effects preklad", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_art_text_mode_title, R.string.settings_reader_art_text_mode_desc, "art text signs napisy preklad", SettingsDestination.READER, R.string.settings_main_reader_title),
     SettingsSearchSpec(R.string.settings_reader_custom_font_title, R.string.settings_reader_custom_font_desc, "bubble font bubliny pismo", SettingsDestination.READER, R.string.settings_main_reader_title),
@@ -100,6 +104,10 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     SettingsSearchSpec(R.string.settings_storage_image_cache_title, R.string.settings_storage_clear_image_cache_button, "cache obrazky smazat uvolnit", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
     SettingsSearchSpec(R.string.settings_storage_translation_cache_title, null, "translation cache preklady smazat", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
     SettingsSearchSpec(R.string.settings_storage_onnx_models_title, R.string.settings_storage_onnx_models_desc, "onnx ai model modely stahnout ocr inpaint", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
+    SettingsSearchSpec(R.string.settings_storage_network_advanced_title, R.string.settings_storage_network_advanced_desc, "network sit proxy dns doh", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
+    SettingsSearchSpec(R.string.settings_image_proxy_title, R.string.settings_image_proxy_desc, "wsrv data saver proxy obrazky", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
+    SettingsSearchSpec(R.string.settings_doh_title, null, "dns https cloudflare doh", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
+    SettingsSearchSpec(R.string.settings_proxy_section_title, null, "socks http proxy", SettingsDestination.STORAGE, R.string.settings_main_storage_title),
 
     // Downloads
     SettingsSearchSpec(R.string.settings_download_folder, R.string.settings_download_folder_change, "saf folder slozka sd", SettingsDestination.DOWNLOADS, R.string.settings_main_downloads_title),
@@ -114,6 +122,7 @@ val ALL_SETTINGS_SEARCH_SPECS: List<SettingsSearchSpec> = listOf(
     SettingsSearchSpec(R.string.settings_update_notify_downloads, R.string.settings_update_notify_downloads_desc, "notifications download stahovani", SettingsDestination.UPDATE_CHECK, R.string.settings_main_update_check_title),
 
     // Tracking services
+    SettingsSearchSpec(R.string.account_anilist_connect, R.string.account_anilist_disconnected_desc, "anilist tracker oauth", SettingsDestination.SERVICES, R.string.settings_main_services_title),
     SettingsSearchSpec(R.string.settings_services_mal_login_button, R.string.settings_services_mal_login_desc, "mal myanimelist tracker", SettingsDestination.SERVICES, R.string.settings_main_services_title),
     SettingsSearchSpec(R.string.settings_services_kitsu_login_button, R.string.settings_services_kitsu_login_desc, "kitsu tracker", SettingsDestination.SERVICES, R.string.settings_main_services_title),
     SettingsSearchSpec(R.string.settings_services_mu_login_button, R.string.settings_services_mu_login_desc, "mangaupdates mu tracker", SettingsDestination.SERVICES, R.string.settings_main_services_title),

@@ -500,7 +500,7 @@ private object CloudflareDoh : Dns {
 /**
  * DNS resolvent přepínatelný za běhu (viz [DnsOverHttpsConfig] a přepínač v Nastavení zdrojů):
  * zapnuto = Cloudflare DoH, vypnuto = systémové DNS (hodí se tam, kde je 1.1.1.1 sama
- * zablokovaná, nebo při diagnoze, jestli problém je v DNS). Rozhodnutí se vyhodnocuje při
+ * zablokovaná, nebo při diagnóze, jestli problém je v DNS). Rozhodnutí se vyhodnocuje při
  * KAŽDÉM dotazu, takže přepínač platí okamžitě i pro už postavené klienty.
  */
 private class ToggleableDns(private val config: DnsOverHttpsConfig) : Dns {

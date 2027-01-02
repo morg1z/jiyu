@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
+import com.haise.jiyu.BuildConfig
 import com.haise.jiyu.R
 import com.haise.jiyu.data.db.entity.CategoryEntity
 import com.haise.jiyu.source.SManga
@@ -471,7 +472,7 @@ fun MangaDetailInfoScreen(
                                 }
                                 if (!viewModel.malHasClientId) {
                                     Text(
-                                        stringResource(R.string.detail_info_mal_no_client_id),
+                                        if (BuildConfig.DEBUG) stringResource(R.string.detail_info_mal_no_client_id) else stringResource(R.string.settings_services_login_unavailable),
                                         color = TextSecondary.copy(alpha = 0.6f),
                                         fontSize = 11.sp,
                                         modifier = Modifier.padding(top = 4.dp),

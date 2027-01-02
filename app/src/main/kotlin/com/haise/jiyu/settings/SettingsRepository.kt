@@ -745,6 +745,12 @@ class SettingsRepository @Inject constructor(
     suspend fun setReaderTheme(theme: String) =
         dataStore.edit { it[SettingsKeys.READER_THEME] = theme }
 
+    suspend fun setReaderThemeWithOled(theme: String, oled: Boolean) =
+        dataStore.edit {
+            it[SettingsKeys.READER_THEME] = theme
+            it[SettingsKeys.OLED_MODE] = oled
+        }
+
     val oledMode: Flow<Boolean> =
         pref { it[SettingsKeys.OLED_MODE] ?: false }
 
@@ -1051,13 +1057,12 @@ class SettingsRepository @Inject constructor(
     suspend fun setAppMode(mode: String) =
         dataStore.edit { prefs ->
             prefs[SettingsKeys.APP_MODE] = mode
-            // Aktivní agregovaný režim musí být zároveň povolený - kdyby klíč
-            // AGGREGATED_MODES už existoval a režim v něm chyběl (libovolný jiný
-            // volající než sheet, např. onboarding), doplň ho.
+            // Aktivní agregovaný režim musí být zároveň povolený - přímé přepnutí
+            // z BrowseModeSheetu ho proto doplní i do ještě nevytvořené sady. Samotná
+            // viditelnost 18+ řádku dál řídí potvrzení věku v MainScreen.
             if (mode != AppMode.SOURCES) {
-                prefs[SettingsKeys.AGGREGATED_MODES]?.let { existing ->
-                    if (mode !in existing) prefs[SettingsKeys.AGGREGATED_MODES] = existing + mode
-                }
+                val existing = prefs[SettingsKeys.AGGREGATED_MODES] ?: emptySet()
+                if (mode !in existing) prefs[SettingsKeys.AGGREGATED_MODES] = existing + mode
             }
         }
 
@@ -1175,7 +1180,7 @@ class SettingsRepository @Inject constructor(
     /**
      * Výchozí true - DNS dotazy přes Cloudflare DNS-over-HTTPS (pomáhá, když ISP/router DNS
      * manga zdroje blokuje nebo zpomaluje). Vypnutím se resolving přepne na systémové DNS -
-     * hodí se na sítích, kde je 1.1.1.1 sama zablokovaná, nebo při diagnoze DNS problémů.
+     * hodí se na sítích, kde je 1.1.1.1 sama zablokovaná, nebo při diagnóze DNS problémů.
      */
     val dnsOverHttpsEnabled: Flow<Boolean> =
         pref { it[SettingsKeys.DNS_OVER_HTTPS_ENABLED] ?: true }

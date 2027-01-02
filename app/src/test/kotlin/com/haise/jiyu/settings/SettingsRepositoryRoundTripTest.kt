@@ -537,6 +537,19 @@ class SettingsRepositoryRoundTripTest {
     }
 
     @Test
+    fun `aggregated modes - direct sheet selection enables mode on fresh install`() = runTest {
+        // Čerstvá instalace nemá klíč AGGREGATED_MODES vůbec. Přímé ťapnutí na
+        // viditelný režim v BrowseModeSheetu ho proto musí povolit, ne jen aktivovat.
+        val s = repository()
+        assertEquals(emptySet<String>(), s.aggregatedModes.first())
+
+        s.setAppMode(AppMode.COMIC)
+
+        assertEquals(setOf(AppMode.COMIC), s.aggregatedModes.first())
+        assertEquals(AppMode.COMIC, s.appMode.first())
+    }
+
+    @Test
     fun `aggregated modes - setAppMode keeps active mode inside enabled set`() = runTest {
         val s = repository()
         s.setAggregatedModeEnabled(AppMode.NOVEL, true)

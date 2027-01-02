@@ -1,11 +1,16 @@
 package com.haise.jiyu.ui.settings
 
+import android.annotation.SuppressLint
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -17,10 +22,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -32,10 +37,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.haise.jiyu.BuildConfig
 import com.haise.jiyu.R
 import com.haise.jiyu.settings.ComickSyncMode
 import com.haise.jiyu.ui.comick.ComickImportSheet
@@ -61,6 +70,14 @@ fun ServicesSettingsScreen(
     val muUsername          by viewModel.muUsername.collectAsStateWithLifecycle()
     val muLoginLoading      by viewModel.muLoginLoading.collectAsStateWithLifecycle()
     val muLoginError        by viewModel.muLoginError.collectAsStateWithLifecycle()
+    val aniListIsConnected   by viewModel.isAniListAuthenticated.collectAsStateWithLifecycle()
+    val aniListLoginError    by viewModel.aniListLoginError.collectAsStateWithLifecycle()
+    // authUrl se generuje AŽ při kliknutí na "Připojit" a drží se beze změny, dokud je
+    // dialog otevřený - AniListRepository.authUrl je getter s vedlejším efektem (generuje a
+    // uloží nové CSRF `state` při KAŽDÉM čtení), takže číst ho přímo v těle composable by
+    // při každé rekompozice přepsalo uložený `state` pod už otevřeným WebView.
+    var showAniListWebView   by remember { mutableStateOf(false) }
+    var aniListAuthUrl       by remember { mutableStateOf<String?>(null) }
     val comickIsConnected    by viewModel.comickIsConnected.collectAsStateWithLifecycle()
     val comickUsername       by viewModel.comickUsername.collectAsStateWithLifecycle()
     val comickNeedsReconnect by viewModel.comickNeedsReconnect.collectAsStateWithLifecycle()
@@ -87,6 +104,59 @@ fun ServicesSettingsScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp),
             ) {
+                SettingsSection(title = "AniList") {
+                    if (aniListIsConnected) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.account_anilist_connected_desc), color = TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { viewModel.aniListSignOut() }) {
+                                Text(stringResource(R.string.account_anilist_disconnect), color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    } else {
+                        Text(
+                            stringResource(R.string.account_anilist_disconnected_desc),
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                viewModel.clearAniListLoginError()
+                                aniListAuthUrl = viewModel.aniListAuthUrl
+                                showAniListWebView = true
+                            },
+                            enabled = viewModel.aniListHasClientId,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ) {
+                            Text(stringResource(R.string.account_anilist_connect))
+                        }
+                        if (!viewModel.aniListHasClientId) {
+                            Text(
+                                if (BuildConfig.DEBUG) stringResource(R.string.account_anilist_missing_client_id)
+                                else stringResource(R.string.settings_services_login_unavailable),
+                                color = TextSecondary,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                            )
+                        }
+                        aniListLoginError?.let { err ->
+                            Text(
+                                err,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+
                 // ── MAL OAuth ────────────────────────────────────────────────
                 SettingsSection(title = "MyAnimeList") {
                     if (malIsLoggedIn) {
@@ -116,18 +186,22 @@ fun ServicesSettingsScreen(
                                     context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri))
                                 }
                             },
+                            enabled = viewModel.malHasClientId,
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Violet),
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         ) {
                             Text(stringResource(R.string.settings_services_mal_login_button))
                         }
                     }
-                    Text(
-                        stringResource(R.string.settings_services_mal_client_id_hint),
-                        color = TextSecondary,
-                        style = MaterialTheme.typography.labelSmall,
-                        modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                    )
+                    if (!malIsLoggedIn && !viewModel.malHasClientId) {
+                        Text(
+                            if (BuildConfig.DEBUG) stringResource(R.string.settings_services_mal_client_id_hint)
+                            else stringResource(R.string.settings_services_login_unavailable),
+                            color = TextSecondary,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(12.dp))
@@ -158,14 +232,14 @@ fun ServicesSettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
-                            TextField(
+                            OutlinedTextField(
                                 value = kitsuEmail,
                                 onValueChange = { kitsuEmail = it; viewModel.clearKitsuLoginError() },
                                 label = { Text(stringResource(R.string.settings_services_email_label)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                             )
-                            TextField(
+                            OutlinedTextField(
                                 value = kitsuPass,
                                 onValueChange = { kitsuPass = it; viewModel.clearKitsuLoginError() },
                                 label = { Text(stringResource(R.string.settings_services_password_label)) },
@@ -217,14 +291,14 @@ fun ServicesSettingsScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(bottom = 6.dp),
                             )
-                            TextField(
+                            OutlinedTextField(
                                 value = muUser,
                                 onValueChange = { muUser = it; viewModel.clearMuLoginError() },
                                 label = { Text(stringResource(R.string.settings_services_username_label)) },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
                             )
-                            TextField(
+                            OutlinedTextField(
                                 value = muPass,
                                 onValueChange = { muPass = it; viewModel.clearMuLoginError() },
                                 label = { Text(stringResource(R.string.settings_services_password_label)) },
@@ -350,7 +424,8 @@ fun ServicesSettingsScreen(
                         }
                         if (!viewModel.comickHasClientId) {
                             Text(
-                                "Comick Client ID: přidej do local.properties jako COMICK_CLIENT_ID=xxx",
+                                if (BuildConfig.DEBUG) stringResource(R.string.settings_services_comick_client_id_hint)
+                                else stringResource(R.string.settings_services_login_unavailable),
                                 color = TextSecondary,
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -385,9 +460,74 @@ fun ServicesSettingsScreen(
                     )
                 }
 
+                val currentAniListAuthUrl = aniListAuthUrl
+                if (showAniListWebView && currentAniListAuthUrl != null) {
+                    AniListLoginDialog(
+                        authUrl = currentAniListAuthUrl,
+                        onTokenReceived = { token, state ->
+                            showAniListWebView = false
+                            viewModel.handleAniListCallback(token, state)
+                        },
+                        onDismiss = { showAniListWebView = false },
+                    )
+                }
+
                 val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Spacer(Modifier.height(dockContentBottomPadding()))
             }
         }
+    }
+}
+
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun AniListLoginDialog(
+    authUrl: String,
+    onTokenReceived: (token: String, state: String?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        AndroidView(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+            factory = { ctx ->
+                WebView(ctx).apply {
+                    com.haise.jiyu.util.WebViewHardening.applyDefaults(this)
+                    com.haise.jiyu.util.WebViewHardening.blockThirdPartyCookies(this)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    webViewClient = object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                            val url = request.url
+                            if (url.scheme == "jiyu" && url.host == "anilist") {
+                                val fragment = url.fragment ?: ""
+                                val params = fragment.split('&')
+                                val token = params
+                                    .firstOrNull { it.startsWith("access_token=") }
+                                    ?.substringAfter('=')
+                                val state = params
+                                    .firstOrNull { it.startsWith("state=") }
+                                    ?.substringAfter('=')
+                                if (!token.isNullOrBlank()) onTokenReceived(token, state)
+                                return true
+                            }
+                            val target = url?.toString()
+                            if (request.isForMainFrame) {
+                                return !com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(target)
+                            }
+                            if (target == "about:blank") return false
+                            return !com.haise.jiyu.util.WebViewHardening.isSafeWebViewHttpsUrl(target)
+                        }
+                    }
+                    if (com.haise.jiyu.util.WebViewHardening.isAllowedAniListAuthUrl(authUrl)) {
+                        loadUrl(authUrl)
+                    }
+                }
+            },
+            onRelease = { it.destroy() },
+        )
     }
 }

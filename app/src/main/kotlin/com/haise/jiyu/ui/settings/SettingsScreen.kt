@@ -33,6 +33,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -183,28 +184,30 @@ fun SettingsScreen(
                 }
                 VerticalDivider(color = CardBorder.copy(alpha = 0.55f))
                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                    when (selectedPane) {
-                        SettingsDestination.APPEARANCE -> AppearanceSettingsScreen(onBack = {})
-                        SettingsDestination.SOURCES -> SourcesSettingsScreen(
-                            onBack = {},
-                            onOpenSourceCatalog = onOpenSourceCatalog,
-                            onOpenCustomCss = onOpenCustomCss,
-                        )
-                        SettingsDestination.READER -> ReaderSettingsScreen(
-                            onBack = {},
-                            onOpenTapZones = onOpenTapZones,
-                        )
-                        SettingsDestination.STORAGE -> StorageSettingsScreen(onBack = {})
-                        SettingsDestination.DOWNLOADS -> DownloadsSettingsScreen(
-                            onBack = {},
-                            onOpenDownloadManager = onOpenDownloadManager,
-                        )
-                        SettingsDestination.UPDATE_CHECK -> UpdateCheckSettingsScreen(onBack = {})
-                        SettingsDestination.SERVICES -> ServicesSettingsScreen(onBack = {})
-                        SettingsDestination.BACKUP -> BackupSettingsScreen(onBack = {})
-                        SettingsDestination.PRIVACY -> PrivacySettingsScreen(onBack = {})
-                        SettingsDestination.ABOUT -> AboutSettingsScreen(onBack = {})
-                        else -> AppearanceSettingsScreen(onBack = {})
+                    CompositionLocalProvider(LocalSettingsEmbeddedPane provides true) {
+                        when (selectedPane) {
+                            SettingsDestination.APPEARANCE -> AppearanceSettingsScreen(onBack = {})
+                            SettingsDestination.SOURCES -> SourcesSettingsScreen(
+                                onBack = {},
+                                onOpenSourceCatalog = onOpenSourceCatalog,
+                                onOpenCustomCss = onOpenCustomCss,
+                            )
+                            SettingsDestination.READER -> ReaderSettingsScreen(
+                                onBack = {},
+                                onOpenTapZones = onOpenTapZones,
+                            )
+                            SettingsDestination.STORAGE -> StorageSettingsScreen(onBack = {})
+                            SettingsDestination.DOWNLOADS -> DownloadsSettingsScreen(
+                                onBack = {},
+                                onOpenDownloadManager = onOpenDownloadManager,
+                            )
+                            SettingsDestination.UPDATE_CHECK -> UpdateCheckSettingsScreen(onBack = {})
+                            SettingsDestination.SERVICES -> ServicesSettingsScreen(onBack = {})
+                            SettingsDestination.BACKUP -> BackupSettingsScreen(onBack = {})
+                            SettingsDestination.PRIVACY -> PrivacySettingsScreen(onBack = {})
+                            SettingsDestination.ABOUT -> AboutSettingsScreen(onBack = {})
+                            else -> AppearanceSettingsScreen(onBack = {})
+                        }
                     }
                 }
             }

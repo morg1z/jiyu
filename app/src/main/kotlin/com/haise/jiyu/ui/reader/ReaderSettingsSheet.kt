@@ -189,7 +189,6 @@ fun ReaderSettingsSheet(
             }
             SheetToggleRow(stringResource(R.string.settings_reader_double_page_title), doublePageSpread, onDoublePageSpreadChange)
             SheetToggleRow(stringResource(R.string.settings_reader_crop_borders_title), cropBorders, onCropBordersChange)
-            SheetToggleRow(stringResource(R.string.settings_reader_oled_title), oledMode, onOledModeChange)
             SheetToggleRow(stringResource(R.string.settings_reader_fullscreen_title), fullscreenEnabled, onFullscreenChange)
 
             // Rychlost scrollu - draft během tahu, persist až při puštění (stejný
@@ -347,12 +346,26 @@ fun ReaderSettingsSheet(
 
             SheetDivider()
             SheetSectionTitle(stringResource(R.string.settings_reader_theme_title))
+            val selectedReaderTheme = if (oledMode) "true_black" else readerTheme
             listOf(
                 ReaderTheme.DARK  to stringResource(R.string.settings_reader_theme_dark_default),
                 ReaderTheme.SEPIA to stringResource(R.string.settings_reader_theme_sepia),
                 ReaderTheme.PAPER to stringResource(R.string.settings_reader_theme_paper),
+                "true_black"      to stringResource(R.string.settings_reader_theme_true_black),
             ).forEach { (value, label) ->
-                SheetRadioRow(label = label, selected = readerTheme == value, onClick = { onReaderThemeChange(value) })
+                SheetRadioRow(
+                    label = label,
+                    selected = selectedReaderTheme == value,
+                    onClick = {
+                        if (value == "true_black") {
+                            onReaderThemeChange(ReaderTheme.DARK)
+                            onOledModeChange(true)
+                        } else {
+                            onReaderThemeChange(value)
+                            onOledModeChange(false)
+                        }
+                    },
+                )
             }
 
             SheetDivider()
