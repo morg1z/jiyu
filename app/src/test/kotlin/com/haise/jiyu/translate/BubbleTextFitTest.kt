@@ -530,6 +530,22 @@ class BubbleTextFitTest {
     }
 
     @Test
+    fun `readability floor is capped at the softened maximum for very large native text`() {
+        // Velký výkřik/popisek (28sp) by při pevné polovině vyžadoval 14sp - pro delší český
+        // překlad zbytečně vysoká podlaha, která končí silnou zkratkou. Cap je 10,5sp při
+        // výchozí velikosti čtení.
+        assertEquals(10.5f, readabilityMinFontSp(1f, 28f), 0.001f)
+    }
+
+    @Test
+    fun `readability floor cap scales down but never up with reader text setting`() {
+        // preferredFontSp už je v produkci násobený textScale; cap se škáluje jen dolů.
+        val scaledPreferred = 28f * 0.7f
+        assertEquals(10.5f * 0.7f, readabilityMinFontSp(0.7f, scaledPreferred), 0.001f)
+        assertEquals(10.5f, readabilityMinFontSp(1.6f, 28f), 0.001f)
+    }
+
+    @Test
     fun `readability floor never drops below the absolute minimum`() {
         // Drobný originální text (preferred 3sp -> polovina 1,5sp) nesmí podlahu stáhnout
         // pod absolutní minimum - tam už je písmo nečitelné vždy.

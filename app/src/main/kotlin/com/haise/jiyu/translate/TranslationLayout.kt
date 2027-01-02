@@ -478,9 +478,9 @@ internal fun isDenseListPage(blocks: List<TranslatedBlock>): Boolean {
 }
 
 /** Viz komentář u výpočtu `maxBottom` v [layoutHeuristic] - nezávislý strop na to, jak daleko
- * smí box expandovat SMĚREM K SOUSEDOVI, i když je skutečný soused dál. Řádově stejné jako
- * existující 3x šířkový strop. */
-private const val NEIGHBOR_DISTANCE_CAP_MULTIPLIER = 6f
+ * smí box bez detekovaného tvaru (shape == null) expandovat SMĚREM K SOUSEDOVI, i když je
+ * skutečný soused dál. Drží volný text v bezpečné vzdálenosti od panelových čar a kresby. */
+private const val NEIGHBOR_DISTANCE_CAP_MULTIPLIER = 1.8f
 
 private fun layoutHeuristic(
     blocks: List<IndexedValue<TranslatedBlock>>,
@@ -523,11 +523,11 @@ private fun layoutHeuristic(
         // Bez souseda by expandLimit spadl na 0f/1f (okraj celé stránky) - box teď fyzicky
         // vyplňuje celý vypočtený prostor (viz ReaderScreen.kt .heightIn/.width), takže
         // "žádný soused = roztáhni se přes půl stránky" už není neškodné, ale viditelná chyba.
-        // Strop 3x vlastní OCR rozměr dá dost místa na kompresi překladu - ALE jen u
+        // Strop násobku vlastního OCR rozměru dá dost místa na kompresi překladu - ALE jen u
         // rovnoměrného pozadí (skutečná bublina, jen se jí nepodařilo najít uzavřený tvar).
         // U nerovnoměrného pozadí (titulkový/dekorativní text přímo přes kresbu, viz
         // OcrEngine.isColorUniform) je box beztak jen barevná placka, co nikdy nesplyne s
-        // pestrým okolím - roztahovat ji 3x by zbytečně zakrylo mnohem víc kresby, než kolik
+        // pestrým okolím - roztahovat ji výrazně by zbytečně zakrylo mnohem víc kresby, než kolik
         // zabíral původní text (viz uživatelská zpětná vazba - hnědá placka přes titulní stránku).
         // Platí i bez souseda (izolovaný odznak/praporek) - riziko "zakrytí barevné kresby"
         // je stejné, ať už má blok souseda, nebo ne (viz BubbleTextFit.DEFAULT_MAX_ITERATIONS
@@ -535,12 +535,12 @@ private fun layoutHeuristic(
         // rozšiřování boxu do kresby).
         // U uniformního pozadí bez tvaru se už nekreslí plochá výplň, ale záplata ze
         // skutečných pixelů (viz patchPlan) - čím menší box, tím menší bitmapa a tím míň
-        // se text může rozšířit přes okraj skutečné bubliny. 1.6x hrubě odpovídá poměru
-        // "bublina vs text v ní" a výplň-padací fallback pak přeteče jen nepatrně.
+        // se text může rozšířit přes okraj skutečné bubliny. 1.2x je konzervativní rezerva
+        // kolem OCR otisku; delší čeština má radši zmenšit písmo než překročit panelovou čáru.
         // Na listovych strankach (TOC - viz isDenseListPage) navic volna expanze bez souseda
         // znamenala rozlezeni radkoveho textu pres sousedni radky = auditovana katastrofa;
         // faktor 0 necha jen vlastni rect (midpoint expanze k realnym sousedum jede dal).
-        val expandFactor = if (denseList) 0f else if (b.bgUniform) 1.6f else 1.15f
+        val expandFactor = if (denseList) 0f else if (b.bgUniform) 1.2f else 1.15f
         val ownWidth = b.rightF - b.leftF
         val expandLimitLeft = leftNeighbor?.let { (b.leftF + it.rightF) / 2f } ?: (b.leftF - ownWidth * expandFactor).coerceAtLeast(0f)
         val expandLimitRight = rightNeighbor?.let { (b.rightF + it.leftF) / 2f } ?: (b.rightF + ownWidth * expandFactor).coerceAtMost(1f)
@@ -561,7 +561,7 @@ private fun layoutHeuristic(
         val belowNeighbor = peerRects.filter { horizontallyOverlaps(it) && it.topF >= b.bottomF - 0.001f }
             .minByOrNull { it.topF }
         // Strop odvozený z výšky JEDNOHO řádku (ne z celé výšky bloku) - u bloku sloučeného
-        // z 5 OCR řádků by "3x vlastní výška" znamenalo 15 řádků volného místa, což je
+        // z 5 OCR řádků by "násobek vlastní výšky" znamenalo 15 řádků volného místa, což je
         // přesně to, co způsobilo box přetékající přes zbytek stránky až za sousední SFX.
         // Stejný důvod jako u expandFactor výše - nerovnoměrné pozadí dostává jen minimální
         // rezervu, ne plných 2 řádky navíc. U uniformního bez tvaru 1,25 řádku: větší
@@ -573,11 +573,13 @@ private fun layoutHeuristic(
         // KDYZ soused existuje, puvodni kod expandoval AZ K NEMU bez ohledu na vzdalenost -
         // u male SFX bubliny (napr. "GULP GULP" osamocene v panelu) s dalsim blokem daleko
         // dole to znamenalo box pres pulku panelu (nahlaseno v auditu). Nezavisly strop:
-        // nikdy vic nez NEIGHBOR_DISTANCE_CAP_MULTIPLIER-nasobek vlastni vysky bloku, i kdyz
+        // nikdy vic nez NEIGHBOR_DISTANCE_CAP_MULTIPLIER-nasobek vysky jednoho prumerneho radku, i kdyz
         // je soused dal - stejny princip jako uz ma sirka (ownWidth*expandFactor je vzdy
         // jeden z minOf(...) kandidatu pri vypoctu halfWidth vyse).
-        val ownHeightForCap = (b.bottomF - b.topF).coerceAtLeast(0.001f)
-        val neighborDistanceCap = b.bottomF + ownHeightForCap * NEIGHBOR_DISTANCE_CAP_MULTIPLIER
+        // Násobek se váže k průměrné výšce JEDNOHO řádku, ne k výšce celého sloučeného
+        // bloku - u pětirového dialogu by jinak i "1.8x" znamenalo devět řádků volného
+        // prostoru a box by znovu přeskočil panelovou čáru.
+        val neighborDistanceCap = b.bottomF + avgLineHeightForCap.coerceAtLeast(0.001f) * NEIGHBOR_DISTANCE_CAP_MULTIPLIER
         // Lettering na kresbe (bgUniform=false) smí expandovat jen o malou rezervu i kdyz
         // SSED existuje - kazdy ukradnuty pixel je znicena malba a zaplata pres velkou
         // plochu se srazi do jednoliteho blabuteho ctverce (audit yaoshenji str. 7:

@@ -1,6 +1,8 @@
 package com.haise.jiyu.translate
 
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.hypot
 
 /**
  * Slučování OCR řádků do bublinových bloků - extrahováno z [OcrEngine], aby šlo testovat čistě
@@ -110,8 +112,10 @@ internal fun mergeNearbyLines(
     lines: List<RawTextBlock>,
     noWallBetween: (RawTextBlock, RawTextBlock) -> Boolean = { _, _ -> true },
     onStructuredFieldMerge: (heightRatio: Float) -> Unit = {},
+    pageAspectRatio: Float = 1f,
 ): List<RawTextBlock> {
     if (lines.isEmpty()) return emptyList()
+    val safeAspect = if (pageAspectRatio > 0f && pageAspectRatio.isFinite()) pageAspectRatio else 1f
     val parent = IntArray(lines.size) { it }
     fun find(x: Int): Int {
         var r = x
@@ -145,7 +149,7 @@ internal fun mergeNearbyLines(
         } else {
             listOf(members)
         }
-        subGroups.map { sub -> buildMergedBlock(sub, vertical, onStructuredFieldMerge) }
+        subGroups.map { sub -> buildMergedBlock(sub, vertical, onStructuredFieldMerge, safeAspect) }
     }
 }
 
@@ -207,6 +211,7 @@ private fun buildMergedBlock(
     members: List<RawTextBlock>,
     vertical: Boolean,
     onStructuredFieldMerge: (Float) -> Unit,
+    pageAspectRatio: Float,
 ): RawTextBlock {
     // Svislé sloupce se řadí ZPRAVA DOLEVA (japonské pořadí čtení), vodorovné řádky
     // shora dolů jako dosud. Bez toho by se text bubliny složil pozpátku a model by
@@ -234,17 +239,13 @@ private fun buildMergedBlock(
         bottomF = group.maxOf { it.bottomF },
         lineCount = group.size,
         isVertical = vertical,
-        // Prumer vysky JEDNOTLIVYCH puvodnich radku (kazdy prvek "lines" je jeste jeden
-        // radek z ML Kit, pred timhle slouceni) - NE vyska cele sloucene bubliny. Zaklad
-        // pro "nativni" velikost pisma, kterou se render pokusi napodobit - viz
-        // [TranslatedBlock.nativeLineHeightF].
-        //
-        // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA: velikost písma určuje
-        // to, jak je sloupec široký, kdežto jeho výška říká jen, kolik znaků v něm je.
-        // Bez tohohle rozlišení by render u svislé bubliny odvodil velikost písma z délky
-        // celého sloupce a nasadil obří text.
+        // Prumer vysky JEDNOTLIVYCH puvodnich radku jako zlomek VÝŠKY stránky (H).
+        // U svislého sloupce je protějškem výšky řádku jeho ŠÍŘKA v pixelech:
+        // (rightF - leftF) * W, převedená na zlomek výšky stránky násobením (W / H)
+        // = pageAspectRatio. Bez převodu by render na vysokých stránkách / webtoon
+        // pruzích násobil šířkový zlomek výškou stránky a nafoukl písmo 1.5x-15x.
         nativeLineHeightF = if (vertical) {
-            group.map { it.rightF - it.leftF }.average().toFloat()
+            group.map { it.rightF - it.leftF }.average().toFloat() * pageAspectRatio
         } else {
             group.map { it.bottomF - it.topF }.average().toFloat()
         },
@@ -347,13 +348,12 @@ private fun ringColor(source: PixelSource, width: Int, height: Int, block: RawTe
  *
  * @param onWallCheck pozorovací hák (stejný vzor jako [BubbleShapeDetector.detectShape]'s
  *   `onRatioMeasured`) - zavolá se vždy s naměřeným počtem zásahů a výsledkem. Slouží k
- *   nasbírání reálné distribuce z běžného čtení (volající zaloguje), protože práh "víc než
- *   polovina vzorků" je kompromis mezi dvěma PROTICHŮDNÝMI nahlášenými chybami - tenký vodoznak
- *   v mezeře nesmí spustit "zeď" (viz test níž), ale tenký OBRYS dvou překrývajících se, ale
- *   VIZUÁLNĚ samostatných bublin (kaskádová/"sněhuláková" replika - viz
- *   [MIN_HORIZONTAL_OVERLAP_RATIO] v BubbleContinuation.kt) zeď najít MUSÍ, a rovná úsečka jím
- *   může projít stejně krátce jako vodoznakem. Bez reálných dat ze zařízení nejde bezpečně
- *   rozhodnout, kterým směrem práh doladit, aniž by se vrátila jedna z dřívějších chyb.
+ * nasbírání reálné distribuce z běžného čtení (volající zaloguje). Rozhodnutí je záměrně
+ * založené na SOUHLASU paralelních linek, ne na prostém podílu zasažených bodů: tenký
+ * vodoznak v mezeře nesmí spustit "zeď" (zasáhne typicky jen jednu sondu), ale tenký
+ * OBRYS dvou vizuálně samostatných bublin ji najít musí (panelová čára/obrys protne
+ * všechny paralelní sondy). Bez reálných dat ze zařízení nejde bezpečně rozhodnout,
+ * kterým směrem práh doladit, aniž by se vrátila jedna z dřívějších chyb.
  */
 fun hasWallBetween(
     source: PixelSource,
@@ -374,49 +374,104 @@ fun hasWallBetween(
     val vOverlapTop = maxOf(a.topF, b.topF)
     val vOverlapBottom = minOf(a.bottomF, b.bottomF)
 
-    val (p1x, p1y, p2x, p2y) = if (hOverlapRight > hOverlapLeft) {
-        // Svislá mezera (typicky dva řádky pod sebou) - veď úsečku středem VODOROVNÉHO
-        // překryvu, ne středy celých bloků, aby zůstala uvnitř spojující výplně i u
-        // vodorovně posunutých odstavců.
-        val midX = (hOverlapLeft + hOverlapRight) / 2f * width
+    val probeLines: List<FloatArray> = if (hOverlapRight > hOverlapLeft) {
+        // Svislá mezera (dva řádky pod sebou): vedeme 3 paralelní přímky napříč
+        // vodorovným překryvem (pokud má aspoň 6 px), jinak jednu středem. Souvislá
+        // panelová čára nebo obrys bubliny protne VŠECHNY paralelní přímky, zatímco
+        // úzké hrdlo dvouhrbé bubliny nebo lokální vodoznak nechá aspoň jednu volnou.
+        val overlapPx = (hOverlapRight - hOverlapLeft) * width
         val (top, bottom) = if (a.topF <= b.topF) a to b else b to a
-        listOf(midX, top.bottomF * height, midX, bottom.topF * height)
+        val y1 = top.bottomF * height
+        val y2 = bottom.topF * height
+        val fracs = if (overlapPx >= PARALLEL_WALL_MIN_OVERLAP_PX) PARALLEL_WALL_FRACTIONS else SINGLE_WALL_FRACTION
+        fracs.map { f ->
+            val x = (hOverlapLeft + (hOverlapRight - hOverlapLeft) * f) * width
+            floatArrayOf(x, y1, x, y2)
+        }
     } else if (vOverlapBottom > vOverlapTop) {
-        // Vodorovná mezera (bloky vedle sebe) - analogicky středem svislého překryvu.
-        val midY = (vOverlapTop + vOverlapBottom) / 2f * height
+        // Vodorovná mezera (bloky vedle sebe) - analogicky napříč svislým překryvem.
+        val overlapPx = (vOverlapBottom - vOverlapTop) * height
         val (left, right) = if (a.leftF <= b.leftF) a to b else b to a
-        listOf(left.rightF * width, midY, right.leftF * width, midY)
+        val x1 = left.rightF * width
+        val x2 = right.leftF * width
+        val fracs = if (overlapPx >= PARALLEL_WALL_MIN_OVERLAP_PX) PARALLEL_WALL_FRACTIONS else SINGLE_WALL_FRACTION
+        fracs.map { f ->
+            val y = (vOverlapTop + (vOverlapBottom - vOverlapTop) * f) * height
+            floatArrayOf(x1, y, x2, y)
+        }
     } else {
-        // Bez jakéhokoli překryvu (diagonální sousedství) - vzácný okraj shouldMerge,
-        // kde nejde spolehlivě určit "pás" mezery; spadni na středy celých bloků jako dřív.
+        // Bez jakéhokoli překryvu (diagonální sousedství) - střed-střed.
         listOf(
-            (a.leftF + a.rightF) / 2f * width,
-            (a.topF + a.bottomF) / 2f * height,
-            (b.leftF + b.rightF) / 2f * width,
-            (b.topF + b.bottomF) / 2f * height,
+            floatArrayOf(
+                (a.leftF + a.rightF) / 2f * width,
+                (a.topF + a.bottomF) / 2f * height,
+                (b.leftF + b.rightF) / 2f * width,
+                (b.topF + b.bottomF) / 2f * height,
+            ),
         )
     }
 
-    // Jen prostřední úsek úsečky (t=0.3..0.7) - blízko konců bychom snadno vzorkovali
-    // ještě uvnitř samotného textu jednoho z bloků, ne skutečnou mezeru mezi nimi.
-    val gapFractions = listOf(0.3f, 0.4f, 0.5f, 0.6f, 0.7f)
-    var wallHits = 0
-    for (t in gapFractions) {
-        val x = (p1x + (p2x - p1x) * t).toInt().coerceIn(0, width - 1)
-        val y = (p1y + (p2y - p1y) * t).toInt().coerceIn(0, height - 1)
-        val c = source.colorAt(x, y)
-        val distA = colorDistance(c, aColor)
-        val distB = colorDistance(c, bColor)
-        if (distA >= colorDistanceThreshold && distB >= colorDistanceThreshold) wallHits++
+    // Husté vzorkování v prostředních 70 % mezery (t=0.15..0.85) s krokem ~1.5 px
+    // (nejméně 16 vzorků na přímku), aby tenká 2-6 px panelová linka nebo obrys bubliny
+    // neproklouzla mezi body (dřív jen 5 pevných bodů, které přeskočily 4 px čáru).
+    var totalHits = 0
+    var totalSamples = 0
+    var linesWithWall = 0
+    var maxConsecutiveOnAnyLine = 0
+    for (seg in probeLines) {
+        val p1x = seg[0]
+        val p1y = seg[1]
+        val p2x = seg[2]
+        val p2y = seg[3]
+        val segLenPx = hypot((p2x - p1x).toDouble(), (p2y - p1y).toDouble()).toFloat() * (WALL_T_END - WALL_T_START)
+        val samples = maxOf(
+            MIN_WALL_SAMPLES_PER_LINE,
+            ceil(segLenPx / WALL_SAMPLE_STEP_PX).toInt(),
+        ).coerceAtMost(MAX_WALL_SAMPLES_PER_LINE)
+        var lineHits = 0
+        var run = 0
+        var maxRun = 0
+        for (i in 0 until samples) {
+            val frac = if (samples > 1) i.toFloat() / (samples - 1) else 0.5f
+            val t = WALL_T_START + (WALL_T_END - WALL_T_START) * frac
+            val x = (p1x + (p2x - p1x) * t).toInt().coerceIn(0, width - 1)
+            val y = (p1y + (p2y - p1y) * t).toInt().coerceIn(0, height - 1)
+            val c = source.colorAt(x, y)
+            val distA = colorDistance(c, aColor)
+            val distB = colorDistance(c, bColor)
+            if (distA >= colorDistanceThreshold && distB >= colorDistanceThreshold) {
+                lineHits++
+                run++
+                if (run > maxRun) maxRun = run
+            } else {
+                run = 0
+            }
+        }
+        totalHits += lineHits
+        totalSamples += samples
+        if (maxRun > maxConsecutiveOnAnyLine) maxConsecutiveOnAnyLine = maxRun
+        if (lineHits > 0) linesWithWall++
     }
-    // Skutečná zeď (obrys, jiný box) zabírá souvislý úsek cesty - VĚTŠINA vzorků na ni
-    // narazí. Tenký/diagonální vodoznak nastříknutý přes bublinu (viz uživatelská zpětná
-    // vazba - "VORTEXSCANS.COM" ležící mezi dvěma půlkami jedné bubliny) protne přímou
-    // úsečku typicky jen v 1-2 bodech z 5 - jediný zásah proto nesmí stačit na verdikt "zeď".
-    val hasWall = wallHits > gapFractions.size / 2
-    onWallCheck(wallHits, gapFractions.size, hasWall)
+    // U 3 paralelních přímek je skutečná zeď bariéra napříč CELÝM překryvem (zasáhne
+    // všechny 3 přímky). Úzké hrdlo dvouhrbé bubliny nebo lokální vodoznak nechají
+    // aspoň jednu přímku čistou. U jediné přímky vyžadujeme souvislý zásah >= 2 bodů.
+    val hasWall = if (probeLines.size >= 3) {
+        linesWithWall == probeLines.size
+    } else {
+        maxConsecutiveOnAnyLine >= 2 || totalHits > totalSamples / 2
+    }
+    onWallCheck(totalHits, totalSamples, hasWall)
     return hasWall
 }
+
+private const val WALL_T_START = 0.15f
+private const val WALL_T_END = 0.85f
+private const val WALL_SAMPLE_STEP_PX = 1.5f
+private const val MIN_WALL_SAMPLES_PER_LINE = 16
+private const val MAX_WALL_SAMPLES_PER_LINE = 256
+private const val PARALLEL_WALL_MIN_OVERLAP_PX = 6f
+private val PARALLEL_WALL_FRACTIONS = floatArrayOf(0.30f, 0.50f, 0.70f)
+private val SINGLE_WALL_FRACTION = floatArrayOf(0.50f)
 
 /**
  * Druhý, nezávislý zdroj pravdy o hranicích bublin PRO NE-JAPONSKÉ stránky - [BubbleBoxDetector]
@@ -531,8 +586,13 @@ private fun invertedPassOverlap(a: RawTextBlock, b: RawTextBlock): Float {
  * netknuté - stejná politika jako u [linesInDifferentYoloBoxes]: chybějící signál
  * nesmí nic rozbít.
  */
-internal fun mergeBlocksInSameYoloBox(blocks: List<RawTextBlock>, boxes: List<DetectedBubbleBox>): List<RawTextBlock> {
+internal fun mergeBlocksInSameYoloBox(
+    blocks: List<RawTextBlock>,
+    boxes: List<DetectedBubbleBox>,
+    pageAspectRatio: Float = 1f,
+): List<RawTextBlock> {
     if (blocks.size < 2 || boxes.isEmpty()) return blocks
+    val safeAspect = if (pageAspectRatio > 0f && pageAspectRatio.isFinite()) pageAspectRatio else 1f
     val boxIndex = blocks.map { yoloBoxIndexContaining(it, boxes) }
     if (boxIndex.all { it == null }) return blocks
 
@@ -552,7 +612,7 @@ internal fun mergeBlocksInSameYoloBox(blocks: List<RawTextBlock>, boxes: List<De
     }
 
     return blocks.indices.groupBy { find(it) }.map { (_, idxs) ->
-        if (idxs.size == 1) blocks[idxs[0]] else mergeBubbleGroup(idxs.map { blocks[it] })
+        if (idxs.size == 1) blocks[idxs[0]] else mergeBubbleGroup(idxs.map { blocks[it] }, safeAspect)
     }
 }
 
@@ -576,8 +636,10 @@ internal fun mergeArtCaptionBlocks(
     blocks: List<RawTextBlock>,
     boxes: List<DetectedBubbleBox>,
     noWallBetween: (RawTextBlock, RawTextBlock) -> Boolean = { _, _ -> true },
+    pageAspectRatio: Float = 1f,
 ): List<RawTextBlock> {
     if (blocks.size < 2) return blocks
+    val safeAspect = if (pageAspectRatio > 0f && pageAspectRatio.isFinite()) pageAspectRatio else 1f
     val orphans = blocks.withIndex().filter { (_, b) ->
         !b.isVertical && yoloBoxIndexContaining(b, boxes) == null
     }
@@ -638,7 +700,7 @@ internal fun mergeArtCaptionBlocks(
     }
 
     return blocks.indices.groupBy { find(it) }.map { (_, idxs) ->
-        if (idxs.size == 1) blocks[idxs[0]] else mergeBubbleGroup(idxs.map { blocks[it] })
+        if (idxs.size == 1) blocks[idxs[0]] else mergeBubbleGroup(idxs.map { blocks[it] }, safeAspect)
     }
 }
 
@@ -668,7 +730,7 @@ private const val CAPTION_MAX_GAP_LINES = 0.7f
  * jen členové jsou už SLUČENÉ bloky: lineCount se SČÍTÁ přes členy a nativeLineHeightF
  * je průměr vážený počtem řádků každého člena, ne prostý průměr výšek bloků.
  */
-private fun mergeBubbleGroup(members: List<RawTextBlock>): RawTextBlock {
+private fun mergeBubbleGroup(members: List<RawTextBlock>, pageAspectRatio: Float = 1f): RawTextBlock {
     val vertical = members.all { it.isVertical }
     val group = if (vertical) {
         members.sortedWith(compareByDescending<RawTextBlock> { it.rightF }.thenBy { it.topF })
@@ -688,7 +750,11 @@ private fun mergeBubbleGroup(members: List<RawTextBlock>): RawTextBlock {
         // dosadí odhad z vlastních boundů člena místo nuly, která by průměr zkreslila dolů.
         nativeLineHeightF = group.fold(0f) { acc, b ->
             val lines = b.lineCount.coerceAtLeast(1)
-            val height = if (b.nativeLineHeightF > 0f) b.nativeLineHeightF else (b.bottomF - b.topF) / lines
+            val height = when {
+                b.nativeLineHeightF > 0f -> b.nativeLineHeightF
+                vertical -> (b.rightF - b.leftF) / lines * pageAspectRatio
+                else -> (b.bottomF - b.topF) / lines
+            }
             acc + height * lines
         } / totalLines,
         fromInvertedPass = group.any { it.fromInvertedPass },

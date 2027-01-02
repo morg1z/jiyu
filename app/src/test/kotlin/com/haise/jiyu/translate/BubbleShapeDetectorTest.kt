@@ -1,6 +1,7 @@
 package com.haise.jiyu.translate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -380,4 +381,16 @@ class BubbleShapeDetectorTest {
         assertEquals(288.0, reportedRatio!!, 1.0)
         assertNull("i hrotovity tvar ma svuj strop (50x) - 288x je vysoko nad nim", shape)
     }
+    @Test
+    fun `area ratio caps are inclusive at the boundary and strict just above it`() {
+        // Hladká bublina: 18x je ještě přijatelná rezerva nad změřeným maximum 16,1x;
+        // cokoliv víc je podle auditu pravděpodobnější leak než skutečný obrys.
+        assertFalse(BubbleShapeDetector.exceedsAreaRatio(boundsAreaPx = 1800L, textAreaPx = 100L, jagged = false))
+        assertTrue(BubbleShapeDetector.exceedsAreaRatio(boundsAreaPx = 1801L, textAreaPx = 100L, jagged = false))
+
+        // Jagged/shout kontura má vyšší strop pro hroty, ale i ten je tvrdý.
+        assertFalse(BubbleShapeDetector.exceedsAreaRatio(boundsAreaPx = 5000L, textAreaPx = 100L, jagged = true))
+        assertTrue(BubbleShapeDetector.exceedsAreaRatio(boundsAreaPx = 5001L, textAreaPx = 100L, jagged = true))
+    }
+
 }

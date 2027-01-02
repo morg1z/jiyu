@@ -294,19 +294,34 @@ class BubbleMergeTest {
         // Reprodukuje uzivatelskou zpetnou vazbu (Half Blood kap. 1, "Baxter/merchants"
         // bublina): "VORTEXSCANS.COM" vodoznak lezi FYZICKY mezi dvema pulkami textu jedne
         // bubliny. Puvodni kod bere jako "zed" UZ jeden jediny bod z 5 na usecce, ktery
-        // nesedi na barvu ani jednoho bloku - tenky/diagonalni vodoznak snadno protne
-        // jen 1 z 5 vzorku, i kdyz zbytek mezery je poradna spojita bila vypln stejne
-        // bubliny. Oprava: az VETSINA vzorku musi ukazovat na cizi barvu.
+        // nesedi na barvu ani jednoho bloku. Dense sampling sam o sobe vodoznak nevyresi -
+        // jeden protinajici pruh by dal nekolik zasahu. Oprava proto vyzaduje SOUHLAS vsech
+        // paralelnich sond: vodoznak tady protina jen prostredni sondu (x=200), zatimco leva
+        // i prava zustavaji v bilé vyplni bubliny.
         val canvas = FakeCanvas(400, 400, 0xFF000000.toInt())
         canvas.fillRect(20, 20, 380, 380, 0xFFFFFFFF.toInt()) // jedna velka bila bublina
-        // Tenky vodorovny pruh vodoznaku presne v miste t=0.5 vzorku (y=160), zbylych
-        // 4 vzorku (y=144,152,168,176) zustava cistou bilou vyplni bubliny.
+        // Tenky vodorovny pruh vodoznaku protina jen prostredni paralelni sondu (x=200);
+        // sondu pri x=136/264 nezasahne a zustavaji v ciste bile vyplni bubliny.
         canvas.fillRect(190, 158, 210, 162, 0xFF444444.toInt())
 
         val a = block("IF THOSE DAMN MERCHANTS AREN'T LYING,", 0.10f, 0.10f, 0.90f, 0.30f)
         val b = block("DOESN'T THAT MEAN SOME EXTERNAL FACTOR COLLECTIVELY ALTERED THE TERRAIN?", 0.10f, 0.50f, 0.90f, 0.70f)
 
         assertFalse(hasWallBetween(canvas, 400, 400, a, b))
+    }
+
+    @Test
+    fun `a two pixel continuous panel line is dense-sampled as a wall`() {
+        // A-P0.4 regrese: puvodnich pet vzorku na t=0.15..0.85 mohlo tenkou 2px cernou
+        // panelovou caru v mezere jednoduse preskocit. Hustota ~1.5px ji naopak musi trefit
+        // na KAZDE ze tri paralelnich linek, i kdyz sama zabira jen zlomek vysky mezery.
+        val canvas = FakeCanvas(1000, 1000, 0xFFFFFFFF.toInt())
+        canvas.fillRect(0, 344, 1000, 346, 0xFF000000.toInt()) // y 344-345, souvisla cara
+
+        val a = block("upper bubble", 0.20f, 0.20f, 0.80f, 0.30f)
+        val b = block("lower bubble", 0.20f, 0.40f, 0.80f, 0.50f)
+
+        assertTrue(hasWallBetween(canvas, 1000, 1000, a, b))
     }
 
     @Test
@@ -324,8 +339,8 @@ class BubbleMergeTest {
             reportedHits = hits; reportedTotal = total; reportedWall = wall
         })
 
-        assertEquals(5, reportedTotal)
-        assertTrue("skutecna zed mezi bublinami musi zasahnout vetsinu z 5 vzorku", reportedHits!! > 2)
+        assertTrue("dense sampling musi nahlasit vyrazne vic nez puvodnich 5 bodu, dostal $reportedTotal", reportedTotal!! >= 48)
+        assertTrue("skutecna zed mezi bublinami musi zasahnout vsechny paralelni sondy", reportedHits!! >= 3)
         assertEquals(true, reportedWall)
     }
 

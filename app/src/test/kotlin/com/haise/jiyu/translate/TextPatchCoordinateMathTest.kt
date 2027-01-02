@@ -90,4 +90,28 @@ class TextPatchCoordinateMathTest {
         assertEquals(200, tileRect.right)  // (800 - 400) / 2
         assertEquals(700, tileRect.bottom) // (2000 - 600) / 2
     }
+    @Test
+    fun `blockInOriginalSpace remaps only geometry and preserves the rest of the block`() {
+        val crop = CropFractions(leftF = 0.10f, topF = 0.05f, rightF = 0.20f, bottomF = 0.15f)
+        val block = TranslatedBlock(
+            originalText = "Hello",
+            translatedText = "Ahoj",
+            leftF = 0.25f, topF = 0.25f, rightF = 0.50f, bottomF = 0.50f,
+            bgUniform = false,
+            nativeLineHeightF = 0.02f,
+        )
+
+        val original = blockInOriginalSpace(block, crop)
+
+        // spanX = 0.70, spanY = 0.80
+        assertEquals(0.275f, original.leftF, 0.0001f)
+        assertEquals(0.25f, original.topF, 0.0001f)
+        assertEquals(0.45f, original.rightF, 0.0001f)
+        assertEquals(0.45f, original.bottomF, 0.0001f)
+        assertEquals(block.translatedText, original.translatedText)
+        assertEquals(block.bgUniform, original.bgUniform)
+        assertEquals(block.nativeLineHeightF, original.nativeLineHeightF, 0.0001f)
+        assertEquals(block, blockInOriginalSpace(block, null))
+    }
+
 }

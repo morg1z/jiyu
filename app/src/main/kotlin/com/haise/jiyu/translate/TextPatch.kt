@@ -85,8 +85,11 @@ internal fun buildTextPatch(
         }
     }
 
-    var isText = markTextPixels(luminance, w, h)
     val hasTextRegion = textLeft >= 0 && textTop >= 0 && textRight > textLeft && textBottom > textTop
+    var isText = markTextPixels(
+        luminance, w, h,
+        textHeightPx = if (hasTextRegion) textBottom - textTop else 0,
+    )
     val pad = if (hasTextRegion) textRegionPadding(textBottom - textTop) else 0
     // Ořez na textovou oblast už PŘED filtrováním - komponenty/densita se hodnotí jen
     // na masce uvnitř ní (kresba mimo oblast v komponentách nemá co dělat).
@@ -142,8 +145,19 @@ internal fun buildTextPatch(
     // tah a mezera mezi tahy se po sealu stane "textem") a Voronoi fill pak z
     // řídkých donorů vybuduje jednolitou placku - viditelný obdélník přes
     // kresbu (audit Vagabond ch.6: světlý rektágl za "KDO...?" na tmavé šrafě).
-    // Při takovém výbuchu se níže maska vrátí na tenhle konzervativní stav.
+    // Při takovém výbuchu se níže maska vrátí na nejpozdější bezpečný stav.
     val conservativeMask = if (hasTextRegion) isText.copyOf() else null
+    var safeExpandedMask: BooleanArray? = null
+    fun updateSafeExpandedMask() {
+        val coverage = measureMaskCoverage(
+            isText, w, h,
+            rl = textLeft - x0 - pad, rt = textTop - y0 - pad,
+            rr = textRight - x0 + pad, rb = textBottom - y0 + pad,
+        )
+        if (coverage.fraction <= MASK_EXPLOSION_FRACTION) {
+            safeExpandedMask = isText.copyOf()
+        }
+    }
     // Světlý halo-obrys glyphu (~3px) kontrastní detekci neprojde (bílá na bílé
     // halftone pozadí) - zůstal by nemaskovaný, četl by se jako bílá silueta
     // písmene a jako donor kontaminoval lokální resample (fill pak má poloviční
@@ -167,6 +181,7 @@ internal fun buildTextPatch(
             right = textRight - x0 + pad, bottom = textBottom - y0 + pad,
             enabled = true,
         )
+        updateSafeExpandedMask()
         // Obrys glyphu: nejdřív TOPOLOGICKÁ detekce (port koharu infer_outline) -
         // barevný pásový cluster, který uzavírá fill písmen, se domaskuje přesně
         // v naměřené šířce. Zvládne obrys libovolné barvy (bílý i tmavý i barevný)
@@ -201,6 +216,7 @@ internal fun buildTextPatch(
             right = textRight - x0 + pad, bottom = textBottom - y0 + pad,
             enabled = true,
         )
+        updateSafeExpandedMask()
     }
     // Glyph OŘÍZNUTÝ hranou textové oblasti (OCR box sekl tah doprostřed) má interiér
     // otevřený k okraji - seal ho jako díru nepozná a maska za hranicí regionu vůbec
@@ -226,6 +242,7 @@ internal fun buildTextPatch(
             if (!clipped || reach >= reachCap) break
             reach = (reach * 2).coerceAtMost(reachCap)
         }
+        updateSafeExpandedMask()
         dilate(isText, w, h, INK_FLOOD_DILATION)
         restrictToTextRegion(
             mask = isText, w = w, h = h,
@@ -248,32 +265,22 @@ internal fun buildTextPatch(
     // mimo polygon přemalováno). Brána masku ořízne na polygon dilatovaný o malou
     // rezervu - tahy/anti-aliased okraje glyphů u hranice obrysu tím nepřijdou,
     // protože glyphy samotné jsou vždy uvnitř. Bez polygonu žádná změna.
-    if (insidePolygon != null && insidePolygon.size == w * h) {
-        val gate = insidePolygon.copyOf()
-        dilate(gate, w, h, POLYGON_GATE_MARGIN)
-        for (i in 0 until w * h) {
-            if (!gate[i]) isText[i] = false
-        }
-    }
+    restrictMaskToPolygonGate(isText, insidePolygon, w, h)
 
     // Výbuch masky na husté kresbě: expanze (halo/obrys/ink-flood) označila jako
     // "text" prakticky celou textovou oblast. Taková maska není písmo - Voronoi z
     // hrstky donorů by vyrobil jednolitou placku přes kresbu (světlý obdélník na
-    // tmavé šrafě, audit Vagabond ch.6). Vrátí se konzervativní maska pořízená
-    // před expanzemi; překryje jen jisté glyphy, kresba kolem přežije.
+    // tmavé šrafě, audit Vagabond ch.6). Rollback se vrátí na nejpozdější
+    // bezpečnou expandovanou masku; teprve když vybuchla už halo/outline fáze,
+    // použije se konzervativní maska s jemným lemem.
     if (conservativeMask != null) {
         val rl = (textLeft - x0 - pad).coerceIn(0, w)
         val rt = (textTop - y0 - pad).coerceIn(0, h)
         val rr = (textRight - x0 + pad).coerceIn(rl, w)
         val rb = (textBottom - y0 + pad).coerceIn(rt, h)
-        var regionPx = 0
-        var maskedPx = 0
-        for (y in rt until rb) {
-            for (x in rl until rr) {
-                regionPx++
-                if (isText[y * w + x]) maskedPx++
-            }
-        }
+        val coverage = measureMaskCoverage(isText, w, h, rl, rt, rr, rb)
+        val regionPx = coverage.regionPx
+        val maskedPx = coverage.maskedPx
         if (System.getProperty("maskdebug") == "1") {
             println("MASKDBG-expl maskedPx=$maskedPx/$regionPx frac=${if (regionPx > 0) maskedPx.toFloat() / regionPx else 0f} rollback=${regionPx > 0 && maskedPx.toFloat() / regionPx > MASK_EXPLOSION_FRACTION}")
         }
@@ -287,7 +294,15 @@ internal fun buildTextPatch(
             // pixelů v ±25 mediánu, šrafovaná kresba 5-16%. Bez brány rollback zahodil
             // expandovanou masku a husté kanji řady zůstaly čitelné pod překladem.
             if (!uniformBg) {
-                isText = conservativeMask
+                val rollbackMask = selectMaskExplosionRollback(
+                    conservativeMask = conservativeMask,
+                    safeExpandedMask = safeExpandedMask,
+                    w = w, h = h,
+                    rl = rl, rt = rt, rr = rr, rb = rb,
+                    regionPx = regionPx,
+                )
+                isText = rollbackMask.copyOf()
+                restrictMaskToPolygonGate(isText, insidePolygon, w, h)
             }
         }
     }
@@ -329,26 +344,52 @@ internal fun buildTextPatch(
     // se do masky doplní bez rytmu (jedna tečka se roztáhne do skvrny). Když lokální
     // autokorelace pozná silnou periodu, maskované pixely se doplní z mřížkově
     // zarovnaných pozic - vzorek pokračuje ve správné fázi. Bez periodu nic nemění.
-    continuePeriodicTexture(pixels, luminance, isText, w, h)
-    // Neurální tier (MI-GAN, viz [NeuralInpaint]): co zůstalo maskované po flat-fillu a
-    // periodické textuře, je obecná kresba/textura - přesně tam klasický resample+Voronoi
-    // nutně vyrábí rozmazané skvrny (viz evaluace na reálných capturech). Model dostane
-    // aktuální pixely (už doplněné kusy vnímá jako kontext) a zbylou masku; nemaskované
-    // pixely vrací beze změny (blending je v grafu), takže se z výstupu přejmou jen
-    // doposud maskované. Při jakémkoli selhání/ne dostupnosti nic nemění a klasická
-    // kaskáda doběhne jako dosud.
-    if (neuralFill != null) {
-        var anyMasked = false
-        for (i in 0 until w * h) if (isText[i]) { anyMasked = true; break }
-        if (anyMasked) {
-            val neuralOut = runCatching { neuralFill.invoke(pixels, isText.copyOf(), w, h) }.getOrNull()
-            if (neuralOut != null && neuralOut.size == w * h) {
-                for (i in 0 until w * h) {
-                    if (isText[i]) {
-                        pixels[i] = neuralOut[i]
-                        isText[i] = false
+    //
+    // Periodický fill a MI-GAN se ale NESMÍ slepit napůl: hard-copy tečky v části masky
+    // + neuronový interiér zbytku vytváří viditelný šev. Kandidát proto nejdřív proběhne
+    // jen na kopii a změří se pokrytí. Vysoké pokrytí = perioda je skutečně silná a fill
+    // se použije celý; jinak dostane přednost neurální rekonstrukce nad nedotčeným
+    // kontextem. Když MI-GAN chybí/selže, použije se periodický kandidát jako fallback
+    // bez ohledu na pokrytí - pořád je lepší než okamžitý Voronoi/rozmazání.
+    if (neuralFill == null) {
+        continuePeriodicTexture(pixels, luminance, isText, w, h)
+    } else {
+        val periodicPixels = pixels.copyOf()
+        val periodicMask = isText.copyOf()
+        continuePeriodicTexture(periodicPixels, luminance, periodicMask, w, h)
+        var maskedCount = 0
+        var periodicFilledCount = 0
+        for (i in 0 until w * h) {
+            if (isText[i]) {
+                maskedCount++
+                if (!periodicMask[i]) periodicFilledCount++
+            }
+        }
+
+        fun commitPeriodicCandidate() {
+            periodicPixels.copyInto(pixels)
+            isText = periodicMask
+        }
+
+        if (shouldPreferPeriodicTexture(periodicFilledCount, maskedCount)) {
+            commitPeriodicCandidate()
+        } else {
+            var anyMasked = maskedCount > 0
+            var neuralApplied = false
+            if (anyMasked) {
+                val neuralOut = runCatching { neuralFill.invoke(pixels, isText.copyOf(), w, h) }.getOrNull()
+                if (neuralOut != null && neuralOut.size == w * h) {
+                    neuralApplied = true
+                    for (i in 0 until w * h) {
+                        if (isText[i]) {
+                            pixels[i] = neuralOut[i]
+                            isText[i] = false
+                        }
                     }
                 }
+            }
+            if (!neuralApplied) {
+                commitPeriodicCandidate()
             }
         }
     }
@@ -368,6 +409,15 @@ internal fun buildTextPatch(
     fillNearestSource(pixels, isText, w, h)
     return pixels
 }
+
+/**
+ * Je periodický kandidát dost silný na to, aby měl přednost před neuronovou rekonstrukcí?
+ * Sedmdesát procent pokrytí znamená, že autokorelace skutečně našla použitelnou mřížku pro
+ * většinu masky; nižší pokrytí je typicky jen náhodný/okrajový zásah a mixed-fill šev by
+ * byl horší než čistý neurální výsledek.
+ */
+internal fun shouldPreferPeriodicTexture(periodicFilledCount: Int, maskedCount: Int): Boolean =
+    maskedCount > 0 && periodicFilledCount * 10 >= maskedCount * 7
 
 /**
  * Pokračuje periodickou texturu (rastrové tečky, šrafování, výplň mřížky) přes
@@ -1226,7 +1276,7 @@ private fun coreTextArgb(pixels: IntArray, luminance: IntArray, isText: BooleanA
  * internal (ne private): sdílí ho i [recoverBubble], který maskou oddělí tahy písmen od
  * skutečné barvy interiéru bubliny - viz tam.
  */
-internal fun markTextPixels(luminance: IntArray, w: Int, h: Int): BooleanArray {
+internal fun markTextPixels(luminance: IntArray, w: Int, h: Int, textHeightPx: Int = 0): BooleanArray {
     val integral = LongArray((w + 1) * (h + 1))
     for (y in 0 until h) {
         var rowSum = 0L
@@ -1238,7 +1288,7 @@ internal fun markTextPixels(luminance: IntArray, w: Int, h: Int): BooleanArray {
 
     // Okno musí být větší než tah písma, ale menší než celá oblast - jinak by se z něj stal
     // globální průměr a byli bychom zpátky u původního problému.
-    val window = max(MIN_WINDOW, min(w, h) / WINDOW_DIVISOR)
+    val window = adaptiveMarkWindow(w, h, textHeightPx)
     val radius = window / 2
 
     val isText = BooleanArray(w * h)
@@ -1276,6 +1326,25 @@ internal fun markTextPixels(luminance: IntArray, w: Int, h: Int): BooleanArray {
  */
 internal fun textRegionPadding(textHeight: Int): Int =
     (textHeight / TEXT_PAD_DIVISOR).coerceIn(MIN_TEXT_PAD, MAX_TEXT_PAD)
+
+/**
+ * Velikost adaptivního okna lokálního prahu v [markTextPixels].
+ *
+ * Plošně široký, ale nízký caption (typicky 400x24 px) dřív dostal jen 7px okno - užší než
+ * tlustý tah/obrys glyphu, takže jádra zůstala nemaskovaná. Okno proto dostane spodní strop
+ * odvozený z výšky písma (cca dvě třetiny řádku, nejvýš [MAX_TEXT_WINDOW] px). Funkce je
+ * čistá kvůli JVM invariantům; rozlišení-invariantní chování zajišťuje právě vstupní výška
+ * textu v pixelech aktuálního řezu.
+ */
+internal fun adaptiveMarkWindow(patchWidth: Int, patchHeight: Int, textHeightPx: Int): Int {
+    val dimensionDriven = minOf(patchWidth, patchHeight) / WINDOW_DIVISOR
+    val textDriven = if (textHeightPx > 0) {
+        (textHeightPx * 2 / 3).coerceAtMost(MAX_TEXT_WINDOW)
+    } else {
+        0
+    }
+    return maxOf(MIN_WINDOW, dimensionDriven, textDriven)
+}
 
 /**
  * Vymaže z masky všechno mimo zadaný obdélník - viz komentář u [buildTextPatch] k textové
@@ -1770,6 +1839,106 @@ private fun colorLiesBetween(candidate: IntArray, start: IntArray, end: IntArray
     return perp <= 24.0 * 24.0 * 3.0
 }
 
+internal data class MaskCoverage(val maskedPx: Int, val regionPx: Int) {
+    val fraction: Float get() = if (regionPx > 0) maskedPx.toFloat() / regionPx else 0f
+}
+
+internal fun measureMaskCoverage(
+    mask: BooleanArray,
+    w: Int,
+    h: Int,
+    rl: Int,
+    rt: Int,
+    rr: Int,
+    rb: Int,
+): MaskCoverage {
+    val l = rl.coerceIn(0, w)
+    val t = rt.coerceIn(0, h)
+    val r = rr.coerceIn(l, w)
+    val b = rb.coerceIn(t, h)
+    var regionPx = 0
+    var maskedPx = 0
+    for (y in t until b) {
+        for (x in l until r) {
+            regionPx++
+            if (mask[y * w + x]) maskedPx++
+        }
+    }
+    return MaskCoverage(maskedPx = maskedPx, regionPx = regionPx)
+}
+
+internal fun restrictMaskToPolygonGate(
+    mask: BooleanArray,
+    insidePolygon: BooleanArray?,
+    w: Int,
+    h: Int,
+) {
+    if (insidePolygon == null || insidePolygon.size != w * h) return
+    val gate = insidePolygon.copyOf()
+    dilate(gate, w, h, POLYGON_GATE_MARGIN)
+    for (i in 0 until w * h) {
+        if (!gate[i]) mask[i] = false
+    }
+}
+
+internal fun selectMaskExplosionRollback(
+    conservativeMask: BooleanArray,
+    safeExpandedMask: BooleanArray?,
+    w: Int,
+    h: Int,
+    rl: Int,
+    rt: Int,
+    rr: Int,
+    rb: Int,
+    regionPx: Int,
+): BooleanArray = safeExpandedMask ?: conservativeHaloRollback(
+    conservativeMask = conservativeMask,
+    w = w, h = h,
+    rl = rl, rt = rt, rr = rr, rb = rb,
+    regionPx = regionPx,
+)
+
+/**
+ * Konzervativní rollback výbuchu masky na neuniformním podkladu: místo návratu k holým
+ * jistým tahům zkusí nejdřív jemnou 2px a pak 1px dilataci konzervativní masky. Ta zachová
+ * malý halo/obrys kolem glyphů, ale pořád je tvrdě omezená textovým regionem a podílem
+ * plochy - kdyby i tak pokryla skoro celý region, vrátí se původní konzervativní maska.
+ *
+ * Vyňato z [buildTextPatch] jako čistá funkce, aby se invariant dal testovat bez závislosti
+ * na celé adaptivní inpaint kaskádě. Vstupní region `[rl,rt,rr,rb)` už musí být ořezaný na
+ * rozměry masky (volající v produkci to zajišťuje) a [regionPx] musí odpovídat jeho ploše.
+ */
+internal fun conservativeHaloRollback(
+    conservativeMask: BooleanArray,
+    w: Int,
+    h: Int,
+    rl: Int,
+    rt: Int,
+    rr: Int,
+    rb: Int,
+    regionPx: Int,
+): BooleanArray {
+    fun tryGentleHalo(radius: Int, maxFraction: Float): BooleanArray? {
+        val candidate = conservativeMask.copyOf()
+        dilate(candidate, w, h, radius)
+        restrictToTextRegion(
+            mask = candidate, w = w, h = h,
+            left = rl, top = rt, right = rr, bottom = rb,
+            enabled = true,
+        )
+        var count = 0
+        for (y in rt until rb) {
+            for (x in rl until rr) {
+                if (candidate[y * w + x]) count++
+            }
+        }
+        return if (count.toFloat() / regionPx <= maxFraction) candidate else null
+    }
+    return tryGentleHalo(CONSERVATIVE_HALO_DILATION_STRONG, CONSERVATIVE_HALO_STRONG_MAX_FRACTION)
+        ?: tryGentleHalo(CONSERVATIVE_HALO_DILATION_GENTLE, MASK_EXPLOSION_FRACTION)
+        ?: conservativeMask
+}
+
 /** Rozšíří masku o [radius] pixelů - zachytí antialiasový lem, který by jinak zůstal jako duch. */
 internal fun dilate(mask: BooleanArray, w: Int, h: Int, radius: Int) {
     repeat(radius) {
@@ -1807,6 +1976,8 @@ private const val TEXT_DELTA_RATIO = 15
 
 private const val MIN_WINDOW = 7
 private const val WINDOW_DIVISOR = 6
+/** Strop textově odvozeného adaptivního okna - větší už by z lokálního prahu udělalo průměr skoro celého řezu. */
+private const val MAX_TEXT_WINDOW = 25
 
 private const val MASK_DILATION = 2
 
@@ -1850,10 +2021,15 @@ private const val DENSE_MASK_PERCENT = 55
  */
 private const val MASK_EXPLOSION_FRACTION = 0.8f
 
+/** Jemná 1–2 px halo dilatace při rollbacku na `conservativeMask` (viz [buildTextPatch]). */
+private const val CONSERVATIVE_HALO_DILATION_STRONG = 2
+private const val CONSERVATIVE_HALO_DILATION_GENTLE = 1
+private const val CONSERVATIVE_HALO_STRONG_MAX_FRACTION = 0.72f
+
 /** Rezerva kolem textové oblasti jako podíl její výšky - viz [textRegionPadding]. */
 private const val TEXT_PAD_DIVISOR = 4
 private const val MIN_TEXT_PAD = 2
-private const val MAX_TEXT_PAD = 12
+private const val MAX_TEXT_PAD = 24
 
 // -- Ink-flood za hranou textové oblasti (viz [floodClippedGlyphs]) ----------------------
 

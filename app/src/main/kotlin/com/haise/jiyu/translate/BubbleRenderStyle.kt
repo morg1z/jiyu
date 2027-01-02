@@ -14,8 +14,8 @@ package com.haise.jiyu.translate
  * tím čistě bílou bublinu nechá viditelný našedlý obdélníkový flek. Přichycením na #FFFFFF
  * (resp. #000000 u tmavých bublin) výplň zmizí do kresby. Alfa kanál zůstává zachovaný.
  *
- * Práh 0.86 / 0.14 je záměrně blízko krajům - barevné bubliny (shout boxy, system okna)
- * mají luminanci ve středu rozsahu a nesmí se přichytit, jinak by ztratily barvu.
+ * Práh 0.94 / 0.06 je záměrně těsně u krajů - krémové, světle šedé, pastelové a
+ * uhlové bubliny si podrží skutečný odstín pozadí místo skoku do tvrdé bílé/černé.
  */
 internal fun snapBubbleBg(argb: Int): Int {
     val a = (argb ushr 24) and 0xFF
@@ -24,8 +24,8 @@ internal fun snapBubbleBg(argb: Int): Int {
     val b = argb and 0xFF
     val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
     return when {
-        luminance >= 0.86 -> (a shl 24) or 0x00FFFFFF // čistě bílá, zachovej alfu
-        luminance <= 0.14 -> (a shl 24)               // čistě černá, zachovej alfu
+        luminance >= 0.94 -> (a shl 24) or 0x00FFFFFF // čistě bílá, zachovej alfu
+        luminance <= 0.06 -> (a shl 24)               // čistě černá, zachovej alfu
         else -> argb
     }
 }

@@ -30,11 +30,10 @@ class TranslationLayoutTest {
     }
 
     @Test
-    fun `non-uniform background block expands far less than a uniform bubble background`() {
-        // Titulkový/dekorativní text napsaný přímo přes kresbu (bgUniform=false) by neměl
-        // roztahovat heuristický box stejně štědře jako skutečná bublina - jinak barevná
-        // placka (viz OcrEngine.sampleBackgroundColor) zbytečně zakryje spoustu kresby
-        // (viz uživatelská zpětná vazba - hnědá placka přes titulní stránku Chainsaw Man).
+    fun `shapeless blocks stay tightly anchored to their own OCR width`() {
+        // Bez detekovaného uzavřeného tvaru je expandovaný box jen pojistný prostor záplaty.
+        // Uniformní i neuniformní varianta se drží těsně u vlastního OCR otisku (1,20x /
+        // 1,15x šířky); rozdíl už není velká horizontální licence, ale konzervativní rezerva.
         val uniformBlock = TranslatedBlock(
             originalText = "x", translatedText = "x",
             leftF = 0.4f, topF = 0.2f, rightF = 0.6f, bottomF = 0.25f,
@@ -50,15 +49,9 @@ class TranslationLayoutTest {
 
         val uniformWidth = uniformPositioned.rightF - uniformPositioned.leftF
         val nonUniformWidth = nonUniformPositioned.rightF - nonUniformPositioned.leftF
-        assertTrue(
-            "non-uniform background must expand less than uniform ($nonUniformWidth vs $uniformWidth)",
-            nonUniformWidth < uniformWidth * 0.8f,
-        )
-        // Uniformní bublina bez souseda smí narůst nejvýše na 1,6× vlastní OCR šířky -
-        // pozadí kryje záplata ze skutečných pixelů, takže nafukovat box nad poměr
-        // "bublina vs text" jen zbytečně roztahuje text přes okraj balónku.
-        assertEquals(0.32f, uniformWidth, 0.01f)
-        // Pořád musí krýt aspoň vlastní OCR rozsah, jen se štědře nenafukovat navíc.
+        assertEquals(0.24f, uniformWidth, 0.01f)
+        assertEquals(0.23f, nonUniformWidth, 0.01f)
+        assertTrue("non-uniform background must not expand more than uniform", nonUniformWidth <= uniformWidth + 1e-4f)
         assertTrue(nonUniformPositioned.leftF <= nonUniformBlock.leftF + 1e-4f)
         assertTrue(nonUniformPositioned.rightF >= nonUniformBlock.rightF - 1e-4f)
     }
@@ -66,15 +59,15 @@ class TranslationLayoutTest {
     @Test
     fun `single block expands to a modest multiple of own width and caps vertical growth when no neighbors`() {
         // Vodorovně beze zbytku sousedů roste symetricky kolem středu, ale nikdy víc
-        // než 1,6× vlastní OCR šířky - jinak by box přetékal přes bublinu do kresby.
+        // než 1,2× vlastní OCR šířky - jinak by box přetékal přes bublinu do kresby.
         // Svisle ALE MUSÍ mít strop i bez souseda: box teď fyzicky vyplňuje aspoň vlastní
         // rozsah bubliny (viz ReaderScreen.kt .heightIn(min=)), takže "žádný soused dole
         // = roztáhni box přes zbytek stránky" by v reálné appce vytvořilo obří box přes
         // spoustu prázdného pozadí (reprodukováno a opraveno na reálném zařízení).
         val positioned = layoutTranslationBlocks(listOf(block(0.4f, 0.2f, 0.6f, 0.25f)))
         assertEquals(1, positioned.size)
-        assertEquals(0.34f, positioned[0].leftF, 0.01f)
-        assertEquals(0.66f, positioned[0].rightF, 0.01f)
+        assertEquals(0.38f, positioned[0].leftF, 0.01f)
+        assertEquals(0.62f, positioned[0].rightF, 0.01f)
         assertTrue("vertical growth without a neighbor must stay bounded, not reach the page edge", positioned[0].maxBottomF < 0.5f)
         assertEquals(0.3125f, positioned[0].maxBottomF, 0.01f)
     }
@@ -92,10 +85,10 @@ class TranslationLayoutTest {
 
         assertTrue("expanded left block must not cross into right block's original region", a.rightF <= b.leftF + 1e-4f)
         // Symetrická expanze kolem středu míří k polovině mezery mezi originály, ale
-        // u uniformního pozadí teď strop 1,6x vlastní šířky přijde dřív (těsnější
+        // u uniformního pozadí teď strop 1,2x vlastní šířky přijde dřív (těsnější
         // sazba místo maximalizace - viz uživatelská zpětná vazba).
-        assertEquals(0.43f, a.rightF, 0.01f)
-        assertEquals(0.57f, b.leftF, 0.01f)
+        assertEquals(0.41f, a.rightF, 0.01f)
+        assertEquals(0.59f, b.leftF, 0.01f)
     }
 
     @Test
@@ -421,6 +414,24 @@ class TranslationLayoutTest {
     }
 
     @Test
+    fun `neighbor distance cap is derived from one average line rather than whole merged block height`() {
+        // Pětirový sloučený blok vysoký 10 % stránky by při násobení CELÉ výšky dostal 18 %
+        // prostoru navíc (vlastně devět průměrných řádků). Auditovaný strop má ale být 1,8x
+        // JEDNoho řádku: 0,20 bottom + 1,8 * 0,02 = 0,236, bez ohledu na vzdáleného souseda.
+        val tall = TranslatedBlock(
+            originalText = "five lines", translatedText = "five lines",
+            leftF = 0.30f, topF = 0.10f, rightF = 0.60f, bottomF = 0.20f,
+            lineCount = 5,
+            bgUniform = true,
+        )
+        val farBelow = block(0.20f, 0.70f, 0.80f, 0.72f, text = "far away caption")
+        val positioned = layoutTranslationBlocks(listOf(tall, farBelow))
+        val tallPos = positioned.first { it.block === tall }
+
+        assertEquals(0.236f, tallPos.maxBottomF, 0.002f)
+    }
+
+    @Test
     fun `heuristic block does not expand across an adjacent shape-based bubble`() {
         // Reprodukce nahlášeného bugu: tvarová bublina ("Budeme se učit spolu") vedle
         // heuristické bubliny ("C'mon"/"No tak"), o které heuristika vůbec nevěděla a
@@ -431,7 +442,7 @@ class TranslationLayoutTest {
             BubbleShapePoint(0.45f, 0.48f, 0.64f),
             BubbleShapePoint(0.50f, 0.50f, 0.62f),
         )
-        val heuristic = block(0.20f, 0.48f, 0.30f, 0.55f) // bgUniform=true (výchozí) => expandFactor 3x
+        val heuristic = block(0.20f, 0.48f, 0.30f, 0.55f) // bgUniform=true (výchozí) => expandFactor 1,2x
 
         val positioned = layoutTranslationBlocks(listOf(blockWithShape(shape), heuristic))
         val heuristicPos = positioned.first { it.block === heuristic }

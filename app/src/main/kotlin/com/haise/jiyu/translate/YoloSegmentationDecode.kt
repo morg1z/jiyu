@@ -1,6 +1,8 @@
 package com.haise.jiyu.translate
 
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
 
 /**
  * Čisté (bez Androidu/ONNX Runtime) dekódování YOLOv8-SEG výstupu - stejný princip jako
@@ -91,11 +93,34 @@ internal fun nonMaxSuppressionSeg(
 
 private fun sigmoid(x: Float): Float = (1.0 / (1.0 + exp(-x.toDouble()))).toFloat()
 
+/** Tolerance (v pixelech prototypové mřížky) kolem [RawBoxDetection] při ořezu masky YOLOv8-SEG. */
+internal const val DEFAULT_MASK_BOX_TOLERANCE_PROTO_PX = 2
+
+/** Přepočte [box] (v letterboxovaném vstupu) na rozsah `[minX..maxXExcl) x [minY..maxYExcl)` v prototypové mřížce. */
+private fun protoBoxBounds(
+    box: RawBoxDetection,
+    maskW: Int,
+    maskH: Int,
+    protoScale: Int,
+    toleranceProtoPx: Int,
+): IntArray {
+    val scale = protoScale.coerceAtLeast(1).toFloat()
+    val tol = toleranceProtoPx.coerceAtLeast(0)
+    val minX = (floor(box.leftPx / scale).toInt() - tol).coerceIn(0, maskW)
+    val maxX = (ceil(box.rightPx / scale).toInt() + tol).coerceIn(0, maskW)
+    val minY = (floor(box.topPx / scale).toInt() - tol).coerceIn(0, maskH)
+    val maxY = (ceil(box.bottomPx / scale).toInt() + tol).coerceIn(0, maskH)
+    return intArrayOf(minX, maxX, minY, maxY)
+}
+
 /**
  * Rekonstruuje binární masku JEDNÉ detekce z jejích koeficientů a prototypů ("output1").
  *
  * @param prototypes plochý tenzor `[numMaskCoeffs][protoH][protoW]`, kanál-po-kanálu (stejný
  *   layout jako detekční výstup - viz [BubbleMaskSegmenter.flattenOutput])
+ * @param cropBox volitelný detekční box (v letterboxovaných pixelech vstupu); když je zadaný,
+ *   pixely mimo box (+ [boxToleranceProtoPx]) zůstávají `false`, aby náhodné aktivace na
+ *   sousedních bublinách nebo okrajích panelu nenatáhly siluetu mimo detekovanou bublinu.
  * @return `protoH * protoW` bitová maska (řádek po řádku), `true` = pixel uvnitř bubliny
  */
 internal fun reconstructMask(
@@ -104,6 +129,9 @@ internal fun reconstructMask(
     protoH: Int,
     protoW: Int,
     threshold: Float = 0.5f,
+    cropBox: RawBoxDetection? = null,
+    protoScale: Int = 4,
+    boxToleranceProtoPx: Int = DEFAULT_MASK_BOX_TOLERANCE_PROTO_PX,
 ): BooleanArray {
     val numCoeffs = maskCoeffs.size
     val planeSize = protoH * protoW
@@ -111,12 +139,21 @@ internal fun reconstructMask(
         "prototypes too short: ${prototypes.size} < ${numCoeffs * planeSize}"
     }
     val mask = BooleanArray(planeSize)
-    for (p in 0 until planeSize) {
-        var sum = 0f
-        for (k in 0 until numCoeffs) {
-            sum += maskCoeffs[k] * prototypes[k * planeSize + p]
+    val (minX, maxX, minY, maxY) = if (cropBox != null) {
+        protoBoxBounds(cropBox, protoW, protoH, protoScale, boxToleranceProtoPx)
+    } else {
+        intArrayOf(0, protoW, 0, protoH)
+    }
+    for (y in minY until maxY) {
+        val rowOffset = y * protoW
+        for (x in minX until maxX) {
+            val p = rowOffset + x
+            var sum = 0f
+            for (k in 0 until numCoeffs) {
+                sum += maskCoeffs[k] * prototypes[k * planeSize + p]
+            }
+            mask[p] = sigmoid(sum) > threshold
         }
-        mask[p] = sigmoid(sum) > threshold
     }
     return mask
 }
@@ -128,6 +165,10 @@ internal fun reconstructMask(
  *
  * @param protoScale kolikrát je prototypová mřížka menší než letterboxovaný vstup modelu
  *   (typicky 4 - 640 vstup / 160 prototyp)
+ * @param cropBox volitelný detekční box (`best.box` v letterboxovaných pixelech vstupu);
+ *   omezí skenování masky striktně dovnitř boxu (+ [boxToleranceProtoPx]), takže i když
+ *   nativní nebo Kotlin rekonstrukce vrátí plnou 160x160 masku, falešné aktivace mimo box
+ *   nemůžou siluetu natáhnout na sousední bublinu nebo obličej.
  * @return null, když maska nemá žádný pravdivý pixel (detekce bez skutečné plochy)
  */
 internal fun maskToShapePoints(
@@ -139,14 +180,22 @@ internal fun maskToShapePoints(
     srcWidth: Int,
     srcHeight: Int,
     sampleCount: Int = 24,
+    cropBox: RawBoxDetection? = null,
+    boxToleranceProtoPx: Int = DEFAULT_MASK_BOX_TOLERANCE_PROTO_PX,
 ): List<BubbleShapePoint>? {
     require(mask.size >= maskW * maskH)
+    val (scanMinX, scanMaxX, scanMinY, scanMaxY) = if (cropBox != null) {
+        protoBoxBounds(cropBox, maskW, maskH, protoScale, boxToleranceProtoPx)
+    } else {
+        intArrayOf(0, maskW, 0, maskH)
+    }
+    if (scanMinX >= scanMaxX || scanMinY >= scanMaxY) return null
     val rowMin = IntArray(maskH) { Int.MAX_VALUE }
     val rowMax = IntArray(maskH) { Int.MIN_VALUE }
     var topY = Int.MAX_VALUE
     var bottomY = Int.MIN_VALUE
-    for (y in 0 until maskH) {
-        for (x in 0 until maskW) {
+    for (y in scanMinY until scanMaxY) {
+        for (x in scanMinX until scanMaxX) {
             if (!mask[y * maskW + x]) continue
             if (x < rowMin[y]) rowMin[y] = x
             if (x > rowMax[y]) rowMax[y] = x

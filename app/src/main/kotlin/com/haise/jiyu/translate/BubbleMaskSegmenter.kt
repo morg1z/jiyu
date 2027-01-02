@@ -165,6 +165,7 @@ class BubbleMaskSegmenter @Inject constructor(
             letterbox = page.params,
             srcWidth = page.bitmapWidth,
             srcHeight = page.bitmapHeight,
+            cropBox = best.box,
         ) ?: return null
         if (points.size < 2) return points
 

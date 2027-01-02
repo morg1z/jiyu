@@ -227,5 +227,21 @@ class BubbleRenderStyleTest {
             w += 10f
         }
     }
+    @Test
+    fun `the tightened white snap boundary is inclusive at 240 and exclusive below it`() {
+        val boundary = 0xFFF0F0F0.toInt() // luminance 240/255 = 0.941
+        val justBelow = 0xFFEFEFEF.toInt() // 239/255 = 0.937
+        assertEquals(0xFFFFFFFF.toInt(), snapBubbleBg(boundary))
+        assertEquals(justBelow, snapBubbleBg(justBelow))
+    }
+
+    @Test
+    fun `the tightened black snap boundary is inclusive at 15 and exclusive above it`() {
+        val boundary = 0xFF0F0F0F.toInt() // luminance 15/255 = 0.059
+        val justAbove = 0xFF101010.toInt() // 16/255 = 0.063
+        assertEquals(0xFF000000.toInt(), snapBubbleBg(boundary))
+        assertEquals(justAbove, snapBubbleBg(justAbove))
+    }
+
 }
 

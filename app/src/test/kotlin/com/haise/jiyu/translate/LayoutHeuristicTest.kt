@@ -117,9 +117,10 @@ class LayoutHeuristicTest {
 
     @Test
     fun `uniform bubble still expands vertically toward neighbor below`() {
-        // Protipovedni test: uniformni bubliny si expanzi k sousedovi drzi - bile pozadi
-        // je zdarma, preklad potrebuje prostor (navrzene chovani z puvodniho auditovaneho
-        // systemu se nesmi zmenit).
+        // Protipovedni test: uniformni bubliny bez detekovaneho tvaru stale dostavaji
+        // vetsi svislou expanzi k sousedovi nez text na kresbe (0,5x lineH), ale drzi se
+        // v novem bezpecnostnim stropu 1,8x prumerne vysky jednoho radku, aby nepretekaly
+        // pres panelovou caru.
         val bubble = TranslatedBlock(
             originalText = "uni-src",
             translatedText = "dlouhý český překlad, co potřebuje místo",
@@ -144,9 +145,14 @@ class LayoutHeuristicTest {
         val positioned = layoutTranslationBlocks(listOf(bubble, neighborBelow))
         val uni = positioned.single { it.block.originalText == bubble.originalText }
 
+        val lineH = (bubble.bottomF - bubble.topF) / bubble.lineCount
         assertTrue(
-            "uniform bubble bottom ${uni.maxBottomF} did not expand toward neighbor (expected > 0.2)",
-            uni.maxBottomF > 0.2f,
+            "uniform bubble bottom ${uni.maxBottomF} did not expand meaningfully more than non-uniform art text (expected > ${bubble.bottomF + lineH * 1.5f})",
+            uni.maxBottomF > bubble.bottomF + lineH * 1.5f,
+        )
+        assertTrue(
+            "uniform bubble bottom ${uni.maxBottomF} exceeded 1.8x line-height neighbor cap ${bubble.bottomF + lineH * 1.8f}",
+            uni.maxBottomF <= bubble.bottomF + lineH * 1.8f + 0.001f,
         )
     }
 }

@@ -3369,8 +3369,12 @@ class TranslateRepository @Inject constructor(
          *   Zároveň japonský blok nese rámeček písma místo celé bubliny (viz
          *   [textBoxInsideBubble]) - z rámečku bubliny vycházela barva pozadí z okolní
          *   kresby a žádný obrys. Obojí se také cachuje.
+         * v80: opravená OCR-time geometrie a pozadí bublin (vylité obrysy a YOLO masky se
+         *   už necachují jako velké/borderless tvary, svislá CJK nativeLineHeightF je v
+         *   jednotkách výšky stránky a directionální gradient mění bgUniform). Všechny tyto
+         *   hodnoty jsou persistované v TranslatedBlock cache → invalidace.
          */
-        internal const val PIPELINE_VERSION = 79
+        internal const val PIPELINE_VERSION = 80
 
         /**
          * Záložní modely, na které proxy sama přepne při přetížení hlavního (viz
