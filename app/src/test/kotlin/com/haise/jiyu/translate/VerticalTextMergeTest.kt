@@ -71,14 +71,16 @@ class VerticalTextMergeTest {
     }
 
     @Test
-    fun `a merged column block reports its width as the native line height`() {
-        // Render z tohohle pole odvozuje velikost písma originálu. U sloupce ji určuje jeho
-        // šířka - výška říká jen, kolik znaků v něm je, takže by z ní vyšel obří text.
+    fun `a merged column block converts its width into page-height units`() {
+        // Render z tohohle pole odvozuje velikost písma originálu v jednotkách VÝŠKY stránky.
+        // Sloupec má ale nativní modul daný svojí šířkou v jednotkách ŠÍŘKY stránky - bez
+        // přepočtu aspect ratio (900/1200 = 0,75) vychází na vysoké stránce příliš velké písmo.
         val merged = mergeNearbyLines(
             listOf(column("こんにちは", leftPx = 780, topPx = 140, widthPx = 51, heightPx = 323)),
+            pageAspectRatio = 900f / 1200f,
         ).single()
 
-        assertEquals(51f / 900f, merged.nativeLineHeightF, 0.001f)
+        assertEquals(51f / 1200f, merged.nativeLineHeightF, 0.001f)
     }
 
     @Test

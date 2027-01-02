@@ -86,9 +86,8 @@ class EdgeAwareShapeTest {
      * plocha kolem textu je uzavřená až okrajem panelu daleko od textu (360x260 px), takže
      * projde i vnitřním plošným stropem [BubbleShapeDetector] (0,25 stránky) - jenže proti OCR
      * textu (20x10 px) je to poměr 468x, hluboko za [BubbleShapeDetector]'s MAX_SHAPE_TO_TEXT_AREA_RATIO
-     * (45x) změřeným na skutečných uniklých výplních. Bez kontroly poměru na tomhle druhém
-     * pokusu (paprskový fallback volá vnitřní detectShape s textAreaPx = 0, tedy s kontrolou
-     * VYPNUTOU) se vrátí obrovský obdélník - přesně to, co uživatel nahlásil jako "zamazání
+     * (18x) změřeným na skutečných uniklých výplních. Bez kontroly poměru na tomhle druhém
+     * pokusu by paprskový fallback po zamítnutí contour cesty vrátil obrovský obdélník - přesně to, co uživatel nahlásil jako "zamazání
      * přes půl bílého pozadí" a zakrytí kresby daleko od původního textu.
      */
     @Test
@@ -118,4 +117,35 @@ class EdgeAwareShapeTest {
 
         assertNull("obrys 468x vetsi nez vlastni text neni bublina, ale otevrene pozadi", shape)
     }
+    @Test
+    fun `ray fallback rejects a large rectangle even when its sides are cleanly bounded`() {
+        // Tohle kryje přesně přísnější fallback strop 8x: flood-fill contour sice doběhne
+        // (plocha je malá vůči stránce), ale zamítne ji poměr 50x proti textu. Bez vlastního
+        // poměrového stropu by pak fallback vrátil úhledný čtyřúhelník 100x100 px - vizuálně
+        // "bezpečný", přesto jde jen o otevřené pozadí, ne o bublinu kolem textu 20x10 px.
+        val w = 300
+        val h = 300
+        val pixels = IntArray(w * h) { 0xFF000000.toInt() }
+        for (y in 80..179) {
+            for (x in 80..179) {
+                pixels[y * w + x] = 0xFFFFFFFF.toInt()
+            }
+        }
+        val source = TestPixelSource(w, h, pixels)
+
+        val shape = BubbleShapeDetector.edgeAwareShape(
+            source = source,
+            width = w,
+            height = h,
+            leftF = 100f / w,
+            topF = 100f / h,
+            rightF = 120f / w,
+            bottomF = 110f / h,
+            bgColorArgb = 0xFFFFFFFF.toInt(),
+            colorDistanceThreshold = 40,
+        )
+
+        assertNull("fallback rectangle 50x larger than its OCR text must be rejected", shape)
+    }
+
 }

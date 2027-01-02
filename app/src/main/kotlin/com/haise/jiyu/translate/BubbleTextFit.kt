@@ -187,10 +187,19 @@ fun minTranslationFontSp(textScale: Float): Float =
  */
 const val READABILITY_FLOOR_RATIO = 0.5f
 
+/**
+ * Strop čitelnostního flooru (škálovaný jen směrem dolů při `textScale < 1`): i když měl
+ * originál obří písmo (např. 28 sp výkřik/popisek), delší český překlad pořád smí klesnout
+ * na dobře čitelných 10–10,5 sp místo toho, aby se zkrátil nebo spadl na samotné „…“.
+ */
+const val MAX_READABILITY_FLOOR_SP = 10.5f
+
 internal fun readabilityMinFontSp(textScale: Float, preferredFontSp: Float?): Float {
     val absolute = minTranslationFontSp(textScale)
     if (preferredFontSp == null || preferredFontSp <= 0f) return absolute
-    return maxOf(absolute, preferredFontSp * READABILITY_FLOOR_RATIO)
+    val floorCap = MAX_READABILITY_FLOOR_SP * textScale.coerceAtMost(1f)
+    val anchored = (preferredFontSp * READABILITY_FLOOR_RATIO).coerceAtMost(floorCap)
+    return maxOf(absolute, anchored)
 }
 
 /**

@@ -198,7 +198,7 @@ internal fun textAreaPx(leftF: Float, topF: Float, rightF: Float, bottomF: Float
 
 /**
  * Loguje reálný poměr tvar/text naměřený u [BubbleShapeDetector.detectShape] (viz tam
- * MAX_SHAPE_TO_TEXT_AREA_RATIO = 30x). Zatím čistě observabilita: `adb logcat -s BubbleShapeRatio`
+ * MAX_SHAPE_TO_TEXT_AREA_RATIO = 18x). Zatím čistě observabilita: `adb logcat -s BubbleShapeRatio`
  * při běžném čtení nasbírá reálnou distribuci, podle které se práh časem doladí na datech
  * misto dalšího odhadu.
  */
@@ -705,6 +705,7 @@ class OcrEngine @Inject constructor(
                 rightToLeft = true,
             )
         } else {
+            val pageAspectRatio = if (bitmap.height > 0) bitmap.width.toFloat() / bitmap.height.toFloat() else 1f
             sortIntoReadingOrder(
                 // Po řádkovém merge ještě sloučíme bloky padající do STEJNÉHO YOLO boxu -
                 // jsou to dva textové kusy pod jedním kresleným obrysem (audit Vagabondu:
@@ -728,13 +729,16 @@ class OcrEngine @Inject constructor(
                                 ) && !linesInDifferentYoloBoxes(a, b, yoloBoxes)
                             },
                             onStructuredFieldMerge = ::logStructuredFieldMerge,
+                            pageAspectRatio = pageAspectRatio,
                         ),
                         yoloBoxes,
+                        pageAspectRatio = pageAspectRatio,
                     ),
                     yoloBoxes,
                     noWallBetween = { a, b ->
                         !hasWallBetween(pixelSource, bitmap.width, bitmap.height, a, b)
                     },
+                    pageAspectRatio = pageAspectRatio,
                 ),
                 // Rozhoduje ROZPOZNANÝ jazyk, ne ten nastavený - pod "Auto" byl nastavený jazyk
                 // doslova "Auto", takže japonská stránka dostala pořadí zleva doprava a model
@@ -1506,13 +1510,28 @@ class OcrEngine @Inject constructor(
             if (!text.isNullOrBlank()) {
                 // Blok nese rámeček PÍSMA jako na ML Kit cestě, ne celé bubliny.
                 val textBox = textBoxInsideBubble(pixelSource, bitmap.width, bitmap.height, box)
+                val lineCount = lineCountForBox(box, mlKitLines)
+                val leftF = textBox?.leftF ?: box.leftF
+                val topF = textBox?.topF ?: box.topF
+                val rightF = textBox?.rightF ?: box.rightF
+                val bottomF = textBox?.bottomF ?: box.bottomF
                 val block = RawTextBlock(
                     text = text,
-                    leftF = textBox?.leftF ?: box.leftF,
-                    topF = textBox?.topF ?: box.topF,
-                    rightF = textBox?.rightF ?: box.rightF,
-                    bottomF = textBox?.bottomF ?: box.bottomF,
-                    lineCount = lineCountForBox(box, mlKitLines),
+                    leftF = leftF,
+                    topF = topF,
+                    rightF = rightF,
+                    bottomF = bottomF,
+                    lineCount = lineCount,
+                    nativeLineHeightF = estimateMangaNativeLineHeightF(
+                        mlKitLines = mlKitLines,
+                        box = box,
+                        textLeftF = leftF,
+                        textTopF = topF,
+                        textRightF = rightF,
+                        textBottomF = bottomF,
+                        lineCount = lineCount,
+                        pageAspectRatio = bitmap.width.toFloat() / bitmap.height.toFloat(),
+                    ),
                 )
                 out += block
                 onBubbleDone?.invoke(block)
@@ -1694,13 +1713,17 @@ class OcrEngine @Inject constructor(
 
         val topSamples = mutableListOf<IntArray>()
         val bottomSamples = mutableListOf<IntArray>()
+        val leftSamples = mutableListOf<IntArray>()
+        val rightSamples = mutableListOf<IntArray>()
         val midY = (ringTop + ringBottom) / 2
+        val midX = (ringLeft + ringRight) / 2
 
         fun sample(x: Int, y: Int) {
             if (x < 0 || x >= w || y < 0 || y >= h) return
             val px = bitmap.getPixel(x, y)
             val rgb = intArrayOf((px shr 16) and 0xFF, (px shr 8) and 0xFF, px and 0xFF)
             if (y <= midY) topSamples += rgb else bottomSamples += rgb
+            if (x <= midX) leftSamples += rgb else rightSamples += rgb
         }
 
         // Vzorkujeme jen obvod prstence (ne celou plochu) - max ~80 bodů, dost na stabilní
@@ -1713,10 +1736,10 @@ class OcrEngine @Inject constructor(
         var y = ringTop
         while (y <= ringBottom) { sample(ringLeft, y); sample(ringRight, y); y += stepY }
 
-        // Rozhodování o jednolitosti žije v [isBackgroundUniform] - je to čistá funkce, aby šla
-        // testovat bez Bitmapy. Je ZÁMĚRNĚ přísná (stačí jediný vzorek mimo toleranci); pokus
-        // odlehlé vzorky odfiltrovat rozlil plnou výplň přes kresbu, podrobnosti viz tam.
-        val uniform = isBackgroundUniform(topSamples + bottomSamples)
+        // Rozhodování o jednolitosti žije v [isBackgroundUniformDirectional] - je to čistá
+        // funkce, aby šla testovat bez Bitmapy. Vedle přísné tolerance na odlehlý vzorek
+        // detekuje i hladké směrové gradienty (svislé/vodorovné) a posílá je na inpainting.
+        val uniform = isBackgroundUniformDirectional(topSamples, bottomSamples, leftSamples, rightSamples)
         return BgSample(colorFor(topSamples, uniform), colorFor(bottomSamples, uniform), uniform)
     }
 

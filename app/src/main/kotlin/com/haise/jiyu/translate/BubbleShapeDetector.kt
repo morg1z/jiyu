@@ -46,18 +46,27 @@ object BubbleShapeDetector {
      *   "GOOD HEAVENS, IT'S A TRAP!" 4,3x
      *   "DAMN..." (jedno slovo v kulaté bublině) 16,1x
      *   vodoznak "SIRENSCANS.COM"   54x až 216x podle rozlišení
-     * Skutečné bubliny tedy končí u 16x, uniklé vylití začíná nad 54x. Práh 30x leží mezi nimi
-     * s rezervou na obě strany. Když se překročí, vrátí se null a použije se heuristický
+     * Skutečné hladké bubliny tedy končí u 16x, uniklé vylití začíná nad 54x. Práh 18x leží
+     * těsně nad změřeným maximem - rezerva směrem k leakům je záměrně malá, protože právě
+     * otevřené/borderless výlivy byly zdrojem přetékajících plack. Když se překročí, vrátí se
+     * null a použije se heuristický
      * obdélník - horší odhad tvaru, ale nikdy ne placka přes kresbu.
      */
-    const val MAX_SHAPE_TO_TEXT_AREA_RATIO = 45L
+    const val MAX_SHAPE_TO_TEXT_AREA_RATIO = 18L
+
+    /**
+     * Přísnější strop pro záložní osový obdélník v [edgeAwareShape], pokud omezený
+     * flood-fill nenašel uzavřený obrys. Bez uzavřené kontury nesmí paprskový fallback
+     * vyrobit velkou placku přes panel.
+     */
+    private const val MAX_EDGE_FALLBACK_AREA_RATIO = 8L
 
     /**
      * Vyšší strop pro obrysy, které [isJaggedShape] označí jako trsovité/hvězdicovité (typicky
      * "shout" výbuchy) - hroty obalový obdélník nafouknou víc než u hladké bubliny stejné
      * fyzické velikosti. Změřeno na syntetickém kompaktním 4cípém hrotu (viz
      * `BubbleShapeDetectorTest`, "a compact jagged shout burst..."): 48x, nad plochým [MAX_SHAPE_TO_TEXT_AREA_RATIO]
-     * (45x), ale s rezervou pod hranicí uniklého vylití (~54x+, viz komentář tam). Vodoznaky/
+     * (18x), ale pořád pod/near hranicí uniklého vylití (~54x+, viz komentář tam). Vodoznaky/
      * uniklé výlevy hrotovitý profil nemívají, takže je [isJaggedShape] gate samo o sobě
      * neprojpustí sem.
      */
@@ -93,7 +102,7 @@ object BubbleShapeDetector {
      * @param onRatioMeasured pozorovací hák: zavolá se právě jednou, KDYŽ [textAreaPx] > 0
      *   a nalezený obrys má platný obalový obdélník - s reálným poměrem tvar/text a tím, jestli
      *   prošel [MAX_SHAPE_TO_TEXT_AREA_RATIO]. Slouží k nasbírání reálné distribuce poměru z
-     *   běžného čtení (volající zaloguje), aby šel práh 30x časem doladit na datech, ne na
+     *   běžného čtení (volající zaloguje), aby šel práh 18x časem doladit na datech, ne na
      *   dalším odhadu - viz komentář u [MAX_SHAPE_TO_TEXT_AREA_RATIO]. Nic v návratové hodnotě
      *   nemění, čistě observabilita.
      * @return null když detekce selhala/vypadá nedůvěryhodně (žádný platný seed,
@@ -232,9 +241,9 @@ object BubbleShapeDetector {
             // Hranaty/hvezdicovity ("shout") obrys ma hroty, ktere obalovy obdelnik nafouknou
             // vic nez u hladke bubliny stejne fyzicke velikosti (zmereno - BubbleShapeDetectorTest,
             // "a compact jagged shout burst..." - kompaktni ctyrcipy hrot vysel na 48x, nad
-            // plochym stropem 45x kalibrovanym jen na hladke bubliny). Vyssi strop platí jen pro
+            // plochym stropem 18x kalibrovanym jen na hladke bubliny). Vyssi strop platí jen pro
             // tvary, ktere isJaggedShape opravdu oznaci - unikle vylevy (vodoznaky, tmave pruhy)
-            // hrotovity profil nemivaji, takze zustavaji chranene puvodnim 45x stropem.
+            // hrotovity profil nemivaji, takze zustavaji chranene plochym 18x stropem.
             val ratioCap = if (isJaggedShape(sampled)) MAX_JAGGED_SHAPE_TO_TEXT_AREA_RATIO else MAX_SHAPE_TO_TEXT_AREA_RATIO
             val accepted = boundsArea <= textAreaPx * ratioCap
             onRatioMeasured(boundsArea.toDouble() / textAreaPx, accepted)
@@ -318,34 +327,54 @@ object BubbleShapeDetector {
 
         var boundLeft = Int.MAX_VALUE
         var boundRight = Int.MIN_VALUE
+        val leftHits = ArrayList<Int>(ys.size)
+        val rightHits = ArrayList<Int>(ys.size)
+        var leftBorderHits = 0
+        var rightBorderHits = 0
         for (y in ys) {
             val startX = (left - marginPx).coerceIn(0, width - 1)
-            if (!inside(startX, y)) continue
-            var x = startX
-            while (x > 0 && inside(x - 1, y)) x--
-            if (x < boundLeft) boundLeft = x
+            if (inside(startX, y)) {
+                var x = startX
+                while (x > 0 && inside(x - 1, y)) x--
+                if (x < boundLeft) boundLeft = x
+                leftHits.add(x)
+                if (x == 0) leftBorderHits++
+            }
 
             val endX = (right + marginPx).coerceIn(0, width - 1)
-            if (!inside(endX, y)) continue
-            x = endX
-            while (x < width - 1 && inside(x + 1, y)) x++
-            if (x > boundRight) boundRight = x
+            if (inside(endX, y)) {
+                var x = endX
+                while (x < width - 1 && inside(x + 1, y)) x++
+                if (x > boundRight) boundRight = x
+                rightHits.add(x)
+                if (x == width - 1) rightBorderHits++
+            }
         }
 
         var boundTop = Int.MAX_VALUE
         var boundBottom = Int.MIN_VALUE
+        val topHits = ArrayList<Int>(xs.size)
+        val bottomHits = ArrayList<Int>(xs.size)
+        var topBorderHits = 0
+        var bottomBorderHits = 0
         for (x in xs) {
             val startY = (top - marginPx).coerceIn(0, height - 1)
-            if (!inside(x, startY)) continue
-            var y = startY
-            while (y > 0 && inside(x, y - 1)) y--
-            if (y < boundTop) boundTop = y
+            if (inside(x, startY)) {
+                var y = startY
+                while (y > 0 && inside(x, y - 1)) y--
+                if (y < boundTop) boundTop = y
+                topHits.add(y)
+                if (y == 0) topBorderHits++
+            }
 
             val endY = (bottom + marginPx).coerceIn(0, height - 1)
-            if (!inside(x, endY)) continue
-            y = endY
-            while (y < height - 1 && inside(x, y + 1)) y++
-            if (y > boundBottom) boundBottom = y
+            if (inside(x, endY)) {
+                var y = endY
+                while (y < height - 1 && inside(x, y + 1)) y++
+                if (y > boundBottom) boundBottom = y
+                bottomHits.add(y)
+                if (y == height - 1) bottomBorderHits++
+            }
         }
 
         if (boundLeft == Int.MAX_VALUE || boundRight == Int.MIN_VALUE ||
@@ -361,14 +390,9 @@ object BubbleShapeDetector {
         val textAreaPx = textAreaPx(leftF, topF, rightF, bottomF, width, height)
 
         // Zkusíme ještě jednou flood-fill s omezenou plochou odhadnutou z rychlého
-        // paprskového průzkumu. Když bublina není uzavřená a unikne, vrátí se na
-        // konzervativní obdélník. Jinak vrátíme plný per-row kontur.
-        //
-        // textAreaPx se posílá i sem (dřív ne) - viz [MAX_SHAPE_TO_TEXT_AREA_RATIO]. Bez
-        // něj tenhle druhý pokus přijal i uzavřenou, ale OBROVSKOU plochu (otevřený bílý
-        // prostor panelu, uzavřený až jeho okrajem daleko od textu) jako platnou "bublinu" -
-        // nahlášeno jako titulková replika bez bubliny, kde záplata zamazala půl bílého
-        // pozadí až po nejbližší kresbu, místo aby zůstala těsně u původního textu.
+        // paprskového průzkumu. Když bublina není uzavřená a unikne, fallback níže
+        // smí vrátit obdélník JEN když jsou všechny 4 strany skutečně ohraničené
+        // (žádný paprsek neunikl na okraj obrázku ani nevystřelil skulinou do panelu).
         val contour = detectShape(
             source = source,
             width = width,
@@ -382,9 +406,41 @@ object BubbleShapeDetector {
         )
         if (contour != null) return contour
 
-        // Stejný poměrový strop i na "syrový" paprskový obdélník níž - jinak by neuzavřená
-        // (nebo poměrem odmítnutá) plocha skončila v tomhle fallbacku úplně bez kontroly.
-        if (textAreaPx > 0 && roughArea > textAreaPx * MAX_SHAPE_TO_TEXT_AREA_RATIO) return null
+        // Bez uzavřeného konturu z detectShape je osový obdélník bezpečný jen pro těsně
+        // ohraničenou bublinu: jakmile kterýkoli paprsek narazil na okraj stránky (0 / w-1 / h-1),
+        // nebo jednotlivý otevřený řádek/sloupec přestřelil medián směrem k okraji panelu,
+        // jde o neuzavřené pozadí a musí se vrátit null (bezpečný heuristický/záplatový fallback).
+        if (boundLeft == 0 || boundRight == width - 1 || boundTop == 0 || boundBottom == height - 1) {
+            return null
+        }
+        if (leftHits.isEmpty() || rightHits.isEmpty() || topHits.isEmpty() || bottomHits.isEmpty()) {
+            return null
+        }
+        if (leftBorderHits * 4 >= leftHits.size ||
+            rightBorderHits * 4 >= rightHits.size ||
+            topBorderHits * 4 >= topHits.size ||
+            bottomBorderHits * 4 >= bottomHits.size
+        ) {
+            return null
+        }
+        fun medianOf(values: List<Int>): Int {
+            val sorted = values.sorted()
+            return sorted[sorted.size / 2]
+        }
+        val textW = (right - left).coerceAtLeast(1)
+        val textH = (bottom - top).coerceAtLeast(1)
+        val leakTolX = maxOf(textW / 2, 16)
+        val leakTolY = maxOf(textH / 2, 16)
+        if (medianOf(leftHits) - boundLeft > leakTolX ||
+            boundRight - medianOf(rightHits) > leakTolX ||
+            medianOf(topHits) - boundTop > leakTolY ||
+            boundBottom - medianOf(bottomHits) > leakTolY
+        ) {
+            return null
+        }
+
+        // Přísnější poměrový strop pro neuzavřený paprskový obdélník (MAX_EDGE_FALLBACK_AREA_RATIO).
+        if (textAreaPx > 0 && roughArea > textAreaPx * MAX_EDGE_FALLBACK_AREA_RATIO) return null
 
         return (0 until SAMPLE_COUNT).map { i ->
             val frac = i / (SAMPLE_COUNT - 1).toFloat()

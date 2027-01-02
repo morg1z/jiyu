@@ -86,4 +86,81 @@ class BackgroundUniformityTest {
         // záplata počítaná z ničeho.
         assertTrue(isBackgroundUniform(listOf(gray(255))))
     }
+    @Test
+    fun `a smooth vertical gradient is rejected even when every sample stays within the color tolerance`() {
+        // Auditovany Solo Leveling panel: prechod je tak hladky, ze horni i dolni strana lezi
+        // v ±30 kolem celkoveho prumeru - puvodni jednovrstva kontrola ho prohlasila za papir
+        // a plna vypln udelala pres kresbu ostravy sedy pruh.
+        val top = List(8) { gray(150) }
+        val bottom = List(8) { gray(210) }
+        val uniformSides = List(8) { gray(180) }
+
+        assertFalse(
+            isBackgroundUniformDirectional(
+                topSamples = top,
+                bottomSamples = bottom,
+                leftSamples = uniformSides,
+                rightSamples = uniformSides,
+            ),
+        )
+    }
+
+    @Test
+    fun `a smooth horizontal gradient is rejected independently of the vertical split`() {
+        // left/right jsou prekryvne pohledy na tytez vzorky; top/bottom zde zustavaji jednolite,
+        // takze verdikt muze zmenit jedine horizontalni cast kontroly.
+        val vertical = List(8) { gray(180) }
+        assertFalse(
+            isBackgroundUniformDirectional(
+                topSamples = vertical,
+                bottomSamples = vertical,
+                leftSamples = List(4) { gray(150) },
+                rightSamples = List(4) { gray(210) },
+            ),
+        )
+    }
+
+    @Test
+    fun `a gradient at the exact luminance threshold is still accepted`() {
+        // Kontrola je zamerně ostře větší-než (> threshold): hranice 22 je kompromis proti
+        // JPEG šumu na papíře; dokumentujeme, že přesně 22 ještě neznamená kresbu.
+        val vertical = List(8) { gray(171) }
+        assertTrue(
+            isBackgroundUniformDirectional(
+                topSamples = vertical,
+                bottomSamples = vertical,
+                leftSamples = List(4) { gray(160) },
+                rightSamples = List(4) { gray(182) },
+            ),
+        )
+    }
+
+    @Test
+    fun `a gradient just above the luminance threshold is rejected`() {
+        val vertical = List(8) { gray(171) }
+        assertFalse(
+            isBackgroundUniformDirectional(
+                topSamples = vertical,
+                bottomSamples = vertical,
+                leftSamples = List(4) { gray(160) },
+                rightSamples = List(4) { gray(183) },
+            ),
+        )
+    }
+
+    @Test
+    fun `the tightened uniformity tolerance is inclusive at thirty levels`() {
+        // Průměr je 230; oba krajní vzorky jsou přesně ±30, takže šum papíru ještě projde.
+        val alternating = (0 until 80).map { if (it % 2 == 0) gray(200) else gray(260) }
+        assertTrue(isBackgroundUniform(alternating))
+    }
+
+    @Test
+    fun `thirty-one levels outside the mean rejects shaded or noisy artwork`() {
+        // 199/261 mají průměr 230 a oba konce jsou ±31 - to už není papírové zrno, ale
+        // reálné stínování/kresba, která má jít do inpaintingu místo jednolité placky.
+        val alternating = (0 until 80).map { if (it % 2 == 0) gray(199) else gray(261) }
+        assertFalse(isBackgroundUniform(alternating))
+    }
+
 }

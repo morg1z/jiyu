@@ -136,4 +136,55 @@ class YoloSegmentationDecodeTest {
         assertEquals(0f, result!!.first().leftF, 0.001f)
         assertEquals(1f, result.first().rightF, 0.001f)
     }
+    @Test
+    fun `mask reconstruction suppresses activations outside the detection box plus its small tolerance`() {
+        // Všechny prototypové pixely jsou silně pozitivní - bez cropBox by celá maska byla true.
+        // Box 4..6 v input px s protoScale=1 a tolerancí 2 proto-px povolí jen indexy 2..7.
+        val crop = RawBoxDetection(leftPx = 4f, topPx = 4f, rightPx = 6f, bottomPx = 6f, classId = 0, score = 1f)
+        val mask = reconstructMask(
+            maskCoeffs = floatArrayOf(1f),
+            prototypes = FloatArray(100) { 3f },
+            protoH = 10,
+            protoW = 10,
+            cropBox = crop,
+            protoScale = 1,
+            boxToleranceProtoPx = 2,
+        )
+
+        assertEquals(36, mask.count { it })
+        assertTrue(mask[2 * 10 + 2])
+        assertTrue(mask[7 * 10 + 7])
+        assertEquals(false, mask[2 * 10 + 1])
+        assertEquals(false, mask[2 * 10 + 8])
+        assertEquals(false, mask[1 * 10 + 2])
+        assertEquals(false, mask[8 * 10 + 2])
+    }
+
+    @Test
+    fun `shape scan never reads mask pixels outside the cropped detection box`() {
+        // Maska je pravdivá všude, ale scan má vidět jen box x/y 2..8 (exclusive horní mez
+        // proto mřížky); bez cropu by outline zabral celou stránku a spojil sousední bubliny.
+        val crop = RawBoxDetection(leftPx = 2f, topPx = 2f, rightPx = 8f, bottomPx = 8f, classId = 0, score = 1f)
+        val result = maskToShapePoints(
+            mask = BooleanArray(100) { true },
+            maskW = 10,
+            maskH = 10,
+            protoScale = 1,
+            letterbox = LetterboxParams(scale = 1f, padX = 0f, padY = 0f),
+            srcWidth = 10,
+            srcHeight = 10,
+            sampleCount = 6,
+            cropBox = crop,
+            boxToleranceProtoPx = 0,
+        )
+
+        assertTrue(result != null)
+        result!!.forEach { p ->
+            assertEquals(0.2f, p.leftF, 0.001f)
+            assertEquals(0.8f, p.rightF, 0.001f)
+        }
+        assertEquals(0.2f, result.first().yF, 0.001f)
+        assertEquals(0.7f, result.last().yF, 0.001f) // poslední obsazený index je 7, ne 8
+    }
+
 }

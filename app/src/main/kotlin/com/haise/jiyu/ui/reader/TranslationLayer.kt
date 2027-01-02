@@ -69,9 +69,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import com.haise.jiyu.R
 import com.haise.jiyu.translate.ArtTextTranslationMode
 import com.haise.jiyu.translate.BlockRenderDecision
@@ -290,6 +293,7 @@ private fun TranslatedBlock.remapForCrop(crop: CropFractions): TranslatedBlock =
     rightF = crop.remapX(rightF),
     topF = crop.remapY(topF),
     bottomF = crop.remapY(bottomF),
+    nativeLineHeightF = if (nativeLineHeightF > 0f) nativeLineHeightF / crop.spanY else 0f,
     shape = shape?.remapForCrop(crop),
 )
 
@@ -395,6 +399,8 @@ fun BubbleOverlayLayer(
         val recoveredShape: List<BubbleShapePoint>?,
         val decision: BlockRenderDecision,
         val effPos: PositionedTranslationBlock,
+        /** Původní obdélník záplaty PŘED [resolveShapeOverlaps] - pro proporcionální ořez bitmapy. */
+        val patchSourceRect: PatchRect? = null,
     )
     val preparedRaw = positioned.map { pos ->
         // Stabilní identita přes re-layout: pozice v `blocks`, ne v `positioned`
@@ -434,7 +440,8 @@ fun BubbleOverlayLayer(
         } else {
             pos
         }
-        PreparedOverlayItem(pos, bubbleIndex, fix, recoveredShape, decision, effPos)
+        val patchSourceRect = if (fix?.patch != null) renderBoxRect(effPos) else null
+        PreparedOverlayItem(pos, bubbleIndex, fix, recoveredShape, decision, effPos, patchSourceRect)
     }
     // Resolve overlaps across BOTH OCR-shaped and recovered-shape RenderInPlace bubbles,
     // clamping each bubble's contour strictly inside its resolved bounds so recovered shapes
@@ -490,6 +497,7 @@ fun BubbleOverlayLayer(
                     isFlipped = "${pageIndex}:${item.bubbleIndex}" in flippedBubbles,
                     patch = item.fix?.patch,
                     patchTextArgb = item.fix?.textArgb,
+                    patchSourceRect = item.patchSourceRect,
                     recoveredShape = item.recoveredShape,
                     recoveredBgArgb = item.fix?.recovered?.interiorArgb,
                     customFontFile = customFontFile,
@@ -517,6 +525,7 @@ fun BubbleOverlayLayer(
                     // mapa záplat výš.
                     patch = fix?.patch,
                     patchTextArgb = fix?.textArgb,
+                    patchSourceRect = item.patchSourceRect,
                     recoveredShape = item.recoveredShape,
                     recoveredBgArgb = fix?.recovered?.interiorArgb,
                     customFontFile = customFontFile,
@@ -701,6 +710,112 @@ enum class OverlayLayerMode { FULL, BACKGROUND_ONLY, TEXT_ONLY }
 internal fun effectiveCenteredRenderWidthPx(renderableWidthPx: Float, offsetXPx: Float): Float =
     (renderableWidthPx - 2f * kotlin.math.abs(offsetXPx)).coerceAtLeast(1f)
 
+/** Horizontální posun sazby z hlediska vnějšího boxu je omezený, aby ocásek/asymetrie obrysu
+ * nezatlačila text do vlasového pruhu ani ho neposunula mimo samotnou bublinu. */
+internal fun clampedCenteredTextOffsetDp(rawOffsetDp: Float, boxWidthDp: Float): Float {
+    val maxOffset = boxWidthDp * 0.30f
+    return rawOffsetDp.coerceIn(-maxOffset, maxOffset)
+}
+
+/** Osu X pro `fitTextToShape` vrátí do normalizovaných souřadnic stránky po STEJNÉM clampu,
+ * jaký dostane vykreslený text; bez šířky obrázku zůstává osa ve středu vnějšího boxu. */
+internal fun shapeCenterForClampedOffset(boxCenterF: Float, clampedOffsetDp: Float, imageWidthDp: Float): Float =
+    if (imageWidthDp > 0f) boxCenterF + clampedOffsetDp / imageWidthDp else boxCenterF
+
+/** Výřez zdrojové bitmapy záplaty v pixelech po případném zmenšení boxu v [resolveShapeOverlaps]. */
+internal data class PatchSourceCrop(
+    val offsetX: Int,
+    val offsetY: Int,
+    val width: Int,
+    val height: Int,
+)
+
+/**
+ * Přepočte zdrojový pod-obdélník bitmapy záplaty, když [resolveShapeOverlaps] po jejím
+ * vygenerování zúžil/posunul vykreslovaný box ([targetRect]) oproti původnímu [sourceRect].
+ * Místo vykreslení neoříznuté bitmapy s `TopStart + FillWidth` (která posouvá texturu a
+ * vyrábí švy) vykreslí přesně odpovídající výřez 1:1.
+ */
+internal fun computePatchSourceCrop(
+    patchWidth: Int,
+    patchHeight: Int,
+    sourceRect: PatchRect?,
+    targetRect: PatchRect,
+): PatchSourceCrop {
+    if (sourceRect == null || patchWidth <= 0 || patchHeight <= 0) {
+        return PatchSourceCrop(0, 0, patchWidth.coerceAtLeast(0), patchHeight.coerceAtLeast(0))
+    }
+    val spanX = sourceRect.rightF - sourceRect.leftF
+    val spanY = sourceRect.bottomF - sourceRect.topF
+    if (spanX <= 1e-6f || spanY <= 1e-6f) {
+        return PatchSourceCrop(0, 0, patchWidth, patchHeight)
+    }
+    val u0 = ((targetRect.leftF - sourceRect.leftF) / spanX).coerceIn(0f, 1f)
+    val u1 = ((targetRect.rightF - sourceRect.leftF) / spanX).coerceIn(u0, 1f)
+    val v0 = ((targetRect.topF - sourceRect.topF) / spanY).coerceIn(0f, 1f)
+    val v1 = ((targetRect.bottomF - sourceRect.topF) / spanY).coerceIn(v0, 1f)
+    val leftPx = (u0 * patchWidth).roundToInt().coerceIn(0, patchWidth - 1)
+    val rightPx = (u1 * patchWidth).roundToInt().coerceIn(leftPx + 1, patchWidth)
+    val topPx = (v0 * patchHeight).roundToInt().coerceIn(0, patchHeight - 1)
+    val bottomPx = (v1 * patchHeight).roundToInt().coerceIn(topPx + 1, patchHeight)
+    return PatchSourceCrop(
+        offsetX = leftPx,
+        offsetY = topPx,
+        width = rightPx - leftPx,
+        height = bottomPx - topPx,
+    )
+}
+
+/** Rozměry a posun vnitřního ukotveného kontejneru pro `anchorTextToOcr` v Dp. */
+internal data class AnchoredOcrBounds(
+    val topPadDp: Float,
+    val offsetXDp: Float,
+    val widthDp: Float,
+    val minHeightDp: Float,
+    val maxHeightDp: Float,
+)
+
+/**
+ * Spočítá bezpečné meze pro text ukotvený na OCR boxu uvnitř vnějšího `anchorTextToOcr` boxu:
+ * text se centruje k původnímu OCR otisku, ale smí růst dolů až po spodní okraj záplaty
+ * (`contentMaxHeightDp`) a jeho šířka nikdy nepřekročí skutečnou vnitřní šířku kontejneru.
+ */
+internal fun computeAnchoredOcrBounds(
+    ocrLeftF: Float,
+    ocrTopF: Float,
+    ocrRightF: Float,
+    ocrBottomF: Float,
+    boxLeftF: Float,
+    boxTopF: Float,
+    boxRightF: Float,
+    imageWidthDp: Float,
+    imageHeightDp: Float,
+    outerWidthDp: Float,
+    contentMaxHeightDp: Float,
+    bleedYDp: Float,
+    verticalPaddingDp: Float,
+): AnchoredOcrBounds {
+    val safeMaxH = contentMaxHeightDp.coerceAtLeast(1f)
+    val topPad = (imageHeightDp * (ocrTopF - boxTopF) + bleedYDp - verticalPaddingDp)
+        .coerceIn(0f, (safeMaxH - 1f).coerceAtLeast(0f))
+    val availH = (safeMaxH - topPad).coerceAtLeast(1f)
+    val ocrH = (imageHeightDp * (ocrBottomF - ocrTopF)).coerceIn(0f, availH)
+
+    val hPad = translationHorizontalPaddingDp(outerWidthDp)
+    val innerW = (outerWidthDp - hPad * 2f).coerceAtLeast(1f)
+    val rawOffsetX = imageWidthDp * ((ocrLeftF + ocrRightF - boxLeftF - boxRightF) / 2f)
+    val maxOffsetX = innerW * 0.30f
+    val clampedOffsetX = rawOffsetX.coerceIn(-maxOffsetX, maxOffsetX)
+    val availW = (innerW - 2f * kotlin.math.abs(clampedOffsetX)).coerceAtLeast(1f)
+    return AnchoredOcrBounds(
+        topPadDp = topPad,
+        offsetXDp = clampedOffsetX,
+        widthDp = availW,
+        minHeightDp = ocrH,
+        maxHeightDp = availH,
+    )
+}
+
 @Composable
 fun TranslationOverlay(
     pos: PositionedTranslationBlock,
@@ -716,6 +831,8 @@ fun TranslationOverlay(
      * s tmavým obrysem). Platí jen pro cestu se záplatou.
      */
     patchTextArgb: Int? = null,
+    /** Původní obdélník záplaty před [resolveShapeOverlaps] pro proporcionální ořez bitmapy. */
+    patchSourceRect: PatchRect? = null,
     /**
      * Obrys bubliny znovunalezený při vykreslení (viz recoverBubble v BubbleRecovery.kt) -
      * záchrana pro bloky, kde selhala detekce tvaru při OCR. Chová se úplně stejně jako
@@ -959,18 +1076,22 @@ fun TranslationOverlay(
     // Vepsaný obdélník nemusí být uprostřed bubliny (u složeného tvaru bývá posunutý k té
     // prostornější části) - text se musí posunout s ním, jinak by se vysázel doprostřed
     // celého tvaru, tedy mimo tu bezpečnou plochu.
+    val boxCenterF = (pos.leftF + pos.rightF) / 2f
     val rawTextOffsetX = inscribed?.let {
-        val boxCenterF = (pos.leftF + pos.rightF) / 2f
         val rectCenterF = (it.leftF + it.rightF) / 2f
         (imageRect.width * (rectCenterF - boxCenterF)).dp
     } ?: 0.dp
     // Clamp horizontal offset so strongly asymmetric shapes (tails) never squeeze centered text into a hairline strip.
-    val maxTextOffsetX = w * 0.30f
-    val textOffsetX = rawTextOffsetX.value.coerceIn(-maxTextOffsetX.value, maxTextOffsetX.value).dp
+    val textOffsetX = clampedCenteredTextOffsetDp(rawTextOffsetX.value, w.value).dp
+    // Sazba v [fitTextToShape] MUSÍ měřit šířky kolem STEJNÉ oříznuté osy X, na kterou se
+    // text vykreslí přes `textOffsetX` - jinak u bublin s ocáskem vyjde řádek posunutý ke kraji.
+    val clampedShapeCenterF = inscribed?.let {
+        shapeCenterForClampedOffset(boxCenterF, textOffsetX.value, imageRect.width)
+    }
     val textOffsetY = inscribed?.let {
-        val boxCenterF = (pos.minTopF + pos.maxBottomF) / 2f
+        val boxCenterY = (pos.minTopF + pos.maxBottomF) / 2f
         val rectCenterF = (it.topF + it.bottomF) / 2f
-        (imageRect.height * (rectCenterF - boxCenterF)).dp
+        (imageRect.height * (rectCenterF - boxCenterY)).dp
     } ?: 0.dp
 
     // Lettering přímo na kresbě (bez obrysu, pozadí nerovnoměrné - kreslí se záplata,
@@ -978,10 +1099,26 @@ fun TranslationOverlay(
     // (layoutHeuristic ho může natáhnout i přes třetinu stránky), ne interiér bubliny.
     // Text centrovaný do jeho středu by pak visel ve vzduchu desítky procent stránky
     // pod originálem (audit Vagabond ch.6 - "CO SI VŮBEC MYSLÍM?" seděl pod panelem,
-    // zatímco původní caption ležel nahoře). Text proto ukotvíme do podboxu přesně na
-    // OCR otisku originálu a centrujeme do NĚJ - delší překlad přetéká symetricky
-    // kolem místa, kde původní lettering stál.
+    // zatímco původní caption ležel nahoře). Text proto ukotvíme k OCR otisku originálu
+    // a necháme ho bezpečně vyrůst směrem dolů jen v mezích skutečné záplaty.
     val anchorTextToOcr = shape == null && !pos.block.bgUniform && !coverOnly && !seamFrag
+    val anchoredBounds = if (anchorTextToOcr) {
+        computeAnchoredOcrBounds(
+            ocrLeftF = pos.block.leftF,
+            ocrTopF = pos.block.topF,
+            ocrRightF = pos.block.rightF,
+            ocrBottomF = pos.block.bottomF,
+            boxLeftF = box.leftF,
+            boxTopF = box.topF,
+            boxRightF = box.rightF,
+            imageWidthDp = imageRect.width,
+            imageHeightDp = imageRect.height,
+            outerWidthDp = w.value,
+            contentMaxHeightDp = contentMaxHeight.value,
+            bleedYDp = bleedY.value,
+            verticalPaddingDp = TRANSLATION_TEXT_VERTICAL_PADDING.value,
+        )
+    } else null
 
     // Entrance animace - MutableTransitionState začíná na false a rovnou cílí na true, takže
     // AnimatedVisibility přehraje "enter" přesně jednou při prvním composnutí týhle bubliny
@@ -993,7 +1130,11 @@ fun TranslationOverlay(
 
     val drawBackground = layerMode != OverlayLayerMode.TEXT_ONLY
     val drawForeground = !coverOnly && layerMode != OverlayLayerMode.BACKGROUND_ONLY
-    val heightModifier = if (layerMode == OverlayLayerMode.BACKGROUND_ONLY && shape == null && !pos.block.bgUniform && patch != null && minH < maxH) {
+    // Pass 1 (BACKGROUND_ONLY) i Pass 2 (TEXT_ONLY) musí používat STEJNOU výšku kontejneru,
+    // aby Pass 2 neklipoval víceřádkový překlad na `minH`, zatímco Pass 1 namaloval záplatu
+    // do plné výšky `maxH`.
+    val useFullPatchHeight = shape == null && !pos.block.bgUniform && patch != null && minH < maxH
+    val heightModifier = if (useFullPatchHeight) {
         Modifier.height(maxH)
     } else {
         Modifier.heightIn(min = minH, max = maxH)
@@ -1017,11 +1158,21 @@ fun TranslationOverlay(
                     if (!drawBackground) {
                         m
                     } else if (patch != null && !coverOnly && !seamFrag) {
+                        val srcCrop = computePatchSourceCrop(
+                            patchWidth = patch.width,
+                            patchHeight = patch.height,
+                            sourceRect = patchSourceRect,
+                            targetRect = box,
+                        )
                         m.paint(
-                            painter = BitmapPainter(patch.asImageBitmap()),
+                            painter = BitmapPainter(
+                                image = patch.asImageBitmap(),
+                                srcOffset = IntOffset(srcCrop.offsetX, srcCrop.offsetY),
+                                srcSize = IntSize(srcCrop.width, srcCrop.height),
+                            ),
                             sizeToIntrinsics = false,
                             alignment = Alignment.TopStart,
-                            contentScale = ContentScale.FillWidth,
+                            contentScale = ContentScale.FillBounds,
                             alpha = TRANSLATION_BOX_ALPHA,
                         )
                     } else {
@@ -1053,20 +1204,16 @@ fun TranslationOverlay(
                 },
                 label = "bubble-flip",
             ) { flipped ->
-                // Podbox přesně na OCR otisku originálu (viz anchorTextToOcr) - text se
-                // centruje do NĚJ, ne do expandovaného render boxu. AutoFit uvnitř se
-                // šířkou boxWidth může přes úzký podbox přetéct - centrování ho nechá
-                // přetékat symetricky kolem středu originálu.
+                // Ukotvený podbox (viz anchorTextToOcr): horní hrana sedí na OCR otisku
+                // originálu, při jednořádkovém textu centruje na OCR výšku a při víceřádkovém
+                // smí bezpečně růst dolů až po spodní mez záplaty (`maxHeightDp`) bez
+                // horizontálního přetékání za vnější kontejner.
                 Box(
-                    modifier = if (anchorTextToOcr) Modifier
-                        .offset(
-                            x = (imageRect.width * ((pos.block.leftF + pos.block.rightF - box.leftF - box.rightF) / 2f)).dp,
-                            // +bleedY: vnější box `top` je už o bleedY výš, takže vrchol
-                            // podboxu bez korekce skončí o ten kus nad OCR hranou.
-                            y = (imageRect.height * (pos.block.topF - box.topF)).dp + bleedY,
-                        )
-                        .width((imageRect.width * (pos.block.rightF - pos.block.leftF)).dp.coerceAtLeast(0.dp))
-                        .height((imageRect.height * (pos.block.bottomF - pos.block.topF)).dp.coerceAtLeast(0.dp))
+                    modifier = if (anchoredBounds != null) Modifier
+                        .padding(top = anchoredBounds.topPadDp.dp)
+                        .offset(x = anchoredBounds.offsetXDp.dp)
+                        .width(anchoredBounds.widthDp.dp)
+                        .heightIn(min = anchoredBounds.minHeightDp.dp, max = anchoredBounds.maxHeightDp.dp)
                     else Modifier,
                     contentAlignment = Alignment.Center,
                 ) {
@@ -1077,17 +1224,17 @@ fun TranslationOverlay(
                     bgColorArgb = textBgArgb,
                     // U záplaty držíme barvu písma originálu - viz [patchTextArgb].
                     textArgbOverride = if (patch != null) patchTextArgb else null,
-                    boxWidth = textAreaWidth,
-                    maxHeight = contentMaxHeight,
+                    boxWidth = anchoredBounds?.widthDp?.dp ?: textAreaWidth,
+                    maxHeight = anchoredBounds?.maxHeightDp?.dp ?: contentMaxHeight,
                     // Šířka VNĚJŠÍHO boxu - text se do ní musí vejít bez ohledu na to, jak
                     // široký je obrys bubliny (viz [fitTextToShape] parametr maxLineWidthPx).
                     renderWidth = w,
                     textScale = textScale,
                     bubbleType = pos.block.bubbleType,
-                    offsetX = textOffsetX,
-                    offsetY = textOffsetY,
+                    offsetX = if (anchoredBounds != null) 0.dp else textOffsetX,
+                    offsetY = if (anchoredBounds != null) 0.dp else textOffsetY,
                     shape = shape,
-                    shapeCenterF = inscribed?.let { (it.leftF + it.rightF) / 2f },
+                    shapeCenterF = clampedShapeCenterF,
                     // Svislé těžiště SKUTEČNÉ textové plochy. Obalový obdélník obrysu zahrnuje
                     // i ocásek bubliny, takže jeho střed leží mimo lalok a text se od středu
                     // bubliny odtáhne - viz [fitTextToShape] parametr centerYF.
@@ -1097,6 +1244,7 @@ fun TranslationOverlay(
                     imageWidthDp = imageRect.width,
                     imageHeightDp = imageRect.height,
                     nativeLineHeightF = pos.block.nativeLineHeightF,
+                    blockHeightDp = (pos.block.bottomF - pos.block.topF) * imageRect.height,
                     originalText = pos.block.originalText,
                     customFontFile = customFontFile,
                     strokeWidthFactor = adaptiveStrokeFactor,
@@ -1201,6 +1349,8 @@ private fun AutoFitTranslatedText(
     imageHeightDp: Float = 0f,
     /** Průměrná výška JEDNOHO řádku originálu (zlomek výšky stránky) - viz [TranslatedBlock.nativeLineHeightF]. */
     nativeLineHeightF: Float = 0f,
+    /** Skutečná výška OCR boxu v Dp - bezpečnostní strop proti přestřeleným starým cache hodnotám. */
+    blockHeightDp: Float = 0f,
     /** Text originálu - rozhoduje, jestli se výška OCR boxu čte jako verzálky, nebo smíšený text. */
     originalText: String = "",
     /**
@@ -1238,7 +1388,11 @@ private fun AutoFitTranslatedText(
     // fontSp. Vynásobeno textScale, ať respektuje i uživatelovo nastavení velikosti textu -
     // jinak by "nativní" velikost ignorovala jeho vlastní preferenci.
     val preferredFontSp = if (nativeLineHeightF > 0f && imageHeightDp > 0f) {
-        val boxHeightPx = with(density) { (nativeLineHeightF * imageHeightDp).dp.toPx() }
+        val rawBoxHeightDp = nativeLineHeightF * imageHeightDp
+        // Bezpečnostní strop proti starým ne-normalizovaným CJK záznamům z cache: výška
+        // jednoho řádku originálu nesmí převýšit výšku celého jeho OCR boxu (+25 % tolerance).
+        val boundedBoxHeightDp = if (blockHeightDp > 0f) rawBoxHeightDp.coerceAtMost(blockHeightDp * 1.25f) else rawBoxHeightDp
+        val boxHeightPx = with(density) { boundedBoxHeightDp.dp.toPx() }
         // Drive se tady delilo 1.25, jako by nativeLineHeightF byla radkova roztec. Je to ale
         // vyska OCR BOXU, ktery obepina jen samotna pismena - odhad proto vychazel na 0,62
         // nasobku skutecne velikosti a text zustaval maly i v obri bubline. Prevodni pomery
@@ -1523,8 +1677,9 @@ private fun AutoFitTranslatedText(
         )
     }
 
+    val fittedBoxWidthDp = with(density) { widthPx.toDp() }
     Box(
-        modifier = Modifier.width(boxWidth).offset(x = offsetX, y = offsetY),
+        modifier = Modifier.width(fittedBoxWidthDp).offset(x = offsetX, y = offsetY),
         contentAlignment = Alignment.Center,
     ) {
         StrokedTranslatedText(

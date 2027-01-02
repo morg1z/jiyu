@@ -1,6 +1,7 @@
 package com.haise.jiyu.translate
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -472,4 +473,165 @@ class TextPatchTest {
             after * 100 <= before * 30,
         )
     }
+    @Test
+    fun `conservative rollback keeps a two pixel halo for a sparse glyph`() {
+        val w = 20
+        val h = 20
+        val conservative = BooleanArray(w * h)
+        val center = 10 * w + 10
+        conservative[center] = true
+
+        val out = conservativeHaloRollback(
+            conservativeMask = conservative,
+            w = w, h = h,
+            rl = 0, rt = 0, rr = w, rb = h,
+            regionPx = w * h,
+        )
+
+        assertTrue(out[center])
+        assertTrue(out[10 * w + 12]) // radius 2 v horizontalni ose
+        assertFalse(out[10 * w + 13]) // radius 3 uz do halo nepatri
+        assertTrue("ridka maska nema explodovat", out.count { it } < 20)
+    }
+
+    @Test
+    fun `conservative rollback falls back from strong to gentle halo when strong dilation explodes`() {
+        // 6x6 jadro v regionu 10x10: 2px dilatace pokryje 88 % (> 72 %) a musi
+        // byt zamitnuta; 1px dilatace pokryje 60 % (< 80 %), takze halo prece jen zustane.
+        // Dilate je 4-neighborhood, takze rohy se nevyplni ctvercove.
+        val w = 10
+        val h = 10
+        val conservative = BooleanArray(w * h)
+        for (y in 2..7) for (x in 2..7) conservative[y * w + x] = true
+
+        val out = conservativeHaloRollback(
+            conservativeMask = conservative,
+            w = w, h = h,
+            rl = 0, rt = 0, rr = w, rb = h,
+            regionPx = w * h,
+        )
+
+        assertEquals(60, out.count { it })
+        assertTrue(out[2 * w + 1])
+        assertFalse(out[0])
+        assertFalse(out[9 * w + 9])
+    }
+
+    @Test
+    fun `conservative rollback returns the bare mask when even one pixel halo explodes`() {
+        // 8x8 jadro v 10x10 regionu: i 1px dilatace pokryje 96 % (> 80 %),
+        // takze bezpecny vysledek je puvodnich 64 jistych pixelu bez halo.
+        val w = 10
+        val h = 10
+        val conservative = BooleanArray(w * h)
+        for (y in 1..8) for (x in 1..8) conservative[y * w + x] = true
+
+        val out = conservativeHaloRollback(
+            conservativeMask = conservative,
+            w = w, h = h,
+            rl = 0, rt = 0, rr = w, rb = h,
+            regionPx = w * h,
+        )
+
+        assertEquals(64, out.count { it })
+        assertEquals(conservative.toList(), out.toList())
+    }
+
+    @Test
+    fun `mask explosion rollback prefers the last safe expanded mask over bare conservative fallback`() {
+        val w = 10
+        val h = 10
+        val conservative = BooleanArray(w * h)
+        conservative[5 * w + 5] = true
+        val safeExpanded = conservative.copyOf()
+        safeExpanded[5 * w + 6] = true
+
+        val out = selectMaskExplosionRollback(
+            conservativeMask = conservative,
+            safeExpandedMask = safeExpanded,
+            w = w, h = h,
+            rl = 0, rt = 0, rr = w, rb = h,
+            regionPx = w * h,
+        )
+
+        assertEquals(safeExpanded.toList(), out.toList())
+    }
+
+    @Test
+    fun `mask explosion rollback uses gentle conservative halo when no expanded stage was safe`() {
+        val w = 20
+        val h = 20
+        val conservative = BooleanArray(w * h)
+        conservative[10 * w + 10] = true
+
+        val out = selectMaskExplosionRollback(
+            conservativeMask = conservative,
+            safeExpandedMask = null,
+            w = w, h = h,
+            rl = 0, rt = 0, rr = w, rb = h,
+            regionPx = w * h,
+        )
+
+        assertTrue(out[10 * w + 10])
+        assertTrue(out[10 * w + 12])
+        assertFalse(out[10 * w + 13])
+    }
+
+    @Test
+    fun `mask coverage clamps the measured region and reports its occupied fraction`() {
+        val w = 10
+        val h = 10
+        val mask = BooleanArray(w * h)
+        for (y in 2 until 6) for (x in 2 until 6) mask[y * w + x] = true
+
+        val coverage = measureMaskCoverage(mask, w, h, rl = -4, rt = 2, rr = 6, rb = 6)
+
+        assertEquals(6 * 4, coverage.regionPx)
+        assertEquals(4 * 4, coverage.maskedPx)
+        assertEquals(16f / 24f, coverage.fraction, 0.0001f)
+    }
+
+    @Test
+    fun `polygon gate clears rollback pixels far outside the bubble but keeps its small margin`() {
+        val w = 24
+        val h = 24
+        val polygon = BooleanArray(w * h)
+        for (y in 10 until 14) for (x in 10 until 14) polygon[y * w + x] = true
+        val mask = BooleanArray(w * h) { true }
+
+        restrictMaskToPolygonGate(mask, polygon, w, h)
+
+        assertFalse(mask[0])
+        assertTrue(mask[12 * w + 12])
+        assertTrue(mask[12 * w + 6]) // dilatovaná rezerva 4 px od okraje polygonu
+        assertFalse(mask[12 * w + 5])
+    }
+
+    @Test
+    fun `adaptive mark window follows text height in wide low captions`() {
+        // 400x40 caption by si z plošného dělitele odnesl jen 6/7px okno; 24px písmo potřebuje
+        // širší lokální průměr, jinak tlusté tahy zůstanou uvnitř vlastního "uniformního" okna.
+        assertEquals(16, adaptiveMarkWindow(patchWidth = 400, patchHeight = 40, textHeightPx = 24))
+        assertEquals(7, adaptiveMarkWindow(patchWidth = 400, patchHeight = 40, textHeightPx = 0))
+    }
+
+    @Test
+    fun `adaptive mark window is capped so it does not become a global average`() {
+        assertEquals(25, adaptiveMarkWindow(patchWidth = 500, patchHeight = 100, textHeightPx = 100))
+    }
+
+    @Test
+    fun `text region padding no longer clips tall CJK glyphs at twelve pixels`() {
+        assertEquals(24, textRegionPadding(200))
+        assertEquals(12, textRegionPadding(48))
+    }
+
+    @Test
+    fun `periodic candidate wins only when it covers most of the mask`() {
+        assertTrue(shouldPreferPeriodicTexture(periodicFilledCount = 7, maskedCount = 10))
+        assertTrue(shouldPreferPeriodicTexture(periodicFilledCount = 70, maskedCount = 100))
+        assertFalse(shouldPreferPeriodicTexture(periodicFilledCount = 69, maskedCount = 100))
+        assertFalse(shouldPreferPeriodicTexture(periodicFilledCount = 0, maskedCount = 0))
+    }
+
 }

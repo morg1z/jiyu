@@ -696,4 +696,37 @@ class BalancedLineBreakTest {
         assertNotNull(layout)
         assertEquals(36f, layout!!.fontSp, 0.01f)
     }
+    @Test
+    fun `soft hyphen tokens assemble without a visible hyphen when the word stays unbroken`() {
+        val tokens = splitSoftHyphenTokens(listOf("ABCD${SOFT_HYPHEN}EFGH"))
+        assertEquals(listOf("ABCDEFGH"), assembleShapedTokens(tokens, listOf(tokens.size)))
+    }
+
+    @Test
+    fun `soft hyphen tokens render a hard hyphen only at the chosen line end`() {
+        val tokens = splitSoftHyphenTokens(listOf("ABCD${SOFT_HYPHEN}EFGH"))
+        assertEquals(listOf("ABCD-", "EFGH"), assembleShapedTokens(tokens, listOf(1, 2)))
+    }
+
+    @Test
+    fun `shape fitting may break a long word at its soft hyphen instead of shrinking without bound`() {
+        val shape = (0..4).map { BubbleShapePoint(it / 4f, 0.2f, 0.8f) }
+        val layout = fitTextToShape(
+            words = listOf("ABCD${SOFT_HYPHEN}EFGH"),
+            minFontSp = 6f,
+            maxFontSp = 36f,
+            shape = shape,
+            centerF = 0.5f,
+            shapeTopF = 0f,
+            shapeBottomF = 1f,
+            pageWidthPx = 100f,
+            pageHeightPx = 1000f,
+            measureWord = { word, fontSp -> word.length * fontSp * 0.6f },
+            spaceWidth = { fontSp -> fontSp * 0.6f },
+            lineHeightPx = { fontSp -> fontSp * 1.25f },
+        )
+        assertNotNull(layout)
+        assertEquals(listOf("ABCD-", "EFGH"), layout!!.lines)
+    }
+
 }

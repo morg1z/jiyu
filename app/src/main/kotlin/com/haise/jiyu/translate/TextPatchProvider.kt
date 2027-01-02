@@ -267,7 +267,8 @@ class TextPatchProvider @Inject constructor(
             // "no_dominant_color" brankou a poměrový strop 60x je moc povolný pro obrys
             // ~6x větší než text). Bez kontroly by se zahozený leak vrátil přes
             // recoveredShape a zakryl půlku stránky (audit RWS ch.215 p77).
-            if (r != null && !isDegenerateShapeForText(r.shape, positioned[i].block)) {
+            // Porovnáváme ve shodném (původním neoříznutém) souřadném prostoru jako `r.shape`.
+            if (r != null && !isDegenerateShapeForText(r.shape, blockInOriginalSpace(positioned[i].block, crop))) {
                 recovered[i] = r
             } else {
                 rejected++
@@ -372,47 +373,84 @@ class TextPatchProvider @Inject constructor(
                     val nBoxW = nRight - nLeft
                     val nBoxH = nBottom - nTop
                     if (nBoxW > 0 && nBoxH > 0) {
-                        val sample = computeNativePatchSample(nBoxW, nBoxH, NATIVE_PATCH_PIXEL_CAP)
-                        // Počátek řezu pro přepočet souřadnic je CLIPNUTÝ levý horní roh -
-                        // session.decode ořízne rect na stránku, takže tile px = (native -
-                        // clipOrigin) / sample.
-                        val cLeft = nLeft.coerceIn(0, session.width)
-                        val cTop = nTop.coerceIn(0, session.height)
-                        val tileTextRect = mapTextBoxToNativeTile(b, crop, session.width, session.height, cLeft, cTop, sample)
-                        val tile = session.decode(
-                            android.graphics.Rect(nLeft, nTop, nRight, nBottom), sample,
+                        val contextCrop = computePatchContextCrop(
+                            nLeft, nTop, nRight, nBottom,
+                            imageWidth = session.width,
+                            imageHeight = session.height,
                         )
-                        if (tile != null) {
-                            val tileW = tile.width
-                            val tileH = tile.height
-                            val out = buildTextPatch(
-                                source = PixelSource { x, y -> tile.getPixel(x, y) },
-                                imageWidth = tileW,
-                                imageHeight = tileH,
-                                left = 0,
-                                top = 0,
-                                right = tileW,
-                                bottom = tileH,
-                                bgArgb = bgArgb,
-                                textLeft = tileTextRect.left,
-                                textTop = tileTextRect.top,
-                                textRight = tileTextRect.right,
-                                textBottom = tileTextRect.bottom,
-                                meanTextArgbOut = textArgbOut,
-                                // Flat-fill interiéru jen uvnitř obnoveného obrysu
-                                // (prokázaná bublina) - kresbu mimo něj to nepřejme.
-                                insidePolygon = rasterizeShape(
-                                    fillPolygonShape, tileW, tileH,
-                                    toX = { ((it * session.width - cLeft) / sample).toInt() },
-                                    toY = { ((it * session.height - cTop) / sample).toInt() },
+                        val contextW = contextCrop.sourceWidth
+                        val contextH = contextCrop.sourceHeight
+                        if (contextW > 0 && contextH > 0) {
+                            val sample = computeNativePatchSample(contextW, contextH, NATIVE_PATCH_PIXEL_CAP)
+                            // Počátek řezu pro přepočet souřadnic je CLIPNUTÝ levý horní roh
+                            // KONTEXTOVÉHO boxu - session.decode ořízne rect na stránku,
+                            // takže tile px = (native - clipOrigin) / sample.
+                            val cLeft = contextCrop.sourceLeft
+                            val cTop = contextCrop.sourceTop
+                            val tileTextRect = mapTextBoxToNativeTile(b, crop, session.width, session.height, cLeft, cTop, sample)
+                            val tile = session.decode(
+                                android.graphics.Rect(
+                                    contextCrop.sourceLeft,
+                                    contextCrop.sourceTop,
+                                    contextCrop.sourceRight,
+                                    contextCrop.sourceBottom,
                                 ),
-                                neuralFill = neuralFill,
-                                maskOut = BooleanArray(tileW * tileH).also { maskBuf -> patchMasks[index] = maskBuf to (tileW to tileH) },
+                                sample,
                             )
-                            tile.recycle()
-                            if (out.isNotEmpty()) {
-                                argb = out
-                                argbW = tileW
+                            if (tile != null) {
+                                val tileW = tile.width
+                                val tileH = tile.height
+                                val extendedMask = BooleanArray(tileW * tileH)
+                                val out = buildTextPatch(
+                                    source = PixelSource { x, y -> tile.getPixel(x, y) },
+                                    imageWidth = tileW,
+                                    imageHeight = tileH,
+                                    left = 0,
+                                    top = 0,
+                                    right = tileW,
+                                    bottom = tileH,
+                                    bgArgb = bgArgb,
+                                    textLeft = tileTextRect.left,
+                                    textTop = tileTextRect.top,
+                                    textRight = tileTextRect.right,
+                                    textBottom = tileTextRect.bottom,
+                                    meanTextArgbOut = textArgbOut,
+                                    // Flat-fill interiéru jen uvnitř obnoveného obrysu
+                                    // (prokázaná bublina) - kresbu mimo něj to nepřejme.
+                                    insidePolygon = rasterizeShape(
+                                        fillPolygonShape, tileW, tileH,
+                                        toX = { ((it * session.width - cLeft) / sample).toInt() },
+                                        toY = { ((it * session.height - cTop) / sample).toInt() },
+                                    ),
+                                    neuralFill = neuralFill,
+                                    maskOut = extendedMask,
+                                )
+                                tile.recycle()
+                                if (out.isNotEmpty()) {
+                                    val outputX = contextCrop.outputX / sample
+                                    val outputY = contextCrop.outputY / sample
+                                    val outputW = (contextCrop.outputWidth / sample).coerceAtLeast(1)
+                                    val outputH = (contextCrop.outputHeight / sample).coerceAtLeast(1)
+                                    val cropped = cropArgbRegionReplicatingEdges(
+                                        out, tileW, tileH,
+                                        x = outputX,
+                                        y = outputY,
+                                        width = outputW,
+                                        height = outputH,
+                                    )
+                                    val croppedMask = cropMaskRegion(
+                                        extendedMask, tileW, tileH,
+                                        x = outputX,
+                                        y = outputY,
+                                        width = outputW,
+                                        height = outputH,
+                                    )
+                                    if (cropped.isNotEmpty() && croppedMask.isNotEmpty()) {
+                                        patchMasks[index] = croppedMask to (outputW to outputH)
+                                        argb = cropped
+                                        argbW = outputW
+                                    }
+                                }
                             }
                         }
                     }
@@ -420,16 +458,24 @@ class TextPatchProvider @Inject constructor(
 
                 // -- Base fallback (downscale cesta jako dosud) ----------------------------
                 if (argb == null) {
-                    val px0 = left.coerceIn(0, w)
-                    val py0 = top.coerceIn(0, h)
-                    argb = buildTextPatch(
+                    val contextCrop = computePatchContextCrop(
+                        left, top, right, bottom,
+                        imageWidth = w,
+                        imageHeight = h,
+                    )
+                    val px0 = contextCrop.sourceLeft
+                    val py0 = contextCrop.sourceTop
+                    val contextW = contextCrop.sourceWidth
+                    val contextH = contextCrop.sourceHeight
+                    val extendedMask = if (contextW > 0 && contextH > 0) BooleanArray(contextW * contextH) else null
+                    val extended = buildTextPatch(
                         source = source,
                         imageWidth = w,
                         imageHeight = h,
-                        left = left,
-                        top = top,
-                        right = right,
-                        bottom = bottom,
+                        left = contextCrop.sourceLeft,
+                        top = contextCrop.sourceTop,
+                        right = contextCrop.sourceRight,
+                        bottom = contextCrop.sourceBottom,
                         bgArgb = bgArgb,
                         // Písmo se hledá jen tam, kde ho OCR opravdu našlo - zbytek boxu je
                         // kresba, kterou nemá smysl prahovat ani dopočítávat.
@@ -440,21 +486,37 @@ class TextPatchProvider @Inject constructor(
                         meanTextArgbOut = textArgbOut,
                         insidePolygon = rasterizeShape(
                             fillPolygonShape,
-                            (right.coerceIn(0, w) - px0).coerceAtLeast(0),
-                            (bottom.coerceIn(0, h) - py0).coerceAtLeast(0),
+                            contextW,
+                            contextH,
                             toX = { (it * w).toInt() - px0 },
                             toY = { (it * h).toInt() - py0 },
                         ),
                         neuralFill = neuralFill,
-                        maskOut = run {
-                            val mw = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
-                            val mh = (bottom.coerceIn(0, h) - top.coerceIn(0, h)).coerceAtLeast(0)
-                            if (mw > 0 && mh > 0) BooleanArray(mw * mh).also { patchMasks[index] = it to (mw to mh) } else null
-                        },
+                        maskOut = extendedMask,
                     )
-                    argbW = (right.coerceIn(0, w) - left.coerceIn(0, w)).coerceAtLeast(0)
+                    if (extended.isNotEmpty() && extendedMask != null) {
+                        argb = cropArgbRegionReplicatingEdges(
+                            extended, contextW, contextH,
+                            x = contextCrop.outputX,
+                            y = contextCrop.outputY,
+                            width = contextCrop.outputWidth,
+                            height = contextCrop.outputHeight,
+                        )
+                        val croppedMask = cropMaskRegion(
+                            extendedMask, contextW, contextH,
+                            x = contextCrop.outputX,
+                            y = contextCrop.outputY,
+                            width = contextCrop.outputWidth,
+                            height = contextCrop.outputHeight,
+                        )
+                        if (croppedMask.isNotEmpty()) {
+                            patchMasks[index] = croppedMask to (contextCrop.outputWidth to contextCrop.outputHeight)
+                        }
+                    }
+                    argbW = contextCrop.outputWidth
                 }
-                if (argb.isEmpty() || argbW <= 0) {
+                val patchArgb = argb
+                if (patchArgb == null || patchArgb.isEmpty() || argbW <= 0) {
                     patchDiag[index] = PatchState.EMPTY
                     patchDims[index] = boxW to boxH
                     continue
@@ -468,15 +530,15 @@ class TextPatchProvider @Inject constructor(
                 // nemůže: znamená, že celý render box sedí uvnitř jednobarevné oblasti
                 // (interiér bubliny) - vykreslený výřez je od plochy k nerozeznání a navíc
                 // drží skutečně naměřenou barvu místo prstence, který mohl znečistit okraj.
-                if (b.shape == null && shape == null && argb.isUniform() && !b.bgUniform) {
+                if (b.shape == null && shape == null && patchArgb.isUniform() && !b.bgUniform) {
                     patchDiag[index] = PatchState.DEGENERATE_UNIFORM
                     patchDims[index] = boxW to boxH
                     continue
                 }
                 // SIRKA bitmapy MUSI odpovidat skutecne sirce ARGB pole (nativni řez:
                 // tile.width; base: orezany box - viz minuly fix radkoveho preindexovani).
-                val rows = argb.size / argbW
-                if (rows <= 0 || rows * argbW != argb.size) {
+                val rows = patchArgb.size / argbW
+                if (rows <= 0 || rows * argbW != patchArgb.size) {
                     patchDiag[index] = PatchState.BAD_BITMAP
                     patchDims[index] = boxW to boxH
                     continue
@@ -484,7 +546,7 @@ class TextPatchProvider @Inject constructor(
                 // Jádrová barva písma (0 = nepodařilo se určit - render pak volí černou/bílou
                 // podle pozadí jako dosud).
                 val textArgb = textArgbOut[0].takeIf { it ushr 24 != 0 }
-                patches[index] = Bitmap.createBitmap(argb, argbW, rows, Bitmap.Config.ARGB_8888) to textArgb
+                patches[index] = Bitmap.createBitmap(patchArgb, argbW, rows, Bitmap.Config.ARGB_8888) to textArgb
                 patchDiag[index] = PatchState.BUILT
                 patchDims[index] = boxW to boxH
             }
@@ -620,6 +682,19 @@ internal fun cropToOriginalY(f: Float, crop: CropFractions?): Float {
     val span = crop?.let { (1f - it.topF - it.bottomF).coerceAtLeast(0.01f) } ?: 1f
     return (crop?.topF ?: 0f) + f * span
 }
+
+/**
+ * Přemapuje textový box bloku ze souřadnic zobrazeného (případně oříznutého) obrázku zpět
+ * do prostoru původní bitmapy, aby validace [isDegenerateShapeForText] proti [recoverBubble]
+ * obrysu srovnávala oba tvary ve stejném souřadném prostoru.
+ */
+internal fun blockInOriginalSpace(block: TranslatedBlock, crop: CropFractions?): TranslatedBlock =
+    if (crop == null) block else block.copy(
+        leftF = cropToOriginalX(block.leftF, crop),
+        topF = cropToOriginalY(block.topF, crop),
+        rightF = cropToOriginalX(block.rightF, crop),
+        bottomF = cropToOriginalY(block.bottomF, crop),
+    )
 
 /**
  * Výsledný obdélník záplaty v prostoru původní bitmapy: obnovený obrys už v původním prostoru je,

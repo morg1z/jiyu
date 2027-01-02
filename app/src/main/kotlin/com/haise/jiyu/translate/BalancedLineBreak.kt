@@ -71,6 +71,8 @@ fun breakIntoLines(
     spaceWidth: Float,
     allowedWidths: List<Float>,
     words: List<String>? = null,
+    spaceBefore: List<Boolean>? = null,
+    endLineExtraWidths: List<Float>? = null,
 ): List<Int>? {
     val wordCount = wordWidths.size
     val lineCount = allowedWidths.size
@@ -81,8 +83,13 @@ fun breakIntoLines(
         var w = 0f
         for (i in from until to) {
             w += wordWidths[i]
-            if (i > from) w += spaceWidth
+            val hasSpaceBefore = spaceBefore?.takeIf { it.size == wordWidths.size }?.get(i) ?: true
+            if (i > from && hasSpaceBefore) w += spaceWidth
         }
+        // Pomlčka z měkkého rozdělovníku je viditelná jen tehdy, když token skutečně stojí
+        // na KONCI řádku. Nemůže proto být zahrnutá ve statické šířce tokenu - ta by ji
+        // počítala i uprostřed spojeného slova.
+        w += endLineExtraWidths?.takeIf { it.size == wordWidths.size }?.get(to - 1) ?: 0f
         return w
     }
 
@@ -149,6 +156,62 @@ private const val SHAPED_COARSE_STEP_SP = 2f
 
 /** Jemný krok doladění kolem hrubě nalezené hranice. */
 private const val SHAPED_FINE_STEP_SP = 0.25f
+
+/**
+ * Atomický token tvarové sazby. Slovo s měkkými rozdělovníky se rozpadne na několik tokenů;
+ * [spaceBefore] říká, jestli je mezi tokenem a předchůdcem skutečná mezera (false uvnitř
+ * jednoho slova), a [hyphenBreakAfter] znamená, že zlom za tokenem má vykreslit pomlčku.
+ */
+internal data class ShapeBreakToken(
+    val text: String,
+    val spaceBefore: Boolean,
+    val hyphenBreakAfter: Boolean,
+    val firstInOriginalWord: Boolean,
+)
+
+/** Rozdělí vstupní slova na atomické tokeny pro [breakIntoLines]; slova bez soft hyphenu zůstanou beze změny. */
+internal fun splitSoftHyphenTokens(words: List<String>): List<ShapeBreakToken> {
+    val out = mutableListOf<ShapeBreakToken>()
+    for ((wordIndex, word) in words.withIndex()) {
+        val pieces = word.split(SOFT_HYPHEN).filter { it.isNotEmpty() }
+        if (pieces.size <= 1) {
+            out += ShapeBreakToken(
+                text = pieces.firstOrNull() ?: word,
+                spaceBefore = wordIndex > 0,
+                hyphenBreakAfter = false,
+                firstInOriginalWord = true,
+            )
+            continue
+        }
+        pieces.forEachIndexed { pieceIndex, piece ->
+            out += ShapeBreakToken(
+                text = piece,
+                spaceBefore = if (pieceIndex == 0) wordIndex > 0 else false,
+                hyphenBreakAfter = pieceIndex < pieces.lastIndex,
+                firstInOriginalWord = pieceIndex == 0,
+            )
+        }
+    }
+    return out
+}
+
+/** Poskládá tokeny do pevných řádků; viditelnou pomlčku přidá jen token, který řádek skutečně ukončuje. */
+internal fun assembleShapedTokens(tokens: List<ShapeBreakToken>, lineEnds: List<Int>): List<String> {
+    val lines = mutableListOf<String>()
+    var start = 0
+    for (end in lineEnds) {
+        val sb = StringBuilder()
+        for (i in start until end) {
+            val token = tokens[i]
+            if (i > start && token.spaceBefore) sb.append(' ')
+            sb.append(token.text)
+            if (i == end - 1 && token.hyphenBreakAfter) sb.append('-')
+        }
+        lines += sb.toString()
+        start = end
+    }
+    return lines
+}
 
 /**
  * Najde největší velikost písma, při které se [words] dají vyváženě rozsázet do tvaru bubliny -
@@ -223,14 +286,36 @@ fun fitTextToShape(
     val effectiveMinFontSp = minFontSp.coerceAtMost(maxFontSp)
     val searchCeiling = preferredFontSp?.coerceIn(effectiveMinFontSp, maxFontSp) ?: maxFontSp
 
+    val breakTokens = splitSoftHyphenTokens(words)
+
     /** Hotové řádky + výška, na kterou se blok vycentroval (viz [ShapedTextLayout.centerYF]). */
     fun attempt(fontSp: Float): Pair<List<String>, Float>? {
-        val wordWidths = words.map { measureWord(it, fontSp) }
+        // measureWord z call-site přidává rezervu na obrys k KAŽDÉMU měřenému řetězci. Po
+        // rozdělení slova na tokeny by se rezerva násobila počtem segmentů, takže ji držíme
+        // jen u prvního tokenu původního slova; obsahová šířka se získá odečtem prázdného
+        // měření. U měřičů bez rezervy (JVM testy) je tohle identické prosté šířce.
+        val hasHyphenBreaks = breakTokens.any { it.hyphenBreakAfter }
+        val strokeReserve = if (hasHyphenBreaks) measureWord("", fontSp).coerceAtLeast(0f) else 0f
+        val hyphenWidth = if (hasHyphenBreaks) {
+            (measureWord("-", fontSp) - strokeReserve).coerceAtLeast(0f)
+        } else {
+            0f
+        }
+        val tokenWidths = breakTokens.map { token ->
+            if (!hasHyphenBreaks) {
+                measureWord(token.text, fontSp)
+            } else {
+                val contentWidth = (measureWord(token.text, fontSp) - strokeReserve).coerceAtLeast(0f)
+                contentWidth + if (token.firstInOriginalWord) strokeReserve else 0f
+            }
+        }
+        val endLineExtras = breakTokens.map { if (it.hyphenBreakAfter) hyphenWidth else 0f }
+        val spaceBefore = breakTokens.map { it.spaceBefore }
         val space = spaceWidth(fontSp)
         val lineHeight = lineHeightPx(fontSp)
         if (lineHeight <= 0f) return null
 
-        val maxLineCount = minOf(maxLines, words.size)
+        val maxLineCount = minOf(maxLines, breakTokens.size)
         for (lineCount in 1..maxLineCount) {
             val blockHeightF = (lineCount * lineHeight) / pageHeightPx
             if (blockHeightF > shapeHeightF) break // víc řádků se do bubliny svisle nevejde
@@ -249,8 +334,15 @@ fun fitTextToShape(
                 lineCount = lineCount,
                 pageWidthPx = pageWidthPx,
             ).map { it.coerceAtMost(maxLineWidthPx) } // viz [maxLineWidthPx]
-            val ends = breakIntoLines(wordWidths, space, allowed, words) ?: continue
-            return assembleLines(words, ends) to (blockTopF + blockHeightF / 2f)
+            val ends = breakIntoLines(
+                tokenWidths,
+                space,
+                allowed,
+                breakTokens.map { it.text },
+                spaceBefore = spaceBefore,
+                endLineExtraWidths = endLineExtras,
+            ) ?: continue
+            return assembleShapedTokens(breakTokens, ends) to (blockTopF + blockHeightF / 2f)
         }
         return null
     }
