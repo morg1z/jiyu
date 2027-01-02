@@ -209,9 +209,13 @@ class MangaHomeSource @Inject constructor(private val client: OkHttpClient) : Ma
                 SChapter(sourceId = id, mangaUrl = manga.url, url = href, name = text.ifBlank { "Chapter $num" },
                     chapterNumber = num, dateUpload = date)
             }
+        } catch (e: java.io.IOException) {
+            // Síťový/HTTP výpadek FanFox fallbacku nesmí tiše vydávat prázdný seznam
+            // kapitol - UI by nabídlo neexistující "0 kapitol" místo retry.
+            throw e
         } catch (e: Exception) {
             e.rethrowIfControl()
-            emptyList()
+            throw java.io.IOException("MangaHome: FanFox fallback kapitol selhal", e)
         }
     }
 

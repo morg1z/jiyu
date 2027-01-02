@@ -30,6 +30,15 @@ class ReadFreeComicsOnlineSourceTest {
         </body></html>
     """.trimIndent()
 
+    private val searchHtml = """
+        <html><body>
+        <article class="post">
+          <img src="https://cdn.example.com/search-cover.jpg" class="wp-post-image">
+          <h2 class="entry-title"><a href="/batman-search-result/">Batman Search Result</a></h2>
+        </article>
+        </body></html>
+    """.trimIndent()
+
     private val detailHtml = """
         <html><head>
         <meta property="og:description" content="Read Absolute Batman Issue 1 free online.">
@@ -50,6 +59,7 @@ class ReadFreeComicsOnlineSourceTest {
                 val path = request.path.orEmpty()
                 return when {
                     path == "/" -> MockResponse().setBody(listHtml)
+                    path == "/?s=batman" || path == "/page/2/?s=batman" -> MockResponse().setBody(searchHtml)
                     path == "/absolute-batman-issue-1-2024/" -> MockResponse().setBody(detailHtml)
                     else -> MockResponse().setResponseCode(404)
                 }
@@ -71,6 +81,17 @@ class ReadFreeComicsOnlineSourceTest {
         assertEquals("Absolute Batman Issue 1 (2024)", result[0].title)
         assertEquals("/absolute-batman-issue-1-2024/", result[0].url)
         assertEquals("https://cdn.example.com/cover.jpg", result[0].coverUrl)
+    }
+
+    @Test
+    fun `search paginates with wordpress path prefix instead of ignored page query`() = runTest {
+        val page1 = source.search("batman", 1)
+        val page2 = source.search("batman", 2)
+
+        assertEquals(1, page1.size)
+        assertEquals(1, page2.size)
+        assertEquals("/?s=batman", server.takeRequest().path)
+        assertEquals("/page/2/?s=batman", server.takeRequest().path)
     }
 
     @Test

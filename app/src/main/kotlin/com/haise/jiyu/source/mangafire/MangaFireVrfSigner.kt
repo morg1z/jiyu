@@ -226,5 +226,29 @@ internal class MangaFireVrfSigner(
         private const val GCM_TAG_BITS = 128
         private const val HMAC_ALGORITHM = "HmacSHA256"
         private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+
+        /**
+         * WebView sklížečka vrací surové HMAC/AES klíče jako hex; pro podpisové a
+         * dešifrovací API používáme stejný kompaktní bundle formát jako dosud
+         * (`kid.base64url(hmacKey || aesKey)`).
+         */
+        fun bundleFromHex(prefix: String, signHex: String, dataHex: String): String {
+            require(prefix.matches(Regex("[A-Za-z0-9_-]{2,16}"))) { "Neplatný MangaFire v2 key prefix" }
+            val sign = decodeHex(signHex)
+            val data = decodeHex(dataHex)
+            require(sign.size == KEY_LENGTH && data.size == KEY_LENGTH) {
+                "Očekávány dva 32B MangaFire klíče, nalezeno ${sign.size}+${data.size} bajtů"
+            }
+            val encoded = Base64.getUrlEncoder().withoutPadding().encodeToString(sign + data)
+            return "$prefix.$encoded"
+        }
+
+        private fun decodeHex(hex: String): ByteArray {
+            val clean = hex.trim()
+            require(clean.length % 2 == 0 && clean.matches(Regex("[0-9A-Fa-f]+"))) { "Neplatný hex klíč" }
+            return ByteArray(clean.length / 2) { i ->
+                ((Character.digit(clean[i * 2], 16) shl 4) or Character.digit(clean[i * 2 + 1], 16)).toByte()
+            }
+        }
     }
 }

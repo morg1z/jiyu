@@ -9,6 +9,7 @@ import com.haise.jiyu.source.comix.ComixPageRunner
 import com.haise.jiyu.source.interceptor.CloudflareInterceptor
 import com.haise.jiyu.source.interceptor.DomainOverrides
 import com.haise.jiyu.source.mangacloud.MangaCloudSession
+import com.haise.jiyu.source.mangafire.MangaFireKeyHarvester
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.emptyFlow
@@ -100,6 +101,7 @@ internal object LiveSourceHarness {
             Context::class.java -> context
             CloudflareInterceptor::class.java -> cfInterceptor
             MangaCloudSession::class.java -> mangaCloudSession
+            MangaFireKeyHarvester::class.java -> MangaFireKeyHarvester.UNAVAILABLE
             ComixPageRunner::class.java -> comixRunner
             else -> null
         }
@@ -132,7 +134,7 @@ internal object LiveSourceHarness {
             sourcesIn("communitySources").forEach { add(RegisteredSource("community", it)) }
             sourcesIn("novelCommunitySources").forEach { add(RegisteredSource("novel_community", it)) }
         }
-        val mockCount = all.count { it.source.javaClass.name.contains("Subclass") }
+        val mockCount = all.count { it.source.javaClass.name.contains("Subclass") || it.source.id.isBlank() }
         require(mockCount == 0) { "Expected 0 mocked sources, found $mockCount" }
         return all
     }

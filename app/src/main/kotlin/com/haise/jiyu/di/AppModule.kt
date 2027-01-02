@@ -748,6 +748,11 @@ object AppModule {
     fun provideComixPageRunner(impl: com.haise.jiyu.source.comix.ComixWebViewRunner):
         com.haise.jiyu.source.comix.ComixPageRunner = impl
 
+    @Provides
+    @Singleton
+    fun provideMangaFireKeyHarvester(impl: com.haise.jiyu.source.mangafire.WebViewMangaFireKeyHarvester):
+        com.haise.jiyu.source.mangafire.MangaFireKeyHarvester = impl
+
     @Provides fun provideMangaDao(db: AppDatabase): MangaDao = db.mangaDao()
     @Provides fun provideChapterDao(db: AppDatabase): ChapterDao = db.chapterDao()
     @Provides fun provideTranslatedPageDao(db: AppDatabase): TranslatedPageDao = db.translatedPageDao()

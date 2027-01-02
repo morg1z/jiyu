@@ -12,6 +12,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 class MangaHomeSourceTest {
 
@@ -203,7 +204,7 @@ class MangaHomeSourceTest {
     }
 
     @Test
-    fun `fanfox fallback failure returns empty instead of crash`() = runTest {
+    fun `fanfox fallback failure propagates ioexception for retry`() = runTest {
         server.shutdown()
         server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
@@ -220,7 +221,11 @@ class MangaHomeSourceTest {
         source = MangaHomeSource(redirectingClient(server))
 
         val manga = SManga(sourceId = "mangahome", url = "/manga/gone-series", title = "Gone", coverUrl = null)
-        val chapters = source.getChapterList(manga)
-        assertTrue(chapters.isEmpty())
+        try {
+            source.getChapterList(manga)
+            throw AssertionError("HTTP výpadek FanFox fallbacku nesmí tiše vrátit prázdné kapitoly")
+        } catch (e: IOException) {
+            assertTrue(e.message.orEmpty().contains("HTTP 404"))
+        }
     }
 }

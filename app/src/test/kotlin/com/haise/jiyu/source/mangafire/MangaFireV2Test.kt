@@ -5,6 +5,10 @@ import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.SChapter
 import com.haise.jiyu.source.SManga
 import com.haise.jiyu.source.redirectingClient
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
@@ -24,6 +28,8 @@ import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.Deflater
 import javax.crypto.Cipher
@@ -346,7 +352,7 @@ class MangaFireV2Test {
     }
 
     @Test
-    fun `token_expired stops after single retry and key_retired does not retry`() = runTest {
+    fun `token_expired stops after single retry and key_retired does not retry when refresh is unavailable`() = runTest {
         val attempts = AtomicInteger(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -370,7 +376,7 @@ class MangaFireV2Test {
             assertEquals(2, attempts.get())
         }
 
-        // key_retired -> žádný retry
+        // key_retired bez dostupné sklížečky -> žádný druhý HTTP pokus
         attempts.set(0)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -390,6 +396,98 @@ class MangaFireV2Test {
     }
 
     @Test
+    fun `key_retired harvests rotated keys once and retries with the new kid`() = runTest {
+        val attempts = AtomicInteger(0)
+        val harvests = AtomicInteger(0)
+        val seenVrf = mutableListOf<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                attempts.incrementAndGet()
+                seenVrf += request.requestUrl!!.queryParameter("vrf").orEmpty()
+                return if (attempts.get() == 1) {
+                    MockResponse()
+                        .setResponseCode(403)
+                        .setBody("""{"message":"This page is out of date. Reload it.","code":"key_retired"}""")
+                } else {
+                    encryptedResponse(FILTER_OPTIONS_JSON, REFRESHED_KEY_BUNDLE)
+                }
+            }
+        }
+        server.start()
+
+        val harvester = object : MangaFireKeyHarvester {
+            override suspend fun harvest(): MangaFireKeyMaterial {
+                harvests.incrementAndGet()
+                return REFRESHED_KEY_MATERIAL
+            }
+        }
+        val source = MangaFireSource(
+            redirectingClient(server),
+            MangaFireVrfSigner(nowMillis = { FIXED_EPOCH_MS }),
+            harvester,
+        )
+
+        val tags = source.getAvailableTags()
+
+        assertEquals(2, tags.size)
+        assertEquals(2, attempts.get())
+        assertEquals(1, harvests.get())
+        assertTrue("první pokus používá retired kid", seenVrf[0].startsWith("kd0."))
+        assertTrue("retry používá čerstvě sklizený kid", seenVrf[1].startsWith("kr1."))
+    }
+
+    @Test
+    fun `concurrent key_retired responses share a single key harvest`() = runTest {
+        val oldKeyRequestsArrived = CountDownLatch(2)
+        val releaseOldKeyResponses = CountDownLatch(1)
+        val harvests = AtomicInteger(0)
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val vrf = request.requestUrl!!.queryParameter("vrf").orEmpty()
+                if (vrf.startsWith("kd0.")) {
+                    oldKeyRequestsArrived.countDown()
+                    if (oldKeyRequestsArrived.count == 0L) releaseOldKeyResponses.countDown()
+                    releaseOldKeyResponses.await(2, TimeUnit.SECONDS)
+                    return MockResponse()
+                        .setResponseCode(403)
+                        .setBody("""{"message":"This page is out of date. Reload it.","code":"key_retired"}""")
+                }
+                return encryptedResponse(TITLES_JSON, REFRESHED_KEY_BUNDLE)
+            }
+        }
+        server.start()
+
+        val harvester = object : MangaFireKeyHarvester {
+            override suspend fun harvest(): MangaFireKeyMaterial {
+                harvests.incrementAndGet()
+                // Dostatečně dlouhé okno, aby druhý retired request narazil na mutex.
+                delay(100)
+                return REFRESHED_KEY_MATERIAL
+            }
+        }
+        val source = MangaFireSource(
+            redirectingClient(server),
+            MangaFireVrfSigner(nowMillis = { FIXED_EPOCH_MS }),
+            harvester,
+        )
+
+        val first = async(start = CoroutineStart.UNDISPATCHED) { source.getPopular(1) }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { source.getPopular(1) }
+        val results = awaitAll(first, second)
+
+        assertEquals(listOf(1, 1), results.map { it.size })
+        assertEquals(0L, oldKeyRequestsArrived.count)
+        assertEquals("souběžné retired odpovědi nesmí sklízet klíče opakovaně", 1, harvests.get())
+    }
+
+    @Test
+    fun `key material converts hex keys into a valid signer bundle`() {
+        val signer = MangaFireVrfSigner(REFRESHED_KEY_MATERIAL.toKeyBundle(), nowMillis = { FIXED_EPOCH_MS })
+        assertEquals("kr1", signer.kid)
+        assertEquals(REFRESHED_KEY_BUNDLE, REFRESHED_KEY_MATERIAL.toKeyBundle())
+    }
+
+    @Test
     fun `mfcdn1 xyz suffix maps to mangafire referer in hotlinkRefererSuffixes`() {
         val host = "k99.mfcdn1.xyz"
         val referer = hotlinkRefererSuffixes.entries
@@ -400,8 +498,11 @@ class MangaFireV2Test {
 
     // ─── Pomocné šifrování pro roundtrip a MockWebServer ─────────────────────
 
-    private fun encryptedResponse(json: String): MockResponse {
-        val bytes = encryptV2Payload(json)
+    private fun encryptedResponse(
+        json: String,
+        keyBundle: String = MangaFireVrfSigner.DEFAULT_KEY_BUNDLE,
+    ): MockResponse {
+        val bytes = encryptV2Payload(json, keyBundle)
         return MockResponse()
             .setResponseCode(200)
             .addHeader("Content-Type", "application/octet-stream")
@@ -409,8 +510,11 @@ class MangaFireV2Test {
             .setBody(Buffer().write(bytes))
     }
 
-    private fun encryptV2Payload(plainJson: String): ByteArray {
-        val raw = Base64.getUrlDecoder().decode(MangaFireVrfSigner.DEFAULT_KEY_BUNDLE.substringAfter('.'))
+    private fun encryptV2Payload(
+        plainJson: String,
+        keyBundle: String = MangaFireVrfSigner.DEFAULT_KEY_BUNDLE,
+    ): ByteArray {
+        val raw = Base64.getUrlDecoder().decode(keyBundle.substringAfter('.'))
         val aesKey = SecretKeySpec(raw.copyOfRange(32, 64), "AES")
         val iv = byteArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12)
         val deflated = deflateRaw(plainJson.toByteArray(Charsets.UTF_8))
@@ -440,6 +544,13 @@ class MangaFireV2Test {
     private companion object {
         // 2026-12-23T10:20:00Z -> 1798021200s -> bucket 2996702 -> "1s89q"
         private const val FIXED_EPOCH_MS = 1798021200_000L
+
+        private val REFRESHED_KEY_MATERIAL = MangaFireKeyMaterial(
+            prefix = "kr1",
+            signHex = "01".repeat(32),
+            dataHex = "02".repeat(32),
+        )
+        private val REFRESHED_KEY_BUNDLE = REFRESHED_KEY_MATERIAL.toKeyBundle()
 
         private val FILTER_OPTIONS_JSON = """
             {

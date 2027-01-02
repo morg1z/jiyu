@@ -7,6 +7,7 @@ import com.haise.jiyu.util.rethrowIfControl
 import com.haise.jiyu.source.bodyOrThrow
 import com.haise.jiyu.source.FilterTag
 import com.haise.jiyu.source.TagListCache
+import com.haise.jiyu.source.decodeBase64PageUrls
 import com.haise.jiyu.source.MangaFilter
 import com.haise.jiyu.source.MangaSource
 import com.haise.jiyu.source.Page
@@ -125,13 +126,11 @@ class WeLoMaSource @Inject constructor(private val client: OkHttpClient) : Manga
 
     override suspend fun getPageList(chapter: SChapter): List<Page> = withContext(Dispatchers.IO) {
         val doc = Jsoup.parse(get(resolveSourceUrl(base, chapter.url)))
-        doc.select("img.chapter-img[data-img]").mapIndexedNotNull { i, img ->
-            val encoded = img.attr("data-img").ifBlank { return@mapIndexedNotNull null }
-            val url = try {
-                String(java.util.Base64.getDecoder().decode(encoded))
-            } catch (e: Exception) { e.rethrowIfControl(); return@mapIndexedNotNull null }
-            if (!url.startsWith("http")) return@mapIndexedNotNull null
-            Page(i, url, url)
-        }
+        val encodedEntries = doc.select("img.chapter-img[data-img]").map { img ->
+            img.attr("data-img")
+        }.filter { it.isNotBlank() }
+        decodeBase64PageUrls(encodedEntries, name) { decoded ->
+            decoded.takeIf { it.startsWith("http", ignoreCase = true) }
+        }.mapIndexed { i, url -> Page(i, url, url) }
     }
 }
